@@ -14,11 +14,12 @@ import { SourceIngestionError } from "./errors.ts"
  * descriptive agent with contact details, so the agent names Blitz and links
  * its public repository. No cookies or browser headers are forwarded.
  */
-export const SOURCE_REQUEST_HEADERS: Readonly<Record<string, string>> = {
-  "User-Agent":
-    "Blitz/0.1 (study app source import; +https://github.com/agmada-asa/Blitz)",
-  Accept: "*/*",
-}
+export const SOURCE_REQUEST_HEADERS: Readonly<Record<string, string>> =
+  Object.freeze({
+    "User-Agent":
+      "Blitz/0.1 (study app source import; +https://github.com/agmada-asa/Blitz)",
+    Accept: "*/*",
+  })
 
 /** DNS resolver shape injected by tests or a deployment-specific network boundary. */
 export type PublicUrlResolver = (hostname: string) => Promise<readonly string[]>
@@ -535,7 +536,8 @@ export async function fetchPublicSource(
           fetchImpl(url, {
             redirect: "manual",
             signal: controller.signal,
-            headers: SOURCE_REQUEST_HEADERS,
+            // A copy, so a fetch wrapper that edits its headers cannot change later requests.
+            headers: { ...SOURCE_REQUEST_HEADERS },
           }),
           deadline
         )
