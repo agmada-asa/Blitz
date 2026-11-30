@@ -464,24 +464,32 @@ export function citationLinkProse(
     .map(escapeRegExp)
     .join("|")})`
   const words = String.raw`(?:pages?|pp?\.?|slides?|section|sec\.?|seite|folie|diapositive|página|diapositiva)`
-  const locator = [
+  // After a source name, a locator must say what it is, so `x - 2` stays prose.
+  const namedLocator = [
     ...(label ? [escapeRegExp(label)] : []),
     String.raw`${words}\s*\d+(?:\s*[-–—]\s*\d+)?`,
-    String.raw`\d+`,
     String.raw`(?:(?:at|from|um|à|en)\s+)?(?:\d{1,2}:)?\d{1,2}:\d{2}`,
   ].join("|")
   const labelForm = new RegExp(
     String.raw`^(?:(?:see|cf\.?)\s+)?` +
-      String.raw`(?:${source}(?:(?:\s*[,:–—-]\s*|\s+)(?:${locator}))?|(?:${locator}))$`,
+      String.raw`(?:${source}(?:(?:\s*[,:–—-]\s*|\s+)(?:${namedLocator}))?|${namedLocator}|\d+)$`,
     "u"
   )
   return labelForm.test(normalized) ? undefined : prose
 }
 
-/** Lowercases text and drops Markdown emphasis and repeated spaces, so link text compares with stored labels. */
+/**
+ * Lowercases text and unwraps paired Markdown emphasis (`*x*`, `**x**`,
+ * `_x_`), so link text compares with stored labels. Unpaired `*` or `_` is
+ * literal text and stays.
+ */
 function normalizeLinkText(text: string): string {
   return text
-    .replace(/\*+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
+    .replace(/(\*{1,3})(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(
+      /(?<![\p{L}\p{N}_])(_{1,3})(?=\S)(.+?)(?<=\S)\1(?![\p{L}\p{N}_])/gu,
+      "$2"
+    )
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase()
