@@ -14,9 +14,13 @@ import {
   parseExamGrading,
   parseExamPaper,
 } from "../lib/exam.ts"
+import { arrayOfAtLeast, STRING } from "../lib/json-schema.ts"
 import {
+  bankBatchSize,
+  DEFAULT_BANK_BATCH,
+  MAX_BANK_BATCH,
   parseQuestionBank,
-  QUESTION_BANK_SCHEMA,
+  questionBankSchema,
   replyObject,
 } from "../lib/practice.ts"
 
@@ -41,6 +45,11 @@ function strictProblems(schema: unknown, path = "$"): string[] {
   const problems = STRICT_UNSUPPORTED.filter((key) => key in node).map(
     (key) => `${path}: ${key}`
   )
+  if (
+    "minItems" in node &&
+    (!Number.isInteger(node.minItems) || (node.minItems as number) < 0)
+  )
+    problems.push(`${path}: minItems is not a whole number`)
   if (node.type === "object") {
     const keys = Object.keys((node.properties as object) ?? {})
     const required = (node.required as string[]) ?? []
@@ -71,11 +80,35 @@ test("every generation schema follows Codex's strict-mode rules", () => {
     past: examPaperSchema("past"),
     mock: examPaperSchema("mock"),
     grading: EXAM_GRADING_SCHEMA,
-    bank: QUESTION_BANK_SCHEMA,
+    bank: questionBankSchema(15),
   })) {
     assert.deepEqual(strictProblems(schema), [], name)
     assert.equal((schema as { type?: unknown }).type, "object", `${name} root`)
   }
+})
+
+test("the question bank schema requires the whole requested batch", () => {
+  // Codex closed banks early ("questions":[] or a few questions) while a plain array allowed it.
+  /** Reads the array bounds the bank schema sets for a requested count. */
+  const lists = (count: number) =>
+    (questionBankSchema(count) as {
+      properties: Record<string, { type?: string; minItems?: number }>
+    }).properties
+  assert.equal(lists(15).questions.type, "array")
+  assert.equal(lists(15).questions.minItems, 15)
+  // The schema asks for the same clamped amount as the prompt.
+  assert.equal(lists(0).questions.minItems, 1)
+  assert.equal(lists(4.6).questions.minItems, 5)
+  assert.equal(lists(500).questions.minItems, MAX_BANK_BATCH)
+  assert.equal(lists(Number.NaN).questions.minItems, DEFAULT_BANK_BATCH)
+  assert.equal(bankBatchSize(500), MAX_BANK_BATCH)
+  // A bank without recaps is still worth saving.
+  assert.equal(lists(15).recaps.minItems, undefined)
+  assert.deepEqual(arrayOfAtLeast(3, STRING), {
+    type: "array",
+    items: STRING,
+    minItems: 3,
+  })
 })
 
 test("a past paper reply with every unused field null parses like the free-text form", () => {
