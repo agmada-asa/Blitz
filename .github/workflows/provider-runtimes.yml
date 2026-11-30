@@ -1,6 +1,8 @@
 # Runs the full offline test suite, starts Blitz and installs the desktop app on
 # macOS, Windows and Linux, and checks provider runtime compatibility.
-# Every pull request and push to main runs tests, including test-only changes.
+# Every pull request and push to main runs tests, including test-only changes,
+# unless it changes only documentation: Markdown files, `docs/` and LICENSE.
+# Nothing in the app, scripts or tests reads those, so they can't break a check.
 # npm caching reuses downloaded packages; npm ci still installs the lockfile.
 # Test failures propagate directly to the job, and Node prints the test totals.
 #
@@ -23,9 +25,18 @@ on:
     # Mondays at 06:00 UTC.
     - cron: "0 6 * * 1"
   workflow_dispatch:
+  # A change that touches any other file still runs everything.
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
 
 permissions:
   contents: read
