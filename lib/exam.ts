@@ -987,7 +987,12 @@ export function validateQuestionEdit(
     type: parsed.type,
     prompt: parsed.prompt,
     concept: parsed.concept,
-    ...(parsed.options ? { options: parsed.options } : {}),
+    // The extractor shuffles choice options for display, but a learner's edit keeps the order
+    // they gave. Ids follow that order ("a" is the first option submitted), so sorting by id
+    // restores it.
+    ...(parsed.options
+      ? { options: [...parsed.options].sort((left, right) => left.id.localeCompare(right.id)) }
+      : {}),
     ...(parsed.correctOptionIds ? { correctOptionIds: parsed.correctOptionIds } : {}),
     ...(parsed.explanation ? { explanation: parsed.explanation } : {}),
     ...(parsed.modelAnswer ? { modelAnswer: parsed.modelAnswer } : {}),

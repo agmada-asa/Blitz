@@ -401,6 +401,21 @@ function seedFrom(text: string): number {
  * @returns A new array in display order.
  */
 export function stableShuffle<T>(items: readonly T[], seedText: string): T[] {
+  const result = seededShuffle(items, seedText)
+  // A shuffle that lands on the answer order gives the answer away; rotate it.
+  if (result.length > 1 && result.every((item, index) => item === items[index]))
+    result.push(result.shift()!)
+  return result
+}
+
+/**
+ * Fisher–Yates shuffle driven by a Mulberry32 generator seeded from text, so
+ * the same items and seed give the same order in the browser and on the server.
+ * @param items Items to shuffle; not modified.
+ * @param seedText Text that fixes the permutation.
+ * @returns A new array; every order, including the original, is possible.
+ */
+function seededShuffle<T>(items: readonly T[], seedText: string): T[] {
   const result = [...items]
   let state = seedFrom(seedText) || 1
   /** Mulberry32 step returning a float in [0, 1). */
@@ -415,10 +430,30 @@ export function stableShuffle<T>(items: readonly T[], seedText: string): T[] {
     const swap = Math.floor(next() * (index + 1))
     ;[result[index], result[swap]] = [result[swap], result[index]]
   }
-  // A shuffle that lands on the answer order gives the answer away; rotate it.
-  if (result.length > 1 && result.every((item, index) => item === items[index]))
-    result.push(result.shift()!)
   return result
+}
+
+/**
+ * Puts single-choice and multiple-answer options in a shuffled display order.
+ *
+ * Models tend to write the correct option first, so showing options in the
+ * order they were written makes the first option almost always right. Ids
+ * keep the written order ("a" is the first option written, which `answer: 0`
+ * names), so answers recorded before shuffling, exam edits that map options by
+ * position, and stored answer keys all keep pointing at the same text.
+ *
+ * The order depends only on the question and the set of option texts, not on
+ * the order they arrive in, so a question re-parsed from its displayed options
+ * (an exam edit) keeps its order.
+ * @param options Options labelled in written order.
+ * @param question Question text, part of the seed so questions sharing options still differ.
+ * @returns The same options in display order.
+ */
+function shuffleChoiceOptions(options: readonly QuizOption[], question: string): QuizOption[] {
+  const byText = [...options].sort((left, right) =>
+    left.text < right.text ? -1 : left.text > right.text ? 1 : 0
+  )
+  return seededShuffle(byText, [question, ...byText.map((option) => option.text)].join("\n"))
 }
 
 /**
@@ -704,7 +739,7 @@ function parseQuiz(source: string): QuizBlock {
   return {
     ...base,
     type,
-    options,
+    options: shuffleChoiceOptions(options, question),
     correctOptionIds: indices.map(optionId),
     explanation,
   }
