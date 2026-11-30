@@ -22,6 +22,7 @@ import {
 } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { quizFields, quizFromItem, quizItemFields, quizValidator } from "./quizFields"
+import { cardOptionsForDisplay } from "../lib/option-order"
 import {
   conceptStrength,
   selectDrillQuestions,
@@ -154,7 +155,7 @@ function feedCard(item: Doc<"learningItems">, unitTitle: string, key?: string) {
     question: item.question ?? "",
     ...(item.type === "true-false" || item.type === "cloze" || item.type === "code-output"
       ? {}
-      : { options: item.options ?? [] }),
+      : { options: cardOptionsForDisplay(item.type, item.options, item.question) ?? [] }),
     // Matching cards need their left-hand items; the answer key stays on the server.
     ...(item.matchPrompts ? { prompts: item.matchPrompts } : {}),
   }

@@ -27,6 +27,7 @@ import {
   type Question,
 } from "../lib/learning/core"
 import { answersEquivalent, replayReviewEvents } from "../lib/learning/replay"
+import { cardOptionsForDisplay } from "../lib/option-order"
 
 /** Learning-item formats accepted by generation and persistence. */
 const learningItemType = v.union(
@@ -229,7 +230,9 @@ export const getProjectPath = query({
             ? { deepExplanation: item.deepExplanation }
             : {}),
           ...(item.type !== "explain" ? { question: item.question ?? "" } : {}),
-          ...(item.options ? { options: item.options } : {}),
+          ...(item.options
+            ? { options: cardOptionsForDisplay(item.type, item.options, item.question) }
+            : {}),
           sourceLabels: item.sourceReferences?.length
             ? item.sourceReferences
                 .map((reference) => {
@@ -971,7 +974,7 @@ export const listLearningFeedCandidates = query({
         title: item.title,
         body: item.type === "explain" ? item.body : undefined,
         question: item.question,
-        options: item.options,
+        options: cardOptionsForDisplay(item.type, item.options, item.question),
         sourceIds: item.sourceIds.map(String),
         createdAt: item.createdAt,
         order: item.order,
@@ -1224,7 +1227,9 @@ export const getLearningFeed = query({
           type: item.type,
           title: item.title,
           question: item.question ?? "",
-          ...(item.options ? { options: item.options } : {}),
+          ...(item.options
+            ? { options: cardOptionsForDisplay(item.type, item.options, item.question) }
+            : {}),
           sourceLabel: source.filename,
           sourceIds: item.sourceIds.map(String),
         })

@@ -13,6 +13,7 @@
  */
 
 import { isChoiceQuiz, parseInteractiveBlock, type QuizOption } from "./interactive-blocks.ts"
+import { inWrittenOrder, shuffleChoiceOptions } from "./option-order.ts"
 import {
   anyOf,
   arrayOf,
@@ -143,7 +144,7 @@ function questionShapes(answerSource?: AnswerSource): string {
     `{"number":"2","marks":2,"type":"multiple-answer","prompt":"…","options":["…","…","…","…"],"answer":[0,3],"explanation":"…"${source},"concept":"…","unit":"U2"}`,
     `{"number":"3","marks":1,"type":"true-false","prompt":"…","answer":false,"explanation":"…"${source},"concept":"…","unit":"U1"}`,
     `{"number":"4a","marks":8,"type":"written","prompt":"…","modelAnswer":"…","markScheme":[{"point":"…","marks":2},{"point":"…","marks":3}]${source},"concept":"…","unit":null}`,
-    '- type "single-choice": exactly one correct option; answer is its 0-based index.',
+    '- type "single-choice": exactly one correct option; answer is its 0-based index. In a mock, Blitz shuffles single-choice and multiple-answer options, so the explanation names options by their text, never by letter or position.',
     '- type "multiple-answer": at least 2 correct and at least 1 incorrect option; answer is an array of 0-based indices. A "select all that apply" question with only one correct option is "single-choice".',
     '- type "true-false": no options; answer is true or false.',
     '- type "written": anything answered in the student\'s own words, a calculation, code, or a proof.',
@@ -578,11 +579,18 @@ function parseExamQuestion(
   )
   // Exam papers hold choice and written questions only.
   if (!quiz.ok || quiz.block.kind !== "quiz" || !isChoiceQuiz(quiz.block.type)) return null
+  // A past paper keeps the real paper's option order, which its solutions and wording may rely
+  // on. A mock is generated, so its options are shuffled again with the full prompt as the seed:
+  // the quiz rules only saw the placeholder, which would order every repeated option set alike.
+  const ordered =
+    options.kind === "past"
+      ? inWrittenOrder(quiz.block.options)
+      : shuffleChoiceOptions(quiz.block.options, prompt)
   return {
     ...base,
     type: quiz.block.type,
     marks,
-    options: quiz.block.options,
+    options: ordered,
     correctOptionIds: quiz.block.correctOptionIds,
     explanation: quiz.block.explanation,
   }
@@ -987,12 +995,9 @@ export function validateQuestionEdit(
     type: parsed.type,
     prompt: parsed.prompt,
     concept: parsed.concept,
-    // The extractor shuffles choice options for display, but a learner's edit keeps the order
-    // they gave. Ids follow that order ("a" is the first option submitted), so sorting by id
-    // restores it.
-    ...(parsed.options
-      ? { options: [...parsed.options].sort((left, right) => left.id.localeCompare(right.id)) }
-      : {}),
+    // Mock options are shuffled when extracted, but a learner's edit keeps the order they gave.
+    // Ids follow that order ("a" is the first option submitted).
+    ...(parsed.options ? { options: inWrittenOrder(parsed.options) } : {}),
     ...(parsed.correctOptionIds ? { correctOptionIds: parsed.correctOptionIds } : {}),
     ...(parsed.explanation ? { explanation: parsed.explanation } : {}),
     ...(parsed.modelAnswer ? { modelAnswer: parsed.modelAnswer } : {}),
