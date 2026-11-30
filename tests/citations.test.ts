@@ -342,4 +342,16 @@ test("citation links never strip prose that happens to share a filename or label
   assert.equal(citationLinkProse("Deck.pptx, Folie 3", deck), undefined)
   const notes = { filename: "lecture_notes.pdf", label: "Page 4" }
   assert.equal(citationLinkProse("lecture_notes, p. 4", notes), undefined)
+  const x = { filename: "x.pdf", label: "Page 2" }
+  assert.equal(citationLinkProse("x2", x), "x2")
+  assert.equal(citationLinkProse("3-1", x), "3-1")
+  assert.equal(citationLinkProse("x.pdf", x), undefined)
+  assert.equal(citationLinkProse("x, Page 2", x), undefined)
+  assert.equal(citationLinkProse("`*`", x), "`*`")
+  assert.equal(citationLinkProse("`Page 2`", x), "`Page 2`")
+  const stack = { filename: "dsa.pdf", label: "Stack (LIFO)" }
+  assert.equal(citationLinkProse("Stack (LIFO)", stack), undefined)
+  assert.equal(citationLinkProse("dsa, Stack (LIFO)", stack), undefined)
+  assert.equal(citationLinkProse("(Stack (LIFO))", stack), undefined)
+  assert.equal(citationLinkProse("Stack (LIFO", stack), "Stack (LIFO")
 })
