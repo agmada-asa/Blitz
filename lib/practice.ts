@@ -82,7 +82,7 @@ export function buildQuestionBankPrompt(input: BankPromptInput): string {
     'Write one RECAP for each concept you use: {"concept":"same name as in the questions","title":"short noun phrase","body":"…"}. A recap is a self-contained reminder for someone who was taught the idea and is starting to forget it: 50 to 120 words of Markdown, the core idea first, then one concrete example or formula. LaTeX and inline code are allowed.',
     "Each QUESTION has this exact shape:",
     '{"id":"b1","concept":"short concept name","type":"single-choice","question":"…","options":["…","…","…","…"],"answer":2,"explanation":"…"}',
-    '- type "single-choice": 3–5 options, answer is the 0-based index of the one correct option.',
+    '- type "single-choice": 3–5 options, answer is the 0-based index of the one correct option. Blitz shuffles single-choice and multiple-answer options for the learner, so the explanation names options by their text, never by letter or position.',
     '- type "multiple-answer": 4–6 options, answer is an array of 0-based indices with at least 2 correct and at least 1 incorrect.',
     '- type "true-false": no options, answer is true or false.',
     '- type "cloze": mark 1–3 blanks in the question as {{1}}, {{2}}, …; no options; answer is one list of accepted answers per blank, e.g. "answer":[["O(log n)","log n"],["root"]]. Each blank must have one clear answer; list its common equivalent spellings. Matching ignores case, spaces, and a trailing full stop.',

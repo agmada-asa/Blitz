@@ -59,25 +59,64 @@ test("recognizes only the five interactive languages", () => {
 })
 
 test("normalizes single-choice options to letter ids and accepts a one-element answer array", () => {
-  const block = valid("quiz", quiz({ options: ["  2 ", "3", "4"] }))
-  assert.deepEqual(block, {
-    kind: "quiz",
-    id: "q1",
-    concept: "Karatsuba multiplication",
-    type: "single-choice",
-    question: "How many recursive multiplications does Karatsuba use?",
-    options: [
-      { id: "a", text: "2" },
-      { id: "b", text: "3" },
-      { id: "c", text: "4" },
-    ],
-    correctOptionIds: ["b"],
-    explanation: "Three products recover the middle term.",
-  })
+  const block = valid("quiz", quiz({ options: ["  2 ", "3", "4"] })) as QuizBlock
+  // Options are shown shuffled, but ids keep the written order.
+  assert.deepEqual(
+    { ...block, options: [...block.options].sort((left, right) => left.id.localeCompare(right.id)) },
+    {
+      kind: "quiz",
+      id: "q1",
+      concept: "Karatsuba multiplication",
+      type: "single-choice",
+      question: "How many recursive multiplications does Karatsuba use?",
+      options: [
+        { id: "a", text: "2" },
+        { id: "b", text: "3" },
+        { id: "c", text: "4" },
+      ],
+      correctOptionIds: ["b"],
+      explanation: "Three products recover the middle term.",
+    }
+  )
   const arrayAnswer = valid("quiz", quiz({ answer: [2] })) as QuizBlock
   assert.deepEqual(arrayAnswer.correctOptionIds, ["c"])
   // Language matching ignores case and a quiz ignores any trailing title.
   assert.equal(valid("Quiz extra words", quiz()).kind, "quiz")
+})
+
+test("shuffles choice options so a correct answer written first is not always shown first", () => {
+  const positions = new Map<number, number>()
+  for (let number = 0; number < 200; number += 1) {
+    const block = valid(
+      "quiz",
+      quiz({
+        id: `q${number}`,
+        question: `Question ${number}?`,
+        options: [`right ${number}`, `wrong a ${number}`, `wrong b ${number}`, `wrong c ${number}`],
+        answer: 0,
+      })
+    ) as QuizBlock
+    const shown = block.options.findIndex((option) => option.id === block.correctOptionIds[0])
+    positions.set(shown, (positions.get(shown) ?? 0) + 1)
+  }
+  // Every position is used and none dominates (a uniform spread puts about 50 in each).
+  assert.equal(positions.size, 4)
+  for (const count of positions.values()) assert.ok(count > 20 && count < 90, `${count} of 200`)
+
+  // The order is stable across parses and does not depend on the order options arrive in.
+  const first = valid("quiz", quiz({ options: ["A", "B", "C", "D"], answer: 2 })) as QuizBlock
+  const again = valid("quiz", quiz({ options: ["A", "B", "C", "D"], answer: 2 })) as QuizBlock
+  const reordered = valid("quiz", quiz({ options: ["D", "C", "B", "A"], answer: 1 })) as QuizBlock
+  assert.deepEqual(first.options, again.options)
+  assert.deepEqual(
+    first.options.map((option) => option.text),
+    reordered.options.map((option) => option.text)
+  )
+  assert.equal(gradeQuizAnswer(first, first.correctOptionIds), true)
+  assert.equal(gradeQuizAnswer(reordered, reordered.correctOptionIds), true)
+  const textOf = (block: QuizBlock) => block.options.find((option) => option.id === block.correctOptionIds[0])?.text
+  assert.equal(textOf(first), "C")
+  assert.equal(textOf(reordered), "C")
 })
 
 test("normalizes true-false questions to fixed options and ignores supplied options", () => {

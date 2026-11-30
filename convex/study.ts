@@ -11,6 +11,7 @@ import { v } from "convex/values"
 
 import { query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+import { cardOptionsForDisplay } from "../lib/option-order"
 
 /** Maximum number of questions one session page may request. */
 export const MAX_STUDY_PAGE_SIZE = 20
@@ -81,7 +82,7 @@ function toStudyQuestion(
     type: item.type as StudyQuestion["type"],
     title: item.title,
     prompt: item.question,
-    ...(item.options ? { options: item.options } : {}),
+    ...(item.options ? { options: cardOptionsForDisplay(item) } : {}),
     order: item.order,
   }
 }

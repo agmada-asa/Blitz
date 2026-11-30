@@ -21,6 +21,7 @@ import {
   RESERVED_EXPRESSION_NAMES,
 } from "./graph-expression.ts"
 import { repairBrokenFenceClosers } from "./markdown.ts"
+import { seededShuffle, shuffleChoiceOptions } from "./option-order.ts"
 
 /** Fence languages that render as interactive blocks instead of code. */
 export const INTERACTIVE_BLOCK_LANGUAGES = [
@@ -378,21 +379,6 @@ function optionIndex(value: unknown, optionCount: number): number {
 }
 
 /**
- * Hashes text to a 32-bit seed (FNV-1a) so a quiz shuffles the same way on
- * every parse, in the browser and on the server.
- * @param text Text to hash.
- * @returns An unsigned 32-bit integer.
- */
-function seedFrom(text: string): number {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return hash >>> 0
-}
-
-/**
  * Returns a deterministic, never-identity permutation of a list, seeded by
  * text. Ordering and matching questions are written in answer order, so the
  * displayed order must differ from it.
@@ -401,20 +387,7 @@ function seedFrom(text: string): number {
  * @returns A new array in display order.
  */
 export function stableShuffle<T>(items: readonly T[], seedText: string): T[] {
-  const result = [...items]
-  let state = seedFrom(seedText) || 1
-  /** Mulberry32 step returning a float in [0, 1). */
-  const next = () => {
-    state = (state + 0x6d2b79f5) >>> 0
-    let value = state
-    value = Math.imul(value ^ (value >>> 15), value | 1)
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296
-  }
-  for (let index = result.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(next() * (index + 1))
-    ;[result[index], result[swap]] = [result[swap], result[index]]
-  }
+  const result = seededShuffle(items, seedText)
   // A shuffle that lands on the answer order gives the answer away; rotate it.
   if (result.length > 1 && result.every((item, index) => item === items[index]))
     result.push(result.shift()!)
@@ -704,7 +677,9 @@ function parseQuiz(source: string): QuizBlock {
   return {
     ...base,
     type,
-    options,
+    // Models usually write the right option first, so options are shown shuffled. Ids keep the
+    // written order, so `answer` indices and recorded answers still name the same text.
+    options: shuffleChoiceOptions(options, question, explanation),
     correctOptionIds: indices.map(optionId),
     explanation,
   }
@@ -1501,7 +1476,7 @@ Use after a key idea, roughly one per section. Ask about the idea, not trivia. O
 {"id":"q1","concept":"Karatsuba multiplication","type":"single-choice","question":"How many recursive multiplications does Karatsuba use per step?","options":["2","3","4"],"answer":1,"explanation":"It computes three products and recovers the middle term by subtraction."}
 \`\`\`
 - id: unique within the reply, letters, digits, _ or - (max 64). concept: the idea being tested (max 120 chars).
-- type "single-choice": 2–6 distinct options, answer is the 0-based index of the correct option.
+- type "single-choice": 2–6 distinct options, answer is the 0-based index of the correct option. Blitz shuffles single-choice and multiple-answer options for the learner, so the explanation names options by their text, never by letter or position.
 - type "multiple-answer": 2–6 distinct options, answer is an array of 0-based indices with at least 2 correct and at least 1 incorrect.
 - type "true-false": omit options, answer is true or false.
 - question max 1000 chars, explanation max 2000 chars (Markdown allowed). Do not reveal the answer outside the block.

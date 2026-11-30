@@ -4,6 +4,7 @@ import { query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
 import { retrieveProjectContext } from "./sourceRetrieval"
+import { cardOptionsForDisplay } from "../lib/option-order"
 
 /** Maximum projects that one workspace chat turn may attach. */
 const MAX_PROJECTS = 3
@@ -119,9 +120,10 @@ export const getCard = query({
         ? { deepExplanation: item.deepExplanation }
         : {}),
       ...(item.question === undefined ? {} : { question: item.question }),
+      // In the order the card shows them, so "option A" means the same to the tutor and learner.
       ...(item.options === undefined
         ? {}
-        : { options: item.options.map((option) => option.text) }),
+        : { options: (cardOptionsForDisplay(item) ?? []).map((option) => option.text) }),
       sourceLabel: source.filename,
       source,
     }
