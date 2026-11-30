@@ -319,7 +319,8 @@ export function parseQuestionBank(reply: ModelReply, idPrefix = "b"): ParsedQues
       continue
     }
     // Matching questions may share the default prompt, so their item-to-match pairs tell them
-    // apart. The pairs are sorted text, so neither row order nor the option shuffle matters.
+    // apart. The pairs are sorted text, so neither row order nor the option shuffle matters, and
+    // keep their case: "True" and "true" are different answers in a programming question.
     const block = parsed.block
     const pairs =
       block.type === "matching"
@@ -332,7 +333,7 @@ export function parseQuestionBank(reply: ModelReply, idPrefix = "b"): ParsedQues
               .sort()
           )
         : ""
-    const key = `${block.question}${pairs}`.toLowerCase().replace(/\s+/g, " ").trim()
+    const key = `${block.question.toLowerCase().replace(/\s+/g, " ").trim()}${pairs}`
     if (seen.has(key)) {
       rejected += 1
       continue

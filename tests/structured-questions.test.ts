@@ -201,8 +201,17 @@ test("a garbled closing fence no longer swallows the rest of the message", () =>
     `\`\`\`\`markdown\n\`\`\`quiz\n${first}\n\`\`】\n\`\`\`\`\n\nAfter.`,
     `\`\`\`quiz\n{"id":"q1",\n\`\`】\nmore`,
     "Text with ``】 outside any fence.",
+    // A quoted fence inside a code sample doesn't close the sample.
+    ["```python", "> ```", "```quiz", "{}", "``】", "# still Python", "```"].join("\n"),
   ])
     assert.equal(repairBrokenFenceClosers(untouched), untouched)
+  // A body split into objects on their own lines is complete, as the quiz parser joins them.
+  const split = `\`\`\`quiz\n{"id":"q3","concept":"Sums","type":"true-false"}\n{"question":"1 + 1 = 2","answer":true}\n\`\`】\n\nContinue.`
+  assert.deepEqual(findQuizBlocks(split).map((block) => block.id), ["q3"])
+  assert.ok(parseMarkdown(split).some((token) => token.type === "paragraph" && token.raw.includes("Continue.")))
+  // A fence left open in a blockquote ends with the quote, so a later quiz is still repaired.
+  const afterQuote = `> \`\`\`python\n> x = 1\n\n\`\`\`quiz\n${first}\n\`\`】\n\n${"After."}`
+  assert.deepEqual(findQuizBlocks(afterQuote).map((block) => block.id), ["q1"])
   // While streaming, a candidate closer on the last line waits for the next line.
   const streaming = `\`\`\`quiz\n${first}\n\`\`】`
   assert.equal(repairBrokenFenceClosers(streaming), streaming)
@@ -218,10 +227,13 @@ test("question banks keep matching questions that share the default prompt", () 
         { concept: "Heaps", type: "matching", pairs: [["a", "2"], ["b", "1"]] },
         // Same pairs in another order: a duplicate.
         { concept: "Heaps", type: "matching", pairs: [["b", "2"], ["a", "1"]] },
+        // Answers that differ only in case are different answers.
+        { concept: "Heaps", type: "matching", pairs: [["a", "True"], ["b", "False"]] },
+        { concept: "Heaps", type: "matching", pairs: [["a", "true"], ["b", "false"]] },
       ],
     })
   )
-  assert.equal(bank.questions.length, 3)
+  assert.equal(bank.questions.length, 5)
   assert.equal(bank.rejected, 1)
 })
 
