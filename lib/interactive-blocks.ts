@@ -255,6 +255,30 @@ function parseJson(source: string): unknown {
   }
 }
 
+/**
+ * Lists the keys of a JSON object's top level in the order written, repeats included, by scanning
+ * the raw text (JSON.parse drops repeated keys silently).
+ * @param json Text of one JSON object that is already known to parse.
+ * @returns Every top-level key as written.
+ */
+function topLevelKeys(json: string): string[] {
+  const keys: string[] = []
+  let depth = 0
+  for (let index = 0; index < json.length; index += 1) {
+    const char = json[index]
+    if (char === '"') {
+      // Read the whole string, honouring escapes, and keep it when it is a top-level key.
+      let end = index + 1
+      while (end < json.length && json[end] !== '"') end += json[end] === "\\" ? 2 : 1
+      const rest = json.slice(end + 1).trimStart()
+      if (depth === 1 && rest.startsWith(":")) keys.push(JSON.parse(json.slice(index, end + 1)))
+      index = end
+    } else if (char === "{" || char === "[") depth += 1
+    else if (char === "}" || char === "]") depth -= 1
+  }
+  return keys
+}
+
 /** Prompt shown for a matching question written without one. */
 const MATCHING_DEFAULT_QUESTION = "Match each item to its pair."
 
@@ -283,20 +307,24 @@ function parseQuizJson(source: string): unknown {
   }
   if (/\}\s*\n\s*\{/.test(body)) {
     try {
-      const parts: unknown = JSON.parse(`[${body.replace(/\}\s*\n\s*\{/g, "},{")}]`)
-      if (
-        Array.isArray(parts) &&
-        parts.every((part) => part && typeof part === "object" && !Array.isArray(part))
-      ) {
+      const fragments = body.split(/(?<=\})\s*\n\s*(?=\{)/)
+      const parts: unknown[] = fragments.map((fragment) => JSON.parse(fragment))
+      if (parts.every((part) => part && typeof part === "object" && !Array.isArray(part))) {
         // Split objects must complement each other. A field given twice with different values
         // (two answers, say) means two quizzes or a confused one, so guessing would be unsafe.
         const merged: Record<string, unknown> = {}
-        for (const part of parts as Record<string, unknown>[])
+        for (const [index, part] of (parts as Record<string, unknown>[]).entries()) {
+          // JSON.parse keeps only the last of a key repeated inside one object, hiding the
+          // conflict, so repeats are found in the raw text.
+          const keys = topLevelKeys(fragments[index])
+          if (new Set(keys).size !== keys.length)
+            throw new BlockValidationError("quiz body repeats a field")
           for (const [key, value] of Object.entries(part)) {
             if (key in merged && JSON.stringify(merged[key]) !== JSON.stringify(value))
               throw new BlockValidationError(`quiz body gives "${key}" twice with different values`)
             merged[key] = value
           }
+        }
         return merged
       }
     } catch (error) {

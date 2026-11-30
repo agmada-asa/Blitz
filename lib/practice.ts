@@ -318,9 +318,21 @@ export function parseQuestionBank(reply: ModelReply, idPrefix = "b"): ParsedQues
       rejected += 1
       continue
     }
-    // Matching questions may share the default prompt, so their items tell them apart.
-    const prompts = parsed.block.type === "matching" ? JSON.stringify(parsed.block.prompts ?? []) : ""
-    const key = `${parsed.block.question}${prompts}`.toLowerCase().replace(/\s+/g, " ").trim()
+    // Matching questions may share the default prompt, so their item-to-match pairs tell them
+    // apart. The pairs are sorted text, so neither row order nor the option shuffle matters.
+    const block = parsed.block
+    const pairs =
+      block.type === "matching"
+        ? JSON.stringify(
+            (block.prompts ?? [])
+              .map((prompt, at) => [
+                prompt,
+                block.options.find((option) => option.id === block.correctOptionIds[at])?.text ?? "",
+              ])
+              .sort()
+          )
+        : ""
+    const key = `${block.question}${pairs}`.toLowerCase().replace(/\s+/g, " ").trim()
     if (seen.has(key)) {
       rejected += 1
       continue

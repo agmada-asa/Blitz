@@ -171,6 +171,12 @@ test("quiz bodies survive a mangled closing fence or fields split across objects
     '{"id":"q","concept":"Sums","type":"single-choice","question":"1 + 1?","options":["2","3"],"answer":0}\n{"answer":1}'
   )
   assert.equal(conflicting.ok, false)
+  // A conflict hidden inside one fragment (a repeated key) is caught too.
+  const hidden = parseInteractiveBlock(
+    "quiz",
+    '{"id":"q","concept":"Sums","type":"true-false","question":"1 + 1 = 2","answer":true}\n{"answer":false,"answer":true}'
+  )
+  assert.equal(hidden.ok, false)
 })
 
 test("a garbled closing fence no longer swallows the rest of the message", () => {
@@ -182,11 +188,24 @@ test("a garbled closing fence no longer swallows the rest of the message", () =>
   const tokens = parseMarkdown(message)
   assert.equal(tokens.filter((token) => token.type === "code").length, 2)
   assert.ok(tokens.some((token) => token.type === "paragraph" && token.raw.includes("Some prose.")))
-  // Ordinary code lines and a properly closed fence are left alone.
-  const code = "```python\nx = `a`\n``)\n```\n"
-  assert.equal(repairBrokenFenceClosers(code), code)
-  const unaffected = "Text with ``】 outside any fence."
-  assert.equal(repairBrokenFenceClosers(unaffected), unaffected)
+  // CRLF line endings, blockquotes and list items are repaired the same way.
+  assert.deepEqual(findQuizBlocks(message.replace(/\n/g, "\r\n")).map((block) => block.id), ["q1", "q2"])
+  const quoted = message.split("\n").map((line) => `> ${line}`).join("\n")
+  assert.deepEqual(findQuizBlocks(quoted).map((block) => block.id), ["q1", "q2"])
+  const listed = `- \`\`\`quiz\n  ${first}\n  \`\`】\n- next item\n\n\`\`\`quiz\n${second}\n\`\`\``
+  assert.deepEqual(findQuizBlocks(listed).map((block) => block.id), ["q1", "q2"])
+  // Only quiz fences are repaired, and only once their JSON is complete.
+  for (const untouched of [
+    "```python\nx = `a`\n``)\n```\n",
+    "~~~sh\ncat <<EOF\n~£\nEOF\n~~~\n\nAfter.",
+    `\`\`\`\`markdown\n\`\`\`quiz\n${first}\n\`\`】\n\`\`\`\`\n\nAfter.`,
+    `\`\`\`quiz\n{"id":"q1",\n\`\`】\nmore`,
+    "Text with ``】 outside any fence.",
+  ])
+    assert.equal(repairBrokenFenceClosers(untouched), untouched)
+  // While streaming, a candidate closer on the last line waits for the next line.
+  const streaming = `\`\`\`quiz\n${first}\n\`\`】`
+  assert.equal(repairBrokenFenceClosers(streaming), streaming)
 })
 
 test("question banks keep matching questions that share the default prompt", () => {
@@ -195,10 +214,15 @@ test("question banks keep matching questions that share the default prompt", () 
       questions: [
         { concept: "Heaps", type: "matching", pairs: [["a", "1"], ["b", "2"]] },
         { concept: "Heaps", type: "matching", pairs: [["c", "3"], ["d", "4"]] },
+        // Same items, different matches: a different question.
+        { concept: "Heaps", type: "matching", pairs: [["a", "2"], ["b", "1"]] },
+        // Same pairs in another order: a duplicate.
+        { concept: "Heaps", type: "matching", pairs: [["b", "2"], ["a", "1"]] },
       ],
     })
   )
-  assert.equal(bank.questions.length, 2)
+  assert.equal(bank.questions.length, 3)
+  assert.equal(bank.rejected, 1)
 })
 
 test("code output requires code and compares output by line", () => {
