@@ -8,6 +8,7 @@ import test from "node:test"
 import {
   chunkLocation,
   chunkPassages,
+  citationLinkProse,
   citationOriginalUrl,
   pdfHighlightItems,
   sourcePassages,
@@ -288,4 +289,76 @@ test("PDF highlights tolerate spacing differences and fall back to sentences", (
   )
   assert.equal(pdfHighlightItems(items, quote, { fragments: false }).size, 0)
   assert.equal(pdfHighlightItems(items, "Not on this page at all.").size, 0)
+})
+
+test("citation links keep prose but not location labels", () => {
+  const citation = {
+    filename: "2 - Developing a React app.pdf",
+    label: "Page 25",
+  }
+  for (const label of [
+    "Page 25",
+    "page 25",
+    "p. 25",
+    "pp. 25–26",
+    "2 - Developing a React app.pdf, Page 25",
+    "2 - Developing a React app, p.25",
+    "(Page 25)",
+    "25",
+  ])
+    assert.equal(citationLinkProse(label, citation), undefined, label)
+  assert.equal(
+    citationLinkProse(" the URL tells the user where they are ", citation),
+    "the URL tells the user where they are"
+  )
+  assert.equal(
+    citationLinkProse("see the router setup", citation),
+    "see the router setup"
+  )
+  const heading = { filename: "notes.md", label: "Why routing matters" }
+  assert.equal(citationLinkProse("Why routing matters", heading), undefined)
+  const time = { filename: "lecture.vtt", label: "12:34" }
+  assert.equal(citationLinkProse("12:34", time), undefined)
+  assert.equal(citationLinkProse("lecture.vtt, at 12:34", time), undefined)
+})
+
+test("citation links never strip prose that happens to share a filename or label", () => {
+  const short = { filename: "a.pdf", label: "Page 2" }
+  assert.equal(citationLinkProse("data", short), "data")
+  assert.equal(citationLinkProse("$O(n)$", short), "$O(n)$")
+  assert.equal(citationLinkProse("栈", short), "栈")
+  assert.equal(citationLinkProse("x", short), "x")
+  const heading = { filename: "routing.md", label: "Routing and state" }
+  assert.equal(
+    citationLinkProse("routing.md, Routing and state", heading),
+    undefined
+  )
+  assert.equal(citationLinkProse("**Routing** and state", heading), undefined)
+  assert.equal(
+    citationLinkProse("routing keeps state in the URL", heading),
+    "routing keeps state in the URL"
+  )
+  const deck = { filename: "Deck.pptx", label: "Slide 3" }
+  assert.equal(citationLinkProse("Deck.pptx, Folie 3", deck), undefined)
+  const notes = { filename: "lecture_notes.pdf", label: "Page 4" }
+  assert.equal(citationLinkProse("lecture_notes, p. 4", notes), undefined)
+  const x = { filename: "x.pdf", label: "Page 2" }
+  assert.equal(citationLinkProse("x2", x), "x2")
+  assert.equal(citationLinkProse("3-1", x), "3-1")
+  assert.equal(citationLinkProse("x.pdf", x), undefined)
+  assert.equal(citationLinkProse("x, Page 2", x), undefined)
+  assert.equal(citationLinkProse("`*`", x), "`*`")
+  assert.equal(citationLinkProse("`Page 2`", x), "`Page 2`")
+  const stack = { filename: "dsa.pdf", label: "Stack (LIFO)" }
+  assert.equal(citationLinkProse("Stack (LIFO)", stack), undefined)
+  assert.equal(citationLinkProse("dsa, Stack (LIFO)", stack), undefined)
+  assert.equal(citationLinkProse("(Stack (LIFO))", stack), undefined)
+  assert.equal(citationLinkProse("Stack (LIFO", stack), "Stack (LIFO")
+  assert.equal(citationLinkProse("x - 2", x), "x - 2")
+  assert.equal(citationLinkProse("x - p. 2", x), undefined)
+  assert.equal(citationLinkProse("2", x), undefined)
+  const a = { filename: "A.pdf", label: "Page 1" }
+  assert.equal(citationLinkProse("A*", a), "A*")
+  assert.equal(citationLinkProse("*A*", a), undefined)
+  assert.equal(citationLinkProse("_A_, p. 1", a), undefined)
 })

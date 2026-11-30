@@ -32,7 +32,11 @@ import {
   markdownText,
   parseMarkdown,
 } from "@/lib/markdown"
-import { resolveCitation, type ChatCitation } from "@/lib/citations"
+import {
+  citationLinkProse,
+  resolveCitation,
+  type ChatCitation,
+} from "@/lib/citations"
 import {
   isClosedCodeFence,
   isInteractiveBlockLanguage,
@@ -482,8 +486,10 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
           )
         }
         const citation = resolveCitation(token.href, options.citations ?? [])
-        if (citation && options.onCitation)
-          return (
+        if (citation && options.onCitation) {
+          // Prose wrapped in a citation link stays in the sentence, before the chip.
+          const prose = citationLinkProse(markdownText(token.text), citation)
+          const chip = (
             <Button
               key={key}
               type="button"
@@ -497,6 +503,14 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
                 : citation.label}
             </Button>
           )
+          return prose ? (
+            <span key={key}>
+              {children} {chip}
+            </span>
+          ) : (
+            chip
+          )
+        }
         if (token.href.startsWith("citation:"))
           return (
             <span
