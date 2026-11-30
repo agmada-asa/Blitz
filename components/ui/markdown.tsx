@@ -561,8 +561,9 @@ export const plainMarkdownRenderer: MarkdownRenderer = nestedMarkdownRenderer({
  * @param language Interactive block language from the fence.
  * @param key React key for the rendered element.
  * @param options Current render options.
- * @returns The interactive view for a complete valid block, a placeholder while streaming, or undefined
- * when the finished block is invalid so the caller shows the source as code.
+ * @returns The interactive view for a complete valid block, a placeholder while streaming, null for
+ * a finished invalid quiz or follow-up list (hidden), or undefined for another finished invalid
+ * block so the caller shows the source as code.
  */
 function interactiveBlock(
   token: Tokens.Code,
@@ -592,6 +593,9 @@ function interactiveBlock(
     )
   if (options.streaming)
     return <InteractiveBlockPlaceholder key={key} language={language} />
+  // A broken question or follow-up list is only answer keys and JSON to a learner, so it is
+  // dropped. Other blocks carry teaching content, so their source still shows as code.
+  if (language === "quiz" || language === "followups") return null
   return undefined
 }
 

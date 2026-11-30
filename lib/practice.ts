@@ -318,7 +318,22 @@ export function parseQuestionBank(reply: ModelReply, idPrefix = "b"): ParsedQues
       rejected += 1
       continue
     }
-    const key = parsed.block.question.toLowerCase().replace(/\s+/g, " ").trim()
+    // Matching questions may share the default prompt, so their item-to-match pairs tell them
+    // apart. The pairs are sorted text, so neither row order nor the option shuffle matters, and
+    // keep their case: "True" and "true" are different answers in a programming question.
+    const block = parsed.block
+    const pairs =
+      block.type === "matching"
+        ? JSON.stringify(
+            (block.prompts ?? [])
+              .map((prompt, at) => [
+                prompt,
+                block.options.find((option) => option.id === block.correctOptionIds[at])?.text ?? "",
+              ])
+              .sort()
+          )
+        : ""
+    const key = `${block.question.toLowerCase().replace(/\s+/g, " ").trim()}${pairs}`
     if (seen.has(key)) {
       rejected += 1
       continue

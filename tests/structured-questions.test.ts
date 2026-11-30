@@ -9,6 +9,7 @@ import { test } from "node:test"
 
 import {
   clozeDisplayText,
+  findQuizBlocks,
   gradeQuizAnswer,
   initialStructuredAnswer,
   interactiveBlockSpeechText,
@@ -26,6 +27,7 @@ import {
   normalizeOutputAnswer,
 } from "../lib/learning/core.ts"
 import { answersEquivalent } from "../lib/learning/replay.ts"
+import { parseMarkdown, repairBrokenFenceClosers } from "../lib/markdown.ts"
 import { parseQuestionBank } from "../lib/practice.ts"
 
 /** Parses a quiz body that must be valid. */
@@ -127,9 +129,112 @@ test("matching pairs each prompt with one option, with optional extras", () => {
   assert.equal(gradeQuizAnswer(block, [first, second, ""]), false)
   assert.equal(structuredAnswerReady("matching", ["a", "b", ""]), false)
   assert.equal(structuredAnswerReady("matching", ["a", "b", "d"]), true)
-  rejected({ type: "matching", question: "Too few", pairs: [["a", "1"], ["b", "2"]] })
-  rejected({ type: "matching", question: "Repeat", pairs: [["a", "1"], ["b", "1"], ["c", "2"]] })
+  rejected({ type: "matching", question: "Too few", pairs: [["a", "1"]] })
+  rejected({ type: "matching", question: "Repeat", pairs: [["a", "1"], ["a", "2"], ["c", "3"]] })
   rejected({ type: "matching", question: "Many extras", pairs: [["a", "1"], ["b", "2"], ["c", "3"]], extras: ["4", "5", "6"] })
+})
+
+test("matching salvages a missing question, two pairs, and shared matches", () => {
+  const untitled = quiz({ type: "matching", pairs: [["a", "1"], ["b", "2"], ["c", "3"]] })
+  assert.equal(untitled.question, "Match each item to its pair.")
+  assert.equal(quiz({ type: "matching", question: "Two.", pairs: [["a", "1"], ["b", "2"]] }).prompts?.length, 2)
+  const shared = quiz({
+    type: "matching",
+    question: "Match each implementation to its find cost.",
+    pairs: [["Tree", "O(log n)"], ["Array", "O(1)"], ["Linked list", "O(1)"]],
+  })
+  // The shared match is listed once and is the answer for both items.
+  assert.equal(shared.options.length, 2)
+  const [tree, array, list] = shared.correctOptionIds
+  assert.equal(array, list)
+  assert.notEqual(tree, array)
+  assert.equal(gradeQuizAnswer(shared, [tree, array, list]), true)
+  assert.equal(evaluateAnswer(structuredQuestion(shared), [tree, array, list]).status, "correct")
+  // A single distinct match leaves nothing to choose.
+  rejected({ type: "matching", question: "All same", pairs: [["a", "1"], ["b", "1"]] })
+})
+
+test("quiz bodies survive a mangled closing fence or fields split across objects", () => {
+  const body = '{"id":"p5","concept":"Load factor","type":"cloze","question":"Load factor {{1}}.","answer":[["0.6"]]}'
+  assert.ok(parseInteractiveBlock("quiz", `${body}\n\`\`】【。`).ok)
+  const split = parseInteractiveBlock(
+    "quiz",
+    '{"id":"pre5","concept":"Sequences","type":"matching"}\n{"pairs":[["a","1"],["b","2"],["c","3"]]}'
+  )
+  assert.ok(split.ok && split.block.kind === "quiz" && split.block.prompts?.length === 3)
+  // Real syntax errors still fail.
+  assert.equal(parseInteractiveBlock("quiz", `${body.slice(0, -1)},}`).ok, false)
+  assert.equal(parseInteractiveBlock("quiz", "").ok, false)
+  // Split objects that disagree on a field are not guessed at.
+  const conflicting = parseInteractiveBlock(
+    "quiz",
+    '{"id":"q","concept":"Sums","type":"single-choice","question":"1 + 1?","options":["2","3"],"answer":0}\n{"answer":1}'
+  )
+  assert.equal(conflicting.ok, false)
+  // A conflict hidden inside one fragment (a repeated key) is caught too.
+  const hidden = parseInteractiveBlock(
+    "quiz",
+    '{"id":"q","concept":"Sums","type":"true-false","question":"1 + 1 = 2","answer":true}\n{"answer":false,"answer":true}'
+  )
+  assert.equal(hidden.ok, false)
+})
+
+test("a garbled closing fence no longer swallows the rest of the message", () => {
+  const first = '{"id":"q1","concept":"Heaps","type":"true-false","question":"A heap is a tree.","answer":true}'
+  const second = '{"id":"q2","concept":"Heaps","type":"true-false","question":"A heap is sorted.","answer":false}'
+  const message = `\`\`\`quiz\n${first}\n\`\`】【。\n\nSome prose.\n\n\`\`\`quiz\n${second}\n\`\`\``
+  assert.equal(repairBrokenFenceClosers(message).includes("】"), false)
+  assert.deepEqual(findQuizBlocks(message).map((block) => block.id), ["q1", "q2"])
+  const tokens = parseMarkdown(message)
+  assert.equal(tokens.filter((token) => token.type === "code").length, 2)
+  assert.ok(tokens.some((token) => token.type === "paragraph" && token.raw.includes("Some prose.")))
+  // CRLF line endings, blockquotes and list items are repaired the same way.
+  assert.deepEqual(findQuizBlocks(message.replace(/\n/g, "\r\n")).map((block) => block.id), ["q1", "q2"])
+  const quoted = message.split("\n").map((line) => `> ${line}`).join("\n")
+  assert.deepEqual(findQuizBlocks(quoted).map((block) => block.id), ["q1", "q2"])
+  const listed = `- \`\`\`quiz\n  ${first}\n  \`\`】\n- next item\n\n\`\`\`quiz\n${second}\n\`\`\``
+  assert.deepEqual(findQuizBlocks(listed).map((block) => block.id), ["q1", "q2"])
+  // Only quiz fences are repaired, and only once their JSON is complete.
+  for (const untouched of [
+    "```python\nx = `a`\n``)\n```\n",
+    "~~~sh\ncat <<EOF\n~£\nEOF\n~~~\n\nAfter.",
+    `\`\`\`\`markdown\n\`\`\`quiz\n${first}\n\`\`】\n\`\`\`\`\n\nAfter.`,
+    `\`\`\`quiz\n{"id":"q1",\n\`\`】\nmore`,
+    "Text with ``】 outside any fence.",
+    // A quoted fence inside a code sample doesn't close the sample.
+    ["```python", "> ```", "```quiz", "{}", "``】", "# still Python", "```"].join("\n"),
+  ])
+    assert.equal(repairBrokenFenceClosers(untouched), untouched)
+  // A body split into objects on their own lines is complete, as the quiz parser joins them.
+  const split = `\`\`\`quiz\n{"id":"q3","concept":"Sums","type":"true-false"}\n{"question":"1 + 1 = 2","answer":true}\n\`\`】\n\nContinue.`
+  assert.deepEqual(findQuizBlocks(split).map((block) => block.id), ["q3"])
+  assert.ok(parseMarkdown(split).some((token) => token.type === "paragraph" && token.raw.includes("Continue.")))
+  // A fence left open in a blockquote ends with the quote, so a later quiz is still repaired.
+  const afterQuote = `> \`\`\`python\n> x = 1\n\n\`\`\`quiz\n${first}\n\`\`】\n\n${"After."}`
+  assert.deepEqual(findQuizBlocks(afterQuote).map((block) => block.id), ["q1"])
+  // While streaming, a candidate closer on the last line waits for the next line.
+  const streaming = `\`\`\`quiz\n${first}\n\`\`】`
+  assert.equal(repairBrokenFenceClosers(streaming), streaming)
+})
+
+test("question banks keep matching questions that share the default prompt", () => {
+  const bank = parseQuestionBank(
+    JSON.stringify({
+      questions: [
+        { concept: "Heaps", type: "matching", pairs: [["a", "1"], ["b", "2"]] },
+        { concept: "Heaps", type: "matching", pairs: [["c", "3"], ["d", "4"]] },
+        // Same items, different matches: a different question.
+        { concept: "Heaps", type: "matching", pairs: [["a", "2"], ["b", "1"]] },
+        // Same pairs in another order: a duplicate.
+        { concept: "Heaps", type: "matching", pairs: [["b", "2"], ["a", "1"]] },
+        // Answers that differ only in case are different answers.
+        { concept: "Heaps", type: "matching", pairs: [["a", "True"], ["b", "False"]] },
+        { concept: "Heaps", type: "matching", pairs: [["a", "true"], ["b", "false"]] },
+      ],
+    })
+  )
+  assert.equal(bank.questions.length, 5)
+  assert.equal(bank.rejected, 1)
 })
 
 test("code output requires code and compares output by line", () => {
@@ -142,7 +247,11 @@ test("code output requires code and compares output by line", () => {
   assert.equal(gradeQuizAnswer(block, ["0 0 1 1 2 4"]), false)
   assert.equal(normalizeOutputAnswer("  True\n\n"), "True")
   assert.notEqual(normalizeOutputAnswer("True"), normalizeOutputAnswer("true"))
-  rejected({ type: "code-output", question: "What does print(1) print?", answer: "1" })
+  // Without a fenced block it is still asked, and still graded as exact output.
+  const noCode = quiz({ type: "code-output", question: "What does `print(1 == 1)` print?", answer: "True" })
+  assert.equal(noCode.type, "code-output")
+  assert.equal(gradeQuizAnswer(noCode, ["True"]), true)
+  assert.equal(gradeQuizAnswer(noCode, ["true"]), false)
 })
 
 test("the learning core scores structured answers and rejects malformed ones", () => {

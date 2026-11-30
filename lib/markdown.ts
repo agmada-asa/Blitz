@@ -89,14 +89,128 @@ const markdownParser = new Marked(
   }
 )
 
+/**
+ * A quiz closer garbled by a model: one to three backticks followed only by non-ASCII punctuation
+ * or symbols (seen as "``】" and "``】【。"), after any blockquote markers or indentation.
+ */
+const GARBLED_QUIZ_CLOSER = /^([ \t>]*)`{1,3}(?:(?![\x00-\x7F])[\p{P}\p{S}])+[ \t]*(\r?)$/mu
+
+/** `GARBLED_QUIZ_CLOSER` for one line whose blockquote markers are already removed. */
+const GARBLED_LINE = /^([ \t]*)`{1,3}(?:(?![\x00-\x7F])[\p{P}\p{S}])+[ \t]*(\r?)$/u
+
+/** Blockquote markers at the start of a line, each with its optional following space. */
+const QUOTE_PREFIX = /^(?:[ \t]{0,3}>[ \t]?)*/
+
+/** A fence opening after blockquote markers are removed: indentation, an optional list marker. */
+const FENCE_OPENING = /^([ \t]*((?:[-*+]|\d{1,9}[.)])[ \t]+)?[ \t]*)(`{3,}|~{3,})(.*?)\r?$/
+
+/** A plain closing fence after blockquote markers are removed. */
+const FENCE_CLOSING = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/
+
+/**
+ * Splits a line into its blockquote depth and the text inside the quotes.
+ * @param line One line of Markdown.
+ * @returns The number of `>` markers and the rest of the line.
+ */
+function splitQuote(line: string): { depth: number; rest: string } {
+  const prefix = QUOTE_PREFIX.exec(line)?.[0] ?? ""
+  return { depth: prefix.split(">").length - 1, rest: line.slice(prefix.length) }
+}
+
+/**
+ * Restores quiz fences whose closing line a model garbled (see `GARBLED_QUIZ_CLOSER`). Left alone,
+ * Markdown keeps the fence open and swallows everything after it, prose and later quizzes
+ * included, into one code block. Deliberately narrow so real code is never cut short: it only
+ * rewrites a line inside a three-backtick `quiz` fence, at the same blockquote depth as the
+ * opening, when the lines before it are already complete JSON and another line follows it (so a
+ * streaming reply is not closed while its last line is still arriving). Fences end the way
+ * Markdown ends them: at a closing fence of the same blockquote depth, or when their blockquote
+ * or list item ends. CRLF line endings are kept. Other fences, including longer fences that show
+ * a quiz as an example, are passed through untouched.
+ * @param text Complete or streaming Markdown.
+ * @returns The text with each garbled quiz closer replaced by a plain closing fence.
+ */
+export function repairBrokenFenceClosers(text: string): string {
+  // Cheap check first: most messages have no candidate line at all.
+  if (!GARBLED_QUIZ_CLOSER.test(text)) return text
+  const lines = text.split("\n")
+  // The fence currently open, if any. `indent` is the content column of a fence opened in a list
+  // item (0 otherwise); only a quiz fence collects its body for the JSON check.
+  let open:
+    | { fence: string; quiz: boolean; depth: number; indent: number; body: string[] }
+    | undefined
+  for (const [index, line] of lines.entries()) {
+    const { depth, rest } = splitQuote(line)
+    if (open) {
+      const indent = /^[ \t]*/.exec(rest)?.[0].length ?? 0
+      // Leaving the fence's blockquote or list item ends the fence; the line is then read afresh.
+      const containerEnded =
+        depth < open.depth || (open.indent > 0 && rest.trim() !== "" && indent < open.indent)
+      if (!containerEnded) {
+        // A deeper-quoted line is content, e.g. a quoted fence shown inside a code sample.
+        if (depth === open.depth) {
+          const closing = FENCE_CLOSING.exec(rest)
+          if (closing && closing[1][0] === open.fence[0] && closing[1].length >= open.fence.length) {
+            open = undefined
+            continue
+          }
+          const garbled = open.quiz && index < lines.length - 1 ? GARBLED_LINE.exec(rest) : null
+          if (garbled && isCompleteJson(open.body)) {
+            lines[index] = `${line.slice(0, line.length - rest.length)}${garbled[1]}\`\`\`${garbled[2]}`
+            open = undefined
+            continue
+          }
+        }
+        open.body.push(rest)
+        continue
+      }
+      open = undefined
+    }
+    const opening = FENCE_OPENING.exec(rest)
+    // A backtick fence's info string cannot contain backticks (CommonMark).
+    if (opening && !(opening[3][0] === "`" && opening[4].includes("`")))
+      open = {
+        fence: opening[3],
+        quiz: opening[3] === "```" && opening[4].trim().split(/\s/)[0]?.toLowerCase() === "quiz",
+        depth,
+        indent: opening[2] ? opening[1].length : 0,
+        body: [],
+      }
+  }
+  return lines.join("\n")
+}
+
+/**
+ * Reports whether a quiz fence body is complete JSON: one value, or several objects on their own
+ * lines, which the quiz parser joins (see `parseQuizJson` in `interactive-blocks.ts`).
+ * @param body Lines inside the fence so far, blockquote markers removed.
+ * @returns True when the lines parse as JSON.
+ */
+function isCompleteJson(body: string[]): boolean {
+  const source = body.join("\n")
+  try {
+    JSON.parse(source)
+    return true
+  } catch {
+    const fragments = source.split(/(?<=\})\s*\n\s*(?=\{)/)
+    if (fragments.length < 2) return false
+    try {
+      return fragments.every((fragment) => JSON.parse(fragment) !== null)
+    } catch {
+      return false
+    }
+  }
+}
+
 /** Tokenizes GFM; web renderers opt into formulas while native and speech consumers retain plain tokens. */
 export function parseMarkdown(
   text: string,
   options: { math?: boolean } = {}
 ): Token[] {
+  const source = repairBrokenFenceClosers(text)
   return options.math
-    ? markdownParser.lexer(text)
-    : lexer(text, { gfm: true, breaks: true })
+    ? markdownParser.lexer(source)
+    : lexer(source, { gfm: true, breaks: true })
 }
 
 /** Decodes Markdown entities as literal text, never as markup. */

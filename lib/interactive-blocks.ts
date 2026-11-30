@@ -20,6 +20,7 @@ import {
   ExpressionError,
   RESERVED_EXPRESSION_NAMES,
 } from "./graph-expression.ts"
+import { repairBrokenFenceClosers } from "./markdown.ts"
 
 /** Fence languages that render as interactive blocks instead of code. */
 export const INTERACTIVE_BLOCK_LANGUAGES = [
@@ -148,7 +149,8 @@ export const INTERACTIVE_BLOCK_LIMITS = {
   followupChars: 120,
   minOrderItems: 3,
   maxOrderItems: 8,
-  minPairs: 3,
+  /** Two pairs still make an answerable question, so they are accepted; prompts ask for 3 to 6. */
+  minPairs: 2,
   maxPairs: 6,
   maxMatchExtras: 2,
   maxBlanks: 6,
@@ -251,6 +253,86 @@ function parseJson(source: string): unknown {
   } catch {
     throw new BlockValidationError("body is not valid JSON")
   }
+}
+
+/**
+ * Lists the keys of a JSON object's top level in the order written, repeats included, by scanning
+ * the raw text (JSON.parse drops repeated keys silently).
+ * @param json Text of one JSON object that is already known to parse.
+ * @returns Every top-level key as written.
+ */
+function topLevelKeys(json: string): string[] {
+  const keys: string[] = []
+  let depth = 0
+  for (let index = 0; index < json.length; index += 1) {
+    const char = json[index]
+    if (char === '"') {
+      // Read the whole string, honouring escapes, and keep it when it is a top-level key.
+      let end = index + 1
+      while (end < json.length && json[end] !== '"') end += json[end] === "\\" ? 2 : 1
+      const rest = json.slice(end + 1).trimStart()
+      if (depth === 1 && rest.startsWith(":")) keys.push(JSON.parse(json.slice(index, end + 1)))
+      index = end
+    } else if (char === "{" || char === "[") depth += 1
+    else if (char === "}" || char === "]") depth -= 1
+  }
+  return keys
+}
+
+/** Prompt shown for a matching question written without one. */
+const MATCHING_DEFAULT_QUESTION = "Match each item to its pair."
+
+/**
+ * Parses a quiz body as JSON, repairing two slips models make in lesson text: a mangled closing
+ * fence left as the body's last line (such as "``】"), and the quiz's fields split across several
+ * JSON objects written one after another. Anything else still fails, so a real error is not hidden.
+ * @param source Raw quiz fence body.
+ * @returns The parsed value, with split objects merged into one.
+ * @throws BlockValidationError when the body is not valid JSON even after those repairs, or when
+ * split objects give the same field different values.
+ */
+function parseQuizJson(source: string): unknown {
+  try {
+    return JSON.parse(source)
+  } catch {
+    // Fall through to the repairs below.
+  }
+  // A closing fence broken by stray characters leaves backticks or tildes with no letters or JSON
+  // punctuation after them; strip such lines from the end.
+  const body = source.replace(/(?:\n[ \t]*[`~]{1,3}[^\w{}[\]"\n]*)+\s*$/, "")
+  try {
+    return JSON.parse(body)
+  } catch {
+    // Fall through to merging split objects.
+  }
+  if (/\}\s*\n\s*\{/.test(body)) {
+    try {
+      const fragments = body.split(/(?<=\})\s*\n\s*(?=\{)/)
+      const parts: unknown[] = fragments.map((fragment) => JSON.parse(fragment))
+      if (parts.every((part) => part && typeof part === "object" && !Array.isArray(part))) {
+        // Split objects must complement each other. A field given twice with different values
+        // (two answers, say) means two quizzes or a confused one, so guessing would be unsafe.
+        const merged: Record<string, unknown> = {}
+        for (const [index, part] of (parts as Record<string, unknown>[]).entries()) {
+          // JSON.parse keeps only the last of a key repeated inside one object, hiding the
+          // conflict, so repeats are found in the raw text.
+          const keys = topLevelKeys(fragments[index])
+          if (new Set(keys).size !== keys.length)
+            throw new BlockValidationError("quiz body repeats a field")
+          for (const [key, value] of Object.entries(part)) {
+            if (key in merged && JSON.stringify(merged[key]) !== JSON.stringify(value))
+              throw new BlockValidationError(`quiz body gives "${key}" twice with different values`)
+            merged[key] = value
+          }
+        }
+        return merged
+      }
+    } catch (error) {
+      if (error instanceof BlockValidationError) throw error
+      // Not a sequence of objects either; report the original error.
+    }
+  }
+  throw new BlockValidationError("body is not valid JSON")
 }
 
 /**
@@ -423,8 +505,9 @@ function parseStructuredQuiz(
     }
   }
   if (type === "code-output") {
-    if (!/```|~~~/.test(base.question))
-      throw new BlockValidationError("a code-output question must include a fenced code block")
+    // Prompts ask for a fenced program, but models sometimes give the code inline or describe a
+    // trace in prose. The question is still answerable, so it keeps exact output grading (case
+    // and line breaks matter) rather than being dropped.
     return {
       ...base,
       type,
@@ -487,9 +570,14 @@ function parseStructuredQuiz(
     if (extras.length > limits.maxMatchExtras)
       throw new BlockValidationError(`extras must contain at most ${limits.maxMatchExtras} entries`)
     const prompts = pairs.map((pair) => pair[0])
-    const matches = [...pairs.map((pair) => pair[1]), ...extras]
-    if (new Set(prompts).size !== prompts.length || new Set(matches).size !== matches.length)
-      throw new BlockValidationError("matching items and matches must be unique")
+    if (new Set(prompts).size !== prompts.length)
+      throw new BlockValidationError("matching items must be unique")
+    // Several items may share a match (two structures that are both O(1)); the picker lists it
+    // once and lets more than one item choose it.
+    const matches = [...new Set([...pairs.map((pair) => pair[1]), ...extras])]
+    // With a single distinct match every picker has one choice, so there is nothing to answer.
+    if (matches.length < 2)
+      throw new BlockValidationError("matching needs at least 2 different matches to choose from")
     const options = labelInDisplayOrder(
       stableShuffle(matches, `${base.id}:${base.question}`)
     )
@@ -512,14 +600,20 @@ function parseStructuredQuiz(
  */
 function parseQuiz(source: string): QuizBlock {
   const limits = INTERACTIVE_BLOCK_LIMITS
-  const data = asObject(parseJson(source), "quiz")
+  const data = asObject(parseQuizJson(source), "quiz")
 
   if (typeof data.id !== "string" || !limits.quizIdPattern.test(data.id))
     throw new BlockValidationError(
       "id must be 1–64 letters, digits, underscores, or hyphens"
     )
   const concept = requiredText(data.concept, "concept", limits.conceptChars)
-  const question = requiredText(data.question, "question", limits.questionChars)
+  // A matching question's pairs say everything the learner needs, so a missing prompt gets a
+  // generic one instead of losing the question.
+  const question =
+    data.type === "matching" &&
+    (data.question === undefined || data.question === null || data.question === "")
+      ? MATCHING_DEFAULT_QUESTION
+      : requiredText(data.question, "question", limits.questionChars)
   // A missing explanation should not cost the learner the whole question.
   const explanation =
     optionalText(data.explanation, "explanation", limits.explanationChars) ?? ""
@@ -976,7 +1070,8 @@ function codeTokens(tokens: Token[]): Tokens.Code[] {
 export function findQuizBlocks(markdown: string): QuizBlock[] {
   const quizzes: QuizBlock[] = []
   const seen = new Set<string>()
-  for (const token of codeTokens(lexer(markdown, { gfm: true }))) {
+  // Repaired the same way as for rendering, so the quizzes found match the quizzes shown.
+  for (const token of codeTokens(lexer(repairBrokenFenceClosers(markdown), { gfm: true }))) {
     if (splitFenceInfo(token.lang ?? "").language !== "quiz") continue
     const parsed = parseInteractiveBlock(token.lang ?? "", token.text)
     if (!parsed.ok || parsed.block.kind !== "quiz") continue
@@ -1398,7 +1493,7 @@ export function buildVizDocument(
  */
 export const INTERACTIVE_BLOCKS_PROMPT = `## Interactive blocks
 
-You can embed interactive elements as fenced code blocks. The first word after the opening fence is the block type; for steps, graph, and viz, any words after it are a title. Bodies must match the formats below exactly. A malformed block is shown to the learner as raw code, so keep JSON valid (double quotes, no comments, no trailing commas). Never mention these block names or formats to the learner.
+You can embed interactive elements as fenced code blocks. The first word after the opening fence is the block type; for steps, graph, and viz, any words after it are a title. Bodies must match the formats below exactly. A malformed quiz is dropped and any other malformed block is shown to the learner as raw code, so keep JSON valid (double quotes, no comments, no trailing commas). Never mention these block names or formats to the learner.
 
 ### quiz: check understanding
 Use after a key idea, roughly one per section. Ask about the idea, not trivia. One question per block.
@@ -1416,8 +1511,9 @@ Other types, for recall that choices would give away. They take the same id, con
 \`\`\`
 - "cloze": mark 1–6 blanks in the question as {{1}}, {{2}}…; answer is one list of accepted answers per blank, e.g. "answer":[["O(log n)","log n"],["root"]]. Accept common spellings; matching ignores case and spacing.
 - "ordering": options are 3–8 steps or items written in the correct order, first to last; no answer field. Never shuffle them yourself: Blitz shuffles them for the learner, and your order is the answer key.
-- "matching": "pairs":[["term","its match"],…] with 3–6 pairs, optional "extras":["unused match"] (max 2); no options or answer.
-- "code-output": the question includes a fenced code block; answer is the exact output, or a list of accepted outputs. Keep programs short and deterministic.
+- "matching": a question, then "pairs":[["term","its match"],…] with 3–6 pairs, optional "extras":["unused match"] (max 2); no options or answer.
+- "code-output": the question includes a fenced code block (escape its line breaks as \\n inside the JSON string); answer is the exact output, or a list of accepted outputs. Keep programs short and deterministic. With no code to run, use cloze instead.
+- Write each quiz as one JSON object on one line, then close the fence with exactly three backticks.
 
 ### steps: worked example revealed one step at a time
 Use for derivations, proofs, and traces of code, queries or algorithms over real data, where each step depends on the one before. Not for lists of facts, before-and-after comparisons or summaries: write those as prose. At most one per section. 1–12 steps; each body is Markdown (max 4000 chars), title optional.
