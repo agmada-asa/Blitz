@@ -6,6 +6,10 @@ Blitz teaches you your own course material. Drop in a week's lecture slides, tra
 
 It runs on your computer and uses the AI coding agent you already pay for (Codex, Claude Code, OpenCode, or Antigravity) instead of an API key. Your material and progress stay in a local database.
 
+<img src="docs/images/blitz-hero.png" alt="A Blitz Teach lesson on hash tables, open on a laptop and on a phone" width="100%">
+
+<sub>Screenshots show a sample lesson made from Wikipedia's <a href="https://en.wikipedia.org/wiki/Hash_table">Hash table</a> article (CC BY-SA 4.0).</sub>
+
 ## Quick start
 
 You need Node.js 22.13 or newer, Git, and one supported agent installed and signed in. Codex is the default. Blitz works on macOS, Windows, and Linux. It's built on a Mac, so Windows and Linux have had less real use; see [Windows](#windows) and [Linux](#linux) for what's different there.
@@ -41,9 +45,15 @@ This runs Blitz from your checkout and reloads as you edit. It opens in your bro
 - **Chat**: ask about your material with the attached sources as evidence, or ask about any question card.
 - **Today and Review**: the Library shows your streak, today's XP, the lesson to continue, and a link to Review, a scroll of questions on what's due.
 
+On a phone, Blitz works in the browser over the same Wi-Fi or Tailscale, with the same projects and lessons. See [Keeping it running in the background](#keeping-it-running-in-the-background).
+
+<img src="docs/images/blitz-phones.png" alt="Blitz on a phone: the Library, a Teach lesson, and a project's learning path" width="100%">
+
 ## Learn
 
 Create a project in Library and add files, pasted notes, or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach as soon as its text is extracted. Opening a unit starts a live Teach session; see [Teach](docs/teach.md). The Library is the start page. Its Today panel links to the lesson in progress and to Review, a feed that mixes projects; Filter narrows it to a project or topic.
+
+<img src="docs/images/blitz-project.png" alt="A Blitz project page with Practice, Sources and Listen, the lesson to continue, and its learning path of units" width="100%">
 
 Open a project or topic for a focused feed, Study with immediate feedback, or a Test with results at the end. Topics can be renamed or excluded from the mixed feed.
 
