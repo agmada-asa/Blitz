@@ -319,4 +319,27 @@ test("citation links keep prose but not location labels", () => {
   assert.equal(citationLinkProse("Why routing matters", heading), undefined)
   const time = { filename: "lecture.vtt", label: "12:34" }
   assert.equal(citationLinkProse("12:34", time), undefined)
+  assert.equal(citationLinkProse("lecture.vtt, at 12:34", time), undefined)
+})
+
+test("citation links never strip prose that happens to share a filename or label", () => {
+  const short = { filename: "a.pdf", label: "Page 2" }
+  assert.equal(citationLinkProse("data", short), "data")
+  assert.equal(citationLinkProse("$O(n)$", short), "$O(n)$")
+  assert.equal(citationLinkProse("栈", short), "栈")
+  assert.equal(citationLinkProse("x", short), "x")
+  const heading = { filename: "routing.md", label: "Routing and state" }
+  assert.equal(
+    citationLinkProse("routing.md, Routing and state", heading),
+    undefined
+  )
+  assert.equal(citationLinkProse("**Routing** and state", heading), undefined)
+  assert.equal(
+    citationLinkProse("routing keeps state in the URL", heading),
+    "routing keeps state in the URL"
+  )
+  const deck = { filename: "Deck.pptx", label: "Slide 3" }
+  assert.equal(citationLinkProse("Deck.pptx, Folie 3", deck), undefined)
+  const notes = { filename: "lecture_notes.pdf", label: "Page 4" }
+  assert.equal(citationLinkProse("lecture_notes, p. 4", notes), undefined)
 })

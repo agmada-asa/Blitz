@@ -432,9 +432,13 @@ export function resolveCitation(
  * Models are asked to write `[Page 8](citation:ID)`, but sometimes wrap part
  * of a sentence instead: `[routing keeps the URL in sync](citation:ID)`.
  * Readers replace a label with the citation chip, so prose must be kept and
- * shown before the chip, or those words vanish from the reply. Text counts as
- * a label when nothing but the citation's filename and label, page or slide
- * words, numbers, timestamps, and punctuation remains.
+ * shown before the chip, or those words vanish from the reply.
+ *
+ * Text is kept by default. It counts as a label only when the whole text,
+ * ignoring Markdown emphasis, case, and wrapping brackets, is an optional
+ * source name (full filename or its stem) followed by an optional locator:
+ * the citation's own label, a page or slide number or range (in English,
+ * German, French, or Spanish wording), a bare number, or a timestamp.
  *
  * @returns The trimmed prose to keep, or `undefined` for a plain label.
  */
@@ -443,19 +447,41 @@ export function citationLinkProse(
   citation: Pick<ChatCitation, "filename" | "label">
 ): string | undefined {
   const prose = text.trim()
-  let rest = prose.toLowerCase()
-  const filename = citation.filename.toLowerCase()
-  // Longest first, so the full filename goes before its extensionless stem.
-  for (const known of [
-    filename,
-    filename.replace(/\.[^.]+$/, ""),
-    citation.label.toLowerCase(),
-  ])
-    if (known) rest = rest.split(known).join(" ")
-  rest = rest
-    .replace(/\b(?:pages?|slides?|pp?|section|sec|see|cf)\b/g, " ")
-    .replace(/[\p{N}:.,;()[\]–—-]/gu, " ")
-  return /\p{L}{2,}/u.test(rest) ? prose : undefined
+  const normalized = normalizeLinkText(prose)
+    .replace(/^[([]\s*|\s*[)\]]$/g, "")
+    .replace(/[.;]$/, "")
+  if (!normalized) return undefined
+  const filename = normalizeLinkText(citation.filename)
+  const sources = [filename, filename.replace(/\.[^.]+$/, "")]
+    .filter(Boolean)
+    .map(escapeRegExp)
+  const label = normalizeLinkText(citation.label)
+  const locators = [
+    ...(label ? [escapeRegExp(label)] : []),
+    String.raw`(?:(?:pages?|pp?\.?|slides?|section|sec\.?|seite|folie|diapositive|página|diapositiva)\s*)?\d+(?:\s*[-–—]\s*\d+)?`,
+    String.raw`(?:(?:at|from|um|à|en)\s+)?(?:\d{1,2}:)?\d{1,2}:\d{2}`,
+  ]
+  const labelForm = new RegExp(
+    String.raw`^(?:(?:see|cf\.?)\s+)?` +
+      `(?:(?:${sources.join("|")})(?:\\s*[,:–—-]\\s*|\\s+)?)?` +
+      `(?:${locators.join("|")})?$`,
+    "u"
+  )
+  return labelForm.test(normalized) ? undefined : prose
+}
+
+/** Lowercases text and drops Markdown emphasis and repeated spaces, so link text compares with stored labels. */
+function normalizeLinkText(text: string): string {
+  return text
+    .replace(/[*`]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+}
+
+/** Escapes text for literal use inside a regular expression. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
 /** Supplies a bounded, untrusted passage manifest with explicit instructions for clickable citations. */
