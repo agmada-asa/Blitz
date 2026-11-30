@@ -55,7 +55,8 @@ export const structuredHints: Record<
   cloze: "Fill in the blanks",
   ordering: "Put in order, first at the top",
   matching: "Match each item",
-  "code-output": "Type the exact output",
+  // "Answer", not "output": some of these questions trace a process in prose rather than run code.
+  "code-output": "Type the exact answer",
 }
 
 /** Props shared by every structured answer input. */

@@ -318,7 +318,9 @@ export function parseQuestionBank(reply: ModelReply, idPrefix = "b"): ParsedQues
       rejected += 1
       continue
     }
-    const key = parsed.block.question.toLowerCase().replace(/\s+/g, " ").trim()
+    // Matching questions may share the default prompt, so their items tell them apart.
+    const prompts = parsed.block.type === "matching" ? JSON.stringify(parsed.block.prompts ?? []) : ""
+    const key = `${parsed.block.question}${prompts}`.toLowerCase().replace(/\s+/g, " ").trim()
     if (seen.has(key)) {
       rejected += 1
       continue

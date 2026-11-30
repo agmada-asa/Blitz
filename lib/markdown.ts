@@ -89,14 +89,59 @@ const markdownParser = new Marked(
   }
 )
 
+/** A line of one to three backticks or tildes followed only by non-ASCII punctuation or symbols. */
+const GARBLED_FENCE_CLOSER = /^ {0,3}([`~]{1,3})(?:(?![\x00-\x7F])[\p{P}\p{S}])+[ \t]*$/mu
+
+/**
+ * Restores fenced code blocks whose closing line a model garbled into a short run of backticks or
+ * tildes followed only by stray punctuation (seen as "``】" and "``】【。"). Left alone, Markdown
+ * keeps the fence open and swallows everything after it, prose and later quizzes included, into one
+ * code block. Only a line inside an open fence is changed, and only when everything after its one
+ * to three backticks or tildes is non-ASCII punctuation or symbols, so real code lines (even one
+ * like "``)") are not touched.
+ * @param text Complete or streaming Markdown.
+ * @returns The text with each garbled closer replaced by its opening fence; unchanged otherwise.
+ */
+export function repairBrokenFenceClosers(text: string): string {
+  // Cheap check first: most messages have no candidate line at all.
+  if (!GARBLED_FENCE_CLOSER.test(text)) return text
+  let open: string | undefined
+  return text
+    .split("\n")
+    .map((line) => {
+      if (open === undefined) {
+        const opening = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+        // A backtick fence's info string cannot contain backticks (CommonMark).
+        if (opening && !(opening[1][0] === "`" && opening[2].includes("`")))
+          open = opening[1]
+        return line
+      }
+      const char = open[0]
+      const closing = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
+      if (closing && closing[1][0] === char && closing[1].length >= open.length) {
+        open = undefined
+        return line
+      }
+      const garbled = GARBLED_FENCE_CLOSER.exec(line)
+      if (garbled && garbled[1][0] === char) {
+        const fence = open
+        open = undefined
+        return fence
+      }
+      return line
+    })
+    .join("\n")
+}
+
 /** Tokenizes GFM; web renderers opt into formulas while native and speech consumers retain plain tokens. */
 export function parseMarkdown(
   text: string,
   options: { math?: boolean } = {}
 ): Token[] {
+  const source = repairBrokenFenceClosers(text)
   return options.math
-    ? markdownParser.lexer(text)
-    : lexer(text, { gfm: true, breaks: true })
+    ? markdownParser.lexer(source)
+    : lexer(source, { gfm: true, breaks: true })
 }
 
 /** Decodes Markdown entities as literal text, never as markup. */

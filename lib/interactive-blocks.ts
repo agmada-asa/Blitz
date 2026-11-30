@@ -20,6 +20,7 @@ import {
   ExpressionError,
   RESERVED_EXPRESSION_NAMES,
 } from "./graph-expression.ts"
+import { repairBrokenFenceClosers } from "./markdown.ts"
 
 /** Fence languages that render as interactive blocks instead of code. */
 export const INTERACTIVE_BLOCK_LANGUAGES = [
@@ -262,8 +263,9 @@ const MATCHING_DEFAULT_QUESTION = "Match each item to its pair."
  * fence left as the body's last line (such as "``】"), and the quiz's fields split across several
  * JSON objects written one after another. Anything else still fails, so a real error is not hidden.
  * @param source Raw quiz fence body.
- * @returns The parsed value, with split objects merged into one (later fields win).
- * @throws BlockValidationError when the body is not valid JSON even after those repairs.
+ * @returns The parsed value, with split objects merged into one.
+ * @throws BlockValidationError when the body is not valid JSON even after those repairs, or when
+ * split objects give the same field different values.
  */
 function parseQuizJson(source: string): unknown {
   try {
@@ -285,9 +287,20 @@ function parseQuizJson(source: string): unknown {
       if (
         Array.isArray(parts) &&
         parts.every((part) => part && typeof part === "object" && !Array.isArray(part))
-      )
-        return Object.assign({}, ...parts)
-    } catch {
+      ) {
+        // Split objects must complement each other. A field given twice with different values
+        // (two answers, say) means two quizzes or a confused one, so guessing would be unsafe.
+        const merged: Record<string, unknown> = {}
+        for (const part of parts as Record<string, unknown>[])
+          for (const [key, value] of Object.entries(part)) {
+            if (key in merged && JSON.stringify(merged[key]) !== JSON.stringify(value))
+              throw new BlockValidationError(`quiz body gives "${key}" twice with different values`)
+            merged[key] = value
+          }
+        return merged
+      }
+    } catch (error) {
+      if (error instanceof BlockValidationError) throw error
       // Not a sequence of objects either; report the original error.
     }
   }
@@ -464,21 +477,9 @@ function parseStructuredQuiz(
     }
   }
   if (type === "code-output") {
-    // With no code to run, "type the exact output" would mislead the learner. The question is
-    // still a typed short answer, so ask it as a one-blank cloze with the same accepted answers.
-    if (!/```|~~~/.test(base.question)) {
-      const question = `${base.question}\n\n{{1}}`
-      if (countClozeBlanks(base.question) > 0 || question.length > limits.questionChars)
-        throw new BlockValidationError("a code-output question must include a fenced code block")
-      return {
-        ...base,
-        question,
-        type: "cloze",
-        options: [],
-        correctOptionIds: [],
-        acceptedAnswers: [acceptedList(data.answer, "answer", limits.blankAnswerChars)],
-      }
-    }
+    // Prompts ask for a fenced program, but models sometimes give the code inline or describe a
+    // trace in prose. The question is still answerable, so it keeps exact output grading (case
+    // and line breaks matter) rather than being dropped.
     return {
       ...base,
       type,
@@ -546,6 +547,9 @@ function parseStructuredQuiz(
     // Several items may share a match (two structures that are both O(1)); the picker lists it
     // once and lets more than one item choose it.
     const matches = [...new Set([...pairs.map((pair) => pair[1]), ...extras])]
+    // With a single distinct match every picker has one choice, so there is nothing to answer.
+    if (matches.length < 2)
+      throw new BlockValidationError("matching needs at least 2 different matches to choose from")
     const options = labelInDisplayOrder(
       stableShuffle(matches, `${base.id}:${base.question}`)
     )
@@ -1038,7 +1042,8 @@ function codeTokens(tokens: Token[]): Tokens.Code[] {
 export function findQuizBlocks(markdown: string): QuizBlock[] {
   const quizzes: QuizBlock[] = []
   const seen = new Set<string>()
-  for (const token of codeTokens(lexer(markdown, { gfm: true }))) {
+  // Repaired the same way as for rendering, so the quizzes found match the quizzes shown.
+  for (const token of codeTokens(lexer(repairBrokenFenceClosers(markdown), { gfm: true }))) {
     if (splitFenceInfo(token.lang ?? "").language !== "quiz") continue
     const parsed = parseInteractiveBlock(token.lang ?? "", token.text)
     if (!parsed.ok || parsed.block.kind !== "quiz") continue
