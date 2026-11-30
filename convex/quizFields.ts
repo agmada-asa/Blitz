@@ -8,6 +8,7 @@
 import { v, type Infer } from "convex/values"
 
 import type { Doc } from "./_generated/dataModel"
+import { cardOptionsForDisplay } from "../lib/option-order"
 
 /** Every quiz format a learning item can hold. */
 export const quizType = v.union(
@@ -113,7 +114,7 @@ export function quizFromItem(item: Doc<"learningItems">) {
           { id: "true", text: "True" },
           { id: "false", text: "False" },
         ]
-      : (item.options ?? [])
+      : (cardOptionsForDisplay(item) ?? [])
   const correctOptionIds =
     type === "true-false"
       ? [String(item.correctAnswer ?? false)]

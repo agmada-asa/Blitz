@@ -679,7 +679,7 @@ function parseQuiz(source: string): QuizBlock {
     type,
     // Models usually write the right option first, so options are shown shuffled. Ids keep the
     // written order, so `answer` indices and recorded answers still name the same text.
-    options: shuffleChoiceOptions(options, question),
+    options: shuffleChoiceOptions(options, question, explanation),
     correctOptionIds: indices.map(optionId),
     explanation,
   }

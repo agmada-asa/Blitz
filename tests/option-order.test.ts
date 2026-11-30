@@ -6,6 +6,7 @@ import {
   cardOptionsForDisplay,
   hasPositionalOption,
   inWrittenOrder,
+  refersToOptionLetters,
   shuffleChoiceOptions,
 } from "../lib/option-order.ts"
 
@@ -41,15 +42,49 @@ test("orders the same option set the same way whatever order it arrives in", () 
   assert.deepEqual(inWrittenOrder(once), options)
 })
 
+test("recognizes more ways of pointing at other options", () => {
+  for (const text of ["All the above", "A, B and C", "Options B or D"])
+    assert.equal(hasPositionalOption([text]), true, text)
+})
+
+test("recognizes explanations that name options by letter", () => {
+  for (const text of [
+    "Option B is wrong because it ignores the base case.",
+    "The answer is (C).",
+    "C is correct: heaps keep the minimum at the root.",
+  ])
+    assert.equal(refersToOptionLetters(text), true, text)
+  for (const text of [
+    "O(1) is right because the array is indexed directly.",
+    "A heap keeps the minimum at the root.",
+    undefined,
+  ])
+    assert.equal(refersToOptionLetters(text), false, String(text))
+})
+
+test("keeps written order when the explanation names options by letter", () => {
+  const options = written(["Stack", "Queue", "Heap", "Tree"])
+  assert.deepEqual(
+    shuffleChoiceOptions(options, "Which is LIFO?", "Option A is right: a stack is last in, first out."),
+    options
+  )
+})
+
 test("saved choice cards are shuffled and other cards are left alone", () => {
   const options = written(["right", "wrong 1", "wrong 2", "wrong 3"])
   const question = "Which is right?"
+  const body = "The first one is right."
   assert.deepEqual(
-    cardOptionsForDisplay("single-choice", options, question),
-    shuffleChoiceOptions(options, question)
+    cardOptionsForDisplay({ type: "single-choice", options, question, body }),
+    shuffleChoiceOptions(options, question, body)
   )
-  assert.deepEqual(cardOptionsForDisplay("ordering", options, question), options)
-  assert.equal(cardOptionsForDisplay("single-choice", undefined, question), undefined)
+  assert.deepEqual(cardOptionsForDisplay({ type: "ordering", options, question, body }), options)
+  assert.equal(cardOptionsForDisplay({ type: "single-choice", question, body }), undefined)
+  // A saved explanation that names a letter keeps the card in written order.
+  assert.deepEqual(
+    cardOptionsForDisplay({ type: "single-choice", options, question, body: "Option A is right." }),
+    options
+  )
 })
 
 test("past papers keep the paper's order and mocks shuffle with the full prompt", () => {

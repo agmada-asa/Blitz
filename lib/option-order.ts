@@ -50,11 +50,25 @@ export function seededShuffle<T>(items: readonly T[], seedText: string): T[] {
   return result
 }
 
-/** Option wording that only makes sense in a fixed position, such as "All of the above". */
+/**
+ * Option wording that only makes sense in a fixed position: "All of the above", "All the
+ * above", "Options A and C", "A, B and C", "Neither A nor B". Case-insensitive, as options are
+ * short and rarely use a lone letter for anything else.
+ */
 const POSITIONAL_OPTION_PATTERNS: readonly RegExp[] = [
-  /\b(all|none|both|neither|any|each) of (the )?(above|below|following|preceding|previous|these|those|options|answers)\b/i,
-  /\b(options?|answers?|choices?)\s+\(?[a-f]\)?(\s*(,|and|or|&)\s*\(?[a-f]\)?)*\b/i,
-  /^\s*(both|neither|only)?\s*\(?[a-f]\)?\s*(,|and|or|&)\s*\(?[a-f]\)?\s*(only)?\s*[.)]?\s*$/i,
+  /\b(all|none|both|neither|any|each)( of)?( the)? (above|below|following|preceding|previous|these|those|options|answers|choices)\b/i,
+  /\b(options?|answers?|choices?)\s+\(?[a-f]\)?(\s*(,|and|or|&|nor)\s*(and\s+|or\s+)?\(?[a-f]\)?)*(?![a-z0-9])/i,
+  /^\s*(both|neither|only|all of)?\s*\(?[a-f]\)?(\s*(,|and|or|&|nor)\s*(and\s+|or\s+)?\(?[a-f]\)?)+\s*(only)?\s*[.)]?\s*$/i,
+]
+
+/**
+ * Explanation wording that names an option by letter: "Option A is correct", "answer (B)",
+ * "C is wrong". Case-sensitive on the letter so ordinary words such as "a" don't match.
+ */
+const LETTER_REFERENCE_PATTERNS: readonly RegExp[] = [
+  /\b(?:[Oo]ptions?|[Aa]nswers?|[Cc]hoices?)\s+\(?[A-F]\)?(?![A-Za-z0-9])/,
+  /\(\s*[A-F]\s*\)/,
+  /(?:^|[\s"'])[A-F] (?:is|was) (?:the )?(?:correct|incorrect|right|wrong|answer|best|true|false)\b/,
 ]
 
 /**
@@ -68,47 +82,64 @@ export function hasPositionalOption(texts: readonly string[]): boolean {
 }
 
 /**
+ * Says whether an explanation names options by letter, which would point at the wrong option
+ * once they are shuffled. Explanations written before options were shuffled often do.
+ * @param explanation Explanation text, if any.
+ * @returns True when the explanation refers to an option by letter.
+ */
+export function refersToOptionLetters(explanation: string | undefined): boolean {
+  return !!explanation && LETTER_REFERENCE_PATTERNS.some((pattern) => pattern.test(explanation))
+}
+
+/**
  * Orders single-choice or multiple-answer options for display.
  *
  * Ids are expected in written order ("a" is the first option written) and are never changed,
  * so recorded answers and stored answer keys keep pointing at the same text. The display order
  * depends only on the seed and the set of option texts, not the order they arrive in, so
  * reordering already-shuffled options gives the same result. Questions with an option such as
- * "All of the above" or "A and B" are returned unchanged, so callers pass those in written
- * order.
+ * "All of the above" or "A and B", or an explanation that names options by letter, are
+ * returned unchanged, so callers pass those in written order.
  * @param options Options with ids in written order, in any arrangement.
  * @param seedText Text that tells questions apart, normally the full question.
+ * @param explanation The question's explanation, checked for letter references.
  * @returns The same options in display order.
  */
 export function shuffleChoiceOptions<T extends ChoiceOption>(
   options: readonly T[],
-  seedText: string
+  seedText: string,
+  explanation?: string
 ): T[] {
-  if (hasPositionalOption(options.map((option) => option.text))) return [...options]
+  if (hasPositionalOption(options.map((option) => option.text)) || refersToOptionLetters(explanation))
+    return [...options]
   const byText = [...options].sort((left, right) =>
     left.text < right.text ? -1 : left.text > right.text ? 1 : 0
   )
   return seededShuffle(byText, [seedText, ...byText.map((option) => option.text)].join("\n"))
 }
 
+/** The fields of a saved question card that decide its option order. */
+export type SavedCard<T extends ChoiceOption> = {
+  type: string
+  options?: readonly T[]
+  question?: string
+  /** The card's explanation (a learning item's `body`). */
+  body?: string
+}
+
 /**
  * Orders a saved question card's options for display. Cards saved before options were
- * shuffled still hold them in written order, so Convex queries that serve cards pass them
- * through here; for cards saved since, it gives the same order the quiz parser did.
- * Ordering and matching cards are shuffled when parsed and returned unchanged.
- * @param type The card's question type.
- * @param options Stored options, if any.
- * @param question The card's question, used as the seed.
+ * shuffled still hold them in written order, so every Convex query that serves a card's
+ * options (feed, review, drill, study session, chat context) passes them through here; for
+ * cards saved since, it gives the same order the quiz parser did. Ordering and matching
+ * cards are shuffled when parsed and returned unchanged.
+ * @param card The saved card.
  * @returns Options in display order, or `undefined` when there are none.
  */
-export function cardOptionsForDisplay<T extends ChoiceOption>(
-  type: string,
-  options: readonly T[] | undefined,
-  question: string | undefined
-): T[] | undefined {
-  if (!options) return undefined
-  if (type !== "single-choice" && type !== "multiple-answer") return [...options]
-  return shuffleChoiceOptions(options, question ?? "")
+export function cardOptionsForDisplay<T extends ChoiceOption>(card: SavedCard<T>): T[] | undefined {
+  if (!card.options) return undefined
+  if (card.type !== "single-choice" && card.type !== "multiple-answer") return [...card.options]
+  return shuffleChoiceOptions(card.options, card.question ?? "", card.body)
 }
 
 /**

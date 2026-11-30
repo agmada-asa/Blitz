@@ -230,9 +230,7 @@ export const getProjectPath = query({
             ? { deepExplanation: item.deepExplanation }
             : {}),
           ...(item.type !== "explain" ? { question: item.question ?? "" } : {}),
-          ...(item.options
-            ? { options: cardOptionsForDisplay(item.type, item.options, item.question) }
-            : {}),
+          ...(item.options ? { options: cardOptionsForDisplay(item) } : {}),
           sourceLabels: item.sourceReferences?.length
             ? item.sourceReferences
                 .map((reference) => {
@@ -974,7 +972,7 @@ export const listLearningFeedCandidates = query({
         title: item.title,
         body: item.type === "explain" ? item.body : undefined,
         question: item.question,
-        options: cardOptionsForDisplay(item.type, item.options, item.question),
+        options: cardOptionsForDisplay(item),
         sourceIds: item.sourceIds.map(String),
         createdAt: item.createdAt,
         order: item.order,
@@ -1227,9 +1225,7 @@ export const getLearningFeed = query({
           type: item.type,
           title: item.title,
           question: item.question ?? "",
-          ...(item.options
-            ? { options: cardOptionsForDisplay(item.type, item.options, item.question) }
-            : {}),
+          ...(item.options ? { options: cardOptionsForDisplay(item) } : {}),
           sourceLabel: source.filename,
           sourceIds: item.sourceIds.map(String),
         })

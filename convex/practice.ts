@@ -155,7 +155,7 @@ function feedCard(item: Doc<"learningItems">, unitTitle: string, key?: string) {
     question: item.question ?? "",
     ...(item.type === "true-false" || item.type === "cloze" || item.type === "code-output"
       ? {}
-      : { options: cardOptionsForDisplay(item.type, item.options, item.question) ?? [] }),
+      : { options: cardOptionsForDisplay(item) ?? [] }),
     // Matching cards need their left-hand items; the answer key stays on the server.
     ...(item.matchPrompts ? { prompts: item.matchPrompts } : {}),
   }

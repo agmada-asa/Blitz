@@ -585,7 +585,7 @@ function parseExamQuestion(
   const ordered =
     options.kind === "past"
       ? inWrittenOrder(quiz.block.options)
-      : shuffleChoiceOptions(quiz.block.options, prompt)
+      : shuffleChoiceOptions(quiz.block.options, prompt, quiz.block.explanation)
   return {
     ...base,
     type: quiz.block.type,
