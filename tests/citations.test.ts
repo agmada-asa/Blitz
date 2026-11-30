@@ -8,6 +8,7 @@ import test from "node:test"
 import {
   chunkLocation,
   chunkPassages,
+  citationLinkProse,
   citationOriginalUrl,
   pdfHighlightItems,
   sourcePassages,
@@ -288,4 +289,34 @@ test("PDF highlights tolerate spacing differences and fall back to sentences", (
   )
   assert.equal(pdfHighlightItems(items, quote, { fragments: false }).size, 0)
   assert.equal(pdfHighlightItems(items, "Not on this page at all.").size, 0)
+})
+
+test("citation links keep prose but not location labels", () => {
+  const citation = {
+    filename: "2 - Developing a React app.pdf",
+    label: "Page 25",
+  }
+  for (const label of [
+    "Page 25",
+    "page 25",
+    "p. 25",
+    "pp. 25–26",
+    "2 - Developing a React app.pdf, Page 25",
+    "2 - Developing a React app, p.25",
+    "(Page 25)",
+    "25",
+  ])
+    assert.equal(citationLinkProse(label, citation), undefined, label)
+  assert.equal(
+    citationLinkProse(" the URL tells the user where they are ", citation),
+    "the URL tells the user where they are"
+  )
+  assert.equal(
+    citationLinkProse("see the router setup", citation),
+    "see the router setup"
+  )
+  const heading = { filename: "notes.md", label: "Why routing matters" }
+  assert.equal(citationLinkProse("Why routing matters", heading), undefined)
+  const time = { filename: "lecture.vtt", label: "12:34" }
+  assert.equal(citationLinkProse("12:34", time), undefined)
 })
