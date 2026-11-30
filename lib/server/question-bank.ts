@@ -18,7 +18,7 @@ import {
   buildQuestionBankPrompt,
   DEFAULT_BANK_BATCH,
   parseQuestionBank,
-  QUESTION_BANK_SCHEMA,
+  questionBankSchema,
 } from "../practice.ts"
 import { loadSavedAiModelSettings } from "./ai-model-settings.ts"
 import { CardChatError } from "./card-chat.ts"
@@ -76,10 +76,19 @@ export async function runQuestionBank(
       sandbox: "read-only",
       approvalPolicy: "never",
       timeoutMs: GENERATION_TIMEOUT_MS,
-      outputSchema: QUESTION_BANK_SCHEMA,
+      outputSchema: questionBankSchema(count, {
+        fullBatch: selection.providerId === "codex",
+      }),
     })
     const { questions, recaps, rejected } = parseQuestionBank(result)
-    if (!questions.length) throw new Error("No valid questions in JSON")
+    // Say whether the reply was empty or every question failed validation, so
+    // the server log tells a model shortcut apart from a parser mismatch.
+    if (!questions.length)
+      throw new Error(
+        rejected
+          ? `No valid questions in JSON: all ${rejected} failed validation`
+          : "No valid questions in JSON: the reply held none"
+      )
     await client.mutation(api.practice.saveGeneratedQuestions, {
       generationId,
       rejectedCount: rejected,

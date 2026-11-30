@@ -1,8 +1,14 @@
 /** Tests bounded source normalization, attribution, segmentation, and URL safety behavior. */
 
 import assert from "node:assert/strict"
+import { EventEmitter } from "node:events"
+import type { IncomingMessage } from "node:http"
+import https from "node:https"
+import { syncBuiltinESMExports } from "node:module"
+import { Readable } from "node:stream"
 import test from "node:test"
 import {
+  SOURCE_REQUEST_HEADERS,
   SourceIngestionError,
   fetchPublicSource,
   isPublicIp,
@@ -173,6 +179,83 @@ test("public URL validation bounds a slow DNS resolver", async () => {
       }),
     { code: "url-timeout" }
   )
+})
+
+test("public fetch names itself with a descriptive User-Agent", async () => {
+  // Wikipedia answers 403 to requests with no User-Agent, which broke article links.
+  assert.match(SOURCE_REQUEST_HEADERS["User-Agent"], /^Blitz\/\S+ \(.+https:\/\/\S+\)$/)
+  const seen: Headers[] = []
+  /** Records each request's headers, edits them as a careless wrapper might, and answers with HTML. */
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    seen.push(new Headers(init?.headers))
+    if (init?.headers && !Array.isArray(init.headers) && !(init.headers instanceof Headers))
+      init.headers["User-Agent"] = "changed"
+    return new Response("<html>article</html>", { headers: { "content-type": "text/html" } })
+  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const source = await fetchPublicSource("https://en.wikipedia.org/wiki/Hash_table", {
+      resolve: async () => ["93.184.216.34"],
+      fetchImpl,
+    })
+    assert.equal(source.contentType, "text/html")
+  }
+  // The second request is unaffected by the first one's edit.
+  assert.deepEqual(
+    seen.map((headers) => headers.get("user-agent")),
+    [SOURCE_REQUEST_HEADERS["User-Agent"], SOURCE_REQUEST_HEADERS["User-Agent"]]
+  )
+  assert.equal(seen[0].get("cookie"), null)
+})
+
+test("the pinned HTTPS transport sends the User-Agent on every hop", async (t) => {
+  const sent: Array<{ host: unknown; path: unknown; headers: Record<string, string> }> = []
+  /**
+   * Stands in for `https.request`: records the options and answers the first
+   * hop with a redirect and the second with HTML, without touching the network.
+   */
+  const fakeRequest = (
+    options: { hostname?: string; path?: string; headers?: Record<string, string> },
+    onResponse: (response: IncomingMessage) => void
+  ) => {
+    sent.push({ host: options.hostname, path: options.path, headers: { ...options.headers } })
+    const request = new EventEmitter() as EventEmitter & {
+      end: () => void
+      destroy: () => void
+    }
+    request.destroy = () => undefined
+    request.end = () => {
+      const redirect = sent.length === 1
+      const response = Readable.from(
+        redirect ? [] : [Buffer.from("<html>article</html>")]
+      ) as unknown as IncomingMessage
+      response.statusCode = redirect ? 301 : 200
+      response.headers = redirect
+        ? { location: "https://en.wikipedia.org/wiki/Hash_table" }
+        : { "content-type": "text/html" }
+      queueMicrotask(() => onResponse(response))
+    }
+    return request
+  }
+  t.mock.method(https, "request", fakeRequest)
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+
+  const source = await fetchPublicSource("https://en.wikipedia.org/wiki/Hash_Table", {
+    resolve: async () => ["93.184.216.34"],
+  })
+  assert.equal(source.url, "https://en.wikipedia.org/wiki/Hash_table")
+  assert.equal(source.contentType, "text/html")
+  assert.deepEqual(
+    sent.map((request) => request.path),
+    ["/wiki/Hash_Table", "/wiki/Hash_table"]
+  )
+  for (const request of sent) {
+    assert.equal(request.headers["User-Agent"], SOURCE_REQUEST_HEADERS["User-Agent"])
+    assert.equal(request.headers.Host, "en.wikipedia.org")
+  }
 })
 
 test("public fetch validates redirects and enforces response byte caps", async () => {

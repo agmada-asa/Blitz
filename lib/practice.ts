@@ -8,6 +8,7 @@ import { parseInteractiveBlock, type QuizBlock } from "./interactive-blocks.ts"
 import {
   anyOf,
   arrayOf,
+  arrayOfAtLeast,
   BOOLEAN,
   INTEGER,
   nullable,
@@ -50,11 +51,23 @@ export type BankPromptInput = {
 }
 
 /**
+ * Returns the number of questions one run asks for: the requested count
+ * rounded and kept between 1 and `MAX_BANK_BATCH`, or the default batch when
+ * the request is not a finite number. The prompt uses it, and so does the
+ * reply schema when it requires the full batch, so the two agree on the amount.
+ * @param requested Questions the caller asked for.
+ */
+export function bankBatchSize(requested: number): number {
+  if (!Number.isFinite(requested)) return DEFAULT_BANK_BATCH
+  return Math.min(Math.max(1, Math.round(requested)), MAX_BANK_BATCH)
+}
+
+/**
  * Builds the prompt that asks the tutor for a batch of exam-style questions
  * about one unit, returned as JSON in the lesson quiz format.
  */
 export function buildQuestionBankPrompt(input: BankPromptInput): string {
-  const count = Math.min(Math.max(1, Math.round(input.count)), MAX_BANK_BATCH)
+  const count = bankBatchSize(input.count)
   const material = budgetSources(input.sources, BANK_SOURCE_BUDGET).map(
     (source) =>
       `SOURCE: ${source.filename}${source.truncated ? " [TRUNCATED]" : ""}\n${source.text}`
@@ -108,44 +121,64 @@ export function buildQuestionBankPrompt(input: BankPromptInput): string {
 }
 
 /**
- * Reply shape a question bank turn asks Codex and Claude Code for. It mirrors
- * the QUESTION and RECAP shapes in the prompt, with every field present and
- * the ones a question type does not use set to null. `answer` takes each
- * type's form: an index, indices, true or false, accepted blank answers, or
- * the printed output.
+ * One QUESTION in a bank reply. It mirrors the QUESTION shape in the prompt,
+ * with every field present and the ones a question type does not use set to
+ * null. `answer` takes each type's form: an index, indices, true or false,
+ * accepted blank answers, or the printed output.
  */
-export const QUESTION_BANK_SCHEMA: JsonSchema = strictObject({
-  recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
-  questions: arrayOf(
-    strictObject({
-      id: STRING,
-      concept: STRING,
-      type: oneOfStrings([
-        "single-choice",
-        "multiple-answer",
-        "true-false",
-        "cloze",
-        "ordering",
-        "matching",
-        "code-output",
-      ]),
-      question: STRING,
-      options: nullable(arrayOf(STRING)),
-      answer: anyOf(
-        INTEGER,
-        BOOLEAN,
-        STRING,
-        arrayOf(INTEGER),
-        arrayOf(STRING),
-        arrayOf(arrayOf(STRING)),
-        { type: "null" }
-      ),
-      explanation: nullable(STRING),
-      pairs: nullable(arrayOf(arrayOf(STRING))),
-      extras: nullable(arrayOf(STRING)),
-    })
+const QUESTION_SCHEMA: JsonSchema = strictObject({
+  id: STRING,
+  concept: STRING,
+  type: oneOfStrings([
+    "single-choice",
+    "multiple-answer",
+    "true-false",
+    "cloze",
+    "ordering",
+    "matching",
+    "code-output",
+  ]),
+  question: STRING,
+  options: nullable(arrayOf(STRING)),
+  answer: anyOf(
+    INTEGER,
+    BOOLEAN,
+    STRING,
+    arrayOf(INTEGER),
+    arrayOf(STRING),
+    arrayOf(arrayOf(STRING)),
+    { type: "null" }
   ),
+  explanation: nullable(STRING),
+  pairs: nullable(arrayOf(arrayOf(STRING))),
+  extras: nullable(arrayOf(STRING)),
 })
+
+/**
+ * Reply shape a question bank turn asks Codex and Claude Code for: the RECAP
+ * and QUESTION lists from the prompt.
+ *
+ * With a plain `questions` array, Codex sometimes closed the reply early,
+ * after a few questions or with `"questions":[]`. That still matched the
+ * schema, and an empty bank failed the run with "No valid questions in JSON".
+ * So `questions` is never empty, and with `fullBatch` it must hold the whole
+ * batch the prompt asks for.
+ * @param count Questions requested; clamped by `bankBatchSize` as in the prompt.
+ * @param options.fullBatch Require every requested question. Use it for Codex,
+ * which enforces the minimum while decoding, so it keeps writing. Claude Code
+ * checks the minimum only after the reply is written and fails the turn when
+ * its retries run out, so it gets just the non-empty minimum: a short bank
+ * with valid questions is still worth saving.
+ */
+export function questionBankSchema(
+  count: number,
+  options: { fullBatch: boolean }
+): JsonSchema {
+  return strictObject({
+    recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
+    questions: arrayOfAtLeast(options.fullBatch ? bankBatchSize(count) : 1, QUESTION_SCHEMA),
+  })
+}
 
 /** A short reminder of one concept, shown in the feed before its questions. */
 export type ConceptRecap = { concept: string; title: string; body: string }

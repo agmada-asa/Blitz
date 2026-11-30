@@ -14,9 +14,14 @@ import {
   parseExamGrading,
   parseExamPaper,
 } from "../lib/exam.ts"
+import { arrayOfAtLeast, STRING } from "../lib/json-schema.ts"
 import {
+  bankBatchSize,
+  buildQuestionBankPrompt,
+  DEFAULT_BANK_BATCH,
+  MAX_BANK_BATCH,
   parseQuestionBank,
-  QUESTION_BANK_SCHEMA,
+  questionBankSchema,
   replyObject,
 } from "../lib/practice.ts"
 
@@ -41,6 +46,11 @@ function strictProblems(schema: unknown, path = "$"): string[] {
   const problems = STRICT_UNSUPPORTED.filter((key) => key in node).map(
     (key) => `${path}: ${key}`
   )
+  if (
+    "minItems" in node &&
+    (!Number.isInteger(node.minItems) || (node.minItems as number) < 0)
+  )
+    problems.push(`${path}: minItems is not a whole number`)
   if (node.type === "object") {
     const keys = Object.keys((node.properties as object) ?? {})
     const required = (node.required as string[]) ?? []
@@ -71,10 +81,60 @@ test("every generation schema follows Codex's strict-mode rules", () => {
     past: examPaperSchema("past"),
     mock: examPaperSchema("mock"),
     grading: EXAM_GRADING_SCHEMA,
-    bank: QUESTION_BANK_SCHEMA,
+    bank: questionBankSchema(15, { fullBatch: true }),
+    bankAtLeastOne: questionBankSchema(15, { fullBatch: false }),
   })) {
     assert.deepEqual(strictProblems(schema), [], name)
     assert.equal((schema as { type?: unknown }).type, "object", `${name} root`)
+  }
+})
+
+/**
+ * Reads the array bounds the bank schema sets for a requested count.
+ * @param count Questions requested.
+ * @param fullBatch Whether the whole batch is required.
+ */
+function bankLists(count: number, fullBatch = true) {
+  return (questionBankSchema(count, { fullBatch }) as {
+    properties: Record<string, { type?: string; minItems?: number }>
+  }).properties
+}
+
+test("the question bank schema requires the whole requested batch", () => {
+  // Codex closed banks early ("questions":[] or a few questions) while a plain array allowed it.
+  assert.equal(bankLists(15).questions.type, "array")
+  assert.equal(bankLists(15).questions.minItems, 15)
+  // The schema clamps the request the same way the prompt does.
+  assert.equal(bankLists(0).questions.minItems, 1)
+  assert.equal(bankLists(4.6).questions.minItems, 5)
+  assert.equal(bankLists(500).questions.minItems, MAX_BANK_BATCH)
+  assert.equal(bankLists(Number.NaN).questions.minItems, DEFAULT_BANK_BATCH)
+  assert.equal(bankBatchSize(500), MAX_BANK_BATCH)
+  // Without the full batch, an empty list is still refused but a short one is allowed.
+  assert.equal(bankLists(15, false).questions.minItems, 1)
+  // A bank without recaps is still worth saving.
+  assert.equal(bankLists(15).recaps.minItems, undefined)
+  assert.deepEqual(arrayOfAtLeast(3, STRING), {
+    type: "array",
+    items: STRING,
+    minItems: 3,
+  })
+})
+
+test("the prompt and the schema ask for the same number of questions", () => {
+  for (const requested of [1, 7, 15, 30, 500, Number.NaN]) {
+    const prompt = buildQuestionBankPrompt({
+      moduleTitle: "Data structures",
+      unitTitle: "Hash tables",
+      sources: [{ filename: "notes.md", text: "A hash table maps keys to slots." }],
+      taughtSections: [],
+      weakConcepts: [],
+      existingQuestions: [],
+      existingConcepts: [],
+      count: requested,
+    })
+    const written = Number(/Write exactly (\d+) new questions/.exec(prompt)?.[1])
+    assert.equal(written, bankLists(requested).questions.minItems, String(requested))
   }
 })
 

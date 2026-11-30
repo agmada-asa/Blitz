@@ -7,6 +7,20 @@ import { request as httpsRequest } from "node:https"
 import { isIP } from "node:net"
 import { SourceIngestionError } from "./errors.ts"
 
+/**
+ * Headers sent with every public source request, on both the pinned transport
+ * and an injected fetch. Some public sites refuse requests that carry no
+ * User-Agent: Wikipedia answers 403 and asks automated clients for a
+ * descriptive agent with contact details, so the agent names Blitz and links
+ * its public repository. No cookies or browser headers are forwarded.
+ */
+export const SOURCE_REQUEST_HEADERS: Readonly<Record<string, string>> =
+  Object.freeze({
+    "User-Agent":
+      "Blitz/0.1 (study app source import; +https://github.com/agmada-asa/Blitz)",
+    Accept: "*/*",
+  })
+
 /** DNS resolver shape injected by tests or a deployment-specific network boundary. */
 export type PublicUrlResolver = (hostname: string) => Promise<readonly string[]>
 
@@ -320,7 +334,7 @@ function requestPinned(
         port,
         path: `${url.pathname}${url.search}`,
         method: "GET",
-        headers: { Host: url.host, Accept: "*/*" },
+        headers: { ...SOURCE_REQUEST_HEADERS, Host: url.host },
         servername: hostname,
         lookup: (
           _lookupHostname: string,
@@ -519,7 +533,12 @@ export async function fetchPublicSource(
       const controller = new AbortController()
       try {
         response = await untilDeadline(
-          fetchImpl(url, { redirect: "manual", signal: controller.signal }),
+          fetchImpl(url, {
+            redirect: "manual",
+            signal: controller.signal,
+            // A copy, so a fetch wrapper that edits its headers cannot change later requests.
+            headers: { ...SOURCE_REQUEST_HEADERS },
+          }),
           deadline
         )
       } catch (error) {
