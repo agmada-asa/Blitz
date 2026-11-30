@@ -3,6 +3,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
+  SOURCE_REQUEST_HEADERS,
   SourceIngestionError,
   fetchPublicSource,
   isPublicIp,
@@ -173,6 +174,24 @@ test("public URL validation bounds a slow DNS resolver", async () => {
       }),
     { code: "url-timeout" }
   )
+})
+
+test("public fetch names itself with a descriptive User-Agent", async () => {
+  // Wikipedia answers 403 to requests with no User-Agent, which broke article links.
+  assert.match(SOURCE_REQUEST_HEADERS["User-Agent"], /^Blitz\/\S+ \(.+https:\/\/\S+\)$/)
+  const seen: Headers[] = []
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    seen.push(new Headers(init?.headers))
+    return new Response("<html>article</html>", { headers: { "content-type": "text/html" } })
+  }
+  const source = await fetchPublicSource("https://en.wikipedia.org/wiki/Hash_table", {
+    resolve: async () => ["93.184.216.34"],
+    fetchImpl,
+  })
+  assert.equal(source.contentType, "text/html")
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].get("user-agent"), SOURCE_REQUEST_HEADERS["User-Agent"])
+  assert.equal(seen[0].get("cookie"), null)
 })
 
 test("public fetch validates redirects and enforces response byte caps", async () => {
