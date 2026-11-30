@@ -127,9 +127,40 @@ test("matching pairs each prompt with one option, with optional extras", () => {
   assert.equal(gradeQuizAnswer(block, [first, second, ""]), false)
   assert.equal(structuredAnswerReady("matching", ["a", "b", ""]), false)
   assert.equal(structuredAnswerReady("matching", ["a", "b", "d"]), true)
-  rejected({ type: "matching", question: "Too few", pairs: [["a", "1"], ["b", "2"]] })
-  rejected({ type: "matching", question: "Repeat", pairs: [["a", "1"], ["b", "1"], ["c", "2"]] })
+  rejected({ type: "matching", question: "Too few", pairs: [["a", "1"]] })
+  rejected({ type: "matching", question: "Repeat", pairs: [["a", "1"], ["a", "2"], ["c", "3"]] })
   rejected({ type: "matching", question: "Many extras", pairs: [["a", "1"], ["b", "2"], ["c", "3"]], extras: ["4", "5", "6"] })
+})
+
+test("matching salvages a missing question, two pairs, and shared matches", () => {
+  const untitled = quiz({ type: "matching", pairs: [["a", "1"], ["b", "2"], ["c", "3"]] })
+  assert.equal(untitled.question, "Match each item to its pair.")
+  assert.equal(quiz({ type: "matching", question: "Two.", pairs: [["a", "1"], ["b", "2"]] }).prompts?.length, 2)
+  const shared = quiz({
+    type: "matching",
+    question: "Match each implementation to its find cost.",
+    pairs: [["Tree", "O(log n)"], ["Array", "O(1)"], ["Linked list", "O(1)"]],
+  })
+  // The shared match is listed once and is the answer for both items.
+  assert.equal(shared.options.length, 2)
+  const [tree, array, list] = shared.correctOptionIds
+  assert.equal(array, list)
+  assert.notEqual(tree, array)
+  assert.equal(gradeQuizAnswer(shared, [tree, array, list]), true)
+  assert.equal(evaluateAnswer(structuredQuestion(shared), [tree, array, list]).status, "correct")
+})
+
+test("quiz bodies survive a mangled closing fence or fields split across objects", () => {
+  const body = '{"id":"p5","concept":"Load factor","type":"cloze","question":"Load factor {{1}}.","answer":[["0.6"]]}'
+  assert.ok(parseInteractiveBlock("quiz", `${body}\n\`\`】【。`).ok)
+  const split = parseInteractiveBlock(
+    "quiz",
+    '{"id":"pre5","concept":"Sequences","type":"matching"}\n{"pairs":[["a","1"],["b","2"],["c","3"]]}'
+  )
+  assert.ok(split.ok && split.block.kind === "quiz" && split.block.prompts?.length === 3)
+  // Real syntax errors still fail.
+  assert.equal(parseInteractiveBlock("quiz", `${body.slice(0, -1)},}`).ok, false)
+  assert.equal(parseInteractiveBlock("quiz", "").ok, false)
 })
 
 test("code output requires code and compares output by line", () => {
@@ -142,7 +173,12 @@ test("code output requires code and compares output by line", () => {
   assert.equal(gradeQuizAnswer(block, ["0 0 1 1 2 4"]), false)
   assert.equal(normalizeOutputAnswer("  True\n\n"), "True")
   assert.notEqual(normalizeOutputAnswer("True"), normalizeOutputAnswer("true"))
-  rejected({ type: "code-output", question: "What does print(1) print?", answer: "1" })
+  // With no code to run it is asked as a one-blank cloze, keeping its accepted answers.
+  const noCode = quiz({ type: "code-output", question: "Which timepoints hold?", answer: ["3,4,5", "3, 4, 5"] })
+  assert.equal(noCode.type, "cloze")
+  assert.equal(countClozeBlanks(noCode.question), 1)
+  assert.equal(gradeQuizAnswer(noCode, ["3, 4, 5"]), true)
+  rejected({ type: "code-output", question: "Fill {{1}} with no code", answer: "1" })
 })
 
 test("the learning core scores structured answers and rejects malformed ones", () => {
