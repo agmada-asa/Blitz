@@ -6,7 +6,7 @@ import {
   cardOptionsForDisplay,
   hasPositionalOption,
   inWrittenOrder,
-  refersToOptionLetters,
+  refersToOptionPositions,
   shuffleChoiceOptions,
 } from "../lib/option-order.ts"
 
@@ -47,19 +47,34 @@ test("recognizes more ways of pointing at other options", () => {
     assert.equal(hasPositionalOption([text]), true, text)
 })
 
-test("recognizes explanations that name options by letter", () => {
+test("recognizes text that names options by letter or position", () => {
   for (const text of [
     "Option B is wrong because it ignores the base case.",
     "The answer is (C).",
     "C is correct: heaps keep the minimum at the root.",
+    "The answer is A.",
+    "**A** is correct.",
+    "Answer: B",
+    "Which other option means the same thing as the first option?",
+    "None of the options above use recursion.",
   ])
-    assert.equal(refersToOptionLetters(text), true, text)
+    assert.equal(refersToOptionPositions(text), true, text)
   for (const text of [
     "O(1) is right because the array is indexed directly.",
     "A heap keeps the minimum at the root.",
+    "The answer is a stack, because it is last in, first out.",
+    "Which data structure is last in, first out?",
     undefined,
   ])
-    assert.equal(refersToOptionLetters(text), false, String(text))
+    assert.equal(refersToOptionPositions(text), false, String(text))
+})
+
+test("keeps written order when the question names an option by position", () => {
+  const options = written(["Stack", "LIFO data structure", "Queue", "Heap"])
+  assert.deepEqual(
+    shuffleChoiceOptions(options, "Which other option means the same thing as the first option?"),
+    options
+  )
 })
 
 test("keeps written order when the explanation names options by letter", () => {

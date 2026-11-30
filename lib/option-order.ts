@@ -62,13 +62,25 @@ const POSITIONAL_OPTION_PATTERNS: readonly RegExp[] = [
 ]
 
 /**
- * Explanation wording that names an option by letter: "Option A is correct", "answer (B)",
- * "C is wrong". Case-sensitive on the letter so ordinary words such as "a" don't match.
+ * Wording that names an option by letter: "Option A is correct", "answer (B)", "C is wrong",
+ * "The answer is A." Case-sensitive on the letter so ordinary words such as "a" don't match.
+ * Tested on text with Markdown emphasis removed, so "**A** is correct" counts too.
  */
 const LETTER_REFERENCE_PATTERNS: readonly RegExp[] = [
   /\b(?:[Oo]ptions?|[Aa]nswers?|[Cc]hoices?)\s+\(?[A-F]\)?(?![A-Za-z0-9])/,
   /\(\s*[A-F]\s*\)/,
   /(?:^|[\s"'])[A-F] (?:is|was) (?:the )?(?:correct|incorrect|right|wrong|answer|best|true|false)\b/,
+  /\b(?:[Aa]nswer|[Oo]ption|[Cc]hoice)(?: is| was)?\s*:?\s*\(?[A-F]\)?(?=\s*(?:[.,;:!)]|$)|\s+(?:because|since|as)\b)/,
+]
+
+/**
+ * Wording that names an option by where it sits: "the first option", "the last answer",
+ * "the options above". Case-insensitive.
+ */
+const ORDINAL_REFERENCE_PATTERNS: readonly RegExp[] = [
+  /\b(?:first|second|third|fourth|fifth|sixth|last|final|previous|preceding)\s+(?:options?|answers?|choices?)\b/i,
+  /\b(?:options?|answers?|choices?)\s+(?:above|below)\b/i,
+  /\b(?:above|below)\s+(?:options?|answers?|choices?)\b/i,
 ]
 
 /**
@@ -82,13 +94,20 @@ export function hasPositionalOption(texts: readonly string[]): boolean {
 }
 
 /**
- * Says whether an explanation names options by letter, which would point at the wrong option
- * once they are shuffled. Explanations written before options were shuffled often do.
- * @param explanation Explanation text, if any.
- * @returns True when the explanation refers to an option by letter.
+ * Says whether a question or explanation names options by letter or position, which would point
+ * at the wrong option once they are shuffled. Questions and explanations written before options
+ * were shuffled often do.
+ * @param text Question or explanation text, if any.
+ * @returns True when the text refers to an option by letter or position.
  */
-export function refersToOptionLetters(explanation: string | undefined): boolean {
-  return !!explanation && LETTER_REFERENCE_PATTERNS.some((pattern) => pattern.test(explanation))
+export function refersToOptionPositions(text: string | undefined): boolean {
+  if (!text) return false
+  // "**A** is correct" and "_A_" read as a plain letter once emphasis is gone.
+  const plain = text.replace(/[*_`]/g, "")
+  return (
+    LETTER_REFERENCE_PATTERNS.some((pattern) => pattern.test(plain)) ||
+    ORDINAL_REFERENCE_PATTERNS.some((pattern) => pattern.test(plain))
+  )
 }
 
 /**
@@ -98,24 +117,29 @@ export function refersToOptionLetters(explanation: string | undefined): boolean 
  * so recorded answers and stored answer keys keep pointing at the same text. The display order
  * depends only on the seed and the set of option texts, not the order they arrive in, so
  * reordering already-shuffled options gives the same result. Questions with an option such as
- * "All of the above" or "A and B", or an explanation that names options by letter, are
- * returned unchanged, so callers pass those in written order.
+ * "All of the above" or "A and B", or whose question or explanation names options by letter or
+ * position ("option B", "the first option"), are returned unchanged, so callers pass those in
+ * written order.
  * @param options Options with ids in written order, in any arrangement.
- * @param seedText Text that tells questions apart, normally the full question.
- * @param explanation The question's explanation, checked for letter references.
+ * @param question The full question. It seeds the order and is checked for position references.
+ * @param explanation The question's explanation, checked for position references.
  * @returns The same options in display order.
  */
 export function shuffleChoiceOptions<T extends ChoiceOption>(
   options: readonly T[],
-  seedText: string,
+  question: string,
   explanation?: string
 ): T[] {
-  if (hasPositionalOption(options.map((option) => option.text)) || refersToOptionLetters(explanation))
+  if (
+    hasPositionalOption(options.map((option) => option.text)) ||
+    refersToOptionPositions(question) ||
+    refersToOptionPositions(explanation)
+  )
     return [...options]
   const byText = [...options].sort((left, right) =>
     left.text < right.text ? -1 : left.text > right.text ? 1 : 0
   )
-  return seededShuffle(byText, [seedText, ...byText.map((option) => option.text)].join("\n"))
+  return seededShuffle(byText, [question, ...byText.map((option) => option.text)].join("\n"))
 }
 
 /** The fields of a saved question card that decide its option order. */
