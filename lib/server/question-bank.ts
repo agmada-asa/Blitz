@@ -76,7 +76,9 @@ export async function runQuestionBank(
       sandbox: "read-only",
       approvalPolicy: "never",
       timeoutMs: GENERATION_TIMEOUT_MS,
-      outputSchema: questionBankSchema(count),
+      outputSchema: questionBankSchema(count, {
+        fullBatch: selection.providerId === "codex",
+      }),
     })
     const { questions, recaps, rejected } = parseQuestionBank(result)
     // Say whether the reply was empty or every question failed validation, so

@@ -158,16 +158,25 @@ const QUESTION_SCHEMA: JsonSchema = strictObject({
  * Reply shape a question bank turn asks Codex and Claude Code for: the RECAP
  * and QUESTION lists from the prompt.
  *
- * `questions` must hold the whole batch the prompt asks for. With a plain
- * array, Codex sometimes closed the reply early, after a few questions or
- * with `"questions":[]`. That still matched the schema, and an empty bank
- * failed the run with "No valid questions in JSON".
+ * With a plain `questions` array, Codex sometimes closed the reply early,
+ * after a few questions or with `"questions":[]`. That still matched the
+ * schema, and an empty bank failed the run with "No valid questions in JSON".
+ * So `questions` is never empty, and with `fullBatch` it must hold the whole
+ * batch the prompt asks for.
  * @param count Questions requested; clamped by `bankBatchSize` as in the prompt.
+ * @param options.fullBatch Require every requested question. Use it for Codex,
+ * which enforces the minimum while decoding, so it keeps writing. Claude Code
+ * checks the minimum only after the reply is written and fails the turn when
+ * its retries run out, so it gets just the non-empty minimum: a short bank
+ * with valid questions is still worth saving.
  */
-export function questionBankSchema(count: number): JsonSchema {
+export function questionBankSchema(
+  count: number,
+  options: { fullBatch: boolean }
+): JsonSchema {
   return strictObject({
     recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
-    questions: arrayOfAtLeast(bankBatchSize(count), QUESTION_SCHEMA),
+    questions: arrayOfAtLeast(options.fullBatch ? bankBatchSize(count) : 1, QUESTION_SCHEMA),
   })
 }
 
