@@ -304,22 +304,23 @@ export function AnnotatedAssistantMessage({
       data-message-id={messageId}
       className="relative min-w-0"
     >
-      {/* Background highlight rects for existing annotations */}
-      {positionedAnnotations.flatMap(({ annotation, rects }) =>
-        rects.map((rect, index) => (
-          <div
-            key={`hl-${annotation.id}-${index}`}
-            aria-hidden="true"
-            className="pointer-events-none absolute rounded-xs bg-brand/18 border-b-2 border-brand/60"
-            style={{
-              left: `${rect.left}px`,
-              top: `${rect.top}px`,
-              width: `${rect.width}px`,
-              height: `${rect.height}px`,
-            }}
-          />
-        ))
-      )}
+      {/* Ranges inside scrollable Markdown can extend past the message edge. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-x-clip">
+        {positionedAnnotations.flatMap(({ annotation, rects }) =>
+          rects.map((rect, index) => (
+            <div
+              key={`hl-${annotation.id}-${index}`}
+              className="absolute rounded-xs border-b-2 border-brand/60 bg-brand/18"
+              style={{
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+              }}
+            />
+          ))
+        )}
+      </div>
 
       {/* Floating numbered chips */}
       {positionedAnnotations.map(({ annotation, chipPosition }) => (
