@@ -1,6 +1,13 @@
-# Runs the full offline test suite, starts Blitz and installs the desktop app on
-# macOS, Windows and Linux, and checks provider runtime compatibility.
-# Every pull request and push to main runs tests, including test-only changes.
+# Runs the full offline test suite, typechecks, lints and builds the app, starts
+# Blitz and installs the desktop app on macOS, Windows and Linux, and checks
+# provider runtime compatibility.
+# Every pull request and push to main runs tests, including test-only changes,
+# unless it changes only documentation: Markdown files, `docs/` and LICENSE.
+# Nothing in the app, scripts or tests reads those, so they can't break a check.
+# The desktop jobs are the slowest (Windows takes about 11 minutes), so a pull
+# request runs them only when it touches the install path; see `changes` below.
+# Pushes to main, scheduled runs and manual runs always run them, because
+# installed copies update from main.
 # npm caching reuses downloaded packages; npm ci still installs the lockfile.
 # Test failures propagate directly to the job, and Node prints the test totals.
 #
@@ -23,9 +30,18 @@ on:
     # Mondays at 06:00 UTC.
     - cron: "0 6 * * 1"
   workflow_dispatch:
+  # A change that touches any other file still runs everything.
   pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
 
 permissions:
   contents: read
@@ -50,6 +66,75 @@ jobs:
 
       - name: Run all tests
         run: npm test
+
+  # The app's own checks, on every change: a UI or server change that breaks
+  # types, lint or `next build` fails here in a few minutes, without waiting
+  # for the desktop jobs. The build needs no database or environment file.
+  build:
+    name: Typecheck, lint and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  # Decides whether a pull request needs the desktop jobs. They check what
+  # `npm run desktop:install` and the installed app do, which depends on the
+  # Electron shell, the install, server and dev scripts, the dependencies, the
+  # Next config, the database functions (the smoke test saves a project), the
+  # app icon (the installers use it) and this workflow. Other changes, such as
+  # components or routes, are covered by `build` and the `start` jobs, which
+  # also save and show a project through the app.
+  changes:
+    name: Find what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      desktop: ${{ steps.diff.outputs.desktop }}
+    steps:
+      # A pull request checks out a merge commit whose first parent is the base
+      # branch, so two commits are enough to diff the pull request's changes.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check whether the install path changed
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "Not a pull request: running the desktop jobs."
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "Changed files:"
+          echo "$changed"
+          pattern='^(electron/|scripts/|convex/|\.github/workflows/|package\.json$|package-lock\.json$|next\.config\.ts$|app/icon\.svg$)'
+          if echo "$changed" | grep -qE "$pattern"; then
+            echo "The install path changed: running the desktop jobs."
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The install path didn't change: skipping the desktop jobs."
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          fi
 
   # A fresh clone on Windows and Linux: `npm run dev` must create the local
   # database, serve Blitz, and save, read back and show a project. The unit
@@ -88,8 +173,11 @@ jobs:
   # gives: it must create the database, build a release, and install the app;
   # the installed app must then start Blitz on its own. The release is built
   # from this commit (`--ref HEAD`), since `main` may not have the change yet.
+  # Skipped on pull requests that don't touch the install path (see `changes`).
   desktop:
     name: Desktop app on ${{ matrix.name }}
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     strategy:
