@@ -53,8 +53,8 @@ export type BankPromptInput = {
 /**
  * Returns the number of questions one run asks for: the requested count
  * rounded and kept between 1 and `MAX_BANK_BATCH`, or the default batch when
- * the request is not a finite number. The prompt and the reply schema both use
- * it, so they always ask for the same amount.
+ * the request is not a finite number. The prompt uses it, and so does the
+ * reply schema when it requires the full batch, so the two agree on the amount.
  * @param requested Questions the caller asked for.
  */
 export function bankBatchSize(requested: number): number {
