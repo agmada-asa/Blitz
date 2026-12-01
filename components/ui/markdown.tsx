@@ -5,33 +5,13 @@ import { memo, type ReactNode, useMemo, useState } from "react"
 import type { Token, Tokens } from "marked"
 import { Copy01Icon, QuoteUpIcon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import hljs from "highlight.js/lib/core"
-import type { LanguageFn } from "highlight.js"
-import bash from "highlight.js/lib/languages/bash"
-import c from "highlight.js/lib/languages/c"
-import cpp from "highlight.js/lib/languages/cpp"
-import css from "highlight.js/lib/languages/css"
-import csharp from "highlight.js/lib/languages/csharp"
-import go from "highlight.js/lib/languages/go"
-import java from "highlight.js/lib/languages/java"
-import javascript from "highlight.js/lib/languages/javascript"
-import json from "highlight.js/lib/languages/json"
-import markdown from "highlight.js/lib/languages/markdown"
-import php from "highlight.js/lib/languages/php"
-import plaintext from "highlight.js/lib/languages/plaintext"
-import python from "highlight.js/lib/languages/python"
-import ruby from "highlight.js/lib/languages/ruby"
-import rust from "highlight.js/lib/languages/rust"
-import sql from "highlight.js/lib/languages/sql"
-import typescript from "highlight.js/lib/languages/typescript"
-import xml from "highlight.js/lib/languages/xml"
-import yaml from "highlight.js/lib/languages/yaml"
 import {
   markdownHref,
   markdownImageSrc,
   markdownText,
   parseMarkdown,
 } from "@/lib/markdown"
+import { highlightCode } from "@/lib/code-highlight"
 import {
   citationLinkProse,
   resolveCitation,
@@ -97,70 +77,6 @@ type HighlightNode = {
   children: Array<HighlightNode | string>
 }
 
-/** Creates a private Highlight.js instance for explicit and automatic grammar selection. */
-const codeHighlighter = hljs.newInstance()
-
-/** Languages highlighted directly and considered during automatic language detection. */
-const supportedCodeLanguages: Array<[string, LanguageFn]> = [
-  ["bash", bash],
-  ["c", c],
-  ["cpp", cpp],
-  ["css", css],
-  ["csharp", csharp],
-  ["go", go],
-  ["java", java],
-  ["javascript", javascript],
-  ["json", json],
-  ["markdown", markdown],
-  ["php", php],
-  ["plaintext", plaintext],
-  ["python", python],
-  ["ruby", ruby],
-  ["rust", rust],
-  ["sql", sql],
-  ["typescript", typescript],
-  ["xml", xml],
-  ["yaml", yaml],
-]
-
-for (const [name, grammar] of supportedCodeLanguages)
-  codeHighlighter.registerLanguage(name, grammar)
-
-/**
- * Maps a Markdown fence name to a registered grammar, preserving unknown names for auto-detection.
- * @param language Raw language text from the Markdown fence.
- * @returns The normalized grammar name, or an empty string for an empty fence.
- */
-function canonicalCodeLanguage(language: string): string | undefined {
-  const name = language
-    .trim()
-    .split(/[\s,{]/, 1)[0]
-    ?.toLowerCase()
-  const aliases: Record<string, string> = {
-    "c++": "cpp",
-    cc: "cpp",
-    cxx: "cpp",
-    cs: "csharp",
-    "c#": "csharp",
-    h: "c",
-    hpp: "cpp",
-    html: "xml",
-    js: "javascript",
-    jsx: "javascript",
-    md: "markdown",
-    plain: "plaintext",
-    py: "python",
-    sh: "bash",
-    shell: "bash",
-    ts: "typescript",
-    tsx: "typescript",
-    text: "plaintext",
-    txt: "plaintext",
-    yml: "yaml",
-  }
-  return aliases[name] ?? name
-}
-
 /**
  * Parses Highlight.js spans into nested text nodes, decoding escaped source without injecting HTML.
  * @param markup Escaped markup returned by Highlight.js.
@@ -215,64 +131,6 @@ function renderHighlightNodes(
       </span>
     )
   })
-}
-
-/**
- * Highlights code with a registered grammar or auto-detects an unknown fence.
- * @param code Exact code text to display.
- * @param requestedLanguage Language specified by the Markdown fence, if any.
- * @returns Highlight.js markup and the language label to display above the code.
- */
-function highlightCode(code: string, requestedLanguage: string) {
-  const canonical = canonicalCodeLanguage(requestedLanguage)
-  if (canonical === "mermaid")
-    return {
-      markup: codeHighlighter.highlight(code, { language: "plaintext" }).value,
-      label: "Mermaid",
-    }
-  const hasGrammar = Boolean(
-    canonical && codeHighlighter.getLanguage(canonical)
-  )
-  const result = hasGrammar
-    ? codeHighlighter.highlight(code, {
-        language: canonical as string,
-        ignoreIllegals: true,
-      })
-    : codeHighlighter.highlightAuto(code)
-  const language =
-    result.language ?? (canonical && !hasGrammar ? undefined : canonical)
-  const labels: Record<string, string> = {
-    bash: "Bash",
-    c: "C",
-    cpp: "C++",
-    css: "CSS",
-    csharp: "C#",
-    go: "Go",
-    java: "Java",
-    javascript: "JavaScript",
-    json: "JSON",
-    markdown: "Markdown",
-    php: "PHP",
-    plaintext: "Plain text",
-    python: "Python",
-    ruby: "Ruby",
-    rust: "Rust",
-    sql: "SQL",
-    typescript: "TypeScript",
-    xml: "HTML / XML",
-    yaml: "YAML",
-  }
-  const originalLabel =
-    canonical && labels[canonical]
-      ? labels[canonical]
-      : requestedLanguage.trim()
-
-  return {
-    markup: result.value,
-    label: language
-      ? (labels[language] ?? language)
-      : originalLabel || "Plain text",
-  }
 }
 
 /**
