@@ -100,7 +100,8 @@ export type HighlightedCode = {
  * @returns The registered grammar's key, or undefined when Blitz has none.
  */
 function registeredLanguage(tag: string): string | undefined {
-  const name = extraAliases[tag] ?? tag
+  // Own-property checks, so tags like `constructor` don't read Object.prototype.
+  const name = Object.hasOwn(extraAliases, tag) ? extraAliases[tag] : tag
   if (Object.hasOwn(codeLanguages, name)) return name
   const grammar = codeHighlighter.getLanguage(name)
   if (!grammar) return undefined

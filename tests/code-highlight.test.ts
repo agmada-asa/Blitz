@@ -38,6 +38,14 @@ test("An unknown tag keeps its name and is shown as plain, escaped text", () => 
   assert.doesNotMatch(result.markup, /<b>/)
 })
 
+test("Tags that name Object.prototype members are just unknown languages", () => {
+  for (const tag of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+    const result = highlightCode("x", tag)
+    assert.equal(result.label, tag)
+    assert.equal(result.markup, "x")
+  }
+})
+
 test("Mermaid source is plain text labelled Mermaid", () => {
   const result = highlightCode("graph TD; A-->B", "mermaid")
   assert.equal(result.label, "Mermaid")

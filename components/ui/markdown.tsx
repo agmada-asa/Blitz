@@ -516,7 +516,10 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
               <CodeBlock code={token.text} language="mermaid" />
             </MarkdownMermaid>
           )
-        return <CodeBlock key={key} code={token.text} language={language} />
+        // The raw info string, so an unknown language keeps the case it was written in.
+        return (
+          <CodeBlock key={key} code={token.text} language={token.lang ?? ""} />
+        )
       }
       case "blockquote": {
         const alert =
