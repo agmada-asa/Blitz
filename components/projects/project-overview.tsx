@@ -210,7 +210,8 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
               {
                 href: `${base}/sources`,
                 label: "Sources",
-                detail: `${units.reduce((sum, unit) => sum + unit.sources.length, 0) + data.unsortedSources.length + data.referenceSources.length} files and links`,
+                // A file shared across units is counted once.
+                detail: `${new Set([...units.flatMap((unit) => unit.sources), ...data.unsortedSources, ...data.referenceSources].map((source) => String(source.id))).size} files and links`,
                 icon: FileIcon,
               },
               {

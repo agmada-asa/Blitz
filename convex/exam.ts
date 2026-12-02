@@ -488,16 +488,27 @@ export const paperContext = query({
         examples: [],
       }
     }
-    const sources = []
+    // A file shared across several chosen units is sent once, labelled with
+    // all of them, so it doesn't take several slices of the prompt budget.
+    const sources: { filename: string; unitTitle: string; text: string }[] = []
+    const entryBySource = new Map<string, { titles: string[]; index: number }>()
     for (const unit of units) {
       const unitSources = await sourcesInUnit(ctx, unit._id)
-      for (const source of unitSources.sort((a, b) => a.createdAt - b.createdAt))
-        if (source.extractedText.trim())
-          sources.push({
-            filename: source.filename,
-            unitTitle: unit.title,
-            text: source.extractedText.slice(0, MAX_CONTEXT_SOURCE_TEXT),
-          })
+      for (const source of unitSources.sort((a, b) => a.createdAt - b.createdAt)) {
+        if (!source.extractedText.trim()) continue
+        const existing = entryBySource.get(source._id)
+        if (existing) {
+          existing.titles.push(unit.title)
+          sources[existing.index].unitTitle = existing.titles.join(", ")
+          continue
+        }
+        entryBySource.set(source._id, { titles: [unit.title], index: sources.length })
+        sources.push({
+          filename: source.filename,
+          unitTitle: unit.title,
+          text: source.extractedText.slice(0, MAX_CONTEXT_SOURCE_TEXT),
+        })
+      }
     }
     const reviews = await reviewsByConcept(ctx, paper.projectId)
     const selected = new Set(units.map((unit) => String(unit._id)))
