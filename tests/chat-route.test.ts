@@ -822,6 +822,7 @@ test("a Teach redo rewinds the replaced turn and drops its reply", async () => {
         beforeTurnId: "turn-4",
         replacedMessageIds: ["question-4", "reply-4"],
         originalMessage: "Explain write-back",
+        style: "simpler",
       },
     })
   harness.attempts = [
@@ -852,6 +853,7 @@ test("a Teach redo of Next section asks for the section its reply taught", async
         replacedMessageIds: ["question-4", "reply-4"],
         originalMessage: "Next section",
         tutorMessage: "Teach section 2: Write policies. Begin with a section block for s2 and follow the protocol. Teach it in full.",
+        style: "simpler",
       },
     })
   harness.attempts = [replies("Again.", { before: [{ type: "rewound", droppedTurns: 1 }] })]

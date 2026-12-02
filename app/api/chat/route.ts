@@ -448,8 +448,8 @@ export async function POST(request: Request): Promise<Response> {
         }
         // What the tutor is asked this turn: a redo adds its steer.
         const teachMessage =
-          turn.redo && input.redo
-            ? teachRedoMessage(learnerMessage, input.redo.style)
+          turn.redo
+            ? teachRedoMessage(learnerMessage, turn.redo.style)
             : (teach?.turnInstruction ?? turnInput.message)
         /** Builds this Teach turn's prompt; see `teachTurnPrompt`. */
         const teachPrompt = (

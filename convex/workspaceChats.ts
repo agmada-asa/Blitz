@@ -7,7 +7,7 @@ import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
-import { parseTeachSectionMarker } from "../lib/teach"
+import { parseTeachSectionMarker, type TeachRedoStyle } from "../lib/teach"
 import { TEACH_MOVED_ON } from "../lib/teach-focus"
 import {
   isTeachUpdateRunning,
@@ -1002,6 +1002,34 @@ export const startTurn = mutation({
       // turn sends its request again. The replay leaves that request out, so
       // the model does not read it twice.
       const resentMessage = stoppedRequestToResend(priorMessages)
+      // A Teach redo that stopped before writing anything is asked for again
+      // as the same redo: its request alone (often `Next section`) would move
+      // the lesson on and teach the wrong section in this one's place.
+      const redoAgain =
+        resentMessage !== undefined && continuation.redoStyle
+          ? {
+              replacedMessageIds: [],
+              originalMessage: resentMessage,
+              ...(() => {
+                const sectionId = continuation.redoSectionId
+                if (!sectionId || !chat.teachOutline) return {}
+                const tutorMessage = continuation.replacesMessageId
+                  ? teachSectionAgainRequest(sectionId, chat.teachOutline, chat.teachSectionPlan)
+                      ?.instruction
+                  : teachRedoRequest(
+                      resentMessage,
+                      { kind: "section", id: sectionId },
+                      chat.teachOutline,
+                      chat.teachSectionPlan
+                    )
+                return { sectionId, ...(tutorMessage ? { tutorMessage } : {}) }
+              })(),
+              ...(continuation.replacesMessageId
+                ? { replacesMessageId: continuation.replacesMessageId }
+                : {}),
+              style: continuation.redoStyle,
+            }
+          : null
       return {
         chatId: chat._id,
         assistantMessageId: continuation._id,
@@ -1021,7 +1049,7 @@ export const startTurn = mutation({
           compactFirst: false,
           restate: chat.purpose === "teach" && chat.contextRestatePending === true,
         },
-        redo: null,
+        redo: redoAgain,
         providerHandoff: chat.providerHandoff ?? null,
         replyPrefix: continuation.content,
         replayContext: {
@@ -1044,10 +1072,12 @@ export const startTurn = mutation({
           replacedMessageIds: Id<"workspaceChatMessages">[]
           originalMessage: string
           tutorMessage?: string
-          /** The reply the new one is shown in place of. */
-          replacesMessageId: Id<"workspaceChatMessages">
+          /** The earlier reply the new one is shown in place of, if any. */
+          replacesMessageId?: Id<"workspaceChatMessages">
           /** The section the redone reply teaches, which its citations follow. */
           sectionId?: string
+          /** How the tutor is asked to explain it this time. */
+          style: TeachRedoStyle
         }
       | undefined
     if (args.redoOf) {
@@ -1064,11 +1094,20 @@ export const startTurn = mutation({
       )
         throw new Error("Only a finished reply can be taught again")
       const marker = parseTeachSectionMarker(target.content)
-      // A reply already shown in an earlier reply's place keeps that place.
-      const replacesMessageId = target.replacesMessageId ?? target._id
       const beforeTurnId = target.providerTurnId ?? target.codexTurnId
+      // The first reply after a lesson update carried the update's new files
+      // to the runtime, and they are not sent again; rewinding it would lose
+      // them, so it is taught again as a new turn instead.
+      const lastUpdateAt = chat.teachUpdates?.at(-1)?.at
+      const deliveredUpdate =
+        lastUpdateAt !== undefined &&
+        target.createdAt > lastUpdateAt &&
+        !priorMessages
+          .slice(2)
+          .some((message) => message.role === "assistant" && message.createdAt > lastUpdateAt)
       const rewindable =
         target === latest &&
+        !deliveredUpdate &&
         Boolean(beforeTurnId) &&
         Boolean(chat.providerSessionId ?? chat.codexThreadId) &&
         providerThreadFeatures(selectedProvider).rewind &&
@@ -1090,13 +1129,17 @@ export const startTurn = mutation({
             chat.teachOutline,
             chat.teachSectionPlan
           )
+        // The rewound reply is removed, so the new one simply takes its place
+        // at the end; only a reply already shown in an earlier reply's place
+        // keeps pointing there.
         redo = {
           beforeTurnId: beforeTurnId!,
           replacedMessageIds: [request._id, latest._id],
           originalMessage: request.content,
           ...(tutorMessage ? { tutorMessage } : {}),
-          replacesMessageId,
+          ...(target.replacesMessageId ? { replacesMessageId: target.replacesMessageId } : {}),
           ...(marker?.kind === "section" ? { sectionId: marker.id } : {}),
+          style: args.redoStyle!,
         }
       } else {
         // Without a rewind, only a section can be taught again: the recap and
@@ -1107,12 +1150,14 @@ export const startTurn = mutation({
             : undefined
         if (!again || marker?.kind !== "section")
           throw new Error("This reply can't be taught again")
+        // A reply already shown in an earlier reply's place keeps that place.
         redo = {
           replacedMessageIds: [],
           originalMessage: again.request,
           tutorMessage: again.instruction,
-          replacesMessageId,
+          replacesMessageId: target.replacesMessageId ?? target._id,
           sectionId: marker.id,
+          style: args.redoStyle!,
         }
       }
     }
@@ -1228,8 +1273,9 @@ export const startTurn = mutation({
       clientMessageId,
       role: "assistant",
       content: "",
-      ...(redo && args.redoStyle ? { redoStyle: args.redoStyle } : {}),
-      ...(redo ? { replacesMessageId: redo.replacesMessageId } : {}),
+      ...(redo ? { redoStyle: redo.style } : {}),
+      ...(redo?.replacesMessageId ? { replacesMessageId: redo.replacesMessageId } : {}),
+      ...(redo?.sectionId ? { redoSectionId: redo.sectionId } : {}),
       status: "running",
       createdAt: now + 1,
       updatedAt: now,

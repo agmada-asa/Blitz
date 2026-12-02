@@ -101,10 +101,12 @@ export const startWorkspaceTurn = makeFunctionReference<
       originalMessage: string
       /** What the tutor is asked again, when it differs from the learner's request. */
       tutorMessage?: string
-      /** The reply the new one is shown in place of. */
-      replacesMessageId: Id<"workspaceChatMessages">
+      /** The earlier reply the new one is shown in place of, if any. */
+      replacesMessageId?: Id<"workspaceChatMessages">
       /** The section the redone reply teaches, which its citations follow. */
       sectionId?: string
+      /** How the tutor is asked to explain it this time. */
+      style: TeachRedoStyle
     } | null
     /** Provider and session to carry over after a usage-limit handoff. */
     providerHandoff: { fromProviderId: string; fromSessionId?: string } | null

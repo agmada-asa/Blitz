@@ -355,22 +355,27 @@ test("a redo resends the replaced request and removes the pair once rewound", as
       beforeTurnId: string
       replacedMessageIds: string[]
       originalMessage: string
-      replacesMessageId: string
+      replacesMessageId?: string
       sectionId?: string
+      style: string
     }
   }
   assert.equal(turn.redo.beforeTurnId, "turn_2")
   assert.deepEqual(turn.redo.replacedMessageIds, [ids[2], ids[3]])
   assert.equal(turn.redo.originalMessage, "Next section")
-  assert.equal(turn.redo.replacesMessageId, ids[3])
+  // The old pair is removed, so the new reply simply follows the lesson:
+  // it takes no earlier slot and moves progress like any latest reply.
+  assert.equal(turn.redo.replacesMessageId, undefined)
   assert.equal(turn.redo.sectionId, "s1")
+  assert.equal(turn.redo.style, "simpler")
   const request = db.rows.find(
     (row) => row.clientMessageId === "r1" && row.role === "user"
   )
   assert.equal(request?.content, "Next section")
   const redone = await db.get(turn.assistantMessageId)
   assert.equal(redone?.redoStyle, "simpler")
-  assert.equal(redone?.replacesMessageId, ids[3])
+  assert.equal(redone?.replacesMessageId, undefined)
+  assert.equal(redone?.redoSectionId, "s1")
   await api.dropReplacedMessages!(
     { db },
     { chatId, activeMessageId: turn.assistantMessageId, messageIds: turn.redo.replacedMessageIds }
@@ -427,6 +432,57 @@ test("an earlier section taught again is a new turn that takes the original's pl
   const redone = await db.get(turn.assistantMessageId)
   assert.equal(redone?.replacesMessageId, ids[1])
   assert.equal(redone?.redoStyle, "shorter")
+  assert.equal(redone?.redoSectionId, "s1")
+
+  // It stops before writing anything; continuing asks for the same section
+  // again in the same style, not the bare request, which would move the
+  // lesson on and teach the wrong section in this slot.
+  await db.patch(turn.assistantMessageId, { status: "failed", content: "" })
+  await db.patch(chatId, { status: "idle", activeMessageId: undefined })
+  const resumed = (await api.startTurn!(
+    { db },
+    { chatId, clientMessageId: "r2", message: "", attachments: [], continuationOf: turn.assistantMessageId }
+  )) as typeof turn
+  assert.equal(resumed.assistantMessageId, turn.assistantMessageId)
+  assert.equal(resumed.redo.sectionId, "s1")
+  assert.equal(resumed.redo.replacesMessageId, ids[1])
+  assert.match(resumed.redo.tutorMessage ?? "", /replaces it where it sits/)
+  assert.equal((resumed.redo as { style?: string }).style, "shorter")
+})
+
+test("the first reply after a lesson update is taught again as a new turn", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    {
+      purpose: "teach",
+      providerId: "codex",
+      providerSessionId: "thread_a",
+      teachOutline: {
+        title: "Graphs",
+        sections: [
+          { id: "s1", title: "Shortest paths" },
+          { id: "s2", title: "Spanning trees" },
+        ],
+      },
+      // The update finished between the two turns; the latest reply is the
+      // first written after it, so it carries the update to the tutor.
+      teachUpdates: [{ at: 15, filenames: ["new.pdf"], summary: "New notes", sections: [] }],
+    },
+    [
+      { request: "Next section", reply: "```section\ns1\n```\nDijkstra", turnId: "turn_1" },
+      { request: "Next section", reply: "```section\ns2\n```\nPrim", turnId: "turn_2" },
+    ]
+  )
+  const turn = (await api.startTurn!(
+    { db },
+    { chatId, clientMessageId: "r1", message: "", attachments: [], redoOf: ids[3], redoStyle: "simpler" }
+  )) as { redo: { beforeTurnId?: string; replacedMessageIds: string[]; replacesMessageId?: string } }
+  // Rewinding would drop the turn that told the tutor about the update.
+  assert.equal(turn.redo.beforeTurnId, undefined)
+  assert.deepEqual(turn.redo.replacedMessageIds, [])
+  assert.equal(turn.redo.replacesMessageId, ids[3])
 })
 
 test("a full Teach session compacts first, but never two turns running", async () => {
