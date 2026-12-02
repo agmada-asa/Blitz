@@ -94,11 +94,17 @@ export const startWorkspaceTurn = makeFunctionReference<
     context: { compactFirst: boolean; restate: boolean }
     /** The reply a redo replaces, its turn, and the request it answered. */
     redo: {
-      beforeTurnId: string
+      /** The runtime turn to rewind to before; absent when an earlier section is taught again as a new turn. */
+      beforeTurnId?: string
+      /** Messages removed once the runtime rewinds; empty without a rewind. */
       replacedMessageIds: Id<"workspaceChatMessages">[]
       originalMessage: string
       /** What the tutor is asked again, when it differs from the learner's request. */
       tutorMessage?: string
+      /** The reply the new one is shown in place of. */
+      replacesMessageId: Id<"workspaceChatMessages">
+      /** The section the redone reply teaches, which its citations follow. */
+      sectionId?: string
     } | null
     /** Provider and session to carry over after a usage-limit handoff. */
     providerHandoff: { fromProviderId: string; fromSessionId?: string } | null

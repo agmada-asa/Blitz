@@ -337,31 +337,40 @@ test("a redo resends the replaced request and removes the pair once rewound", as
       { request: "Next section", reply: "```section\ns1\n```\nDijkstra", turnId: "turn_2" },
     ]
   )
-  // Only the latest finished reply can be redone.
+  // An earlier reply can only be taught again in place when it taught a
+  // section; the outline reply has no section to return to.
   await assert.rejects(
     api.startTurn!(
       { db },
       { chatId, clientMessageId: "r0", message: "", attachments: [], redoOf: ids[1], redoStyle: "simpler" }
     ),
-    /latest finished reply/
+    /can't be taught again/
   )
   const turn = (await api.startTurn!(
     { db },
     { chatId, clientMessageId: "r1", message: "", attachments: [], redoOf: ids[3], redoStyle: "simpler" }
   )) as {
     assistantMessageId: string
-    redo: { beforeTurnId: string; replacedMessageIds: string[]; originalMessage: string }
+    redo: {
+      beforeTurnId: string
+      replacedMessageIds: string[]
+      originalMessage: string
+      replacesMessageId: string
+      sectionId?: string
+    }
   }
-  assert.deepEqual(turn.redo, {
-    beforeTurnId: "turn_2",
-    replacedMessageIds: [ids[2], ids[3]],
-    originalMessage: "Next section",
-  })
+  assert.equal(turn.redo.beforeTurnId, "turn_2")
+  assert.deepEqual(turn.redo.replacedMessageIds, [ids[2], ids[3]])
+  assert.equal(turn.redo.originalMessage, "Next section")
+  assert.equal(turn.redo.replacesMessageId, ids[3])
+  assert.equal(turn.redo.sectionId, "s1")
   const request = db.rows.find(
     (row) => row.clientMessageId === "r1" && row.role === "user"
   )
   assert.equal(request?.content, "Next section")
-  assert.equal((await db.get(turn.assistantMessageId))?.redoStyle, "simpler")
+  const redone = await db.get(turn.assistantMessageId)
+  assert.equal(redone?.redoStyle, "simpler")
+  assert.equal(redone?.replacesMessageId, ids[3])
   await api.dropReplacedMessages!(
     { db },
     { chatId, activeMessageId: turn.assistantMessageId, messageIds: turn.redo.replacedMessageIds }
@@ -369,6 +378,55 @@ test("a redo resends the replaced request and removes the pair once rewound", as
   assert.equal(await db.get(ids[2]!), null)
   assert.equal(await db.get(ids[3]!), null)
   assert.ok(await db.get(ids[1]!))
+})
+
+test("an earlier section taught again is a new turn that takes the original's place", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    {
+      purpose: "teach",
+      providerId: "codex",
+      providerSessionId: "thread_a",
+      teachOutline: {
+        title: "Graphs",
+        sections: [
+          { id: "s1", title: "Shortest paths" },
+          { id: "s2", title: "Spanning trees" },
+        ],
+      },
+    },
+    [
+      { request: "Next section", reply: "```section\ns1\n```\nDijkstra", turnId: "turn_1" },
+      { request: "Next section", reply: "```section\ns2\n```\nPrim", turnId: "turn_2" },
+    ]
+  )
+  const turn = (await api.startTurn!(
+    { db },
+    { chatId, clientMessageId: "r1", message: "", attachments: [], redoOf: ids[1], redoStyle: "shorter" }
+  )) as {
+    assistantMessageId: string
+    redo: {
+      beforeTurnId?: string
+      replacedMessageIds: string[]
+      originalMessage: string
+      tutorMessage?: string
+      replacesMessageId: string
+      sectionId?: string
+    }
+  }
+  // Nothing is rewound or removed: the later section stays in the lesson.
+  assert.equal(turn.redo.beforeTurnId, undefined)
+  assert.deepEqual(turn.redo.replacedMessageIds, [])
+  assert.equal(turn.redo.originalMessage, "Teach section 1 again: Shortest paths")
+  assert.match(turn.redo.tutorMessage ?? "", /replaces it where it sits/)
+  assert.equal(turn.redo.replacesMessageId, ids[1])
+  assert.equal(turn.redo.sectionId, "s1")
+  assert.ok(await db.get(ids[3]!))
+  const redone = await db.get(turn.assistantMessageId)
+  assert.equal(redone?.replacesMessageId, ids[1])
+  assert.equal(redone?.redoStyle, "shorter")
 })
 
 test("a full Teach session compacts first, but never two turns running", async () => {

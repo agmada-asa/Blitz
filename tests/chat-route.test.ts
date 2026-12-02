@@ -724,6 +724,7 @@ test("a Teach turn runs read-only on the unit, then records the outline it set",
   assert.deepEqual(calls("units:recordTeachProgress"), [
     {
       chatId: CHAT,
+      messageId: "reply-1",
       outline: { title: "Caches", sections: [{ id: "s1", title: "Why caches" }] },
       unitTitle: "Week 3: Caches",
       coveredSourceIds: ["source-1"],

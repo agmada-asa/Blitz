@@ -837,11 +837,17 @@ export const teachContext = query({
  * outline is kept; later outlines are ignored so section ids stay stable, and
  * only a lesson update (`teachUpdates.apply`) may revise it.
  * Progress only moves forward, and an `auto` unit title takes the tutor's
- * topic title.
+ * topic title. A reply that teaches a section again in place of an earlier
+ * reply marks it taught without moving the learner's position.
  */
 export const recordTeachProgress = mutation({
   args: {
     chatId: v.id("workspaceChats"),
+    /**
+     * The finished reply. One that replaces an earlier reply in place counts
+     * its section as taught but leaves the learner where they were.
+     */
+    messageId: v.optional(v.id("workspaceChatMessages")),
     outline: v.optional(teachOutlineFields),
     /** The skip, skim, or teach plan from the reply after the pre-check. */
     plan: v.optional(teachSectionPlanFields),
@@ -865,13 +871,16 @@ export const recordTeachProgress = mutation({
     let index = chat.teachSectionIndex ?? 0
     const taught = new Set(chat.teachTaughtSectionIds ?? [])
     let newlyTaught: string | undefined
-    if (args.sectionId === "done") index = outline.sections.length
-    else if (args.sectionId) {
+    const reply = args.messageId ? await ctx.db.get(args.messageId) : null
+    const inPlace = reply?.chatId === chat._id && Boolean(reply.replacesMessageId)
+    if (args.sectionId === "done") {
+      if (!inPlace) index = outline.sections.length
+    } else if (args.sectionId) {
       const found = outline.sections.findIndex(
         (section) => section.id === args.sectionId
       )
       if (found >= 0) {
-        index = found
+        if (!inPlace) index = found
         if (!taught.has(args.sectionId)) newlyTaught = args.sectionId
         taught.add(args.sectionId)
       }

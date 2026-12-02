@@ -19,6 +19,7 @@ import {
   parseTeachUpdateReply,
 } from "../lib/teach-update-prompt.ts"
 import {
+  arrangeTeachReplacements,
   followTeachReplies,
   isTeachUpdateRunning,
   mergeTeachUpdate,
@@ -27,6 +28,7 @@ import {
   teachNewSources,
   teachRedoRequest,
   teachReplyUpdateLabels,
+  teachSectionAgainRequest,
   teachUpdateDividerText,
   teachTurnInstruction,
   type TeachUpdateReply,
@@ -430,6 +432,59 @@ test("markers before an update count as taught but no longer move the learner", 
   assert.equal(followed.sectionIndex, 1)
   assert.deepEqual([...followed.taughtSectionIds], ["s3"])
   assert.deepEqual(followed.pending.map((entry) => entry.id), ["s1"])
+})
+
+test("a section taught again in place counts as taught but leaves the learner where they were", () => {
+  const followed = followTeachReplies(
+    {
+      sectionIndex: 0,
+      taughtSectionIds: [],
+      pending: [],
+      lastUpdateAt: 0,
+      sections: outline.sections,
+    },
+    [
+      { id: "m1", createdAt: 100, sectionId: "s1" },
+      { id: "m2", createdAt: 200, sectionId: "s3" },
+      { id: "m3", createdAt: 300, sectionId: "s1", inPlace: true },
+    ]
+  )
+  assert.equal(followed.sectionIndex, 2)
+  assert.deepEqual([...followed.taughtSectionIds].sort(), ["s1", "s3"])
+})
+
+test("a section taught again asks for that section and says it replaces the earlier one", () => {
+  const again = teachSectionAgainRequest("s2", outline, null)
+  assert.equal(again?.request, "Teach section 2 again: Collisions")
+  assert.match(again!.instruction, /^Teach section 2: Collisions\. Begin with a section block for s2/)
+  assert.match(again!.instruction, /don't move the lesson on/)
+  assert.equal(teachSectionAgainRequest("missing", outline, null), undefined)
+})
+
+test("a replacement shows in its original's place and hides its own request", () => {
+  /** Builds a message with only the fields the arrangement reads. */
+  const message = (
+    id: string,
+    role: "user" | "assistant",
+    clientMessageId: string,
+    replacesMessageId: string | null = null
+  ) => ({ id, role, clientMessageId, replacesMessageId })
+  const messages = [
+    message("u1", "user", "c1"),
+    message("a1", "assistant", "c1"),
+    message("u2", "user", "c2"),
+    message("a2", "assistant", "c2"),
+    message("u3", "user", "c3"),
+    message("a3", "assistant", "c3", "a1"),
+    message("u4", "user", "c4"),
+    message("a4", "assistant", "c4", "a1"),
+  ]
+  const shown = arrangeTeachReplacements(messages).map(({ show }) => show?.id ?? null)
+  // The newest replacement of a1 takes its place; both replacements and their requests are hidden.
+  assert.deepEqual(shown, ["u1", "a4", "u2", "a2", null, null, null, null])
+  // A replacement whose original isn't loaded stays where it was written.
+  const partial = arrangeTeachReplacements(messages.slice(2, 6)).map(({ show }) => show?.id ?? null)
+  assert.deepEqual(partial, ["u2", "a2", "u3", "a3"])
 })
 
 test("a reply after an update moves the learner and clears the queue live", () => {

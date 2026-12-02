@@ -945,6 +945,11 @@ export default defineSchema({
     notices: v.optional(v.array(turnNoticeFields)),
     /** For a Teach reply redone in place, the style it was asked for. */
     redoStyle: v.optional(teachRedoStyleField),
+    /**
+     * The earlier Teach reply this one replaces. The lesson shows this reply
+     * in that one's place and hides the replaced reply and this reply's request.
+     */
+    replacesMessageId: v.optional(v.id("workspaceChatMessages")),
     /** Bounded steering notes provided by the user to guide an interrupted continuation. */
     steeringNotes: v.optional(
       v.array(

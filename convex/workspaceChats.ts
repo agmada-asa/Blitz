@@ -9,7 +9,11 @@ import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
 import { parseTeachSectionMarker } from "../lib/teach"
 import { TEACH_MOVED_ON } from "../lib/teach-focus"
-import { isTeachUpdateRunning, teachRedoRequest } from "../lib/teach-updates"
+import {
+  isTeachUpdateRunning,
+  teachRedoRequest,
+  teachSectionAgainRequest,
+} from "../lib/teach-updates"
 import { addTurnNotice } from "../lib/turn-notices"
 import {
   contextUsageFields,
@@ -628,6 +632,7 @@ export const get = query({
         steeringNotes: message.steeringNotes ?? [],
         notices: message.notices ?? [],
         redoStyle: message.redoStyle ?? null,
+        replacesMessageId: message.replacesMessageId ?? null,
         continuedWith: message.continuedWith ?? null,
         createdAt: message.createdAt,
       })),
@@ -742,9 +747,10 @@ export const startTurn = mutation({
     attachments: v.array(attachmentInput),
     annotations: v.optional(v.array(annotationInput)),
     /**
-     * The latest Teach reply to redo in place. The new turn rewinds the
-     * runtime thread before the reply's turn and resends its request with
-     * `redoStyle`'s steer; the message is taken from the replaced request.
+     * A finished Teach reply to redo in place, with `redoStyle`'s steer. The
+     * latest reply rewinds the runtime thread before its turn and resends its
+     * request; an earlier section's reply is taught again as a new turn that
+     * the lesson shows in its place. Any message text is ignored.
      */
     redoOf: v.optional(v.id("workspaceChatMessages")),
     redoStyle: v.optional(teachRedoStyleField),
@@ -1026,49 +1032,88 @@ export const startTurn = mutation({
         },
       }
     }
-    // A redo replaces the latest finished reply and the request it answered.
+    // A redo replaces a finished Teach reply where it stands in the lesson.
+    // The latest reply is replaced by rewinding the runtime thread before its
+    // turn and asking again, when the runtime can rewind. Any other reply is
+    // taught again as a new turn, so the tutor keeps what came after it, and
+    // the lesson shows the new reply in the old one's place.
     let redo:
       | {
-          beforeTurnId: string
+          /** The runtime turn to rewind to before; absent when nothing is rewound. */
+          beforeTurnId?: string
           replacedMessageIds: Id<"workspaceChatMessages">[]
           originalMessage: string
           tutorMessage?: string
+          /** The reply the new one is shown in place of. */
+          replacesMessageId: Id<"workspaceChatMessages">
+          /** The section the redone reply teaches, which its citations follow. */
+          sectionId?: string
         }
       | undefined
     if (args.redoOf) {
-      const [latest, request] = priorMessages
-      const beforeTurnId = latest?.providerTurnId ?? latest?.codexTurnId
       if (!chat || chat.purpose !== "teach")
         throw new Error("Only Teach replies can be redone")
+      const [latest, request] = priorMessages
+      const target =
+        latest?._id === args.redoOf ? latest : await ctx.db.get(args.redoOf)
       if (
-        !latest ||
-        latest._id !== args.redoOf ||
-        latest.role !== "assistant" ||
-        latest.status !== "completed" ||
-        !request ||
-        request.role !== "user" ||
-        request.clientMessageId !== latest.clientMessageId ||
-        !request.content.trim()
+        !target ||
+        target.chatId !== chat._id ||
+        target.role !== "assistant" ||
+        target.status !== "completed"
       )
-        throw new Error("Only the latest finished reply can be redone")
-      if (
-        !beforeTurnId ||
-        !(chat.providerSessionId ?? chat.codexThreadId) ||
-        !providerThreadFeatures(selectedProvider).rewind
-      )
-        throw new Error("This reply can't be redone in place")
-      // `Next section` already moved on, so ask for the section the reply taught.
-      const tutorMessage = teachRedoRequest(
-        request.content,
-        parseTeachSectionMarker(latest.content),
-        chat.teachOutline,
-        chat.teachSectionPlan
-      )
-      redo = {
-        beforeTurnId,
-        replacedMessageIds: [request._id, latest._id],
-        originalMessage: request.content,
-        ...(tutorMessage ? { tutorMessage } : {}),
+        throw new Error("Only a finished reply can be taught again")
+      const marker = parseTeachSectionMarker(target.content)
+      // A reply already shown in an earlier reply's place keeps that place.
+      const replacesMessageId = target.replacesMessageId ?? target._id
+      const beforeTurnId = target.providerTurnId ?? target.codexTurnId
+      const rewindable =
+        target === latest &&
+        Boolean(beforeTurnId) &&
+        Boolean(chat.providerSessionId ?? chat.codexThreadId) &&
+        providerThreadFeatures(selectedProvider).rewind &&
+        request?.role === "user" &&
+        request.clientMessageId === latest.clientMessageId &&
+        Boolean(request.content.trim())
+      if (rewindable && request) {
+        // `Next section` already moved on, so ask for the section the reply
+        // taught; a reply that was itself taught again asks for that again.
+        const again =
+          target.replacesMessageId && marker?.kind === "section" && chat.teachOutline
+            ? teachSectionAgainRequest(marker.id, chat.teachOutline, chat.teachSectionPlan)
+            : undefined
+        const tutorMessage =
+          again?.instruction ??
+          teachRedoRequest(
+            request.content,
+            marker,
+            chat.teachOutline,
+            chat.teachSectionPlan
+          )
+        redo = {
+          beforeTurnId: beforeTurnId!,
+          replacedMessageIds: [request._id, latest._id],
+          originalMessage: request.content,
+          ...(tutorMessage ? { tutorMessage } : {}),
+          replacesMessageId,
+          ...(marker?.kind === "section" ? { sectionId: marker.id } : {}),
+        }
+      } else {
+        // Without a rewind, only a section can be taught again: the recap and
+        // replies without a section have no place in the outline to keep.
+        const again =
+          marker?.kind === "section" && chat.teachOutline
+            ? teachSectionAgainRequest(marker.id, chat.teachOutline, chat.teachSectionPlan)
+            : undefined
+        if (!again || marker?.kind !== "section")
+          throw new Error("This reply can't be taught again")
+        redo = {
+          replacedMessageIds: [],
+          originalMessage: again.request,
+          tutorMessage: again.instruction,
+          replacesMessageId,
+          sectionId: marker.id,
+        }
       }
     }
     const turnMessage = redo?.originalMessage ?? message
@@ -1184,6 +1229,7 @@ export const startTurn = mutation({
       role: "assistant",
       content: "",
       ...(redo && args.redoStyle ? { redoStyle: args.redoStyle } : {}),
+      ...(redo ? { replacesMessageId: redo.replacesMessageId } : {}),
       status: "running",
       createdAt: now + 1,
       updatedAt: now,
