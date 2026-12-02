@@ -32,6 +32,7 @@ import {
 
 import { ProviderIcon } from "@/components/ai/provider-icons"
 import { Badge } from "@/components/ui/badge"
+import { CheckCircleIcon, FolderIcon, LayersIcon, SparklesIcon } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -44,19 +45,26 @@ import {
 import { api } from "@/convex/_generated/api"
 import heroImage from "@/docs/images/blitz-hero.png"
 import phonesImage from "@/docs/images/blitz-phones.png"
-import projectImage from "@/docs/images/blitz-project.png"
 import { AI_PROVIDER_OPTIONS } from "@/lib/ai-model-settings"
 import { connectionBadge, hasConnectedProvider } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 
-/** One page of the walkthrough. */
+/** One best practice: a short headline with a line of why, beside an icon. */
+type WalkthroughTip = {
+  icon: typeof FolderIcon
+  title: string
+  text: string
+}
+
+/** One page of the walkthrough. Keep the copy to a sentence or two; BLITZ.md has the detail. */
 type WalkthroughStep = {
   title: string
-  body: string
+  /** One short sentence. Optional when the step's tips or status list says it all. */
+  body?: string
   /** A real screenshot of the screen the step describes, from the README's sample lesson. */
   image?: { src: StaticImageData; alt: string }
-  /** Short, ordered advice shown as a numbered list under the body. */
-  tips?: string[]
+  /** Best practices, shown as a scannable list. */
+  tips?: WalkthroughTip[]
   /** Shows which AI agents are signed in, and offers to connect one. */
   agents?: true
 }
@@ -65,39 +73,45 @@ type WalkthroughStep = {
 const STEPS: WalkthroughStep[] = [
   {
     title: "Blitz teaches you your own course material",
-    body: "Add a week's lecture slides, transcripts and notes. Blitz teaches them back in short lessons, quizzes you, and keeps returning to what hasn't stuck.",
+    body: "Add your slides and notes. Blitz teaches them back, quizzes you, and returns to what hasn't stuck.",
     image: {
       src: heroImage,
       alt: "A Teach lesson on hash tables, open on a laptop and on a phone",
     },
   },
   {
-    title: "Connect your AI agent first",
-    body: "Blitz doesn't need an API key. It teaches with an AI coding agent you already use: Codex, Claude Code, OpenCode or Antigravity. Sign in to at least one before your first lesson.",
+    title: "Connect your AI agent",
+    body: "Blitz teaches with an AI agent you already use, so there's no API key to set up.",
     agents: true,
   },
   {
-    title: "Make a project for each course",
-    body: "Add files, pasted notes or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach once its text is extracted.",
-    image: {
-      src: projectImage,
-      alt: "A project page with Practice, Sources and Listen, the lesson to continue, and its units",
-    },
-  },
-  {
-    title: "Get the most from a unit",
-    body: "Open a unit to start a live lesson that works through it section by section, citing your sources.",
+    title: "Set Blitz up well",
     tips: [
-      "Add everything for that week first. The lesson is planned from what's in the unit; anything added later needs Update lesson.",
-      "Answer the Quick check honestly, so sections you already know are skimmed and the rest get the time.",
-      "Answer each quick check before reading on. Recalling it is what makes it stick.",
-      "Stuck? Select the text and choose Ask Blitz. Your question won't move the lesson on.",
-      "After Finish unit, choose Practice this unit, then come back to Review when questions are due.",
+      {
+        icon: FolderIcon,
+        title: "One project per course",
+        text: "Keep each module's material together.",
+      },
+      {
+        icon: LayersIcon,
+        title: "Related topics in a unit",
+        text: "A unit is taught as one lesson, so keep it to a week or a theme.",
+      },
+      {
+        icon: CheckCircleIcon,
+        title: "Take the Quick check",
+        text: "It adapts the lesson: what you know is skimmed.",
+      },
+      {
+        icon: SparklesIcon,
+        title: "Choose Auto for each model",
+        text: "The best results for the cost.",
+      },
     ],
   },
   {
     title: "Practise until it sticks",
-    body: "Each project has a question bank and drills that lean on what you keep missing. Review mixes due questions from every project, and in exam season you can sit mock exams from past papers.",
+    body: "Drills lean on what you keep missing, and Review brings back due questions from every project.",
     image: {
       src: phonesImage,
       alt: "Blitz on a phone: the Library, a Teach lesson, and a project's learning path",
@@ -105,7 +119,7 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     title: "Ask anything in Chat",
-    body: "Chat answers with your material as evidence, and can explain how Blitz works too. Attach up to three projects, or links and files, to ask about them.",
+    body: "Ask about your material, or how Blitz works. Attach projects, links or files for context.",
   },
 ]
 
@@ -306,7 +320,11 @@ function WalkthroughDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-lg"
+        // A step without a body has no description; the tips that follow speak for it.
+        {...(current.body ? {} : { "aria-describedby": undefined })}
+      >
         <DialogHeader className="pr-8">
           <p className="text-xs font-medium text-muted-foreground">
             {step + 1} of {STEPS.length}
@@ -314,15 +332,23 @@ function WalkthroughDialog({
           <DialogTitle className="font-heading text-xl font-medium tracking-tight">
             {current.title}
           </DialogTitle>
-          <DialogDescription className="text-sm leading-6">{current.body}</DialogDescription>
+          {current.body ? (
+            <DialogDescription className="text-sm leading-6">{current.body}</DialogDescription>
+          ) : null}
         </DialogHeader>
         {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
         {current.tips ? (
-          <ol className="list-decimal space-y-2 pl-5 text-sm leading-6 marker:text-muted-foreground">
-            {current.tips.map((tip) => (
-              <li key={tip}>{tip}</li>
+          <ul className="space-y-4">
+            {current.tips.map(({ icon: Icon, title, text }) => (
+              <li key={title} className="flex gap-3">
+                <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
+                <div className="text-sm">
+                  <p className="font-medium">{title}</p>
+                  <p className="text-muted-foreground">{text}</p>
+                </div>
+              </li>
             ))}
-          </ol>
+          </ul>
         ) : null}
         {current.image ? (
           <Image
@@ -407,8 +433,7 @@ function AgentStatus({ onChecked }: { onChecked: (ready: boolean) => void }) {
   if (check.state === "failed")
     return (
       <p className="text-sm text-muted-foreground" aria-live="polite">
-        Blitz couldn&apos;t check your agents just now. Settings › AI settings shows each one
-        and can check again.
+        Couldn&apos;t check your agents. Settings › AI settings shows each one.
       </p>
     )
 
@@ -437,8 +462,8 @@ function AgentStatus({ onChecked }: { onChecked: (ready: boolean) => void }) {
       {check.state === "done" ? (
         <p className="text-sm text-muted-foreground" aria-live="polite">
           {ready
-            ? "You're ready. Choose which model teaches, writes questions and researches in Settings › AI settings."
-            : "None is signed in yet. Connect one in Settings, then open the Library to finish the tour."}
+            ? "You're ready to learn."
+            : "None is signed in yet. Connect one, then come back to the Library."}
         </p>
       ) : null}
     </div>

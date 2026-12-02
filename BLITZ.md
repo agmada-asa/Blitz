@@ -11,6 +11,15 @@ This guide is for learners. It is shown in the app at **Settings › How Blitz w
 3. **Add a week's material** to a unit with **Add material**.
 4. **Open the unit** to start your first lesson.
 
+## Best practices
+
+- **One project per course or module.** Its units, questions and Review stay together.
+- **Related topics in a unit.** A unit is taught as one lesson, so keep it to a week or a theme. Add everything for it before you start; material added later needs **Update lesson**.
+- **Take the Quick check.** It adapts the lesson: sections you already know are skimmed or skipped, so the time goes on the rest.
+- **Choose Auto for each model** in **Settings › AI settings** (Teaching and chat starts on it). Auto picks your agent's middle-tier model, and a cheaper one if your plan doesn't have it: the best results for the cost.
+- **Answer each quick check before reading on.** Recalling it is what makes it stick. When you're stuck, select the text and choose **Ask Blitz**.
+- **Practise straight after.** After **Finish unit**, choose **Practice this unit**, then come back to **Review** when questions are due.
+
 ## The screens
 
 The sidebar (or the bar at the bottom on a phone) has four places:
@@ -48,14 +57,6 @@ Open a unit, or choose **Start learning** on a project, to start a live lesson.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept.
 
 Each section earns 25 XP, and finishing a unit earns 50.
-
-### Getting the most from a unit
-
-1. **Add everything for that week first**: slides, transcript and notes. The lesson is planned from what's in the unit when you start; anything added later needs **Update lesson**.
-2. **Answer the Quick check honestly.** Sections you already know are skimmed or skipped, so the time goes on the rest.
-3. **Answer each quick check before reading on.** Recalling it is what makes it stick.
-4. **Ask when you're stuck.** Select the text and choose **Ask Blitz**; your question won't move the lesson on.
-5. **Practise straight after.** After **Finish unit**, choose **Practice this unit**, then come back to **Review** in the Library when questions are due.
 
 ## Practice
 
@@ -109,7 +110,7 @@ The microphone in the message box dictates; it never sends on its own. **Talk** 
 Blitz doesn't need an API key. It uses an AI coding agent you already have installed and signed in to: Codex, Claude Code, OpenCode or Antigravity. In **Settings › AI settings**:
 
 - **Provider connections** shows each agent as Connected, Needs sign in or Not installed. Choose **Connect** to sign in.
-- Pick the model and reasoning level for Research, Practice questions, and Teaching and chat.
+- Pick the model and reasoning level for Research, Practice questions, and Teaching and chat. **Auto** is the default for Teaching and chat.
 - A spending limit caps what one background task can use.
 
 ## Your data
