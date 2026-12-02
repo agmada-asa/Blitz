@@ -421,6 +421,11 @@ export default defineSchema({
      * goal is not met; null turns reminders off, unset uses the default.
      */
     reminderHour: v.optional(v.union(v.number(), v.null())),
+    /**
+     * When the first-run walkthrough was finished or dismissed; unset means it
+     * has never been seen on this installation.
+     */
+    walkthroughSeenAt: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_scope", ["scope"]),
 
