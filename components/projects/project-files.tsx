@@ -31,9 +31,13 @@ export type ProjectFileSource = {
   createdAt?: number
   extractedText?: string
   kind?: "pdf" | "markdown" | "text" | "paste"
-  /** Where the file sits in the module; files without one are listed as not in a unit. */
+  /**
+   * Where the file sits in the module; files without one are listed as not in
+   * a unit. A file in units has a home `unitId` and may be shared with more:
+   * `unitIds` lists them all, home first, and is missing on older data.
+   */
   placement?:
-    | { kind: "unit"; unitId: Id<"units"> | string }
+    | { kind: "unit"; unitId: Id<"units"> | string; unitIds?: (Id<"units"> | string)[] }
     | { kind: "reference" }
     | { kind: "exam" }
     | { kind: "unsorted" }
