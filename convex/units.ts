@@ -837,6 +837,18 @@ export const teachContext = query({
   },
 })
 
+/** Reads the fields `replacesCountedReply` needs from a saved message. */
+function countedFields(message: Doc<"workspaceChatMessages">): TeachCountedMessage {
+  return {
+    id: message._id,
+    status: message.status,
+    createdAt: message.createdAt,
+    content: message.content,
+    replacesMessageId: message.replacesMessageId ?? null,
+    redoSectionId: message.redoSectionId ?? null,
+  }
+}
+
 /**
  * Records outline progress parsed from a finished Teach reply. The first
  * outline is kept; later outlines are ignored so section ids stay stable, and
@@ -845,16 +857,6 @@ export const teachContext = query({
  * topic title. A reply that teaches a section again in place of an earlier
  * reply marks it taught without moving the learner's position.
  */
-/** Reads the fields `replacesCountedReply` needs from a saved message. */
-function countedFields(message: Doc<"workspaceChatMessages">): TeachCountedMessage {
-  return {
-    id: message._id,
-    status: message.status,
-    createdAt: message.createdAt,
-    replacesMessageId: message.replacesMessageId ?? null,
-  }
-}
-
 export const recordTeachProgress = mutation({
   args: {
     chatId: v.id("workspaceChats"),

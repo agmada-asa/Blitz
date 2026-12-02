@@ -337,7 +337,9 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
       id: message.id,
       status: message.status,
       createdAt: message.createdAt,
+      content: message.content,
       replacesMessageId: message.replacesMessageId,
+      redoSectionId: message.redoSectionId,
     }))
     return messages.flatMap((message, index) => {
       if (message.role !== "assistant") return []
