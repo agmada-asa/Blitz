@@ -151,6 +151,22 @@ export default defineSchema({
     .index("by_unit", ["unitId"])
     .index("by_project_role", ["projectId", "role"]),
 
+  /**
+   * Extra units a source also teaches, beyond its own `sources.unitId`. A
+   * file such as a formula sheet can belong to several weeks without being
+   * stored twice. Read a unit's sources through `convex/sourceUnits.ts`, which
+   * combines both, rather than the `sources.by_unit` index alone.
+   */
+  sourceUnitLinks: defineTable({
+    projectId: v.id("projects"),
+    sourceId: v.id("sources"),
+    unitId: v.id("units"),
+    createdAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_unit", ["unitId"])
+    .index("by_source", ["sourceId"]),
+
   topics: defineTable({
     projectId: v.id("projects"),
     parentTopicId: v.optional(v.id("topics")),

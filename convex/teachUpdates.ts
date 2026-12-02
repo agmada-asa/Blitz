@@ -18,6 +18,7 @@ import {
   mergeTeachUpdate,
   teachNewSources,
 } from "../lib/teach-updates"
+import { sourcesInUnit } from "./sourceUnits"
 
 /** Most new sources read into one analysis. */
 const MAX_UPDATE_SOURCES = 40
@@ -54,10 +55,7 @@ async function activeTeachChat(
 
 /** Reads the unit's sources, the fuller records for prompts and the shared shape for rules. */
 async function unitSources(ctx: Pick<QueryCtx, "db">, unitId: Id<"units">) {
-  const sources = await ctx.db
-    .query("sources")
-    .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-    .collect()
+  const sources = await sourcesInUnit(ctx, unitId)
   return sources.map((source) => ({
     source,
     id: source._id as string,

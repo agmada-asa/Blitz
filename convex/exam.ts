@@ -26,6 +26,7 @@ import { ConvexError, v } from "convex/values"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { examAnswerFields, examQuestionEditFields, examQuestionFields } from "./examFields"
+import { sourcesInUnit } from "./sourceUnits"
 import { conceptStrength } from "../lib/drill"
 import {
   answerKeyChanged,
@@ -489,10 +490,7 @@ export const paperContext = query({
     }
     const sources = []
     for (const unit of units) {
-      const unitSources = await ctx.db
-        .query("sources")
-        .withIndex("by_unit", (q) => q.eq("unitId", unit._id))
-        .collect()
+      const unitSources = await sourcesInUnit(ctx, unit._id)
       for (const source of unitSources.sort((a, b) => a.createdAt - b.createdAt))
         if (source.extractedText.trim())
           sources.push({
@@ -693,12 +691,7 @@ export const savePaper = mutation({
       if (!unitSources.has(key))
         unitSources.set(
           key,
-          (
-            await ctx.db
-              .query("sources")
-              .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-              .collect()
-          ).map((source) => source._id)
+          (await sourcesInUnit(ctx, unitId)).map((source) => source._id)
         )
       return unitSources.get(key)!
     }

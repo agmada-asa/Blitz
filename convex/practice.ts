@@ -22,6 +22,7 @@ import {
 } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { quizFields, quizFromItem, quizItemFields, quizValidator } from "./quizFields"
+import { sourcesInUnit } from "./sourceUnits"
 import { cardOptionsForDisplay } from "../lib/option-order"
 import {
   conceptStrength,
@@ -173,10 +174,7 @@ export const generationContext = query({
     if (!unit) return null
     const project = await ctx.db.get(unit.projectId)
     if (!project) return null
-    const sources = await ctx.db
-      .query("sources")
-      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-      .collect()
+    const sources = await sourcesInUnit(ctx, unitId)
     const chat = await ctx.db
       .query("workspaceChats")
       .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unitId))
@@ -295,12 +293,7 @@ export const saveGeneratedQuestions = mutation({
     const run = await ctx.db.get(generationId)
     if (!run || run.status !== "running") throw new Error("Question run is not active")
     if (questions.length > 30) throw new Error("Too many questions")
-    const sourceIds = (
-      await ctx.db
-        .query("sources")
-        .withIndex("by_unit", (q) => q.eq("unitId", run.unitId))
-        .collect()
-    ).map((source) => source._id)
+    const sourceIds = (await sourcesInUnit(ctx, run.unitId)).map((source) => source._id)
     const now = Date.now()
     /** Finds or creates this unit's concept with the given name. */
     const conceptFor = (name: string) =>
@@ -441,12 +434,7 @@ export const saveChatQuiz = mutation({
       )
       .first()
     if (existing && !existing.archivedAt) return { itemId: existing._id, alreadySaved: true }
-    const sourceIds = (
-      await ctx.db
-        .query("sources")
-        .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-        .collect()
-    ).map((source) => source._id)
+    const sourceIds = (await sourcesInUnit(ctx, unitId)).map((source) => source._id)
     const now = Date.now()
     const concept = await unitConcept(ctx, projectId, unitId, quiz.concept, sourceIds, now)
     const itemId = await ctx.db.insert("learningItems", {
