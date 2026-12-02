@@ -7,6 +7,7 @@ import {
 } from "../interactive-blocks.ts"
 import { isTeachRedoStyle, type TeachRedoStyle } from "../teach.ts"
 import { TUTOR_REPLY_GUIDANCE } from "../teaching-voice.ts"
+import { BLITZ_GUIDE_PROMPT } from "./blitz-guide.ts"
 
 /** Maximum user message size accepted by workspace chat. */
 export const MAX_WORKSPACE_CHAT_MESSAGE_LENGTH = 4_000
@@ -626,6 +627,7 @@ export function buildWorkspaceChatPrompt(
     "Keep external findings distinct from attached material. Use bracketed citation labels only for supplied passages, and link or name external sources rather than attributing them to project sources. Never invent a citation.",
     "When answering user notes or annotations, you may quote or hyperlink to them using markdown links formatted as [Annotation N](annotation:N) (for example [Annotation 1](annotation:1)), which will open the user's note for inspection.",
     "Use available tools when they materially help answer or complete the request. Do not edit files or run commands unless the user asks for a project change, and never use tools just to explore.",
+    BLITZ_GUIDE_PROMPT,
     CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
     INTERACTIVE_BLOCKS_PROMPT,
     ...(history.length

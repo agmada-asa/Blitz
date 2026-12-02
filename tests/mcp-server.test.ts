@@ -50,6 +50,7 @@ test("a plain client sees the agent tools, each with its risk", async (t) => {
     weak_concepts: true,
     exams: true,
     organise: false,
+    how_blitz_works: true,
   })
   // Nothing an agent can do deletes material.
   for (const tool of tools)
