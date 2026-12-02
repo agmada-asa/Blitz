@@ -163,14 +163,38 @@ export function TeachLesson({
     const key = messages.find((message) => message.createdAt > update.at)?.id ?? AFTER_LAST_MESSAGE
     placedUpdates.set(key, [...(placedUpdates.get(key) ?? []), update])
   }
+  // A section taught again shows in its earlier reply's place; dividers stay
+  // where they happened, except a compaction tied to a moved reply, which
+  // moves with it so "the reply above" still means that reply.
+  const arranged = arrangeTeachReplacements(messages)
+  const moved = new Set<string>(
+    arranged.flatMap(({ message: slot, show }) => (show && show.id !== slot.id ? [show.id] : []))
+  )
+  const compactionDivider = (compaction: PlacedTeachCompaction) => (
+    <LessonDivider key={`compaction-${compaction.at}`} text={teachCompactionText(compaction)} />
+  )
   const dividers = (key: string) => [
-    ...(placed.get(key) ?? []).map((compaction: PlacedTeachCompaction) => (
-      <LessonDivider key={`compaction-${compaction.at}`} text={teachCompactionText(compaction)} />
-    )),
+    ...(placed.get(key) ?? [])
+      .filter((compaction) => !(compaction.messageId && moved.has(compaction.messageId)))
+      .map(compactionDivider),
     ...(placedUpdates.get(key) ?? []).map((update) => (
       <UpdateDivider key={`update-${update.at}`} update={update} />
     )),
   ]
+  /**
+   * The compactions tied to a reply shown in an earlier slot: those that ran
+   * before it (`auto`) or after it (the rest).
+   */
+  const movedDividers = (messageId: string, before: boolean) =>
+    !moved.has(messageId)
+      ? []
+      : [...placed.values()]
+          .flat()
+          .filter(
+            (compaction) =>
+              compaction.messageId === messageId && (compaction.origin === "auto") === before
+          )
+          .map(compactionDivider)
   const updateLabels = teachReplyUpdateLabels(replyMarkers, updates)
   // A section taught twice keeps one anchor, so the outline scrolls to the latest version.
   const anchoredReplies = new Set(
@@ -178,13 +202,11 @@ export function TeachLesson({
       replyMarkers.map((marker) => [marker.done ? "done" : marker.sectionId, marker.id])
     ).values()
   )
-  // A section taught again shows in its earlier reply's place; dividers stay
-  // where they happened.
-  const arranged = arrangeTeachReplacements(messages)
   return (
     <div className="space-y-10">
       {arranged.flatMap(({ message: slot, show: message }, index) => [
         ...dividers(slot.id),
+        ...(message ? movedDividers(message.id, true) : []),
         !message ? null : message.role === "user" ? (
           // The opening request is implied by the screen itself.
           index === 0 && message.content.trim() === TEACH_QUICK_REPLIES.start ? null : (
@@ -206,6 +228,7 @@ export function TeachLesson({
             anchored={anchoredReplies.has(message.id)}
           />
         ),
+        ...(message ? movedDividers(message.id, false) : []),
       ])}
       {dividers(AFTER_LAST_MESSAGE)}
     </div>

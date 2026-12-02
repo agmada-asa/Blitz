@@ -467,8 +467,10 @@ test("a replacement shows in its original's place and hides its own request", ()
     id: string,
     role: "user" | "assistant",
     clientMessageId: string,
-    replacesMessageId: string | null = null
-  ) => ({ id, role, clientMessageId, replacesMessageId })
+    replacesMessageId: string | null = null,
+    status = "completed",
+    content = role === "assistant" ? "```section\ns1\n```\nText" : "Next section"
+  ) => ({ id, role, clientMessageId, replacesMessageId, status, content })
   const messages = [
     message("u1", "user", "c1"),
     message("a1", "assistant", "c1"),
@@ -485,6 +487,21 @@ test("a replacement shows in its original's place and hides its own request", ()
   // A replacement whose original isn't loaded stays where it was written.
   const partial = arrangeTeachReplacements(messages.slice(2, 6)).map(({ show }) => show?.id ?? null)
   assert.deepEqual(partial, ["u2", "a2", "u3", "a3"])
+  // One being written takes the place at once.
+  const writing = [...messages.slice(0, 4), message("u5", "user", "c5"), message("a5", "assistant", "c5", "a2", "running", "")]
+  assert.deepEqual(
+    arrangeTeachReplacements(writing).map(({ show }) => show?.id ?? null),
+    ["u1", "a1", "u2", "a5", null, null]
+  )
+  // One that failed before writing, or finished without teaching the
+  // section, leaves the original shown and stays at the end with its request.
+  for (const [status, content] of [["failed", ""], ["completed", "Sorry, I can't."]]) {
+    const stopped = [...messages.slice(0, 4), message("u5", "user", "c5"), message("a5", "assistant", "c5", "a2", status, content)]
+    assert.deepEqual(
+      arrangeTeachReplacements(stopped).map(({ show }) => show?.id ?? null),
+      ["u1", "a1", "u2", "a2", "u5", "a5"]
+    )
+  }
 })
 
 test("a reply after an update moves the learner and clears the queue live", () => {

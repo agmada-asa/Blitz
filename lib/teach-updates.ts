@@ -17,12 +17,13 @@ import {
   MAX_SECTION_CONCEPTS,
   MAX_UPDATED_TEACH_SECTIONS,
 } from "./teach-limits.ts"
-import type {
-  TeachOutline,
-  TeachSection,
-  TeachSectionMarker,
-  TeachSectionMode,
-  TeachSectionPlan,
+import {
+  parseTeachSectionMarker,
+  type TeachOutline,
+  type TeachSection,
+  type TeachSectionMarker,
+  type TeachSectionMode,
+  type TeachSectionPlan,
 } from "./teach.ts"
 
 /**
@@ -589,8 +590,24 @@ export function followTeachReplies(
 export type TeachArrangedMessage = {
   id: string
   role: string
+  status: string
+  content: string
   clientMessageId: string | null
   replacesMessageId: string | null
+}
+
+/**
+ * Whether a replacement has something to show in its original's place yet.
+ * One being written takes the place at once; a finished one only when it
+ * taught a section; one that stopped only once it has text to continue. A
+ * replacement that failed before writing, or finished without teaching the
+ * section, stays at the end with its request, and the original stays shown.
+ */
+function replacementTakesPlace(message: TeachArrangedMessage) {
+  if (message.status === "running") return true
+  if (message.status === "completed")
+    return parseTeachSectionMarker(message.content)?.kind === "section"
+  return Boolean(message.content.trim())
 }
 
 /**
@@ -614,7 +631,7 @@ export function arrangeTeachReplacements<M extends TeachArrangedMessage>(
   for (const message of messages) {
     // A replacement whose original isn't loaded stays where it was written.
     if (message.role !== "assistant" || !message.replacesMessageId) continue
-    if (!ids.has(message.replacesMessageId)) continue
+    if (!ids.has(message.replacesMessageId) || !replacementTakesPlace(message)) continue
     replacedBy.set(message.replacesMessageId, message)
     moved.add(message.id)
     if (message.clientMessageId) hiddenRequests.add(message.clientMessageId)

@@ -124,6 +124,7 @@ import {
   type TeachSectionPlan,
 } from "@/lib/teach"
 import {
+  arrangeTeachReplacements,
   followTeachReplies,
   isTeachUpdateRunning,
   nextTeachTarget,
@@ -511,20 +512,25 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
     reveal(document.querySelector(`[data-message-id="${lastAssistantId}"]`))
   }, [lastAssistantId])
 
+  // The last reply in the lesson as shown. A section taught again in place is
+  // the newest reply but sits earlier, so "latest" means the end of the lesson.
+  const lastShownReplyId = useMemo(
+    () =>
+      arrangeTeachReplacements(messages).findLast(({ show }) => show?.role === "assistant")
+        ?.show?.id,
+    [messages]
+  )
+
   // Returning to a unit resumes at the latest reply. This runs once, when the
   // session first loads, so it never competes with revealing a new reply.
   useEffect(() => {
     if (restoredRef.current || !chat) return
     restoredRef.current = true
-    if (chat.messages.length < 3) return
-    const latest = chat.messages.findLast(
-      (message) => message.role === "assistant"
-    )
-    if (latest)
-      document
-        .querySelector(`[data-message-id="${latest.id}"]`)
-        ?.scrollIntoView({ block: "start" })
-  }, [chat])
+    if (chat.messages.length < 3 || !lastShownReplyId) return
+    document
+      .querySelector(`[data-message-id="${lastShownReplyId}"]`)
+      ?.scrollIntoView({ block: "start" })
+  }, [chat, lastShownReplyId])
 
   /** Pauses the reply being written; the saved text stays and can be continued. */
   const pause = useCallback(async () => {
@@ -851,12 +857,17 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
 
   // The reply the outline opens for each section: the latest one written for
   // it, which a section taught again in place also shows in its old slot.
+  // Only a finished reply can be taught again.
   const sectionReplies = useMemo(() => {
-    const replies = new Map<string, string>()
+    const finished = new Set<string>(
+      messages.filter((message) => message.status === "completed").map((message) => message.id)
+    )
+    const replies = new Map<string, { id: string; finished: boolean }>()
     for (const marker of replyMarkers)
-      if (marker.sectionId) replies.set(marker.sectionId, marker.id)
+      if (marker.sectionId)
+        replies.set(marker.sectionId, { id: marker.id, finished: finished.has(marker.id) })
     return replies
-  }, [replyMarkers])
+  }, [replyMarkers, messages])
 
   // Shows a "latest" button when the learner has scrolled away from the end,
   // and follows which section is being read so the outline can mark it: the
@@ -1279,9 +1290,9 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
                   variant="outline"
                   onClick={() =>
                     reveal(
-                      lastAssistantId
+                      lastShownReplyId
                         ? document.querySelector(
-                            `[data-message-id="${lastAssistantId}"]`
+                            `[data-message-id="${lastShownReplyId}"]`
                           )
                         : null
                     )

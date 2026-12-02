@@ -49,8 +49,11 @@ export type TeachOutlineProps = {
   pending?: readonly TeachPendingSection[]
   /** Disables teaching from the menu while a reply is being written. */
   busy: boolean
-  /** The reply each taught section opens, keyed by section id. */
-  sectionReplies: ReadonlyMap<string, string>
+  /**
+   * The reply each taught section opens, keyed by section id, and whether it
+   * finished: only a finished reply can be taught again.
+   */
+  sectionReplies: ReadonlyMap<string, { id: string; finished: boolean }>
   /** The section the learner is reading, when it isn't the current one. */
   viewingSectionId?: string | null
   /** Scrolls to a section's reply. */
@@ -164,7 +167,7 @@ export function TeachOutlineList({
             ? undefined
             : mode && MODE_LABELS[mode]
         // A section has somewhere to go only once a reply teaches it.
-        const replyId = sectionReplies.get(section.id)
+        const reply = sectionReplies.get(section.id)
         const viewing = viewingSectionId === section.id && state !== "current"
         const last = index === outline.sections.length - 1
         return (
@@ -187,9 +190,9 @@ export function TeachOutlineList({
             <button
               type="button"
               aria-current={state === "current" ? "step" : viewing ? "location" : undefined}
-              aria-haspopup={replyId ? undefined : "menu"}
+              aria-haspopup={reply ? undefined : "menu"}
               onClick={() =>
-                replyId ? onOpenSection(index) : setMenuFor(section.id)
+                reply ? onOpenSection(index) : setMenuFor(section.id)
               }
               className={cn(
                 "flex min-h-11 min-w-0 flex-1 items-start gap-3 rounded-xl py-2.5 pl-3 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -220,7 +223,7 @@ export function TeachOutlineList({
               open={menuFor === section.id}
               onOpenChange={(open) => setMenuFor(open ? section.id : null)}
               busy={busy}
-              replyId={waiting ? undefined : replyId}
+              reply={waiting ? undefined : reply}
               update={Boolean(waiting)}
               onTeach={() => onJumpToSection(index)}
               onTeachAgain={onTeachAgain}
@@ -239,7 +242,9 @@ export function TeachOutlineList({
  * section offers to be taught now. The button stays faint until the row is
  * hovered or focused on a pointer screen, and always shows on touch screens.
  *
- * @param props.replyId The section's reply, which teaching again replaces.
+ * @param props.reply The section's reply, which teaching again replaces. One
+ *   that stopped or failed keeps its styles disabled until it is resumed or
+ *   retried, since the tutor can only redo a finished reply.
  * @param props.update Whether new files changed the section since it was taught.
  */
 function SectionMenu({
@@ -247,7 +252,7 @@ function SectionMenu({
   open,
   onOpenChange,
   busy,
-  replyId,
+  reply,
   update,
   onTeach,
   onTeachAgain,
@@ -256,11 +261,12 @@ function SectionMenu({
   open: boolean
   onOpenChange: (open: boolean) => void
   busy: boolean
-  replyId: string | undefined
+  reply: { id: string; finished: boolean } | undefined
   update: boolean
   onTeach: () => void
   onTeachAgain: TeachOutlineProps["onTeachAgain"]
 }) {
+  const unfinished = Boolean(reply && !reply.finished && !busy && !update)
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>
@@ -277,14 +283,14 @@ function SectionMenu({
           <DropdownMenuItem disabled={busy} onSelect={onTeach} className="min-h-11">
             Teach the update
           </DropdownMenuItem>
-        ) : replyId ? (
+        ) : reply ? (
           <>
             <DropdownMenuLabel>Teach again</DropdownMenuLabel>
             {(Object.keys(TEACH_REDO_STYLES) as TeachRedoStyle[]).map((style) => (
               <DropdownMenuItem
                 key={style}
-                disabled={busy}
-                onSelect={() => onTeachAgain(replyId, style)}
+                disabled={busy || !reply.finished}
+                onSelect={() => onTeachAgain(reply.id, style)}
                 className="min-h-11 flex-col items-start gap-0"
               >
                 {TEACH_REDO_STYLES[style].label}
@@ -302,6 +308,10 @@ function SectionMenu({
         {busy ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
             Available once the current reply finishes.
+          </p>
+        ) : unfinished ? (
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">
+            Resume or retry this section&apos;s reply first.
           </p>
         ) : null}
       </DropdownMenuContent>
