@@ -872,17 +872,28 @@ export const recordTeachProgress = mutation({
     const taught = new Set(chat.teachTaughtSectionIds ?? [])
     let newlyTaught: string | undefined
     const reply = args.messageId ? await ctx.db.get(args.messageId) : null
-    const inPlace = reply?.chatId === chat._id && Boolean(reply.replacesMessageId)
-    if (args.sectionId === "done") {
+    const ownReply = reply?.chatId === chat._id ? reply : null
+    // A reply is in place only while the earlier reply it replaces is still
+    // in the lesson; a rewound redo's original is gone, so it counts as the
+    // latest reply like any other.
+    const original = ownReply?.replacesMessageId
+      ? await ctx.db.get(ownReply.replacesMessageId)
+      : null
+    const inPlace = original?.chatId === chat._id
+    // A redo asked for one section; a reply that taught another instead is
+    // not counted, so it can't move the learner or mark the wrong section.
+    const sectionId =
+      ownReply?.redoSectionId && args.sectionId !== ownReply.redoSectionId
+        ? undefined
+        : args.sectionId
+    if (sectionId === "done") {
       if (!inPlace) index = outline.sections.length
-    } else if (args.sectionId) {
-      const found = outline.sections.findIndex(
-        (section) => section.id === args.sectionId
-      )
+    } else if (sectionId) {
+      const found = outline.sections.findIndex((section) => section.id === sectionId)
       if (found >= 0) {
         if (!inPlace) index = found
-        if (!taught.has(args.sectionId)) newlyTaught = args.sectionId
-        taught.add(args.sectionId)
+        if (!taught.has(sectionId)) newlyTaught = sectionId
+        taught.add(sectionId)
       }
     }
     // Only the first plan counts, and only when it covers this outline.
@@ -903,10 +914,10 @@ export const recordTeachProgress = mutation({
         ? { teachCoveredSourceIds: args.coveredSourceIds }
         : {}),
       // Teaching a queued section takes it off the queue.
-      ...(args.sectionId && chat.teachPendingSections?.some((entry) => entry.id === args.sectionId)
+      ...(sectionId && chat.teachPendingSections?.some((entry) => entry.id === sectionId)
         ? {
             teachPendingSections: chat.teachPendingSections.filter(
-              (entry) => entry.id !== args.sectionId
+              (entry) => entry.id !== sectionId
             ),
           }
         : {}),

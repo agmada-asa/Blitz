@@ -633,6 +633,7 @@ export const get = query({
         notices: message.notices ?? [],
         redoStyle: message.redoStyle ?? null,
         replacesMessageId: message.replacesMessageId ?? null,
+        redoSectionId: message.redoSectionId ?? null,
         continuedWith: message.continuedWith ?? null,
         createdAt: message.createdAt,
       })),
@@ -1005,6 +1006,11 @@ export const startTurn = mutation({
       // A Teach redo that stopped before writing anything is asked for again
       // as the same redo: its request alone (often `Next section`) would move
       // the lesson on and teach the wrong section in this one's place.
+      // An earlier section taught again keeps its original in the lesson; a
+      // rewound redo's original is gone and its request is the learner's own.
+      const inPlaceOriginal = continuation.replacesMessageId
+        ? await ctx.db.get(continuation.replacesMessageId)
+        : null
       const redoAgain =
         resentMessage !== undefined && continuation.redoStyle
           ? {
@@ -1013,15 +1019,17 @@ export const startTurn = mutation({
               ...(() => {
                 const sectionId = continuation.redoSectionId
                 if (!sectionId || !chat.teachOutline) return {}
-                const tutorMessage = continuation.replacesMessageId
-                  ? teachSectionAgainRequest(sectionId, chat.teachOutline, chat.teachSectionPlan)
-                      ?.instruction
-                  : teachRedoRequest(
+                const again = () =>
+                  teachSectionAgainRequest(sectionId, chat.teachOutline!, chat.teachSectionPlan)
+                    ?.instruction
+                const tutorMessage = inPlaceOriginal
+                  ? again()
+                  : (teachRedoRequest(
                       resentMessage,
                       { kind: "section", id: sectionId },
                       chat.teachOutline,
                       chat.teachSectionPlan
-                    )
+                    ) ?? again())
                 return { sectionId, ...(tutorMessage ? { tutorMessage } : {}) }
               })(),
               ...(continuation.replacesMessageId
@@ -1086,27 +1094,40 @@ export const startTurn = mutation({
       const [latest, request] = priorMessages
       const target =
         latest?._id === args.redoOf ? latest : await ctx.db.get(args.redoOf)
+      // A reply that stopped part-way can be taught again too, so a section
+      // whose reply was stopped and then left behind is never stuck.
       if (
         !target ||
         target.chatId !== chat._id ||
         target.role !== "assistant" ||
-        target.status !== "completed"
+        target.status === "running" ||
+        (target.status !== "completed" && !target.content.trim())
       )
         throw new Error("Only a finished reply can be taught again")
       const marker = parseTeachSectionMarker(target.content)
       const beforeTurnId = target.providerTurnId ?? target.codexTurnId
-      // The first reply after a lesson update carried the update's new files
-      // to the runtime, and they are not sent again; rewinding it would lose
-      // them, so it is taught again as a new turn instead.
+      // The place the target is shown in: the earlier reply it was taught in
+      // place of, while that one still exists, or its own.
+      const original = target.replacesMessageId
+        ? await ctx.db.get(target.replacesMessageId)
+        : null
+      const slotId = original?.chatId === chat._id ? original._id : target._id
+      // A lesson update's new files reach the runtime with the first turn
+      // after it, and are not sent again. When an update finished since the
+      // reply before the target, the target's turn (or its continuation)
+      // carried them, so rewinding it would lose them.
       const lastUpdateAt = chat.teachUpdates?.at(-1)?.at
+      const previousReply = priorMessages
+        .slice(2)
+        .find((message) => message.role === "assistant")
       const deliveredUpdate =
-        lastUpdateAt !== undefined &&
-        target.createdAt > lastUpdateAt &&
-        !priorMessages
-          .slice(2)
-          .some((message) => message.role === "assistant" && message.createdAt > lastUpdateAt)
+        lastUpdateAt !== undefined && lastUpdateAt > (previousReply?.createdAt ?? 0)
+      // A reply shown in an earlier one's place is never rewound: rewinding
+      // removes it before its successor has written anything, so a successor
+      // that then fails would lose the last good version.
       const rewindable =
         target === latest &&
+        slotId === target._id &&
         !deliveredUpdate &&
         Boolean(beforeTurnId) &&
         Boolean(chat.providerSessionId ?? chat.codexThreadId) &&
@@ -1116,28 +1137,24 @@ export const startTurn = mutation({
         Boolean(request.content.trim())
       if (rewindable && request) {
         // `Next section` already moved on, so ask for the section the reply
-        // taught; a reply that was itself taught again asks for that again.
-        const again =
-          target.replacesMessageId && marker?.kind === "section" && chat.teachOutline
-            ? teachSectionAgainRequest(marker.id, chat.teachOutline, chat.teachSectionPlan)
-            : undefined
+        // taught; a reply that was itself a section taught again, whose
+        // request names that section, asks for that section again.
         const tutorMessage =
-          again?.instruction ??
-          teachRedoRequest(
-            request.content,
-            marker,
-            chat.teachOutline,
-            chat.teachSectionPlan
-          )
-        // The rewound reply is removed, so the new one simply takes its place
-        // at the end; only a reply already shown in an earlier reply's place
-        // keeps pointing there.
+          teachRedoRequest(request.content, marker, chat.teachOutline, chat.teachSectionPlan) ??
+          (target.redoStyle && marker?.kind === "section" && chat.teachOutline
+            ? teachSectionAgainRequest(marker.id, chat.teachOutline, chat.teachSectionPlan)
+                ?.instruction
+            : undefined)
+        // The new reply points at the one it redoes. Once the runtime rewinds,
+        // that reply is removed and the pointer leads nowhere, so the new one
+        // is simply the latest reply; if the runtime keeps the old turn
+        // instead, the new one is still shown in its place, never beside it.
         redo = {
           beforeTurnId: beforeTurnId!,
           replacedMessageIds: [request._id, latest._id],
           originalMessage: request.content,
           ...(tutorMessage ? { tutorMessage } : {}),
-          ...(target.replacesMessageId ? { replacesMessageId: target.replacesMessageId } : {}),
+          replacesMessageId: target._id,
           ...(marker?.kind === "section" ? { sectionId: marker.id } : {}),
           style: args.redoStyle!,
         }
@@ -1155,7 +1172,7 @@ export const startTurn = mutation({
           replacedMessageIds: [],
           originalMessage: again.request,
           tutorMessage: again.instruction,
-          replacesMessageId: target.replacesMessageId ?? target._id,
+          replacesMessageId: slotId,
           sectionId: marker.id,
           style: args.redoStyle!,
         }

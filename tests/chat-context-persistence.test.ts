@@ -363,9 +363,10 @@ test("a redo resends the replaced request and removes the pair once rewound", as
   assert.equal(turn.redo.beforeTurnId, "turn_2")
   assert.deepEqual(turn.redo.replacedMessageIds, [ids[2], ids[3]])
   assert.equal(turn.redo.originalMessage, "Next section")
-  // The old pair is removed, so the new reply simply follows the lesson:
-  // it takes no earlier slot and moves progress like any latest reply.
-  assert.equal(turn.redo.replacesMessageId, undefined)
+  // The new reply points at the one it replaces, so it shows in that slot
+  // even if the rewind fails; once the old pair is removed it simply follows
+  // the lesson and moves progress like any latest reply.
+  assert.equal(turn.redo.replacesMessageId, ids[3])
   assert.equal(turn.redo.sectionId, "s1")
   assert.equal(turn.redo.style, "simpler")
   const request = db.rows.find(
@@ -374,7 +375,7 @@ test("a redo resends the replaced request and removes the pair once rewound", as
   assert.equal(request?.content, "Next section")
   const redone = await db.get(turn.assistantMessageId)
   assert.equal(redone?.redoStyle, "simpler")
-  assert.equal(redone?.replacesMessageId, undefined)
+  assert.equal(redone?.replacesMessageId, ids[3])
   assert.equal(redone?.redoSectionId, "s1")
   await api.dropReplacedMessages!(
     { db },
@@ -448,6 +449,55 @@ test("an earlier section taught again is a new turn that takes the original's pl
   assert.equal(resumed.redo.replacesMessageId, ids[1])
   assert.match(resumed.redo.tutorMessage ?? "", /replaces it where it sits/)
   assert.equal((resumed.redo as { style?: string }).style, "shorter")
+
+  // It stops part-way through writing; that reply can be taught again, and
+  // since it sits in an earlier reply's slot, it is never rewound (which
+  // would also drop the later section) but replaced there by a new turn.
+  await db.patch(turn.assistantMessageId, {
+    status: "failed",
+    content: "```section\ns1\n```\nDijkstra, sho",
+  })
+  await db.patch(chatId, { status: "idle", activeMessageId: undefined })
+  const again = (await api.startTurn!(
+    { db },
+    {
+      chatId,
+      clientMessageId: "r3",
+      message: "",
+      attachments: [],
+      redoOf: turn.assistantMessageId,
+      redoStyle: "simpler",
+    }
+  )) as typeof turn
+  assert.equal(again.redo.beforeTurnId, undefined)
+  assert.deepEqual(again.redo.replacedMessageIds, [])
+  assert.equal(again.redo.replacesMessageId, ids[1])
+  assert.equal(again.redo.sectionId, "s1")
+  assert.ok(await db.get(turn.assistantMessageId))
+})
+
+test("a reply still being written, or one that stopped empty, can't be taught again", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    {
+      purpose: "teach",
+      providerId: "codex",
+      providerSessionId: "thread_a",
+      teachOutline: { title: "Graphs", sections: [{ id: "s1", title: "Shortest paths" }] },
+    },
+    [{ request: "Next section", reply: "```section\ns1\n```\nDijkstra", turnId: "turn_1" }]
+  )
+  for (const patch of [{ status: "running" }, { status: "failed", content: "" }]) {
+    await db.patch(ids[1]!, patch)
+    await assert.rejects(
+      api.startTurn!(
+        { db },
+        { chatId, clientMessageId: `r-${patch.status}`, message: "", attachments: [], redoOf: ids[1], redoStyle: "simpler" }
+      )
+    )
+  }
 })
 
 test("the first reply after a lesson update is taught again as a new turn", async () => {
