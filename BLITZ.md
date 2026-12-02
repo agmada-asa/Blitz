@@ -48,7 +48,7 @@ Each project's **Practice** tab has a question bank built from its units.
 
 - **Start drill** runs 10 questions, weighted towards the topics you keep missing. **Weak topics** lists them.
 - **Timed test** gives results at the end, not after each question.
-- **Written answers** asks you to explain a concept in your own words. **Save draft** keeps your answer, and you can compare it with a prepared reference. It isn't scored.
+- **Written answers** asks you to explain a concept in your own words. **Save draft** keeps your answer, and **Compare answer** shows it beside a **Source guide** from your material. It isn't scored.
 - **Relearn** on a weak topic or a wrong answer teaches that concept again.
 
 Questions are mostly single choice, multiple answers or true/false, with fill-in-the-blank, ordering, matching and code output where they fit. **Ask in chat** on any question opens Chat with that question and its source attached.
@@ -103,7 +103,7 @@ Your projects, progress and files stay in a database and folders on your compute
 
 ## On a phone
 
-Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, or anywhere over Tailscale. To use it without the desktop app open, set it up to run in the background (see the README). Your projects and progress are the same on every device.
+Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, or anywhere over Tailscale. To use it without the desktop app open, run `npm run server -- install` in the Blitz folder once (macOS and Linux), and Blitz keeps running in the background and starts when you log in. Your projects and progress are the same on every device.
 
 ## Updates
 
