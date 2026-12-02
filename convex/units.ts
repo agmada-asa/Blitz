@@ -874,12 +874,13 @@ export const recordTeachProgress = mutation({
     const reply = args.messageId ? await ctx.db.get(args.messageId) : null
     const ownReply = reply?.chatId === chat._id ? reply : null
     // A reply is in place only while the earlier reply it replaces is still
-    // in the lesson; a rewound redo's original is gone, so it counts as the
-    // latest reply like any other.
+    // in the lesson and was itself counted, which only a finished reply is. A
+    // rewound redo's original is gone, and a reply that stopped never moved
+    // the learner here, so a redo of either counts as an ordinary reply.
     const original = ownReply?.replacesMessageId
       ? await ctx.db.get(ownReply.replacesMessageId)
       : null
-    const inPlace = original?.chatId === chat._id
+    const inPlace = original?.chatId === chat._id && original.status === "completed"
     // A redo asked for one section; a reply that taught another instead is
     // not counted, so it can't move the learner or mark the wrong section.
     const sectionId =

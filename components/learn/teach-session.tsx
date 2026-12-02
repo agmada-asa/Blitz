@@ -332,7 +332,9 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const lastUpdateAt = lessonUpdates.at(-1)?.at ?? 0
   // Each reply's section marker, read once for everything below.
   const replyMarkers: TeachReplyMarker[] = useMemo(() => {
-    const ids = new Set<string>(messages.map((message) => message.id))
+    const completed = new Set<string>(
+      messages.filter((message) => message.status === "completed").map((message) => message.id)
+    )
     return messages.flatMap((message) => {
       if (message.role !== "assistant") return []
       const marker = parseTeachSectionMarker(message.content)
@@ -345,9 +347,13 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
       )
         return []
       // A section taught again in place counts as taught without moving the
-      // learner, but only while the reply it replaces is still in the lesson.
+      // learner, but only while the reply it replaces is still in the lesson
+      // and finished, as the server records it: a stopped reply never moved
+      // the learner there, so its redo counts as an ordinary reply.
       const inPlace =
-        message.replacesMessageId && ids.has(message.replacesMessageId) ? { inPlace: true } : {}
+        message.replacesMessageId && completed.has(message.replacesMessageId)
+          ? { inPlace: true }
+          : {}
       return [
         marker.kind === "done"
           ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }
