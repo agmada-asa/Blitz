@@ -213,16 +213,10 @@ function installMenu() {
       {
         role: "help",
         submenu: [
-          // Opens the learner's guide (BLITZ.md) in the app window.
-          {
-            label: "How Blitz works",
-            click: () => {
-              if (!mainWindow) return
-              void mainWindow.loadURL(`http://127.0.0.1:${port}/guide`)
-              mainWindow.show()
-              mainWindow.focus()
-            },
-          },
+          // Opens the learner's guide (BLITZ.md) like a `blitz://` link, so a
+          // click while Blitz is still starting waits for it instead of
+          // replacing the status page.
+          { label: "How Blitz works", click: () => openLink("blitz://guide") },
         ],
       },
     ])
