@@ -8,6 +8,7 @@
 
 import { readChatStream } from "../chat-stream.ts"
 import { TEACH_MOVED_ON } from "../teach-focus.ts"
+import type { TeachRedoStyle } from "../teach.ts"
 
 /** Outcome of one Teach turn request. */
 export type TeachTurnResult =
@@ -30,6 +31,8 @@ export function createClientMessageId(): string {
  * @param input.continuationOf Paused assistant message to resume in place.
  * @param input.after The reply this message answers; the server refuses it,
  *   with `movedOn`, once a newer message exists.
+ * @param input.redo A finished section reply to teach again in its place, and
+ *   how to explain it this time; `message` is then ignored.
  * @param input.signal Aborts the browser request; the server keeps the saved partial reply.
  */
 export async function sendTeachTurn(input: {
@@ -38,6 +41,7 @@ export async function sendTeachTurn(input: {
   message: string
   continuationOf?: string
   after?: string
+  redo?: { messageId: string; style: TeachRedoStyle }
   signal?: AbortSignal
 }): Promise<TeachTurnResult> {
   let response: Response
@@ -54,6 +58,7 @@ export async function sendTeachTurn(input: {
         attachments: [],
         ...(input.continuationOf ? { continuationOf: input.continuationOf } : {}),
         ...(input.after ? { after: input.after } : {}),
+        ...(input.redo ? { redo: input.redo } : {}),
       }),
       ...(input.signal ? { signal: input.signal } : {}),
     })

@@ -138,6 +138,7 @@ export async function finishTeachTurn(
   await client
     .mutation(api.units.recordTeachProgress, {
       chatId,
+      messageId: turn.messageId,
       ...(outline ? { outline } : {}),
       ...(plan ? { plan } : {}),
       ...(marker

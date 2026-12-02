@@ -51,6 +51,7 @@ Open a unit, or choose **Start learning** on a project, to start a live lesson.
 
 - It may start with a **Quick check** of what you already know. Choose **Plan my lesson**, or **Skip the check**.
 - The lesson works through an outline section by section. Sections you already know are marked **Known**, and ones it skims are marked **Quick**.
+- Choose a section in the outline to go back to it; that never writes anything new. Each section's **⋯** menu teaches it: **Teach this section** for one you haven't reached, or **Teach again** for one you've read, done **More simply**, **With a worked example** or **Shorter**. A section taught again replaces the old version where it sits, and you stay where you were in the lesson.
 - Claims cite your sources. Tap a citation to open the passage beside the lesson.
 - Quick checks along the way test what you've just read.
 - **Next section** moves on. On the last section it reads **Finish unit**, then offers **Practice this unit**.

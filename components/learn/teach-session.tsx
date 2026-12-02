@@ -120,9 +120,11 @@ import {
   TEACH_QUICK_REPLIES,
   teachJumpMessage,
   type TeachOutline,
+  type TeachRedoStyle,
   type TeachSectionPlan,
 } from "@/lib/teach"
 import {
+  arrangeTeachReplacements,
   followTeachReplies,
   isTeachUpdateRunning,
   nextTeachTarget,
@@ -208,6 +210,8 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const restartTeach = useMutation(api.units.restartTeach)
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
   const [sending, setSending] = useState(false)
+  // The section in view, which the outline marks when it isn't the current one.
+  const [viewingSectionId, setViewingSectionId] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [source, setSource] = useState<
     SourceSelection | LearningSourceSelection
@@ -327,20 +331,30 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const lessonUpdates = useMemo(() => chat?.teachUpdates ?? [], [chat?.teachUpdates])
   const lastUpdateAt = lessonUpdates.at(-1)?.at ?? 0
   // Each reply's section marker, read once for everything below.
-  const replyMarkers: TeachReplyMarker[] = useMemo(
-    () =>
-      messages.flatMap((message) => {
-        if (message.role !== "assistant") return []
-        const marker = parseTeachSectionMarker(message.content)
-        if (!marker) return []
-        return [
-          marker.kind === "done"
-            ? { id: message.id, createdAt: message.createdAt, done: true }
-            : { id: message.id, createdAt: message.createdAt, sectionId: marker.id },
-        ]
-      }),
-    [messages]
-  )
+  const replyMarkers: TeachReplyMarker[] = useMemo(() => {
+    const ids = new Set<string>(messages.map((message) => message.id))
+    return messages.flatMap((message) => {
+      if (message.role !== "assistant") return []
+      const marker = parseTeachSectionMarker(message.content)
+      if (!marker) return []
+      // A redo that taught another section than the one asked for counts for
+      // nothing, as the server records it.
+      if (
+        message.redoSectionId &&
+        !(marker.kind === "section" && marker.id === message.redoSectionId)
+      )
+        return []
+      // A section taught again in place counts as taught without moving the
+      // learner, but only while the reply it replaces is still in the lesson.
+      const inPlace =
+        message.replacesMessageId && ids.has(message.replacesMessageId) ? { inPlace: true } : {}
+      return [
+        marker.kind === "done"
+          ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }
+          : { id: message.id, createdAt: message.createdAt, sectionId: marker.id, ...inPlace },
+      ]
+    })
+  }, [messages])
   // The latest section marker is the current section; every marker seen is a
   // taught section. Reading them from messages keeps progress live while a
   // reply streams; the saved values cover anything not loaded. Markers older
@@ -506,20 +520,25 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
     reveal(document.querySelector(`[data-message-id="${lastAssistantId}"]`))
   }, [lastAssistantId])
 
+  // The last reply in the lesson as shown. A section taught again in place is
+  // the newest reply but sits earlier, so "latest" means the end of the lesson.
+  const lastShownReplyId = useMemo(
+    () =>
+      arrangeTeachReplacements(messages).findLast(({ show }) => show?.role === "assistant")
+        ?.show?.id,
+    [messages]
+  )
+
   // Returning to a unit resumes at the latest reply. This runs once, when the
   // session first loads, so it never competes with revealing a new reply.
   useEffect(() => {
     if (restoredRef.current || !chat) return
     restoredRef.current = true
-    if (chat.messages.length < 3) return
-    const latest = chat.messages.findLast(
-      (message) => message.role === "assistant"
-    )
-    if (latest)
-      document
-        .querySelector(`[data-message-id="${latest.id}"]`)
-        ?.scrollIntoView({ block: "start" })
-  }, [chat])
+    if (chat.messages.length < 3 || !lastShownReplyId) return
+    document
+      .querySelector(`[data-message-id="${lastShownReplyId}"]`)
+      ?.scrollIntoView({ block: "start" })
+  }, [chat, lastShownReplyId])
 
   /** Pauses the reply being written; the saved text stays and can be continued. */
   const pause = useCallback(async () => {
@@ -817,13 +836,63 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
     [outline, send]
   )
 
-  // Shows a "latest" button when the learner has scrolled away from the end.
+  /**
+   * Teaches a section again in a new style. The new version replaces the
+   * section's reply where it stands, so the learner's place in the lesson
+   * does not move. The new reply is brought into view as it starts.
+   */
+  const teachAgain = useCallback(
+    async (messageId: string, style: TeachRedoStyle) => {
+      if (!activeChatId || sending || chat?.status === "running") return
+      setOutlineOpen(false)
+      setSending(true)
+      setError("")
+      revealNextReplyRef.current = true
+      const controller = new AbortController()
+      abortRef.current = controller
+      const result = await sendTeachTurn({
+        chatId: activeChatId,
+        message: "",
+        redo: { messageId, style },
+        signal: controller.signal,
+      })
+      abortRef.current = undefined
+      setSending(false)
+      if (!result.ok && !result.paused) setError(result.error)
+    },
+    [activeChatId, sending, chat?.status]
+  )
+
+  // The reply the outline opens for each section: the latest one written for
+  // it, which a section taught again in place also shows in its old slot.
+  // A reply still being written can't be taught again; one that stopped can.
+  const sectionReplies = useMemo(() => {
+    const finished = new Set<string>(
+      messages.filter((message) => message.status !== "running").map((message) => message.id)
+    )
+    const replies = new Map<string, { id: string; finished: boolean }>()
+    for (const marker of replyMarkers)
+      if (marker.sectionId)
+        replies.set(marker.sectionId, { id: marker.id, finished: finished.has(marker.id) })
+    return replies
+  }, [replyMarkers, messages])
+
+  // Shows a "latest" button when the learner has scrolled away from the end,
+  // and follows which section is being read so the outline can mark it: the
+  // last section whose heading has passed the top third of the view.
   const onScroll = useCallback(() => {
     const element = scrollRef.current
     if (!element) return
     setShowJump(
       element.scrollHeight - element.scrollTop - element.clientHeight > 600
     )
+    const line = element.getBoundingClientRect().top + element.clientHeight / 3
+    let reading: string | null = null
+    for (const article of element.querySelectorAll<HTMLElement>('[id^="teach-section-"]')) {
+      if (article.getBoundingClientRect().top > line) break
+      reading = article.id.slice("teach-section-".length)
+    }
+    setViewingSectionId(reading)
   }, [])
 
   const projectHref = `/projects/${encodeURIComponent(String(unit.projectId))}`
@@ -879,8 +948,11 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
       plan={plan}
       pending={pendingSections}
       busy={running || updating}
+      sectionReplies={sectionReplies}
+      viewingSectionId={viewingSectionId}
       onOpenSection={openSection}
       onJumpToSection={jumpToSection}
+      onTeachAgain={(messageId, style) => void teachAgain(messageId, style)}
     />
   ) : null
 
@@ -1226,9 +1298,9 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
                   variant="outline"
                   onClick={() =>
                     reveal(
-                      lastAssistantId
+                      lastShownReplyId
                         ? document.querySelector(
-                            `[data-message-id="${lastAssistantId}"]`
+                            `[data-message-id="${lastShownReplyId}"]`
                           )
                         : null
                     )

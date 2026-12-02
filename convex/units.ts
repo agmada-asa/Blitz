@@ -837,11 +837,17 @@ export const teachContext = query({
  * outline is kept; later outlines are ignored so section ids stay stable, and
  * only a lesson update (`teachUpdates.apply`) may revise it.
  * Progress only moves forward, and an `auto` unit title takes the tutor's
- * topic title.
+ * topic title. A reply that teaches a section again in place of an earlier
+ * reply marks it taught without moving the learner's position.
  */
 export const recordTeachProgress = mutation({
   args: {
     chatId: v.id("workspaceChats"),
+    /**
+     * The finished reply. One that replaces an earlier reply in place counts
+     * its section as taught but leaves the learner where they were.
+     */
+    messageId: v.optional(v.id("workspaceChatMessages")),
     outline: v.optional(teachOutlineFields),
     /** The skip, skim, or teach plan from the reply after the pre-check. */
     plan: v.optional(teachSectionPlanFields),
@@ -865,15 +871,29 @@ export const recordTeachProgress = mutation({
     let index = chat.teachSectionIndex ?? 0
     const taught = new Set(chat.teachTaughtSectionIds ?? [])
     let newlyTaught: string | undefined
-    if (args.sectionId === "done") index = outline.sections.length
-    else if (args.sectionId) {
-      const found = outline.sections.findIndex(
-        (section) => section.id === args.sectionId
-      )
+    const reply = args.messageId ? await ctx.db.get(args.messageId) : null
+    const ownReply = reply?.chatId === chat._id ? reply : null
+    // A reply is in place only while the earlier reply it replaces is still
+    // in the lesson; a rewound redo's original is gone, so it counts as the
+    // latest reply like any other.
+    const original = ownReply?.replacesMessageId
+      ? await ctx.db.get(ownReply.replacesMessageId)
+      : null
+    const inPlace = original?.chatId === chat._id
+    // A redo asked for one section; a reply that taught another instead is
+    // not counted, so it can't move the learner or mark the wrong section.
+    const sectionId =
+      ownReply?.redoSectionId && args.sectionId !== ownReply.redoSectionId
+        ? undefined
+        : args.sectionId
+    if (sectionId === "done") {
+      if (!inPlace) index = outline.sections.length
+    } else if (sectionId) {
+      const found = outline.sections.findIndex((section) => section.id === sectionId)
       if (found >= 0) {
-        index = found
-        if (!taught.has(args.sectionId)) newlyTaught = args.sectionId
-        taught.add(args.sectionId)
+        if (!inPlace) index = found
+        if (!taught.has(sectionId)) newlyTaught = sectionId
+        taught.add(sectionId)
       }
     }
     // Only the first plan counts, and only when it covers this outline.
@@ -894,10 +914,10 @@ export const recordTeachProgress = mutation({
         ? { teachCoveredSourceIds: args.coveredSourceIds }
         : {}),
       // Teaching a queued section takes it off the queue.
-      ...(args.sectionId && chat.teachPendingSections?.some((entry) => entry.id === args.sectionId)
+      ...(sectionId && chat.teachPendingSections?.some((entry) => entry.id === sectionId)
         ? {
             teachPendingSections: chat.teachPendingSections.filter(
-              (entry) => entry.id !== args.sectionId
+              (entry) => entry.id !== sectionId
             ),
           }
         : {}),

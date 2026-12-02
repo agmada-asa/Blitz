@@ -322,9 +322,13 @@ export async function POST(request: Request): Promise<Response> {
         // A redo resends the request its replaced reply answered.
         const learnerMessage =
           turn.redo?.tutorMessage ?? turn.redo?.originalMessage ?? turnInput.message
+        // A resumed reply already named its section, and a redo teaches the
+        // section its replaced reply did; citations follow that section.
         const resumedSection = turn.replyPrefix
           ? parseTeachSectionMarker(turn.replyPrefix)
-          : undefined
+          : turn.redo?.sectionId
+            ? { kind: "section" as const, id: turn.redo.sectionId }
+            : undefined
         // A Teach session is a chat with its unit's material and protocol.
         const teach = input.chatId
           ? await client.query(api.units.teachContext, {
@@ -444,8 +448,8 @@ export async function POST(request: Request): Promise<Response> {
         }
         // What the tutor is asked this turn: a redo adds its steer.
         const teachMessage =
-          turn.redo && input.redo
-            ? teachRedoMessage(learnerMessage, input.redo.style)
+          turn.redo
+            ? teachRedoMessage(learnerMessage, turn.redo.style)
             : (teach?.turnInstruction ?? turnInput.message)
         /** Builds this Teach turn's prompt; see `teachTurnPrompt`. */
         const teachPrompt = (

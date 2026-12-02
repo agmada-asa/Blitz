@@ -17,12 +17,13 @@ import {
   MAX_SECTION_CONCEPTS,
   MAX_UPDATED_TEACH_SECTIONS,
 } from "./teach-limits.ts"
-import type {
-  TeachOutline,
-  TeachSection,
-  TeachSectionMarker,
-  TeachSectionMode,
-  TeachSectionPlan,
+import {
+  parseTeachSectionMarker,
+  type TeachOutline,
+  type TeachSection,
+  type TeachSectionMarker,
+  type TeachSectionMode,
+  type TeachSectionPlan,
 } from "./teach.ts"
 
 /**
@@ -128,6 +129,11 @@ export type TeachReplyMarker = {
   sectionId?: string
   /** True for the end-of-unit recap. */
   done?: boolean
+  /**
+   * True for a reply that teaches an earlier section again in its place. It
+   * counts the section as taught but leaves the learner where they were.
+   */
+  inPlace?: boolean
 }
 
 /** Longest note kept for one changed section. */
@@ -459,6 +465,37 @@ export function teachRedoRequest(
 }
 
 /**
+ * Asks the tutor to teach an earlier section again, for a redo that replaces
+ * that section's reply where it stands in the lesson. The tutor writes it as a
+ * fresh turn at the end of its thread, so it still knows everything taught
+ * since; Blitz then shows it in the old reply's place.
+ *
+ * @param sectionId The section the replaced reply taught.
+ * @param outline The lesson's outline.
+ * @param plan The pre-check plan, for whether the section is skimmed.
+ * @returns The learner-facing request to store and the instruction for the
+ *   tutor, or undefined when the section is not in the outline.
+ */
+export function teachSectionAgainRequest(
+  sectionId: string,
+  outline: TeachOutline,
+  plan: TeachSectionPlan | null | undefined
+): { request: string; instruction: string } | undefined {
+  const index = outline.sections.findIndex((section) => section.id === sectionId)
+  if (index < 0) return undefined
+  const section = outline.sections[index]
+  const opening = sectionInstruction(
+    index,
+    { kind: "section", index, section },
+    plan?.find((entry) => entry.id === section.id)?.mode
+  )
+  return {
+    request: `Teach section ${index + 1} again: ${section.title}`,
+    instruction: `${opening} The learner has already read your earlier version of this section and wants it taught again; this version replaces it where it sits in the lesson. Don't refer to the earlier version or to sections that come after it, and don't move the lesson on: the learner returns to where they were afterwards.`,
+  }
+}
+
+/**
  * Turns `Next section` into an explicit instruction once the lesson has an
  * outline. Blitz walks the outline itself, passing over sections the pre-check
  * plan marks as skip and asking for a shorter section where it says skim, so
@@ -507,7 +544,8 @@ export function teachTurnInstruction(
 /**
  * Follows a lesson's position through its saved replies. Markers written before
  * the latest update describe the old outline's position, so they count as taught
- * but no longer move the learner; the update already placed them.
+ * but no longer move the learner; the update already placed them. A section
+ * taught again in place counts as taught without moving the learner either.
  *
  * @param state The saved position, the update time and the outline's length.
  * @param markers Each reply's section marker, in order.
@@ -531,13 +569,14 @@ export function followTeachReplies(
   let sectionIndex = state.sectionIndex
   const taughtSince = new Set<string>()
   for (const marker of markers) {
-    if (marker.done && marker.createdAt > state.lastUpdateAt) sectionIndex = state.sections.length
+    if (marker.done && !marker.inPlace && marker.createdAt > state.lastUpdateAt)
+      sectionIndex = state.sections.length
     if (!marker.sectionId) continue
     const found = state.sections.findIndex((section) => section.id === marker.sectionId)
     if (found < 0) continue
     taught.add(marker.sectionId)
     if (marker.createdAt <= state.lastUpdateAt) continue
-    sectionIndex = found
+    if (!marker.inPlace) sectionIndex = found
     taughtSince.add(marker.sectionId)
   }
   return {
@@ -545,6 +584,79 @@ export function followTeachReplies(
     taughtSectionIds: taught,
     pending: state.pending.filter((entry) => !taughtSince.has(entry.id)),
   }
+}
+
+/** The fields `arrangeTeachReplacements` reads from a saved message. */
+export type TeachArrangedMessage = {
+  id: string
+  role: string
+  status: string
+  content: string
+  clientMessageId: string | null
+  replacesMessageId: string | null
+  /** The section a "teach again" asked for, or null for any other reply. */
+  redoSectionId: string | null
+}
+
+/**
+ * Whether a replacement has something to show in its original's place yet.
+ * One being written takes the place at once; a finished or stopped one only
+ * once it has written its section marker. A replacement that stopped before
+ * that, finished without teaching the section, or taught a different section
+ * from the one it was asked for,
+ * stays at the end with its request, and the original stays shown.
+ */
+function replacementTakesPlace(message: TeachArrangedMessage) {
+  const marker = parseTeachSectionMarker(message.content)
+  // A marker for another section (or "done") means the tutor went off-course.
+  if (
+    marker &&
+    message.redoSectionId &&
+    !(marker.kind === "section" && marker.id === message.redoSectionId)
+  )
+    return false
+  if (message.status === "running") return true
+  // A finished or stopped one needs its section marker, so the outline's
+  // anchor for the section moves with it.
+  return marker?.kind === "section"
+}
+
+/**
+ * Orders a lesson's messages for display once sections have been taught
+ * again in place. A reply that replaces an earlier one is shown where that
+ * one was, and neither the replaced reply nor the replacement's own request
+ * is shown. The server points every replacement at the first reply in a
+ * chain, so the newest replacement of a reply wins.
+ *
+ * @param messages The session's messages, oldest first.
+ * @returns One entry per message in the original order: `show` is the message
+ *   to draw in that place, or null when nothing is drawn there.
+ */
+export function arrangeTeachReplacements<M extends TeachArrangedMessage>(
+  messages: readonly M[]
+): { message: M; show: M | null }[] {
+  const ids = new Set(messages.map((message) => message.id))
+  const replacedBy = new Map<string, M>()
+  const moved = new Set<string>()
+  const hiddenRequests = new Set<string>()
+  for (const message of messages) {
+    // A replacement whose original isn't loaded stays where it was written.
+    if (message.role !== "assistant" || !message.replacesMessageId) continue
+    if (!ids.has(message.replacesMessageId) || !replacementTakesPlace(message)) continue
+    replacedBy.set(message.replacesMessageId, message)
+    moved.add(message.id)
+    if (message.clientMessageId) hiddenRequests.add(message.clientMessageId)
+  }
+  return messages.map((message) => {
+    if (moved.has(message.id)) return { message, show: null }
+    if (
+      message.role === "user" &&
+      message.clientMessageId &&
+      hiddenRequests.has(message.clientMessageId)
+    )
+      return { message, show: null }
+    return { message, show: replacedBy.get(message.id) ?? message }
+  })
 }
 
 /** A reply's relationship to the lesson updates, as shown beside its heading. */

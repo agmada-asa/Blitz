@@ -4,8 +4,9 @@
  * Renders a Teach session as a lesson: tutor replies become section pages with
  * citations and interactive blocks, quick replies become quiet dividers, and
  * the learner's own questions stay visible as chat bubbles. Compactions show
- * and lesson updates as dividers where they happened, a redone reply says how
- * it was redone, a section taught again after an update says so and keeps the
+ * and lesson updates as dividers where they happened, a section taught again
+ * from the outline replaces its earlier reply in place and says how it was
+ * redone, a section taught again after an update says so and keeps the
  * earlier version above it, and a reply that stopped short because of a refusal
  * or a blocked tool says so.
  */
@@ -40,6 +41,7 @@ import {
   type TeachCompactionRecord,
 } from "@/lib/teach-compactions"
 import {
+  arrangeTeachReplacements,
   teachReplyUpdateLabels,
   teachUpdateDividerText,
   type TeachReplyMarker,
@@ -161,14 +163,45 @@ export function TeachLesson({
     const key = messages.find((message) => message.createdAt > update.at)?.id ?? AFTER_LAST_MESSAGE
     placedUpdates.set(key, [...(placedUpdates.get(key) ?? []), update])
   }
+  // A section taught again shows in its earlier reply's place; dividers stay
+  // where they happened, except a compaction tied to a moved reply, which
+  // moves with it so "the reply above" still means that reply.
+  const arranged = arrangeTeachReplacements(messages)
+  const moved = new Set<string>(
+    arranged.flatMap(({ message: slot, show }) => (show && show.id !== slot.id ? [show.id] : []))
+  )
+  const shown = new Set<string>(arranged.flatMap(({ show }) => (show ? [show.id] : [])))
+  const compactionDivider = (compaction: PlacedTeachCompaction) => (
+    <LessonDivider key={`compaction-${compaction.at}`} text={teachCompactionText(compaction)} />
+  )
   const dividers = (key: string) => [
-    ...(placed.get(key) ?? []).map((compaction: PlacedTeachCompaction) => (
-      <LessonDivider key={`compaction-${compaction.at}`} text={teachCompactionText(compaction)} />
-    )),
+    ...(placed.get(key) ?? [])
+      .filter((compaction) => !(compaction.messageId && moved.has(compaction.messageId)))
+      // An overflow divider talks about the reply above it; once that reply
+      // has been replaced and isn't shown, the divider has nothing to describe.
+      .filter(
+        (compaction) =>
+          !(compaction.origin === "overflow" && compaction.messageId && !shown.has(compaction.messageId))
+      )
+      .map(compactionDivider),
     ...(placedUpdates.get(key) ?? []).map((update) => (
       <UpdateDivider key={`update-${update.at}`} update={update} />
     )),
   ]
+  /**
+   * The compactions tied to a reply shown in an earlier slot: those that ran
+   * before it (`auto`) or after it (the rest).
+   */
+  const movedDividers = (messageId: string, before: boolean) =>
+    !moved.has(messageId)
+      ? []
+      : [...placed.values()]
+          .flat()
+          .filter(
+            (compaction) =>
+              compaction.messageId === messageId && (compaction.origin === "auto") === before
+          )
+          .map(compactionDivider)
   const updateLabels = teachReplyUpdateLabels(replyMarkers, updates)
   // A section taught twice keeps one anchor, so the outline scrolls to the latest version.
   const anchoredReplies = new Set(
@@ -178,9 +211,10 @@ export function TeachLesson({
   )
   return (
     <div className="space-y-10">
-      {messages.flatMap((message, index) => [
-        ...dividers(message.id),
-        message.role === "user" ? (
+      {arranged.flatMap(({ message: slot, show: message }, index) => [
+        ...dividers(slot.id),
+        ...(message ? movedDividers(message.id, true) : []),
+        !message ? null : message.role === "user" ? (
           // The opening request is implied by the screen itself.
           index === 0 && message.content.trim() === TEACH_QUICK_REPLIES.start ? null : (
             <LearnerMessage key={message.id} content={message.content} />
@@ -201,6 +235,7 @@ export function TeachLesson({
             anchored={anchoredReplies.has(message.id)}
           />
         ),
+        ...(message ? movedDividers(message.id, false) : []),
       ])}
       {dividers(AFTER_LAST_MESSAGE)}
     </div>
