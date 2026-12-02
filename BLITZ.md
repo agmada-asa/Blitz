@@ -4,6 +4,13 @@ Blitz teaches you your own course material. Add a week's lecture slides, transcr
 
 This guide is for learners. It is shown in the app at **Settings › How Blitz works**, and the agents in Chat and Teach read it when you ask how Blitz works.
 
+## Getting started
+
+1. **Connect your AI agent.** Blitz doesn't need an API key: it teaches with an AI coding agent you already use. Sign in to at least one in **Settings › AI settings** (see **Your AI agent** below). Nothing can be taught until one shows **Connected**.
+2. **Make a project** for a course: **New project** in the Library.
+3. **Add a week's material** to a unit with **Add material**.
+4. **Open the unit** to start your first lesson.
+
 ## The screens
 
 The sidebar (or the bar at the bottom on a phone) has four places:
@@ -41,6 +48,14 @@ Open a unit, or choose **Start learning** on a project, to start a live lesson.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept.
 
 Each section earns 25 XP, and finishing a unit earns 50.
+
+### Getting the most from a unit
+
+1. **Add everything for that week first**: slides, transcript and notes. The lesson is planned from what's in the unit when you start; anything added later needs **Update lesson**.
+2. **Answer the Quick check honestly.** Sections you already know are skimmed or skipped, so the time goes on the rest.
+3. **Answer each quick check before reading on.** Recalling it is what makes it stick.
+4. **Ask when you're stuck.** Select the text and choose **Ask Blitz**; your question won't move the lesson on.
+5. **Practise straight after.** After **Finish unit**, choose **Practice this unit**, then come back to **Review** in the Library when questions are due.
 
 ## Practice
 
