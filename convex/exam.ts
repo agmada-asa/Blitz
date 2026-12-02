@@ -26,7 +26,7 @@ import { ConvexError, v } from "convex/values"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { examAnswerFields, examQuestionEditFields, examQuestionFields } from "./examFields"
-import { sourcesInUnit } from "./sourceUnits"
+import { sourcesInUnit, unitSourceEntries } from "./sourceUnits"
 import { conceptStrength } from "../lib/drill"
 import {
   answerKeyChanged,
@@ -492,8 +492,13 @@ export const paperContext = query({
     // all of them, so it doesn't take several slices of the prompt budget.
     const sources: { filename: string; unitTitle: string; text: string }[] = []
     const entryBySource = new Map<string, { titles: string[]; index: number }>()
+    // One batched read, so a file shared across the chosen units is loaded once.
+    const entriesByUnit = await unitSourceEntries(
+      ctx,
+      units.map((unit) => unit._id)
+    )
     for (const unit of units) {
-      const unitSources = await sourcesInUnit(ctx, unit._id)
+      const unitSources = (entriesByUnit.get(unit._id) ?? []).map((entry) => entry.source)
       for (const source of unitSources.sort((a, b) => a.createdAt - b.createdAt)) {
         if (!source.extractedText.trim()) continue
         const existing = entryBySource.get(source._id)

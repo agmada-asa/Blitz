@@ -59,6 +59,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { sourceDisplayName, sourceTypeLabel } from "@/lib/source-display"
+import { PLACEMENT_CHANGED } from "@/lib/source-placement"
 
 /** Files listed before the filter box appears; short lists are easy to scan. */
 const FILTER_THRESHOLD = 6
@@ -228,6 +229,9 @@ export function SourceList({
   const [filter, setFilter] = useState("")
   // Groups the learner has opened or closed; untouched groups use the default.
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
+  // The open management dialog lives here, not in a row, so it stays open
+  // when saving moves the file to another group and its row remounts.
+  const [active, setActive] = useState<ActiveDialog | null>(null)
   const query = filter.trim().toLowerCase()
   const shown = query
     ? sources.filter(
@@ -246,6 +250,11 @@ export function SourceList({
    * opens every group with a match and pauses folding until it is cleared.
    */
   const isOpen = (key: string) => Boolean(query) || (toggled[key] ?? !long)
+  // Looked up in every file, not just those matching the filter, so typing
+  // in the filter never closes a dialog. A file deleted elsewhere closes it.
+  const activeSource = active
+    ? sources.find((source) => String(source._id) === active.sourceId)
+    : undefined
 
   return (
     <div className="space-y-4">
@@ -309,6 +318,13 @@ export function SourceList({
                         ingestionJob={ingestion.find((item) => item.sourceId === String(source._id))}
                         preparationJob={preparation.find((item) => item.sourceId === String(source._id))}
                         onRetryIngestion={onRetryIngestion}
+                        onOpenDialog={(dialog) =>
+                          setActive((current) => ({
+                            sourceId: String(source._id),
+                            dialog,
+                            key: (current?.key ?? 0) + 1,
+                          }))
+                        }
                       />
                     ))}
                   </ul>
@@ -320,6 +336,16 @@ export function SourceList({
       ) : (
         <p className="text-sm text-muted-foreground">No files match “{filter.trim()}”.</p>
       )}
+      {active && activeSource ? (
+        <SourceDialog
+          key={active.key}
+          projectId={projectId}
+          source={activeSource}
+          units={units}
+          dialog={active.dialog}
+          onClose={() => setActive(null)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -334,10 +360,18 @@ type SourceRowProps = {
   ingestionJob?: ProjectFileIngestion
   preparationJob?: ProjectFilePreparation
   onRetryIngestion?: (sourceId: string) => void | Promise<void>
+  /** Opens one of the file's management dialogs. */
+  onOpenDialog: (dialog: RowDialog) => void
 }
 
-/** Which management dialog a row has open. */
-type RowDialog = "rename" | "move" | "delete" | null
+/** A file's management dialogs. */
+type RowDialog = "rename" | "move" | "delete"
+
+/**
+ * The dialog open on the Sources page and the file it is for. `key` changes
+ * on every open, so each one starts from the file's current state.
+ */
+type ActiveDialog = { sourceId: string; dialog: RowDialog; key: number }
 
 /** Radio value for keeping a file in the units ticked below it. */
 const IN_UNITS = "units"
@@ -373,22 +407,8 @@ function SourceRow({
   ingestionJob,
   preparationJob,
   onRetryIngestion,
+  onOpenDialog,
 }: SourceRowProps) {
-  const rename = useMutation(api.sources.rename)
-  const setSourceUnits = useMutation(api.units.setSourceUnits)
-  const markReference = useMutation(api.sources.markReference)
-  const [dialog, setDialog] = useState<RowDialog>(null)
-  const [filename, setFilename] = useState(source.filename)
-  const [placement, setPlacement] = useState(() => currentPlacement(source, units))
-  // Where the file was when the units dialog opened. Edits are compared with
-  // this, not the live data, so a change made elsewhere never looks like the
-  // learner's own and is never silently undone by Save.
-  const [openedAt, setOpenedAt] = useState(() => ({
-    placement: currentPlacement(source, units),
-    unitIds: sourceUnitIds(source),
-  }))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
 
@@ -398,93 +418,6 @@ function SourceRow({
   const progress = preparationProgress(preparationJob)
   const href = `/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}`
   const downloadHref = `/api/sources/file?projectId=${encodeURIComponent(projectId)}&sourceId=${encodeURIComponent(sourceId)}`
-
-  /** Opens one management dialog with fresh form state. */
-  function open(next: Exclude<RowDialog, null>) {
-    setFilename(source.filename)
-    const start = currentPlacement(source, units)
-    setPlacement(start)
-    setOpenedAt({ placement: start, unitIds: sourceUnitIds(source) })
-    setError("")
-    setDialog(next)
-  }
-
-  /** Restarts the units dialog from the file's current place after it changed elsewhere. */
-  function refreshPlacement(message: string) {
-    const start = currentPlacement(source, units)
-    setPlacement(start)
-    setOpenedAt({ placement: start, unitIds: sourceUnitIds(source) })
-    throw new LearnerFacingError(message)
-  }
-
-  /** Runs a dialog action, closing on success and keeping the dialog open with an error otherwise. */
-  async function run(action: () => Promise<void>, failure: string) {
-    setBusy(true)
-    setError("")
-    try {
-      await action()
-      setDialog(null)
-    } catch (caught) {
-      // Convex errors carry request details, so only route messages are shown as is.
-      setError(caught instanceof LearnerFacingError ? caught.message : failure)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  /** Saves the new file name. */
-  const saveName = () =>
-    run(async () => {
-      await rename({ sourceId: source._id as Id<"sources">, filename })
-    }, "The name could not be saved. Try again.")
-
-  /**
-   * Puts the file in the ticked units, the reference books, or out of every
-   * unit. When the file's units changed since the dialog opened, nothing is
-   * saved: the dialog reloads them and asks the learner to check again.
-   */
-  const saveMove = () =>
-    run(async () => {
-      const changedElsewhere =
-        "This file's units changed while you were choosing. Check them and save again."
-      if (!samePlacement(openedAt.placement, currentPlacement(source, units)))
-        refreshPlacement(changedElsewhere)
-      const id = source._id as Id<"sources">
-      if (placement.where === REFERENCE) {
-        await markReference({ sourceId: id })
-        return
-      }
-      // Units deleted since the dialog opened are dropped rather than failing the save.
-      const known = new Set(units.map((unit) => String(unit.id)))
-      try {
-        await setSourceUnits({
-          sourceId: id,
-          unitIds:
-            placement.where === IN_UNITS
-              ? (placement.unitIds.filter((unitId) => known.has(unitId)) as Id<"units">[])
-              : [],
-          expectedUnitIds: openedAt.unitIds as Id<"units">[],
-        })
-      } catch (caught) {
-        if (caught instanceof ConvexError && typeof caught.data === "string")
-          refreshPlacement(caught.data)
-        throw caught
-      }
-    }, "The file could not be moved. Try again.")
-
-  /** Deletes the file through the route that also removes the stored original. */
-  const confirmDelete = () =>
-    run(async () => {
-      const response = await fetch("/api/sources/delete", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectId, sourceId }),
-      })
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => ({}))) as { error?: string }
-        throw new LearnerFacingError(payload.error || "The file could not be deleted. Try again.")
-      }
-    }, "The file could not be deleted. Try again.")
 
   /** Retries extraction and keeps a failure visible beside the file. */
   async function retry() {
@@ -508,18 +441,6 @@ function SourceRow({
   const alsoIn = units
     .filter((unit) => memberOf.has(String(unit.id)) && String(unit.id) !== groupKey)
     .map((unit) => unit.title)
-  const changed = !samePlacement(placement, openedAt.placement)
-  const noUnitsTicked = placement.where === IN_UNITS && !placement.unitIds.length
-
-  /** Ticks or unticks one unit in the units dialog. */
-  function toggleUnit(unitId: string, checked: boolean) {
-    setPlacement((current) => ({
-      where: IN_UNITS,
-      unitIds: checked
-        ? [...current.unitIds.filter((id) => id !== unitId), unitId]
-        : current.unitIds.filter((id) => id !== unitId),
-    }))
-  }
 
   return (
     <li className="relative px-3 py-2.5 transition-colors hover:bg-muted/40 sm:px-4">
@@ -564,14 +485,14 @@ function SourceRow({
                 Download
               </a>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => open("rename")}>Rename</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onOpenDialog("rename")}>Rename</DropdownMenuItem>
             {!isExam ? (
               <>
-                <DropdownMenuItem onSelect={() => open("move")}>Change units…</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onOpenDialog("move")}>Change units…</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive data-[highlighted]:text-destructive"
-                  onSelect={() => open("delete")}
+                  onSelect={() => onOpenDialog("delete")}
                 >
                   Delete…
                 </DropdownMenuItem>
@@ -614,8 +535,154 @@ function SourceRow({
           ) : null}
         </div>
       ) : null}
+    </li>
+  )
+}
 
-      <Dialog open={dialog !== null} onOpenChange={(next) => !busy && !next && setDialog(null)}>
+/** Props for a file's management dialog. */
+type SourceDialogProps = {
+  projectId: string
+  /** The file as it is now; it updates while the dialog is open. */
+  source: ProjectFileSource
+  units: ProjectFileUnit[]
+  dialog: RowDialog
+  onClose: () => void
+}
+
+/** Returns where the server has a file now, for a units save to check against. */
+function serverPlacement(source: ProjectFileSource): {
+  place: Placement["where"]
+  unitIds: Id<"units">[]
+} {
+  if (source.placement?.kind === "reference") return { place: REFERENCE, unitIds: [] }
+  // Every unit the file is in, including any this page no longer lists.
+  const unitIds = sourceUnitIds(source) as Id<"units">[]
+  return { place: unitIds.length ? IN_UNITS : UNSORTED, unitIds }
+}
+
+/**
+ * Renames, places, or deletes one file. It is rendered once by the list
+ * rather than inside a row, so it stays open when a save moves the file to
+ * another group. It mounts fresh for each open, starting from the file's
+ * current state.
+ */
+function SourceDialog({ projectId, source, units, dialog, onClose }: SourceDialogProps) {
+  const rename = useMutation(api.sources.rename)
+  const setSourcePlacement = useMutation(api.units.setSourcePlacement)
+  const [filename, setFilename] = useState(source.filename)
+  const [placement, setPlacement] = useState(() => currentPlacement(source, units))
+  // Where the file was when the units dialog opened. Edits are compared with
+  // this, not the live data, so a change made elsewhere never looks like the
+  // learner's own and is never silently undone by Save.
+  const [openedAt, setOpenedAt] = useState(() => ({
+    placement: currentPlacement(source, units),
+    server: serverPlacement(source),
+  }))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+
+  const sourceId = String(source._id)
+  const name = sourceDisplayName(source.filename)
+  // Units deleted while the dialog is open drop out of the choice, so they
+  // can't make an empty choice look like a valid one.
+  const known = new Set(units.map((unit) => String(unit.id)))
+  const ticked = placement.unitIds.filter((id) => known.has(id))
+  const chosen: Placement = placement.where === IN_UNITS ? { where: IN_UNITS, unitIds: ticked } : placement
+  const changed = !samePlacement(chosen, openedAt.placement)
+  const noUnitsTicked = placement.where === IN_UNITS && !ticked.length
+
+  /** Restarts the units dialog from the file's current place after it moved elsewhere. */
+  function refreshPlacement(message: string): never {
+    const start = currentPlacement(source, units)
+    setPlacement(start)
+    setOpenedAt({ placement: start, server: serverPlacement(source) })
+    throw new LearnerFacingError(message)
+  }
+
+  /** Runs a dialog action, closing on success and keeping the dialog open with an error otherwise. */
+  async function run(action: () => Promise<void>, failure: string) {
+    setBusy(true)
+    setError("")
+    try {
+      await action()
+      onClose()
+    } catch (caught) {
+      // Convex errors carry request details, so only messages written for
+      // the learner are shown as they are.
+      if (caught instanceof LearnerFacingError) setError(caught.message)
+      else if (caught instanceof ConvexError && typeof caught.data === "string") setError(caught.data)
+      else setError(failure)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Saves the new file name. */
+  const saveName = () =>
+    run(async () => {
+      await rename({ sourceId: source._id as Id<"sources">, filename })
+    }, "The name could not be saved. Try again.")
+
+  /**
+   * Puts the file in the ticked units, the reference books, or out of every
+   * unit. When the file moved since the dialog opened, nothing is saved: the
+   * dialog reloads where it is and asks the learner to check again. Other
+   * failures keep the learner's choice so they can adjust it.
+   */
+  const saveMove = () =>
+    run(async () => {
+      const movedElsewhere =
+        "This file was moved while you were choosing. Check its units and save again."
+      if (!samePlacement(openedAt.placement, currentPlacement(source, units)))
+        refreshPlacement(movedElsewhere)
+      try {
+        await setSourcePlacement({
+          sourceId: source._id as Id<"sources">,
+          placement: {
+            place: chosen.where,
+            unitIds: chosen.where === IN_UNITS ? (ticked as Id<"units">[]) : [],
+          },
+          expected: openedAt.server,
+        })
+      } catch (caught) {
+        const data = caught instanceof ConvexError ? (caught.data as unknown) : undefined
+        if (
+          data &&
+          typeof data === "object" &&
+          "code" in data &&
+          data.code === PLACEMENT_CHANGED
+        )
+          refreshPlacement(movedElsewhere)
+        throw caught
+      }
+    }, "The file could not be moved. Try again.")
+
+  /** Deletes the file through the route that also removes the stored original. */
+  const confirmDelete = () =>
+    run(async () => {
+      const response = await fetch("/api/sources/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, sourceId }),
+      })
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => ({}))) as { error?: string }
+        throw new LearnerFacingError(payload.error || "The file could not be deleted. Try again.")
+      }
+    }, "The file could not be deleted. Try again.")
+
+  /** Ticks or unticks one unit in the units dialog. */
+  function toggleUnit(unitId: string, checked: boolean) {
+    setPlacement((current) => ({
+      where: IN_UNITS,
+      unitIds: checked
+        ? [...current.unitIds.filter((id) => id !== unitId), unitId]
+        : current.unitIds.filter((id) => id !== unitId),
+    }))
+  }
+
+  return (
+      <Dialog open onOpenChange={(next) => !busy && !next && onClose()}>
         <DialogContent>
           {dialog === "rename" ? (
             <form
@@ -641,7 +708,7 @@ function SourceRow({
               />
               <DialogError message={error} />
               <DialogFooter>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>
+                <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
                   Cancel
                 </Button>
                 <Button type="submit" disabled={busy || !filename.trim()}>
@@ -723,7 +790,7 @@ function SourceRow({
               ) : null}
               <DialogError message={error} />
               <DialogFooter>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>
+                <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
                   Cancel
                 </Button>
                 <Button
@@ -747,7 +814,7 @@ function SourceRow({
               </DialogHeader>
               <DialogError message={error} />
               <DialogFooter>
-                <Button type="button" variant="outline" disabled={busy} onClick={() => setDialog(null)}>
+                <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
                   Cancel
                 </Button>
                 <Button type="button" variant="destructive" disabled={busy} onClick={() => void confirmDelete()}>
@@ -758,7 +825,6 @@ function SourceRow({
           ) : null}
         </DialogContent>
       </Dialog>
-    </li>
   )
 }
 

@@ -447,7 +447,7 @@ export const markReference = mutation({
   handler: async (ctx, { sourceId }) => {
     const source = await ctx.db.get(sourceId)
     if (!source) throw new Error("Source not found")
-    await ctx.db.patch(sourceId, { role: "reference", unitId: undefined })
+    await ctx.db.patch(sourceId, { role: "reference", unitId: undefined, unitAddedAt: undefined })
     await deleteSourceLinks(ctx, sourceId)
   },
 })

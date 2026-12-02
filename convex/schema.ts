@@ -109,6 +109,12 @@ export default defineSchema({
     /** Unit this source teaches; unset for sources imported before units existed. */
     unitId: v.optional(v.id("units")),
     /**
+     * When the source was filed in its current `unitId`, if later than its
+     * upload: a file moved, or promoted from a shared unit, is new to that
+     * unit's lesson from this time.
+     */
+    unitAddedAt: v.optional(v.number()),
+    /**
      * `reference` marks a whole book or other very large source. It belongs to
      * the module rather than one unit, and Teach searches it for passages
      * relevant to whatever is being taught.

@@ -17,6 +17,7 @@ import { searchTerms } from "../lib/search-terms"
 import { conceptStrength } from "../lib/drill"
 import { MAX_UPDATED_TEACH_SECTIONS } from "../lib/teach-limits"
 import { teachNewSources, teachTurnInstruction } from "../lib/teach-updates"
+import { PLACEMENT_CHANGED } from "../lib/source-placement"
 import {
   parseTeachPlan,
   TEACH_QUICK_REPLIES,
@@ -25,11 +26,13 @@ import {
 } from "../lib/teach"
 import { teachOutlineFields, teachSectionPlanFields } from "./teachFields"
 import {
+  deleteSourceLinks,
+  homeJoinedAt,
   MAX_UNITS_PER_SOURCE,
   setSourceUnitIds,
   sourcesInUnit,
   unitIdsForSource,
-  unitJoinTimes,
+  unitSources,
 } from "./sourceUnits"
 
 /** Reference-book passages added to one Teach turn. */
@@ -127,9 +130,10 @@ async function planFromReplies(
 /**
  * Summarises a source for lists without its extracted text.
  *
- * @param joinedAt When a shared source joined the unit being listed. Its
- *   `createdAt` then reports that time, so an older file shared in today is
- *   new to the unit's lesson and its recent-material count.
+ * @param joinedAt When the source joined the unit being listed (see
+ *   `UnitSource.joinedAt`). Its `createdAt` then reports that time, so an
+ *   older file moved or shared in today is new to the unit's lesson and its
+ *   recent-material count. Omitted outside a unit.
  */
 function sourceSummary(source: Doc<"sources">, joinedAt?: number) {
   return {
@@ -302,7 +306,7 @@ export const listForProject = query({
       const shared = (sharedIn.get(source._id) ?? []).filter(
         (link) => link.unitId !== source.unitId
       )
-      if (source.unitId) file(source.unitId, source)
+      if (source.unitId) file(source.unitId, source, homeJoinedAt(source))
       for (const link of shared) file(link.unitId, source, link.createdAt)
       // Exam papers and their solutions are not taught, so they are not listed here.
       if (!source.unitId && !shared.length && !examSources.has(source._id)) unsorted.push(source)
@@ -327,11 +331,11 @@ export const listForProject = query({
       units: result,
       unsortedSources: unsorted
         .sort((a, b) => a.createdAt - b.createdAt)
-        .map(sourceSummary),
+        .map((source) => sourceSummary(source)),
       /** Whole books and other large sources that back up every unit. */
       referenceSources: references
         .sort((a, b) => a.createdAt - b.createdAt)
-        .map(sourceSummary),
+        .map((source) => sourceSummary(source)),
     }
   },
 })
@@ -344,16 +348,15 @@ export const get = query({
     if (!unit) return null
     const project = await ctx.db.get(unit.projectId)
     if (!project) return null
-    const sources = await sourcesInUnit(ctx, unitId)
-    const joined = await unitJoinTimes(ctx, unitId)
+    const entries = await unitSources(ctx, unitId)
     const chat = await latestTeachChat(ctx, unitId)
     const siblings = await ctx.db
       .query("units")
       .withIndex("by_project_order", (q) => q.eq("projectId", unit.projectId))
       .collect()
     const position = siblings.findIndex((item) => item._id === unitId)
-    const summaries = sources
-      .map((source) => sourceSummary(source, joined.get(source._id)))
+    const summaries = entries
+      .map(({ source, joinedAt }) => sourceSummary(source, joinedAt))
       .sort((a, b) => a.createdAt - b.createdAt)
     return {
       id: unit._id,
@@ -449,40 +452,74 @@ export const moveSource = mutation({
 })
 
 /**
- * Puts a source in every listed unit, so one file can back several weeks,
- * and takes it out of units not listed. An empty list leaves it outside
- * every unit. A reference book given units stops being a reference book.
- * Each unit that gains the source sees it as new material, so a lesson
- * already taught there offers an update.
- *
- * `expectedUnitIds` are the units the caller started from. When the file's
- * units changed since (another window, a re-upload into another unit), the
- * save is refused rather than silently undoing that change.
- * @throws When the source or a unit is missing, a unit is in another module,
- *   there are too many units, or the file's units changed since the caller read them.
+ * Where a file sits in its module: in one or more units, among the reference
+ * books, or in no unit. `unitIds` is empty unless `place` is `units`.
  */
-export const setSourceUnits = mutation({
+const placementValidator = v.object({
+  place: v.union(v.literal("units"), v.literal("reference"), v.literal("unsorted")),
+  unitIds: v.array(v.id("units")),
+})
+
+/** Returns where a source sits now, in the shape `setSourcePlacement` compares. */
+async function currentPlacement(ctx: Pick<QueryCtx, "db">, source: Doc<"sources">) {
+  if (source.role === "reference") return { place: "reference" as const, unitIds: [] }
+  const unitIds = await unitIdsForSource(ctx, source)
+  return { place: unitIds.length ? ("units" as const) : ("unsorted" as const), unitIds }
+}
+
+/**
+ * Puts a source exactly where the Sources page's units dialog says: in every
+ * listed unit, so one file can back several weeks; among the reference books,
+ * which back every unit; or in no unit. Each unit that gains the file sees it
+ * as new material, so a lesson already taught there offers an update.
+ *
+ * `expected` is where the caller saw the file when it opened the dialog. If
+ * the file has moved since (another window, a re-upload into another unit),
+ * the save is refused with a `ConvexError` whose data is
+ * `{ code: PLACEMENT_CHANGED, message }`, rather than silently undoing that move.
+ * @throws ConvexError with a message when the file is gone, no unit is listed
+ *   for `units`, or there are too many units; and when a unit is missing or
+ *   belongs to another module.
+ */
+export const setSourcePlacement = mutation({
   args: {
     sourceId: v.id("sources"),
-    unitIds: v.array(v.id("units")),
-    expectedUnitIds: v.optional(v.array(v.id("units"))),
+    placement: placementValidator,
+    expected: placementValidator,
   },
-  handler: async (ctx, args) => {
-    const source = await ctx.db.get(args.sourceId)
+  handler: async (ctx, { sourceId, placement, expected }) => {
+    const source = await ctx.db.get(sourceId)
     if (!source) throw new ConvexError("This file no longer exists.")
-    if (args.expectedUnitIds) {
-      const current = new Set<string>(await unitIdsForSource(ctx, source))
-      const expected = new Set<string>(args.expectedUnitIds)
-      if (current.size !== expected.size || [...expected].some((id) => !current.has(id)))
-        throw new ConvexError(
-          "This file's units changed while you were choosing. Check them and save again."
-        )
+    const current = await currentPlacement(ctx, source)
+    const currentIds = new Set<string>(current.unitIds)
+    const expectedIds = new Set<string>(expected.unitIds)
+    if (
+      current.place !== expected.place ||
+      currentIds.size !== expectedIds.size ||
+      [...expectedIds].some((id) => !currentIds.has(id))
+    )
+      throw new ConvexError({
+        code: PLACEMENT_CHANGED,
+        message: "This file was moved while you were choosing. Check its units and save again.",
+      })
+
+    if (placement.place === "reference") {
+      // Unset rather than null: these are optional fields.
+      await ctx.db.patch(source._id, {
+        role: "reference",
+        unitId: undefined,
+        unitAddedAt: undefined,
+      })
+      await deleteSourceLinks(ctx, source._id)
+      return
     }
-    if (new Set(args.unitIds).size > MAX_UNITS_PER_SOURCE)
+    const unitIds = placement.place === "units" ? placement.unitIds : []
+    if (placement.place === "units" && !unitIds.length)
+      throw new ConvexError("Tick at least one unit.")
+    if (new Set(unitIds).size > MAX_UNITS_PER_SOURCE)
       throw new ConvexError(`A file can be in at most ${MAX_UNITS_PER_SOURCE} units.`)
-    for (const unitId of args.unitIds)
-      await requireUnitInProject(ctx, unitId, source.projectId)
-    await setSourceUnitIds(ctx, source, args.unitIds)
+    for (const unitId of unitIds) await requireUnitInProject(ctx, unitId, source.projectId)
+    await setSourceUnitIds(ctx, source, unitIds)
   },
 })
 

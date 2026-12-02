@@ -14,21 +14,77 @@ import type { Doc, Id } from "./_generated/dataModel"
 /** Most units one source can belong to, so its links stay cheap to read. */
 export const MAX_UNITS_PER_SOURCE = 100
 
+/** A source a unit teaches, with when it joined that unit. */
+export type UnitSource = {
+  source: Doc<"sources">
+  /**
+   * When the file became part of the unit: its upload, or later when it was
+   * moved or shared in. Lesson updates and recent material treat a file as
+   * new to the unit from this time, so an old file shared in today counts.
+   */
+  joinedAt: number
+}
+
+/** Returns when a source joined its home unit. */
+export function homeJoinedAt(source: Doc<"sources">): number {
+  return Math.max(source.createdAt, source.unitAddedAt ?? 0)
+}
+
 /**
- * Returns when each shared source joined a unit, by source id. A source whose
- * home is the unit has no entry; its own `createdAt` is when it arrived.
- * Lesson updates use this, because an old file shared into a unit today is
- * new to that unit's lesson.
+ * Returns every source each listed unit teaches, reading each source once
+ * even when it is shared across several of them. Home sources come first in
+ * index order, then shared ones; reference books are skipped, so a stale link
+ * never pulls one into a unit.
+ *
+ * @returns One entry per unit id, in the order given.
  */
-export async function unitJoinTimes(
+export async function unitSourceEntries(
+  ctx: Pick<QueryCtx, "db">,
+  unitIds: Id<"units">[]
+): Promise<Map<Id<"units">, UnitSource[]>> {
+  const byUnit = new Map<Id<"units">, UnitSource[]>()
+  const loaded = new Map<string, Doc<"sources"> | null>()
+  // Home sources arrive with their documents, so they are never read twice.
+  for (const unitId of unitIds) {
+    const own = await ctx.db
+      .query("sources")
+      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
+      .collect()
+    for (const source of own) loaded.set(source._id, source)
+    byUnit.set(
+      unitId,
+      own.map((source) => ({ source, joinedAt: homeJoinedAt(source) }))
+    )
+  }
+  for (const unitId of unitIds) {
+    const entries = byUnit.get(unitId) ?? []
+    const seen = new Set<string>(entries.map((entry) => entry.source._id))
+    const links = await ctx.db
+      .query("sourceUnitLinks")
+      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
+      .collect()
+    for (const link of links) {
+      if (seen.has(link.sourceId)) continue
+      if (!loaded.has(link.sourceId))
+        loaded.set(link.sourceId, await ctx.db.get(link.sourceId))
+      const source = loaded.get(link.sourceId)
+      if (!source || source.role === "reference") continue
+      seen.add(source._id)
+      entries.push({ source, joinedAt: Math.max(source.createdAt, link.createdAt) })
+    }
+  }
+  return byUnit
+}
+
+/**
+ * Returns every source a unit teaches, with when each joined it: those whose
+ * home is the unit, then those shared into it, each once.
+ */
+export async function unitSources(
   ctx: Pick<QueryCtx, "db">,
   unitId: Id<"units">
-): Promise<Map<Id<"sources">, number>> {
-  const links = await ctx.db
-    .query("sourceUnitLinks")
-    .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-    .collect()
-  return new Map(links.map((link) => [link.sourceId, link.createdAt]))
+): Promise<UnitSource[]> {
+  return (await unitSourceEntries(ctx, [unitId])).get(unitId) ?? []
 }
 
 /**
@@ -39,25 +95,7 @@ export async function sourcesInUnit(
   ctx: Pick<QueryCtx, "db">,
   unitId: Id<"units">
 ): Promise<Doc<"sources">[]> {
-  const own = await ctx.db
-    .query("sources")
-    .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-    .collect()
-  const links = await ctx.db
-    .query("sourceUnitLinks")
-    .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-    .collect()
-  const seen = new Set<string>(own.map((source) => source._id))
-  const shared: Doc<"sources">[] = []
-  for (const link of links) {
-    if (seen.has(link.sourceId)) continue
-    const source = await ctx.db.get(link.sourceId)
-    // A reference book is module-wide, so a stale link never pulls it into a unit.
-    if (!source || source.role === "reference") continue
-    seen.add(source._id)
-    shared.push(source)
-  }
-  return [...own, ...shared]
+  return (await unitSources(ctx, unitId)).map((entry) => entry.source)
 }
 
 /**
@@ -110,20 +148,28 @@ export async function setSourceUnitIds(
     throw new ConvexError(`A file can be in at most ${MAX_UNITS_PER_SOURCE} units.`)
   const home =
     source.unitId && wanted.includes(source.unitId) ? source.unitId : wanted[0]
-  // Unset rather than null: `unitId` and `role` are optional fields.
-  await ctx.db.patch(source._id, { unitId: home, role: undefined })
-
-  const extra = new Set<string>(wanted.filter((id) => id !== home))
   const links = await ctx.db
     .query("sourceUnitLinks")
     .withIndex("by_source", (q) => q.eq("sourceId", source._id))
     .collect()
+  const now = Date.now()
+  // A new home keeps the time the file joined it: a promoted shared unit
+  // keeps its link's time, and a unit the file was not in starts now.
+  const unitAddedAt =
+    home === undefined
+      ? undefined
+      : home === source.unitId
+        ? source.unitAddedAt
+        : (links.find((link) => link.unitId === home)?.createdAt ?? now)
+  // Unset rather than null: `unitId`, `unitAddedAt` and `role` are optional fields.
+  await ctx.db.patch(source._id, { unitId: home, unitAddedAt, role: undefined })
+
+  const extra = new Set<string>(wanted.filter((id) => id !== home))
   // Keep links that are still wanted, drop the rest, then add what is missing.
   for (const link of links) {
     if (extra.has(link.unitId)) extra.delete(link.unitId)
     else await ctx.db.delete(link._id)
   }
-  const now = Date.now()
   for (const unitId of extra)
     await ctx.db.insert("sourceUnitLinks", {
       projectId: source.projectId,
