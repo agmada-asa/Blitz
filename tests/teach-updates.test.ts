@@ -469,8 +469,9 @@ test("a replacement shows in its original's place and hides its own request", ()
     clientMessageId: string,
     replacesMessageId: string | null = null,
     status = "completed",
-    content = role === "assistant" ? "```section\ns1\n```\nText" : "Next section"
-  ) => ({ id, role, clientMessageId, replacesMessageId, status, content })
+    content = role === "assistant" ? "```section\ns1\n```\nText" : "Next section",
+    redoSectionId: string | null = null
+  ) => ({ id, role, clientMessageId, replacesMessageId, status, content, redoSectionId })
   const messages = [
     message("u1", "user", "c1"),
     message("a1", "assistant", "c1"),
@@ -502,6 +503,29 @@ test("a replacement shows in its original's place and hides its own request", ()
       ["u1", "a1", "u2", "a2", "u5", "a5"]
     )
   }
+  // One that taught a different section from the one asked for, finished or
+  // still being written, also leaves the original in place.
+  for (const status of ["completed", "running", "failed"]) {
+    const strayed = [
+      ...messages.slice(0, 4),
+      message("u5", "user", "c5"),
+      message("a5", "assistant", "c5", "a2", status, "```section\ns3\n```\nText", "s2"),
+    ]
+    assert.deepEqual(
+      arrangeTeachReplacements(strayed).map(({ show }) => show?.id ?? null),
+      ["u1", "a1", "u2", "a2", "u5", "a5"]
+    )
+  }
+  // The section asked for takes the place as usual.
+  const matched = [
+    ...messages.slice(0, 4),
+    message("u5", "user", "c5"),
+    message("a5", "assistant", "c5", "a2", "completed", "```section\ns2\n```\nText", "s2"),
+  ]
+  assert.deepEqual(
+    arrangeTeachReplacements(matched).map(({ show }) => show?.id ?? null),
+    ["u1", "a1", "u2", "a5", null, null]
+  )
 })
 
 test("a reply after an update moves the learner and clears the queue live", () => {

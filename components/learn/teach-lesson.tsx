@@ -170,12 +170,19 @@ export function TeachLesson({
   const moved = new Set<string>(
     arranged.flatMap(({ message: slot, show }) => (show && show.id !== slot.id ? [show.id] : []))
   )
+  const shown = new Set<string>(arranged.flatMap(({ show }) => (show ? [show.id] : [])))
   const compactionDivider = (compaction: PlacedTeachCompaction) => (
     <LessonDivider key={`compaction-${compaction.at}`} text={teachCompactionText(compaction)} />
   )
   const dividers = (key: string) => [
     ...(placed.get(key) ?? [])
       .filter((compaction) => !(compaction.messageId && moved.has(compaction.messageId)))
+      // An overflow divider talks about the reply above it; once that reply
+      // has been replaced and isn't shown, the divider has nothing to describe.
+      .filter(
+        (compaction) =>
+          !(compaction.origin === "overflow" && compaction.messageId && !shown.has(compaction.messageId))
+      )
       .map(compactionDivider),
     ...(placedUpdates.get(key) ?? []).map((update) => (
       <UpdateDivider key={`update-${update.at}`} update={update} />

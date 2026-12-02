@@ -51,7 +51,7 @@ export type TeachOutlineProps = {
   busy: boolean
   /**
    * The reply each taught section opens, keyed by section id, and whether it
-   * finished: only a finished reply can be taught again.
+   * has stopped being written: one still being written can't be taught again.
    */
   sectionReplies: ReadonlyMap<string, { id: string; finished: boolean }>
   /** The section the learner is reading, when it isn't the current one. */
@@ -243,8 +243,8 @@ export function TeachOutlineList({
  * hovered or focused on a pointer screen, and always shows on touch screens.
  *
  * @param props.reply The section's reply, which teaching again replaces. One
- *   that stopped or failed keeps its styles disabled until it is resumed or
- *   retried, since the tutor can only redo a finished reply.
+ *   still being written keeps its styles disabled until it finishes; one that
+ *   stopped part-way can be taught again like a finished one.
  * @param props.update Whether new files changed the section since it was taught.
  */
 function SectionMenu({
@@ -311,7 +311,7 @@ function SectionMenu({
           </p>
         ) : unfinished ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
-            Resume or retry this section&apos;s reply first.
+            Available once this section&apos;s reply finishes.
           </p>
         ) : null}
       </DropdownMenuContent>

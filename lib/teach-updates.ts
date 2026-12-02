@@ -594,19 +594,29 @@ export type TeachArrangedMessage = {
   content: string
   clientMessageId: string | null
   replacesMessageId: string | null
+  /** The section a "teach again" asked for, or null for any other reply. */
+  redoSectionId: string | null
 }
 
 /**
  * Whether a replacement has something to show in its original's place yet.
  * One being written takes the place at once; a finished one only when it
  * taught a section; one that stopped only once it has text to continue. A
- * replacement that failed before writing, or finished without teaching the
- * section, stays at the end with its request, and the original stays shown.
+ * replacement that failed before writing, finished without teaching the
+ * section, or taught a different section from the one it was asked for,
+ * stays at the end with its request, and the original stays shown.
  */
 function replacementTakesPlace(message: TeachArrangedMessage) {
+  const marker = parseTeachSectionMarker(message.content)
+  // A marker for another section (or "done") means the tutor went off-course.
+  if (
+    marker &&
+    message.redoSectionId &&
+    !(marker.kind === "section" && marker.id === message.redoSectionId)
+  )
+    return false
   if (message.status === "running") return true
-  if (message.status === "completed")
-    return parseTeachSectionMarker(message.content)?.kind === "section"
+  if (message.status === "completed") return marker?.kind === "section"
   return Boolean(message.content.trim())
 }
 

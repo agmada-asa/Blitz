@@ -331,22 +331,30 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const lessonUpdates = useMemo(() => chat?.teachUpdates ?? [], [chat?.teachUpdates])
   const lastUpdateAt = lessonUpdates.at(-1)?.at ?? 0
   // Each reply's section marker, read once for everything below.
-  const replyMarkers: TeachReplyMarker[] = useMemo(
-    () =>
-      messages.flatMap((message) => {
-        if (message.role !== "assistant") return []
-        const marker = parseTeachSectionMarker(message.content)
-        if (!marker) return []
-        // A section taught again in place counts as taught without moving the learner.
-        const inPlace = message.replacesMessageId ? { inPlace: true } : {}
-        return [
-          marker.kind === "done"
-            ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }
-            : { id: message.id, createdAt: message.createdAt, sectionId: marker.id, ...inPlace },
-        ]
-      }),
-    [messages]
-  )
+  const replyMarkers: TeachReplyMarker[] = useMemo(() => {
+    const ids = new Set<string>(messages.map((message) => message.id))
+    return messages.flatMap((message) => {
+      if (message.role !== "assistant") return []
+      const marker = parseTeachSectionMarker(message.content)
+      if (!marker) return []
+      // A redo that taught another section than the one asked for counts for
+      // nothing, as the server records it.
+      if (
+        message.redoSectionId &&
+        !(marker.kind === "section" && marker.id === message.redoSectionId)
+      )
+        return []
+      // A section taught again in place counts as taught without moving the
+      // learner, but only while the reply it replaces is still in the lesson.
+      const inPlace =
+        message.replacesMessageId && ids.has(message.replacesMessageId) ? { inPlace: true } : {}
+      return [
+        marker.kind === "done"
+          ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }
+          : { id: message.id, createdAt: message.createdAt, sectionId: marker.id, ...inPlace },
+      ]
+    })
+  }, [messages])
   // The latest section marker is the current section; every marker seen is a
   // taught section. Reading them from messages keeps progress live while a
   // reply streams; the saved values cover anything not loaded. Markers older
@@ -857,10 +865,10 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
 
   // The reply the outline opens for each section: the latest one written for
   // it, which a section taught again in place also shows in its old slot.
-  // Only a finished reply can be taught again.
+  // A reply still being written can't be taught again; one that stopped can.
   const sectionReplies = useMemo(() => {
     const finished = new Set<string>(
-      messages.filter((message) => message.status === "completed").map((message) => message.id)
+      messages.filter((message) => message.status !== "running").map((message) => message.id)
     )
     const replies = new Map<string, { id: string; finished: boolean }>()
     for (const marker of replyMarkers)
