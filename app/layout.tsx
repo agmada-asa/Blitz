@@ -1,6 +1,6 @@
 /**
  * Defines the root document, global providers, fonts, shared application
- * shell, and the handoff of links to the desktop app.
+ * shell, the first-run walkthrough, and the handoff of links to the desktop app.
  */
 
 import type { Metadata } from "next"
@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { BackgroundNotices } from "@/components/background-notices"
 import { DesktopHandoff } from "@/components/desktop-handoff"
 import { NotificationProvider } from "@/components/notifications/notification-provider"
+import { WalkthroughProvider } from "@/components/walkthrough"
 
 /** Default metadata used for Blitz routes. */
 export const metadata: Metadata = {
@@ -40,7 +41,9 @@ export default function RootLayout({
           <ConvexClientProvider>
             <BackgroundNotices>
               <NotificationProvider>
-                <AppShell>{children}</AppShell>
+                <WalkthroughProvider>
+                  <AppShell>{children}</AppShell>
+                </WalkthroughProvider>
                 <DesktopHandoff />
               </NotificationProvider>
             </BackgroundNotices>

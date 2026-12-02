@@ -1,6 +1,10 @@
-/** Presents application-wide appearance and AI settings for Blitz. */
+/** Presents application-wide appearance and AI settings for Blitz, and the way back to its walkthrough and guide. */
+
+import Link from "next/link"
 
 import { PageContainer } from "@/components/page-container"
+import { Button } from "@/components/ui/button"
+import { ShowWalkthroughButton } from "@/components/walkthrough"
 import { AppearanceSettings } from "@/components/settings/appearance-settings"
 import { DesktopLinkSettings } from "@/components/settings/desktop-link-settings"
 import { KokoroVoiceSettings } from "@/components/settings/kokoro-voice-settings"
@@ -80,6 +84,26 @@ export default function SettingsPage() {
           </div>
           <ProviderConnections />
           <ModelSettingsForm />
+        </section>
+        <section aria-labelledby="guide-heading" className="space-y-4">
+          <div>
+            <h2
+              id="guide-heading"
+              className="font-heading text-xl font-medium tracking-tight"
+            >
+              How Blitz works
+            </h2>
+            <p className="mt-1 text-sm leading-5 text-muted-foreground">
+              Take the short tour again, or read the full guide. You can also ask
+              in Chat.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <ShowWalkthroughButton />
+            <Button variant="ghost" asChild>
+              <Link href="/guide">Read the guide</Link>
+            </Button>
+          </div>
         </section>
       </div>
     </PageContainer>

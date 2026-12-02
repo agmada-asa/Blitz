@@ -34,22 +34,10 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AI_PROVIDER_OPTIONS, type AiProviderId } from "@/lib/ai-model-settings"
+import { connectionBadge } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 
 type ConnectionFeedback = { tone: "error" | "success"; message: string } | null
-
-/** Returns the short status label and colour for one provider probe. */
-function connectionBadge(provider: ProviderAvailability): {
-  label: string
-  variant: "default" | "secondary" | "destructive" | "outline"
-} {
-  if (!provider.available) return { label: "Not installed", variant: "outline" }
-  if (provider.authenticated === true)
-    return { label: "Connected", variant: "secondary" }
-  if (provider.authenticated === false)
-    return { label: "Needs sign in", variant: "destructive" }
-  return { label: "Check required", variant: "outline" }
-}
 
 /** Renders provider account controls above the task-specific model settings. */
 export function ProviderConnections() {

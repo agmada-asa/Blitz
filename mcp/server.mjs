@@ -4,7 +4,8 @@
  * MCP stdio, using the official SDK: what's due today, the Library, a module's
  * units and gaps, recent material, weak concepts and exam papers; creating
  * modules, adding material to a unit, updating a unit's lesson from files that
- * arrived after it was planned, and tidying modules, units and sources. Each
+ * arrived after it was planned, and tidying modules, units and sources. It also
+ * returns the learner's guide to how Blitz works (BLITZ.md). Each
  * tool declares how risky it is through annotations. The reads also return
  * their data as `structuredContent`, so a client with a UI can use the tool an
  * agent reads.
@@ -51,7 +52,8 @@ const INSTRUCTIONS =
   "Adding a file that's already in the unit is skipped, so it's safe to add a week's files again. " +
   "To help the user decide what to study: today splits what's due by module, read_module lists gaps in a module's weeks, recent_material shows what's new and untaught, and weak_concepts what isn't sticking. " +
   "organise renames, archives and moves things, but only when the user asks. " +
-  "Every tool needs Blitz running on the Mac; if it isn't, say so rather than retrying."
+  "When the user asks how Blitz works or where something is in it, read how_blitz_works first. " +
+  "Every other tool needs Blitz running on the Mac; if it isn't, say so rather than retrying."
 
 /** Annotations for a tool that only reads Blitz. */
 const READS = { readOnlyHint: true, openWorldHint: false }
@@ -320,6 +322,27 @@ server.registerTool(
     outputSchema: LIBRARY_OUTPUT,
   },
   tool((blitz) => listModules(blitz))
+)
+
+server.registerTool(
+  "how_blitz_works",
+  {
+    description:
+      "The learner's guide to Blitz (BLITZ.md): its screens, projects and units, Teach, practice, exam mode, chat, audio, settings and phone use. Read it before explaining how Blitz works or where something is in the app.",
+    annotations: READS,
+  },
+  // The guide ships beside this server, so it works even when Blitz isn't running.
+  async () => {
+    try {
+      const text = readFileSync(new URL("../BLITZ.md", import.meta.url), "utf8")
+      return { content: [{ type: "text", text }] }
+    } catch {
+      return {
+        content: [{ type: "text", text: "This copy of Blitz has no BLITZ.md guide." }],
+        isError: true,
+      }
+    }
+  }
 )
 
 server.registerTool(
