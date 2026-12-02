@@ -24,6 +24,7 @@ import {
   isTeachUpdateRunning,
   mergeTeachUpdate,
   nextTeachTarget,
+  replacesCountedReply,
   TEACH_UPDATE_LEASE_MS,
   teachNewSources,
   teachRedoRequest,
@@ -683,4 +684,43 @@ test("a rebuilt session gets the notice without repeating the material", () => {
   assert.match(prompt, /LESSON UPDATE/)
   assert.equal(prompt.match(/NEW SLIDE TEXT/g)?.length, 1)
   assert.doesNotMatch(prompt, /NEW MATERIAL BEGIN/)
+})
+
+test("a redo moves the learner on only if no finished reply in its place came before it", () => {
+  /** One reply in the chat, written at `createdAt`; a redo of `a1` asks for s2. */
+  const reply = (
+    id: string,
+    createdAt: number,
+    status = "completed",
+    replacesMessageId: string | null = null,
+    taught = "s2"
+  ) => ({
+    id,
+    createdAt,
+    status,
+    content: `\`\`\`section\n${taught}\n\`\`\`\nText`,
+    replacesMessageId,
+    redoSectionId: replacesMessageId ? "s2" : null,
+  })
+  const redo = reply("a3", 30, "completed", "a1")
+  // The original finished, so the redo takes its place without moving on.
+  assert.equal(replacesCountedReply(redo, [reply("a1", 10), redo]), true)
+  // The original was stopped, but an earlier redo of it finished.
+  assert.equal(
+    replacesCountedReply(redo, [reply("a1", 10, "stopped"), reply("a2", 20, "completed", "a1"), redo]),
+    true
+  )
+  // Only a later redo finished: this one is the first to count.
+  assert.equal(
+    replacesCountedReply(redo, [reply("a1", 10, "stopped"), redo, reply("a4", 40, "completed", "a1")]),
+    false
+  )
+  // An earlier redo that taught another section counted for nothing.
+  assert.equal(
+    replacesCountedReply(redo, [reply("a1", 10, "stopped"), reply("a2", 20, "completed", "a1", "s3"), redo]),
+    false
+  )
+  // Nothing in the place finished, or the reply isn't a redo at all.
+  assert.equal(replacesCountedReply(redo, [reply("a1", 10, "failed"), redo]), false)
+  assert.equal(replacesCountedReply(reply("a1", 10), [reply("a1", 10)]), false)
 })

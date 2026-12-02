@@ -12,6 +12,7 @@ import {
   normalizeProviderActivity,
   type ProviderActivityEvent,
 } from "../../provider-activity.ts"
+import { parseTeachSectionMarker } from "../../teach.ts"
 import type { CardChatEvent } from "../card-chat.ts"
 import type { createChatProgress } from "../chat-progress.ts"
 import {
@@ -116,7 +117,8 @@ export type AttemptState = {
  * rewind are saved beside the reply without holding up the stream.
  *
  * @param options.teach - Whether this is a Teach session, which records its compactions.
- * @param options.redo - The reply a redo replaces, removed once the runtime rewinds.
+ * @param options.redo - The reply a redo replaces, removed once the runtime
+ *   rewinds and, for a section, once the finished reply has named that section.
  * @returns The handler, the attempt state it updates, `startAttempt` to call
  *   before each attempt, and `settle` to await the bookkeeping writes.
  */
@@ -140,6 +142,8 @@ export function createTurnEvents(options: {
   }
   /** Notice, compaction, and redo writes made while the reply streams; awaited before it ends. */
   const writes: Promise<unknown>[] = []
+  /** Whether the runtime has rewound past the replaced reply, and whether it has been removed. */
+  const rewind = { done: false, dropped: false }
 
   /** Tracks one bookkeeping write, logging a failure instead of failing the reply. */
   const track = (write: Promise<unknown>, label: string): void => {
@@ -151,6 +155,37 @@ export function createTurnEvents(options: {
         })
       )
     )
+  }
+
+  /**
+   * Removes the reply a rewound redo replaces, once it is safe to. A redo of a
+   * section waits for the finished reply, carried across retries, and removes
+   * it only if that reply's section is the one asked for, so a reply that
+   * fails or teaches the wrong section leaves the old version in the lesson
+   * (shown in place of the new one) rather than losing it. Any other redo
+   * removes it as soon as the runtime rewinds.
+   *
+   * @param finalReply The whole reply once the turn ends; absent while it streams.
+   * @returns The removal, when one starts, for a caller that must wait for it.
+   */
+  const dropReplacedIfReady = (finalReply?: string): Promise<unknown> | undefined => {
+    const redo = options.redo
+    if (!redo || !rewind.done || rewind.dropped || !redo.replacedMessageIds.length) return
+    if (redo.sectionId) {
+      // A marker read mid-stream can still change (an open fence, `s1` on its
+      // way to `s10`, or a retry that starts over), so only the end decides.
+      if (finalReply === undefined) return
+      const marker = parseTeachSectionMarker(finalReply)
+      if (marker?.kind !== "section" || marker.id !== redo.sectionId) return
+    }
+    rewind.dropped = true
+    const removal = client.mutation(dropReplacedMessages, {
+      chatId: reply.chatId,
+      activeMessageId: reply.messageId,
+      messageIds: redo.replacedMessageIds,
+    })
+    track(removal, "Teach could not remove the replaced reply")
+    return removal.catch(() => undefined)
   }
 
   /** Handles one provider event. */
@@ -183,16 +218,10 @@ export function createTurnEvents(options: {
       return
     }
     if (event.type === "rewound") {
-      // The runtime dropped the replaced turn; the transcript follows.
-      if (options.redo)
-        track(
-          client.mutation(dropReplacedMessages, {
-            chatId: reply.chatId,
-            activeMessageId: reply.messageId,
-            messageIds: options.redo.replacedMessageIds,
-          }),
-          "Teach could not remove the replaced reply"
-        )
+      // The runtime dropped the replaced turn; the transcript follows once
+      // the new reply can stand in for it.
+      rewind.done = true
+      dropReplacedIfReady()
       return
     }
     if (event.type === "turn-started") {
@@ -237,6 +266,15 @@ export function createTurnEvents(options: {
       state.accepted = false
       state.text = ""
       state.requestedCompacted = false
+    },
+    /**
+     * Checks the finished reply, carried across retries, for the section a
+     * rewound redo asked for, and removes the replaced reply if it is there.
+     * Resolves once any removal is done, so progress recorded afterwards sees
+     * the lesson as it now stands.
+     */
+    async confirmReplacement(reply: string): Promise<void> {
+      await dropReplacedIfReady(reply)
     },
     /** Waits for every notice, compaction, and redo write. */
     settle(): Promise<unknown> {

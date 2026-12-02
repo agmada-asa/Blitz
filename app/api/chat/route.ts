@@ -770,6 +770,9 @@ export async function POST(request: Request): Promise<Response> {
           turn.replyPrefix,
           `${carriedText}${result.text}`
         )
+        // A rewound redo whose section marker only came together across
+        // retries removes the reply it replaces now, before progress is read.
+        await events.confirmReplacement(reply)
         // Teach progress (section, plan) is saved before the chat goes idle,
         // so a `Next section` sent the moment it does sees where the lesson is.
         if (teach)

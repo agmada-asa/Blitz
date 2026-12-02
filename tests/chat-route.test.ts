@@ -843,6 +843,60 @@ test("a Teach redo rewinds the replaced turn and drops its reply", async () => {
   assert.equal(calls("workspaceChats:complete")[0].reply, "Simpler version.")
 })
 
+/** Starts a rewound redo of the reply that taught s2, as the server would. */
+const rewoundRedoOfS2 = () =>
+  startedTurn({
+    providerSessionId: "thread-1",
+    redo: {
+      beforeTurnId: "turn-4",
+      replacedMessageIds: ["question-4", "reply-4"],
+      originalMessage: "Next section",
+      replacesMessageId: "reply-4",
+      sectionId: "s2",
+      style: "simpler",
+    },
+  })
+
+test("a rewound section redo that teaches another section keeps the old reply", async () => {
+  harness.handlers["units:teachContext"] = () => teachContext()
+  harness.handlers["workspaceChats:startTurn"] = rewoundRedoOfS2
+  harness.attempts = [
+    replies("```section\ns3\n```\nAssociativity.", { before: [{ type: "rewound", droppedTurns: 1 }] }),
+  ]
+  await post(message({ message: undefined, redo: { messageId: "reply-4", style: "simpler" } }))
+  assert.deepEqual(calls("workspaceChats:dropReplacedMessages"), [])
+})
+
+test("a rewound section redo drops the old reply once it names that section", async () => {
+  harness.handlers["units:teachContext"] = () => teachContext()
+  harness.handlers["workspaceChats:startTurn"] = rewoundRedoOfS2
+  harness.attempts = [
+    replies("```section\ns2\n```\nWrite policies, simply.", { before: [{ type: "rewound", droppedTurns: 1 }] }),
+  ]
+  await post(message({ message: undefined, redo: { messageId: "reply-4", style: "simpler" } }))
+  assert.deepEqual(calls("workspaceChats:dropReplacedMessages"), [
+    { chatId: CHAT, activeMessageId: REPLY, messageIds: ["question-4", "reply-4"] },
+  ])
+})
+
+test("a rewound section redo doesn't take a section id still streaming for the one it asked for", async () => {
+  harness.handlers["units:teachContext"] = () => teachContext()
+  harness.handlers["workspaceChats:startTurn"] = rewoundRedoOfS2
+  const text = "```section\ns20\n```\nAnother section."
+  harness.attempts = [
+    async (_request, options) => {
+      emit(options, { type: "turn-started", threadId: "thread-1", turnId: "turn-1" })
+      emit(options, { type: "rewound", droppedTurns: 1 })
+      // `s2` arrives first; the next delta makes it `s20`.
+      emit(options, { type: "text-delta", delta: "```section\ns2" })
+      emit(options, { type: "text-delta", delta: "0\n```\nAnother section." })
+      return { threadId: "thread-1", turnId: "turn-1", text, durationMs: 5 }
+    },
+  ]
+  await post(message({ message: undefined, redo: { messageId: "reply-4", style: "simpler" } }))
+  assert.deepEqual(calls("workspaceChats:dropReplacedMessages"), [])
+})
+
 test("a Teach redo of Next section asks for the section its reply taught", async () => {
   harness.handlers["units:teachContext"] = () => teachContext()
   harness.handlers["workspaceChats:startTurn"] = () =>
