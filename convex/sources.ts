@@ -355,6 +355,7 @@ export const createOriginalSource = mutation({
       ingestionJobId,
       ingestionStatus: "queued" as const,
       duplicate: false,
+      ...(args.unitId ? { unitId: args.unitId } : {}),
     }
   },
 })

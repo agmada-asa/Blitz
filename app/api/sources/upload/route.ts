@@ -159,7 +159,14 @@ export async function POST(request: Request): Promise<Response> {
       }))
     )
       return Response.json(
-        { ...stored, sourceId: record.sourceId, duplicate: true },
+        {
+          ...stored,
+          sourceId: record.sourceId,
+          duplicate: true,
+          // Another upload of the same file is reading it, but this unit has
+          // it already, so the uploader can still offer to teach it.
+          ...("unitId" in record && record.unitId ? { unitId: record.unitId } : {}),
+        },
         { status: 202 }
       )
     if (!format.supported) {
