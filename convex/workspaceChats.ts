@@ -1115,11 +1115,13 @@ export const startTurn = mutation({
       // A lesson update's new files reach the runtime with the first turn
       // after it, and are not sent again. When an update finished since the
       // reply before the target, the target's turn (or its continuation)
-      // carried them, so rewinding it would lose them.
+      // carried them, so rewinding it would lose them. Only a completed reply
+      // proves the runtime took a turn; one that stopped may have consumed
+      // the update without delivering it, so it doesn't count.
       const lastUpdateAt = chat.teachUpdates?.at(-1)?.at
       const previousReply = priorMessages
         .slice(2)
-        .find((message) => message.role === "assistant")
+        .find((message) => message.role === "assistant" && message.status === "completed")
       const deliveredUpdate =
         lastUpdateAt !== undefined && lastUpdateAt > (previousReply?.createdAt ?? 0)
       // A reply shown in an earlier one's place is never rewound: rewinding

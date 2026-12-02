@@ -600,10 +600,10 @@ export type TeachArrangedMessage = {
 
 /**
  * Whether a replacement has something to show in its original's place yet.
- * One being written takes the place at once; a finished one only when it
- * taught a section; one that stopped only once it has text to continue. A
- * replacement that failed before writing, finished without teaching the
- * section, or taught a different section from the one it was asked for,
+ * One being written takes the place at once; a finished or stopped one only
+ * once it has written its section marker. A replacement that stopped before
+ * that, finished without teaching the section, or taught a different section
+ * from the one it was asked for,
  * stays at the end with its request, and the original stays shown.
  */
 function replacementTakesPlace(message: TeachArrangedMessage) {
@@ -616,8 +616,9 @@ function replacementTakesPlace(message: TeachArrangedMessage) {
   )
     return false
   if (message.status === "running") return true
-  if (message.status === "completed") return marker?.kind === "section"
-  return Boolean(message.content.trim())
+  // A finished or stopped one needs its section marker, so the outline's
+  // anchor for the section moves with it.
+  return marker?.kind === "section"
 }
 
 /**
