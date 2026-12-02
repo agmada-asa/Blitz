@@ -103,14 +103,10 @@ export function useWalkthrough(): WalkthroughControls {
 }
 
 /** A button that reopens the walkthrough at its first step, for Settings and the guide page. */
-export function ShowWalkthroughButton({
-  variant = "outline",
-}: {
-  variant?: "outline" | "default"
-}) {
+export function ShowWalkthroughButton() {
   const { open } = useWalkthrough()
   return (
-    <Button variant={variant} onClick={open}>
+    <Button variant="outline" onClick={open}>
       Show the walkthrough
     </Button>
   )
@@ -128,17 +124,16 @@ export function WalkthroughProvider({ children }: { children: ReactNode }) {
   // Opening by itself happens at most once per page load, even if the query reruns.
   const autoOpened = useRef(false)
 
-  useEffect(() => {
-    if (autoOpened.current || !status?.showOnStart) return
-    autoOpened.current = true
-    setStep(0)
-    setIsOpen(true)
-  }, [status?.showOnStart])
-
   const open = useCallback(() => {
     setStep(0)
     setIsOpen(true)
   }, [])
+
+  useEffect(() => {
+    if (autoOpened.current || !status?.showOnStart) return
+    autoOpened.current = true
+    open()
+  }, [status?.showOnStart, open])
 
   /** Closes the dialog and records it as seen; a failed save only means it may show again. */
   const close = useCallback(() => {
