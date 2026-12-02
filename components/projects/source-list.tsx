@@ -464,9 +464,11 @@ function SourceRow({
 
   const name = sourceDisplayName(source.filename)
   // A shared file names the other units it is listed under.
-  const alsoIn = sourceUnitIds(source)
-    .filter((id) => id !== groupKey)
-    .flatMap((id) => units.find((unit) => String(unit.id) === id)?.title ?? [])
+  // The file's other units, in learning-path order.
+  const memberOf = new Set(sourceUnitIds(source))
+  const alsoIn = units
+    .filter((unit) => memberOf.has(String(unit.id)) && String(unit.id) !== groupKey)
+    .map((unit) => unit.title)
   const changed = !samePlacement(placement, currentPlacement(source, units))
   const noUnitsTicked = placement.where === IN_UNITS && !placement.unitIds.length
 
@@ -613,8 +615,8 @@ function SourceRow({
               <DialogHeader>
                 <DialogTitle>Units for {name}</DialogTitle>
                 <DialogDescription>
-                  Tick every unit that should teach this file. A unit&apos;s Teach session covers
-                  new files once you restart it.
+                  Tick every unit that should teach this file. A unit you&apos;ve already been
+                  taught picks it up when you choose Update lesson.
                 </DialogDescription>
               </DialogHeader>
               <RadioGroup
