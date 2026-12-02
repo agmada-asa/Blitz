@@ -166,8 +166,11 @@ export async function POST(request: Request): Promise<Response> {
           // Another upload of the same file is reading it, but this unit has
           // it already, so the uploader can still offer to teach it.
           ...("unitId" in record && record.unitId ? { unitId: record.unitId } : {}),
+          // The other upload is still reading it, so the uploader keeps
+          // polling instead of reporting the file ready.
+          pending: true,
         },
-        { status: 202 }
+        { status: 202, headers: { "Cache-Control": "no-store" } }
       )
     if (!format.supported) {
       await convex.mutation(api.sources.completeOriginalIngestion, {
