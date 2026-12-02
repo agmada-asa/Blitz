@@ -29,6 +29,7 @@ import type * as research from "../research.js";
 import type * as reviewFields from "../reviewFields.js";
 import type * as settings from "../settings.js";
 import type * as sourceRetrieval from "../sourceRetrieval.js";
+import type * as sourceUnits from "../sourceUnits.js";
 import type * as sources from "../sources.js";
 import type * as study from "../study.js";
 import type * as teach from "../teach.js";
@@ -67,6 +68,7 @@ declare const fullApi: ApiFromModules<{
   reviewFields: typeof reviewFields;
   settings: typeof settings;
   sourceRetrieval: typeof sourceRetrieval;
+  sourceUnits: typeof sourceUnits;
   sources: typeof sources;
   study: typeof study;
   teach: typeof teach;

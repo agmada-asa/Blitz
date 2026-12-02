@@ -109,6 +109,12 @@ export default defineSchema({
     /** Unit this source teaches; unset for sources imported before units existed. */
     unitId: v.optional(v.id("units")),
     /**
+     * When the source was filed in its current `unitId`, if later than its
+     * upload: a file moved, or promoted from a shared unit, is new to that
+     * unit's lesson from this time.
+     */
+    unitAddedAt: v.optional(v.number()),
+    /**
      * `reference` marks a whole book or other very large source. It belongs to
      * the module rather than one unit, and Teach searches it for passages
      * relevant to whatever is being taught.
@@ -150,6 +156,22 @@ export default defineSchema({
     .index("by_project_contentHash", ["projectId", "contentHash"])
     .index("by_unit", ["unitId"])
     .index("by_project_role", ["projectId", "role"]),
+
+  /**
+   * Extra units a source also teaches, beyond its own `sources.unitId`. A
+   * file such as a formula sheet can belong to several weeks without being
+   * stored twice. Read a unit's sources through `convex/sourceUnits.ts`, which
+   * combines both, rather than the `sources.by_unit` index alone.
+   */
+  sourceUnitLinks: defineTable({
+    projectId: v.id("projects"),
+    sourceId: v.id("sources"),
+    unitId: v.id("units"),
+    createdAt: v.number(),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_unit", ["unitId"])
+    .index("by_source", ["sourceId"]),
 
   topics: defineTable({
     projectId: v.id("projects"),

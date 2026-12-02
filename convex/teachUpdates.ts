@@ -18,6 +18,11 @@ import {
   mergeTeachUpdate,
   teachNewSources,
 } from "../lib/teach-updates"
+import { unitSources as unitSourcesWithJoin } from "./sourceUnits"
+
+/** Shown when a lesson update's files left or rejoined the unit while it ran. */
+const FILES_CHANGED_DURING_UPDATE =
+  "This unit's files changed while the lesson was updating. Update it again."
 
 /** Most new sources read into one analysis. */
 const MAX_UPDATE_SOURCES = 40
@@ -52,20 +57,21 @@ async function activeTeachChat(
   return chat && chat.purpose === "teach" && !chat.isArchived ? chat : null
 }
 
-/** Reads the unit's sources, the fuller records for prompts and the shared shape for rules. */
+/**
+ * Reads the unit's sources, the fuller records for prompts and the shared
+ * shape for rules. `createdAt` is when the file reached this unit: a file
+ * shared in later counts from the share, so an older file is still new to the
+ * unit's lesson.
+ */
 async function unitSources(ctx: Pick<QueryCtx, "db">, unitId: Id<"units">) {
-  const sources = await ctx.db
-    .query("sources")
-    .withIndex("by_unit", (q) => q.eq("unitId", unitId))
-    .collect()
-  return sources.map((source) => ({
+  return (await unitSourcesWithJoin(ctx, unitId)).map(({ source, joinedAt }) => ({
     source,
     id: source._id as string,
     filename: source.filename,
     status: source.status,
     hasText: source.extractedText.trim().length > 0,
     unsupported: source.unsupported ?? false,
-    createdAt: source.createdAt,
+    createdAt: joinedAt,
   }))
 }
 
@@ -153,6 +159,21 @@ export const apply = mutation({
     const chat = await ctx.db.get(chatId)
     const run = chat?.teachUpdateRun
     if (!chat?.teachOutline || run?.status !== "running" || run.token !== token) return false
+    const inUnit = chat.unitId ? await unitSources(ctx, chat.unitId) : []
+    // The analysis read the files as they were when the run began. If one has
+    // since left the unit, or left and come back, its result may describe
+    // material the unit no longer has, so the run fails and nothing merges.
+    const current = new Map(inUnit.map((entry) => [entry.id, entry]))
+    const changed = run.sourceIds.some((sourceId) => {
+      const entry = current.get(sourceId)
+      return !entry || entry.createdAt > run.startedAt
+    })
+    if (changed) {
+      await ctx.db.patch(chat._id, {
+        teachUpdateRun: { ...run, status: "failed", error: FILES_CHANGED_DURING_UPDATE },
+      })
+      return false
+    }
     const updates = chat.teachUpdates ?? []
     const result = mergeTeachUpdate(
       {
@@ -166,15 +187,16 @@ export const apply = mutation({
       reply
     )
     const covered = new Set<Id<"sources">>(chat.teachCoveredSourceIds ?? [])
-    const filenames: string[] = []
     // A legacy session records its older files too, so they are not offered again.
-    if (!chat.teachCoveredSourceIds && chat.unitId)
-      for (const { source } of await unitSources(ctx, chat.unitId))
-        if (source.createdAt <= chat.createdAt) covered.add(source._id)
-    for (const sourceId of run.sourceIds) {
+    if (!chat.teachCoveredSourceIds)
+      for (const entry of inUnit)
+        if (entry.createdAt <= chat.createdAt) covered.add(entry.source._id)
+    const appliedIds = run.sourceIds
+    const filenames: string[] = []
+    for (const sourceId of appliedIds) {
       covered.add(sourceId)
-      const source = await ctx.db.get(sourceId)
-      if (source) filenames.push(source.filename)
+      const entry = current.get(sourceId)
+      if (entry) filenames.push(entry.filename)
     }
     await ctx.db.patch(chat._id, {
       teachOutline: result.outline,
@@ -186,7 +208,7 @@ export const apply = mutation({
         { at: Date.now(), filenames, summary: reply.summary, sections: result.sections },
       ].slice(-MAX_TEACH_UPDATE_RECORDS),
       teachCoveredSourceIds: [...covered],
-      teachUnsentSourceIds: [...(chat.teachUnsentSourceIds ?? []), ...run.sourceIds],
+      teachUnsentSourceIds: [...(chat.teachUnsentSourceIds ?? []), ...appliedIds],
       teachUnsentSummaries: [...(chat.teachUnsentSummaries ?? []), reply.summary],
       teachUpdateRun: undefined,
     })

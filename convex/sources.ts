@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
 import { sourceImportFingerprint } from "../lib/source-fingerprint"
 import { resolveQueuedAiSelection } from "./ai_provider_settings"
+import { addSourceToUnit, deleteSourceLinks } from "./sourceUnits"
 
 /** Validator for source formats accepted by the extraction interface. */
 const sourceKind = v.union(
@@ -279,11 +280,12 @@ export const createOriginalSource = mutation({
       )
       .first()
     if (duplicate) {
-      // Re-uploading an unsorted file into a unit files it there; a file that
-      // already belongs to another unit or is a reference book stays put.
-      if (args.unitId && !duplicate.unitId && duplicate.role !== "reference")
-        await ctx.db.patch(duplicate._id, { unitId: args.unitId })
-      const unitId = duplicate.unitId ?? (duplicate.role === "reference" ? undefined : args.unitId)
+      // Re-uploading a file into a unit files it there too: an unsorted file
+      // moves in, and one already in another unit is shared with this one. A
+      // reference book stays a reference book.
+      if (args.unitId && duplicate.role !== "reference")
+        await addSourceToUnit(ctx, duplicate, args.unitId)
+      const unitId = duplicate.role === "reference" ? undefined : (args.unitId ?? duplicate.unitId)
       const job = await ctx.db
         .query("ingestionJobs")
         .withIndex("by_source", (q) => q.eq("sourceId", duplicate._id))
@@ -353,6 +355,7 @@ export const createOriginalSource = mutation({
       ingestionJobId,
       ingestionStatus: "queued" as const,
       duplicate: false,
+      ...(args.unitId ? { unitId: args.unitId } : {}),
     }
   },
 })
@@ -435,7 +438,7 @@ export const getSource = query({
 
 /**
  * Marks a very large source as a module-wide reference and takes it out of
- * its unit. The unit is kept even if this empties it, because more files in
+ * every unit. The unit is kept even if this empties it, because more files in
  * the same upload may still be on their way; the uploader removes a unit
  * that ends up empty.
  */
@@ -444,7 +447,8 @@ export const markReference = mutation({
   handler: async (ctx, { sourceId }) => {
     const source = await ctx.db.get(sourceId)
     if (!source) throw new Error("Source not found")
-    await ctx.db.patch(sourceId, { role: "reference", unitId: undefined })
+    await ctx.db.patch(sourceId, { role: "reference", unitId: undefined, unitAddedAt: undefined })
+    await deleteSourceLinks(ctx, sourceId)
   },
 })
 
@@ -536,11 +540,12 @@ const MAX_SOURCE_FILENAME = 200
 const SOURCE_PURGE_BATCH = 1_000
 
 /**
- * Where a source sits in its module: a unit, the module-wide reference books,
- * an exam paper's upload, or no unit yet.
+ * Where a source sits in its module: one or more units, the module-wide
+ * reference books, an exam paper's upload, or no unit yet. For units,
+ * `unitId` is the home unit and `unitIds` lists every unit, home first.
  */
 export type SourcePlacement =
-  | { kind: "unit"; unitId: Id<"units"> }
+  | { kind: "unit"; unitId: Id<"units">; unitIds: Id<"units">[] }
   | { kind: "reference" }
   | { kind: "exam" }
   | { kind: "unsorted" }
@@ -573,6 +578,13 @@ export const listForManager = query({
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .collect()
     const examIds = await examSourceIds(ctx, projectId)
+    // Units each source is shared with beyond its home unit.
+    const shared = new Map<string, Id<"units">[]>()
+    for (const link of await ctx.db
+      .query("sourceUnitLinks")
+      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .collect())
+      shared.set(link.sourceId, [...(shared.get(link.sourceId) ?? []), link.unitId])
     return sources
       .sort((a, b) => a.createdAt - b.createdAt)
       .map((source) => {
@@ -580,11 +592,12 @@ export const listForManager = query({
         const rest = Object.fromEntries(
           Object.entries(source).filter(([key]) => key !== "extractedText")
         ) as Omit<typeof source, "extractedText">
+        const others = (shared.get(source._id) ?? []).filter((id) => id !== source.unitId)
         const placement: SourcePlacement =
           source.role === "reference"
             ? { kind: "reference" }
             : source.unitId
-              ? { kind: "unit", unitId: source.unitId }
+              ? { kind: "unit", unitId: source.unitId, unitIds: [source.unitId, ...others] }
               : examIds.has(source._id)
                 ? { kind: "exam" }
                 : { kind: "unsorted" }
@@ -673,6 +686,7 @@ export const remove = mutation({
       if (ids.changed) await ctx.db.patch(concept._id, { sourceIds: ids.list })
     }
 
+    await deleteSourceLinks(ctx, sourceId)
     await ctx.db.delete(sourceId)
     await ctx.scheduler.runAfter(0, internal.sources.purgeSearchData, { projectId, sourceId })
 

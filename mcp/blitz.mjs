@@ -1131,9 +1131,12 @@ export async function organise(blitz, input) {
           reference: true,
         })),
       ]
-      const byId = all.filter((item) => item.source.id === input.source)
-      const exact = all.filter((item) => item.source.filename.toLowerCase() === wanted)
-      const partial = all.filter((item) => item.source.filename.toLowerCase().includes(wanted))
+      // A source shared with several units is listed under each; count it once.
+      const once = (items) =>
+        items.filter((item, index) => items.findIndex((other) => other.source.id === item.source.id) === index)
+      const byId = once(all.filter((item) => item.source.id === input.source))
+      const exact = once(all.filter((item) => item.source.filename.toLowerCase() === wanted))
+      const partial = once(all.filter((item) => item.source.filename.toLowerCase().includes(wanted)))
       // An id is unique; a file name only counts when one source has it, since
       // weeks often reuse names like "Slides.pdf" and the wrong one must not move.
       const candidates = byId.length ? byId : exact.length ? exact : partial

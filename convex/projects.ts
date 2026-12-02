@@ -86,6 +86,12 @@ export const deleteProject = mutation({
     )
     add(
       await ctx.db
+        .query("sourceUnitLinks")
+        .withIndex("by_project", (q) => q.eq("projectId", projectId))
+        .take(2001)
+    )
+    add(
+      await ctx.db
         .query("topics")
         .withIndex("by_project", (q) => q.eq("projectId", projectId))
         .take(2001)

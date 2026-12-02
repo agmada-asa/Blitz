@@ -278,8 +278,11 @@ async function readyPodcastSources(
     ]
   }
   const sources: PodcastSource[] = []
+  // A file shared across units is listed under each, but read once.
+  const seen = new Set<string>()
   for (const metadata of candidates) {
-    if (metadata.status !== "ready" || !metadata.hasText) continue
+    if (metadata.status !== "ready" || !metadata.hasText || seen.has(metadata.id)) continue
+    seen.add(metadata.id)
     const source = await client.query(api.sources.getSource, {
       projectId,
       sourceId: metadata.id,

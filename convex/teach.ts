@@ -13,6 +13,7 @@ import { v } from "convex/values"
 import { mutation, query } from "./_generated/server"
 import type { Id } from "./_generated/dataModel"
 import { quizFields, quizItemFields } from "./quizFields"
+import { sourcesInUnit } from "./sourceUnits"
 
 /** Quiz shape accepted from the server route after it parsed the saved reply. */
 const teachQuizValidator = v.object({ id: v.string(), ...quizFields })
@@ -55,12 +56,7 @@ export const registerQuiz = mutation({
       .first()
     if (existing) return { projectId, itemId: existing._id }
 
-    const unitSources = chat.unitId
-      ? await ctx.db
-          .query("sources")
-          .withIndex("by_unit", (q) => q.eq("unitId", chat.unitId))
-          .collect()
-      : []
+    const unitSources = chat.unitId ? await sourcesInUnit(ctx, chat.unitId) : []
     const sourceIds = unitSources.map((source) => source._id)
     const title = conceptKey(quiz.concept) || "Unit check"
     // Concepts are per unit: a generic title in two weeks is two concepts.
