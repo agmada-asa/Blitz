@@ -12,6 +12,7 @@ import {
   normalizeProviderActivity,
   type ProviderActivityEvent,
 } from "../../provider-activity.ts"
+import { parseTeachSectionMarker } from "../../teach.ts"
 import type { CardChatEvent } from "../card-chat.ts"
 import type { createChatProgress } from "../chat-progress.ts"
 import {
@@ -116,7 +117,8 @@ export type AttemptState = {
  * rewind are saved beside the reply without holding up the stream.
  *
  * @param options.teach - Whether this is a Teach session, which records its compactions.
- * @param options.redo - The reply a redo replaces, removed once the runtime rewinds.
+ * @param options.redo - The reply a redo replaces, removed once the runtime
+ *   rewinds and, for a section, once the new reply has named that section.
  * @returns The handler, the attempt state it updates, `startAttempt` to call
  *   before each attempt, and `settle` to await the bookkeeping writes.
  */
@@ -140,6 +142,8 @@ export function createTurnEvents(options: {
   }
   /** Notice, compaction, and redo writes made while the reply streams; awaited before it ends. */
   const writes: Promise<unknown>[] = []
+  /** Whether the runtime has rewound past the replaced reply, and whether it has been removed. */
+  const rewind = { done: false, dropped: false }
 
   /** Tracks one bookkeeping write, logging a failure instead of failing the reply. */
   const track = (write: Promise<unknown>, label: string): void => {
@@ -150,6 +154,31 @@ export function createTurnEvents(options: {
             writeError instanceof Error ? writeError.message : "Unknown error",
         })
       )
+    )
+  }
+
+  /**
+   * Removes the reply a rewound redo replaces, once it is safe to. A redo of a
+   * section waits until the new reply has named that section, so a reply that
+   * fails early or teaches the wrong section leaves the old version in the
+   * lesson (shown in place of the new one) rather than losing it; any other
+   * redo removes it as soon as the runtime rewinds.
+   */
+  const dropReplacedIfReady = (): void => {
+    const redo = options.redo
+    if (!redo || !rewind.done || rewind.dropped || !redo.replacedMessageIds.length) return
+    if (redo.sectionId) {
+      const marker = parseTeachSectionMarker(state.text)
+      if (marker?.kind !== "section" || marker.id !== redo.sectionId) return
+    }
+    rewind.dropped = true
+    track(
+      client.mutation(dropReplacedMessages, {
+        chatId: reply.chatId,
+        activeMessageId: reply.messageId,
+        messageIds: redo.replacedMessageIds,
+      }),
+      "Teach could not remove the replaced reply"
     )
   }
 
@@ -183,16 +212,10 @@ export function createTurnEvents(options: {
       return
     }
     if (event.type === "rewound") {
-      // The runtime dropped the replaced turn; the transcript follows.
-      if (options.redo)
-        track(
-          client.mutation(dropReplacedMessages, {
-            chatId: reply.chatId,
-            activeMessageId: reply.messageId,
-            messageIds: options.redo.replacedMessageIds,
-          }),
-          "Teach could not remove the replaced reply"
-        )
+      // The runtime dropped the replaced turn; the transcript follows once
+      // the new reply can stand in for it.
+      rewind.done = true
+      dropReplacedIfReady()
       return
     }
     if (event.type === "turn-started") {
@@ -226,6 +249,7 @@ export function createTurnEvents(options: {
       state.text += event.delta
       progress.append(event.delta)
       send({ type: "delta", text: event.delta })
+      dropReplacedIfReady()
     }
   }
 
