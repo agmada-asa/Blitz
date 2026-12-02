@@ -24,6 +24,8 @@ A file Blitz can't read (a scanned PDF, an unknown format) stays saved and is ma
 
 The Sources page lists every source in the module with `sources.listForManager`, without the extracted text, so large sources don't travel to the browser. Extraction status comes from one query that reads only the newest job for each listed source, for up to 500 sources (`MAX_JOB_STATUS_SOURCES` in `convex/preparation.ts`). Progress and retry state are saved, so they survive a reload.
 
-Sources can be renamed (the original file keeps its name), moved to another unit (`units.moveSource`) and deleted. `POST /api/sources/delete` removes the records through Convex, clears the source's passages in batches, then deletes the original from the project folder.
+Sources can be renamed (the original file keeps its name), placed in units and deleted.
+
+A source can belong to several units. It keeps one home unit in `sources.unitId`, and each further unit is a row in `sourceUnitLinks`; reference books have neither. Code that needs a unit's sources reads them through `sourcesInUnit` in `convex/sourceUnits.ts`, which returns home and shared sources once each, so Teach, practice, mock exams and lesson updates all see a shared file. **Change units…** saves the whole set with `units.setSourceUnits`; `units.moveSource` puts a source in exactly one unit and drops its shares. When the home unit is taken away, the next chosen unit becomes home. Deleting a unit keeps a shared source in its other units, and uploading a file that's already in the module to another unit shares the existing source instead of copying it. `POST /api/sources/delete` removes the records through Convex, clears the source's passages in batches, then deletes the original from the project folder.
 
 The Library lists projects without counting their sources or cards, so it never shows a partial count.

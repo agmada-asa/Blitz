@@ -62,7 +62,7 @@ The same supervisor runs under three launchers:
 | Area | Tables |
 | --- | --- |
 | Modules | `projects` (a module), `units` (a week or lecture) |
-| Sources | `sources`, `ingestionJobs`, `sourceChunks` (passages), `sourceOutlines`, `preparationJobs` |
+| Sources | `sources`, `sourceUnitLinks` (a source shared with more units), `ingestionJobs`, `sourceChunks` (passages), `sourceOutlines`, `preparationJobs` |
 | Learning | `concepts`, `learningItems`, `conceptReviews`, `studyEvents`, `learningActivity`, `questionGenerations`, `writingActivities` |
 | Exams | `examPapers`, `examAttempts` |
 | Chat and Teach | `workspaceChats` (Teach sessions too), `workspaceChatMessages`, `workspaceChatAttachments`, `chatDocuments`, `runtimeThreadJobs` |

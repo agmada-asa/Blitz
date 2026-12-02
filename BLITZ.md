@@ -41,7 +41,9 @@ Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain tex
 
 **Find sources** (on a project's Sources page, or in a unit's menu) asks Blitz to search the web for material on a topic. You review the links and choose **Import selected**. Sources that aren't in a unit yet can be sent to one with **Group into a unit**.
 
-A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed, moved or deleted from the Sources page.
+A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed or deleted from the Sources page.
+
+A file can belong to more than one unit, such as a formula sheet that several weeks use. On the Sources page, open the file's menu and choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. A shared file is listed under each of its units, with **Also in** naming the others. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
 ## Teach
 

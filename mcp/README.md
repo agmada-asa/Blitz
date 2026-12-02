@@ -124,7 +124,7 @@ It returns straight away. `read_module` shows when the update has finished.
 | ---------- | ------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `action`   | string | yes      | `rename_module`, `archive_module`, `restore_module`, `rename_unit`, `move_unit` or `move_source`                                         |
 | `module`   | string | yes      | The module's title, or its id                                                                                                            |
-| `unit`     | string | depends  | `rename_unit`, `move_unit`: the unit to change. `move_source`: the unit to move it to; leave it out to take the source out of every unit |
+| `unit`     | string | depends  | `rename_unit`, `move_unit`: the unit to change. `move_source`: the one unit to put it in (it leaves any others it was shared with); leave it out to take the source out of every unit |
 | `title`    | string | depends  | `rename_module`, `rename_unit`: the new title                                                                                            |
 | `position` | number | depends  | `move_unit`: where to put it in the learning path, counting from 1                                                                       |
 | `source`   | string | depends  | `move_source`: the source's id, or its file name (or part of it) when no other source shares it                                          |
