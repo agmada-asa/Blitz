@@ -18,7 +18,7 @@ import {
   mergeTeachUpdate,
   teachNewSources,
 } from "../lib/teach-updates"
-import { sourcesInUnit } from "./sourceUnits"
+import { sourcesInUnit, unitJoinTimes } from "./sourceUnits"
 
 /** Most new sources read into one analysis. */
 const MAX_UPDATE_SOURCES = 40
@@ -53,9 +53,15 @@ async function activeTeachChat(
   return chat && chat.purpose === "teach" && !chat.isArchived ? chat : null
 }
 
-/** Reads the unit's sources, the fuller records for prompts and the shared shape for rules. */
+/**
+ * Reads the unit's sources, the fuller records for prompts and the shared
+ * shape for rules. `createdAt` is when the file reached this unit: a file
+ * shared in later counts from the share, so an older file is still new to the
+ * unit's lesson.
+ */
 async function unitSources(ctx: Pick<QueryCtx, "db">, unitId: Id<"units">) {
   const sources = await sourcesInUnit(ctx, unitId)
+  const joined = await unitJoinTimes(ctx, unitId)
   return sources.map((source) => ({
     source,
     id: source._id as string,
@@ -63,7 +69,7 @@ async function unitSources(ctx: Pick<QueryCtx, "db">, unitId: Id<"units">) {
     status: source.status,
     hasText: source.extractedText.trim().length > 0,
     unsupported: source.unsupported ?? false,
-    createdAt: source.createdAt,
+    createdAt: Math.max(source.createdAt, joined.get(source._id) ?? 0),
   }))
 }
 
@@ -165,11 +171,16 @@ export const apply = mutation({
     )
     const covered = new Set<Id<"sources">>(chat.teachCoveredSourceIds ?? [])
     const filenames: string[] = []
+    const inUnit = chat.unitId ? await unitSources(ctx, chat.unitId) : []
     // A legacy session records its older files too, so they are not offered again.
-    if (!chat.teachCoveredSourceIds && chat.unitId)
-      for (const { source } of await unitSources(ctx, chat.unitId))
-        if (source.createdAt <= chat.createdAt) covered.add(source._id)
-    for (const sourceId of run.sourceIds) {
+    if (!chat.teachCoveredSourceIds)
+      for (const entry of inUnit)
+        if (entry.createdAt <= chat.createdAt) covered.add(entry.source._id)
+    // Only files still in the unit were read by the analysis; one taken out
+    // meanwhile stays uncovered, so sharing it again offers another update.
+    const stillIn = new Set(inUnit.map((entry) => entry.id))
+    const appliedIds = run.sourceIds.filter((sourceId) => stillIn.has(sourceId))
+    for (const sourceId of appliedIds) {
       covered.add(sourceId)
       const source = await ctx.db.get(sourceId)
       if (source) filenames.push(source.filename)
@@ -184,7 +195,7 @@ export const apply = mutation({
         { at: Date.now(), filenames, summary: reply.summary, sections: result.sections },
       ].slice(-MAX_TEACH_UPDATE_RECORDS),
       teachCoveredSourceIds: [...covered],
-      teachUnsentSourceIds: [...(chat.teachUnsentSourceIds ?? []), ...run.sourceIds],
+      teachUnsentSourceIds: [...(chat.teachUnsentSourceIds ?? []), ...appliedIds],
       teachUnsentSummaries: [...(chat.teachUnsentSummaries ?? []), reply.summary],
       teachUpdateRun: undefined,
     })

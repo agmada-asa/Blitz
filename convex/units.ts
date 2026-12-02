@@ -7,7 +7,7 @@
  * only creates them, supplies their unit context, and records outline progress.
  */
 
-import { v } from "convex/values"
+import { ConvexError, v } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
@@ -24,7 +24,13 @@ import {
   type TeachSectionPlan,
 } from "../lib/teach"
 import { teachOutlineFields, teachSectionPlanFields } from "./teachFields"
-import { setSourceUnitIds, sourcesInUnit, unitIdsForSource } from "./sourceUnits"
+import {
+  MAX_UNITS_PER_SOURCE,
+  setSourceUnitIds,
+  sourcesInUnit,
+  unitIdsForSource,
+  unitJoinTimes,
+} from "./sourceUnits"
 
 /** Reference-book passages added to one Teach turn. */
 const MAX_REFERENCE_EXCERPTS = 6
@@ -34,9 +40,6 @@ const MAX_REFERENCE_EXCERPT_TEXT = 2_500
 
 /** Longest unit title accepted from the learner or the tutor. */
 const MAX_UNIT_TITLE = 160
-
-/** Most units one source can be shared with; far above any real module's weeks. */
-const MAX_UNITS_PER_SOURCE = 100
 
 /** Most source chunks offered to a Teach turn as citable passages. */
 const MAX_TEACH_CITATION_CHUNKS = 60
@@ -121,8 +124,14 @@ async function planFromReplies(
   return undefined
 }
 
-/** Summarises a source for lists without its extracted text. */
-function sourceSummary(source: Doc<"sources">) {
+/**
+ * Summarises a source for lists without its extracted text.
+ *
+ * @param joinedAt When a shared source joined the unit being listed. Its
+ *   `createdAt` then reports that time, so an older file shared in today is
+ *   new to the unit's lesson and its recent-material count.
+ */
+function sourceSummary(source: Doc<"sources">, joinedAt?: number) {
   return {
     id: source._id,
     filename: source.filename,
@@ -131,7 +140,7 @@ function sourceSummary(source: Doc<"sources">) {
     unsupported: source.unsupported ?? false,
     error: source.error ?? null,
     hasText: source.extractedText.trim().length > 0,
-    createdAt: source.createdAt,
+    createdAt: Math.max(source.createdAt, joinedAt ?? 0),
   }
 }
 
@@ -271,36 +280,38 @@ export const listForProject = query({
     // Deleted past papers count too: their files stay out of the units after the paper is gone.
     for (const paper of papers)
       for (const id of [paper.sourceId, paper.solutionsSourceId]) if (id) examSources.add(id)
-    const byUnit = new Map<string, Doc<"sources">[]>()
+    const byUnit = new Map<string, ReturnType<typeof sourceSummary>[]>()
     const unsorted: Doc<"sources">[] = []
     const references: Doc<"sources">[] = []
-    /** Lists a source under one unit. */
-    const file = (unitId: string, source: Doc<"sources">) =>
-      byUnit.set(unitId, [...(byUnit.get(unitId) ?? []), source])
+    /** Lists a source under one unit, dated from when it joined that unit. */
+    const file = (unitId: string, source: Doc<"sources">, joinedAt?: number) =>
+      byUnit.set(unitId, [...(byUnit.get(unitId) ?? []), sourceSummary(source, joinedAt)])
     // Sources shared with more units are listed under each of them.
-    const sharedIn = new Map<string, string[]>()
+    const sharedIn = new Map<string, Doc<"sourceUnitLinks">[]>()
     const links = await ctx.db
       .query("sourceUnitLinks")
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .collect()
     for (const link of links)
-      sharedIn.set(link.sourceId, [...(sharedIn.get(link.sourceId) ?? []), link.unitId])
+      sharedIn.set(link.sourceId, [...(sharedIn.get(link.sourceId) ?? []), link])
     for (const source of sources) {
       if (source.role === "reference") {
         references.push(source)
         continue
       }
-      const shared = (sharedIn.get(source._id) ?? []).filter((id) => id !== source.unitId)
+      const shared = (sharedIn.get(source._id) ?? []).filter(
+        (link) => link.unitId !== source.unitId
+      )
       if (source.unitId) file(source.unitId, source)
-      for (const unitId of shared) file(unitId, source)
+      for (const link of shared) file(link.unitId, source, link.createdAt)
       // Exam papers and their solutions are not taught, so they are not listed here.
       if (!source.unitId && !shared.length && !examSources.has(source._id)) unsorted.push(source)
     }
     const result = await Promise.all(
       units.map(async (unit) => {
-        const unitSources = (byUnit.get(unit._id) ?? [])
-          .sort((a, b) => a.createdAt - b.createdAt)
-          .map(sourceSummary)
+        const unitSources = (byUnit.get(unit._id) ?? []).sort(
+          (a, b) => a.createdAt - b.createdAt
+        )
         return {
           id: unit._id,
           title: unit.title,
@@ -334,6 +345,7 @@ export const get = query({
     const project = await ctx.db.get(unit.projectId)
     if (!project) return null
     const sources = await sourcesInUnit(ctx, unitId)
+    const joined = await unitJoinTimes(ctx, unitId)
     const chat = await latestTeachChat(ctx, unitId)
     const siblings = await ctx.db
       .query("units")
@@ -341,8 +353,8 @@ export const get = query({
       .collect()
     const position = siblings.findIndex((item) => item._id === unitId)
     const summaries = sources
+      .map((source) => sourceSummary(source, joined.get(source._id)))
       .sort((a, b) => a.createdAt - b.createdAt)
-      .map(sourceSummary)
     return {
       id: unit._id,
       projectId: unit.projectId,
@@ -442,15 +454,32 @@ export const moveSource = mutation({
  * every unit. A reference book given units stops being a reference book.
  * Each unit that gains the source sees it as new material, so a lesson
  * already taught there offers an update.
- * @throws When the source or a unit is missing, or a unit is in another module.
+ *
+ * `expectedUnitIds` are the units the caller started from. When the file's
+ * units changed since (another window, a re-upload into another unit), the
+ * save is refused rather than silently undoing that change.
+ * @throws When the source or a unit is missing, a unit is in another module,
+ *   there are too many units, or the file's units changed since the caller read them.
  */
 export const setSourceUnits = mutation({
-  args: { sourceId: v.id("sources"), unitIds: v.array(v.id("units")) },
+  args: {
+    sourceId: v.id("sources"),
+    unitIds: v.array(v.id("units")),
+    expectedUnitIds: v.optional(v.array(v.id("units"))),
+  },
   handler: async (ctx, args) => {
     const source = await ctx.db.get(args.sourceId)
-    if (!source) throw new Error("Source not found")
-    if (args.unitIds.length > MAX_UNITS_PER_SOURCE)
-      throw new Error("Choose fewer units for this file")
+    if (!source) throw new ConvexError("This file no longer exists.")
+    if (args.expectedUnitIds) {
+      const current = new Set<string>(await unitIdsForSource(ctx, source))
+      const expected = new Set<string>(args.expectedUnitIds)
+      if (current.size !== expected.size || [...expected].some((id) => !current.has(id)))
+        throw new ConvexError(
+          "This file's units changed while you were choosing. Check them and save again."
+        )
+    }
+    if (new Set(args.unitIds).size > MAX_UNITS_PER_SOURCE)
+      throw new ConvexError(`A file can be in at most ${MAX_UNITS_PER_SOURCE} units.`)
     for (const unitId of args.unitIds)
       await requireUnitInProject(ctx, unitId, source.projectId)
     await setSourceUnitIds(ctx, source, args.unitIds)

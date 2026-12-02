@@ -6,8 +6,30 @@
  * agree on what a unit contains.
  */
 
+import { ConvexError } from "convex/values"
+
 import type { MutationCtx, QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+
+/** Most units one source can belong to, so its links stay cheap to read. */
+export const MAX_UNITS_PER_SOURCE = 100
+
+/**
+ * Returns when each shared source joined a unit, by source id. A source whose
+ * home is the unit has no entry; its own `createdAt` is when it arrived.
+ * Lesson updates use this, because an old file shared into a unit today is
+ * new to that unit's lesson.
+ */
+export async function unitJoinTimes(
+  ctx: Pick<QueryCtx, "db">,
+  unitId: Id<"units">
+): Promise<Map<Id<"sources">, number>> {
+  const links = await ctx.db
+    .query("sourceUnitLinks")
+    .withIndex("by_unit", (q) => q.eq("unitId", unitId))
+    .collect()
+  return new Map(links.map((link) => [link.sourceId, link.createdAt]))
+}
 
 /**
  * Returns every source a unit teaches: those whose home is the unit, then
@@ -75,6 +97,8 @@ export async function unitIdsForSource(
  * An empty list leaves the source outside every unit. Either way the source
  * stops being a reference book. Callers check that the units belong to the
  * source's module.
+ *
+ * @throws ConvexError when more than `MAX_UNITS_PER_SOURCE` distinct units are given.
  */
 export async function setSourceUnitIds(
   ctx: Pick<MutationCtx, "db">,
@@ -82,6 +106,8 @@ export async function setSourceUnitIds(
   unitIds: Id<"units">[]
 ): Promise<void> {
   const wanted = [...new Set(unitIds)]
+  if (wanted.length > MAX_UNITS_PER_SOURCE)
+    throw new ConvexError(`A file can be in at most ${MAX_UNITS_PER_SOURCE} units.`)
   const home =
     source.unitId && wanted.includes(source.unitId) ? source.unitId : wanted[0]
   // Unset rather than null: `unitId` and `role` are optional fields.

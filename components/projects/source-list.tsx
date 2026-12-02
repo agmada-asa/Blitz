@@ -12,6 +12,7 @@
 
 import Link from "next/link"
 import { useMutation } from "convex/react"
+import { ConvexError } from "convex/values"
 import { useState } from "react"
 
 import type {
@@ -379,6 +380,13 @@ function SourceRow({
   const [dialog, setDialog] = useState<RowDialog>(null)
   const [filename, setFilename] = useState(source.filename)
   const [placement, setPlacement] = useState(() => currentPlacement(source, units))
+  // Where the file was when the units dialog opened. Edits are compared with
+  // this, not the live data, so a change made elsewhere never looks like the
+  // learner's own and is never silently undone by Save.
+  const [openedAt, setOpenedAt] = useState(() => ({
+    placement: currentPlacement(source, units),
+    unitIds: sourceUnitIds(source),
+  }))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [retrying, setRetrying] = useState(false)
@@ -394,9 +402,19 @@ function SourceRow({
   /** Opens one management dialog with fresh form state. */
   function open(next: Exclude<RowDialog, null>) {
     setFilename(source.filename)
-    setPlacement(currentPlacement(source, units))
+    const start = currentPlacement(source, units)
+    setPlacement(start)
+    setOpenedAt({ placement: start, unitIds: sourceUnitIds(source) })
     setError("")
     setDialog(next)
+  }
+
+  /** Restarts the units dialog from the file's current place after it changed elsewhere. */
+  function refreshPlacement(message: string) {
+    const start = currentPlacement(source, units)
+    setPlacement(start)
+    setOpenedAt({ placement: start, unitIds: sourceUnitIds(source) })
+    throw new LearnerFacingError(message)
   }
 
   /** Runs a dialog action, closing on success and keeping the dialog open with an error otherwise. */
@@ -420,16 +438,38 @@ function SourceRow({
       await rename({ sourceId: source._id as Id<"sources">, filename })
     }, "The name could not be saved. Try again.")
 
-  /** Puts the file in the ticked units, the reference books, or out of every unit. */
+  /**
+   * Puts the file in the ticked units, the reference books, or out of every
+   * unit. When the file's units changed since the dialog opened, nothing is
+   * saved: the dialog reloads them and asks the learner to check again.
+   */
   const saveMove = () =>
     run(async () => {
+      const changedElsewhere =
+        "This file's units changed while you were choosing. Check them and save again."
+      if (!samePlacement(openedAt.placement, currentPlacement(source, units)))
+        refreshPlacement(changedElsewhere)
       const id = source._id as Id<"sources">
-      if (placement.where === REFERENCE) await markReference({ sourceId: id })
-      else
+      if (placement.where === REFERENCE) {
+        await markReference({ sourceId: id })
+        return
+      }
+      // Units deleted since the dialog opened are dropped rather than failing the save.
+      const known = new Set(units.map((unit) => String(unit.id)))
+      try {
         await setSourceUnits({
           sourceId: id,
-          unitIds: placement.where === IN_UNITS ? (placement.unitIds as Id<"units">[]) : [],
+          unitIds:
+            placement.where === IN_UNITS
+              ? (placement.unitIds.filter((unitId) => known.has(unitId)) as Id<"units">[])
+              : [],
+          expectedUnitIds: openedAt.unitIds as Id<"units">[],
         })
+      } catch (caught) {
+        if (caught instanceof ConvexError && typeof caught.data === "string")
+          refreshPlacement(caught.data)
+        throw caught
+      }
     }, "The file could not be moved. Try again.")
 
   /** Deletes the file through the route that also removes the stored original. */
@@ -463,13 +503,12 @@ function SourceRow({
   }
 
   const name = sourceDisplayName(source.filename)
-  // A shared file names the other units it is listed under.
-  // The file's other units, in learning-path order.
+  // A shared file names its other units, in learning-path order.
   const memberOf = new Set(sourceUnitIds(source))
   const alsoIn = units
     .filter((unit) => memberOf.has(String(unit.id)) && String(unit.id) !== groupKey)
     .map((unit) => unit.title)
-  const changed = !samePlacement(placement, currentPlacement(source, units))
+  const changed = !samePlacement(placement, openedAt.placement)
   const noUnitsTicked = placement.where === IN_UNITS && !placement.unitIds.length
 
   /** Ticks or unticks one unit in the units dialog. */
