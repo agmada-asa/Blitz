@@ -251,10 +251,13 @@ export function SourceList({
    */
   const isOpen = (key: string) => Boolean(query) || (toggled[key] ?? !long)
   // Looked up in every file, not just those matching the filter, so typing
-  // in the filter never closes a dialog. A file deleted elsewhere closes it.
-  const activeSource = active
+  // in the filter never closes a dialog. A file deleted elsewhere closes it,
+  // and so does one that became an exam paper while its units were open.
+  const found = active
     ? sources.find((source) => String(source._id) === active.sourceId)
     : undefined
+  const activeSource =
+    found && !(active?.dialog === "move" && found.placement?.kind === "exam") ? found : undefined
 
   return (
     <div className="space-y-4">
@@ -591,11 +594,21 @@ function SourceDialog({ projectId, source, units, dialog, onClose }: SourceDialo
   const changed = !samePlacement(chosen, openedAt.placement)
   const noUnitsTicked = placement.where === IN_UNITS && !ticked.length
 
-  /** Restarts the units dialog from the file's current place after it moved elsewhere. */
-  function refreshPlacement(message: string): never {
-    const start = currentPlacement(source, units)
+  /**
+   * Restarts the units dialog from where the file is now after it moved
+   * elsewhere. `server` is the place the save was refused against, which can
+   * be newer than this page's copy of the list.
+   */
+  function refreshPlacement(message: string, server = serverPlacement(source)): never {
+    const unitIds = server.unitIds.filter((id) => known.has(id))
+    const start: Placement =
+      server.place === REFERENCE
+        ? { where: REFERENCE, unitIds: [] }
+        : unitIds.length
+          ? { where: IN_UNITS, unitIds }
+          : { where: UNSORTED, unitIds: [] }
     setPlacement(start)
-    setOpenedAt({ placement: start, server: serverPlacement(source) })
+    setOpenedAt({ placement: start, server })
     throw new LearnerFacingError(message)
   }
 
@@ -645,14 +658,12 @@ function SourceDialog({ projectId, source, units, dialog, onClose }: SourceDialo
           expected: openedAt.server,
         })
       } catch (caught) {
-        const data = caught instanceof ConvexError ? (caught.data as unknown) : undefined
-        if (
-          data &&
-          typeof data === "object" &&
-          "code" in data &&
-          data.code === PLACEMENT_CHANGED
-        )
-          refreshPlacement(movedElsewhere)
+        const data =
+          caught instanceof ConvexError
+            ? (caught.data as { code?: unknown; current?: ReturnType<typeof serverPlacement> })
+            : undefined
+        if (data && typeof data === "object" && data.code === PLACEMENT_CHANGED)
+          refreshPlacement(movedElsewhere, data.current)
         throw caught
       }
     }, "The file could not be moved. Try again.")

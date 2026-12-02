@@ -476,10 +476,11 @@ async function currentPlacement(ctx: Pick<QueryCtx, "db">, source: Doc<"sources"
  * `expected` is where the caller saw the file when it opened the dialog. If
  * the file has moved since (another window, a re-upload into another unit),
  * the save is refused with a `ConvexError` whose data is
- * `{ code: PLACEMENT_CHANGED, message }`, rather than silently undoing that move.
- * @throws ConvexError with a message when the file is gone, no unit is listed
- *   for `units`, or there are too many units; and when a unit is missing or
- *   belongs to another module.
+ * `{ code: PLACEMENT_CHANGED, message, current }`, rather than silently
+ * undoing that move; `current` is where the file is now.
+ * @throws ConvexError with a message when the file is gone or is an exam
+ *   paper, no unit is listed for `units`, or there are too many units; and
+ *   when a unit is missing or belongs to another module.
  */
 export const setSourcePlacement = mutation({
   args: {
@@ -490,6 +491,14 @@ export const setSourcePlacement = mutation({
   handler: async (ctx, { sourceId, placement, expected }) => {
     const source = await ctx.db.get(sourceId)
     if (!source) throw new ConvexError("This file no longer exists.")
+    // A past paper or its solutions belongs to exam prep, even if it became
+    // one after the dialog opened, so it is never put into a unit here.
+    const papers = await ctx.db
+      .query("examPapers")
+      .withIndex("by_project_createdAt", (q) => q.eq("projectId", source.projectId))
+      .collect()
+    if (papers.some((paper) => paper.sourceId === sourceId || paper.solutionsSourceId === sourceId))
+      throw new ConvexError("This file is an exam paper. Manage it from its paper in Practice.")
     const current = await currentPlacement(ctx, source)
     const currentIds = new Set<string>(current.unitIds)
     const expectedIds = new Set<string>(expected.unitIds)
@@ -498,9 +507,12 @@ export const setSourcePlacement = mutation({
       currentIds.size !== expectedIds.size ||
       [...expectedIds].some((id) => !currentIds.has(id))
     )
+      // `current` lets the dialog restart from where the file is now, even
+      // before its own copy of the list catches up.
       throw new ConvexError({
         code: PLACEMENT_CHANGED,
         message: "This file was moved while you were choosing. Check its units and save again.",
+        current,
       })
 
     if (placement.place === "reference") {
