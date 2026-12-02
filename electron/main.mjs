@@ -181,6 +181,7 @@ function registerIpc() {
 /**
  * Installs the app menu with the update actions: beside the standard items in
  * macOS's app menu, and in a Blitz menu in the window's menu bar elsewhere.
+ * A Help menu opens the learner's guide at `/guide`.
  */
 function installMenu() {
   const updateItems = [
@@ -209,6 +210,21 @@ function installMenu() {
       { role: "editMenu" },
       { role: "viewMenu" },
       { role: "windowMenu" },
+      {
+        role: "help",
+        submenu: [
+          // Opens the learner's guide (BLITZ.md) in the app window.
+          {
+            label: "How Blitz works",
+            click: () => {
+              if (!mainWindow) return
+              void mainWindow.loadURL(`http://127.0.0.1:${port}/guide`)
+              mainWindow.show()
+              mainWindow.focus()
+            },
+          },
+        ],
+      },
     ])
   )
 }

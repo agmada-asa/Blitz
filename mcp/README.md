@@ -18,12 +18,13 @@ node mcp/server.mjs
 | `add_material`    | Adds local files, public links and written notes to a unit, creating the unit when no existing one has that title. |
 | `update_unit`     | Updates a unit's lesson from files added after it was planned, keeping progress and past answers.                  |
 | `organise`        | Renames, archives or restores a module; renames or moves a unit; moves a source between units. Deletes nothing.    |
+| `how_blitz_works` | The learner's guide, [BLITZ.md](../BLITZ.md). Works without Blitz running.                                         |
 
 ## Parameters
 
 Wherever a tool takes a `module`, it accepts the module's id, its exact title, or part of the title when only one module contains it. If no module matches, or several do, the error lists the candidates. `update_unit` and `organise` find a unit the same way. `add_material` doesn't: its `unit` has to be an existing unit's id or exact title, and anything else creates a new unit with that title.
 
-`today` and `list_modules` take no parameters.
+`today`, `list_modules` and `how_blitz_works` take no parameters.
 
 **`read_module`**
 
