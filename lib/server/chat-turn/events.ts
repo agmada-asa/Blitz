@@ -118,7 +118,7 @@ export type AttemptState = {
  *
  * @param options.teach - Whether this is a Teach session, which records its compactions.
  * @param options.redo - The reply a redo replaces, removed once the runtime
- *   rewinds and, for a section, once the new reply has named that section.
+ *   rewinds and, for a section, once the finished reply has named that section.
  * @returns The handler, the attempt state it updates, `startAttempt` to call
  *   before each attempt, and `settle` to await the bookkeeping writes.
  */
@@ -159,23 +159,23 @@ export function createTurnEvents(options: {
 
   /**
    * Removes the reply a rewound redo replaces, once it is safe to. A redo of a
-   * section waits until the new reply has named that section, so a reply that
-   * fails early or teaches the wrong section leaves the old version in the
-   * lesson (shown in place of the new one) rather than losing it; any other
-   * redo removes it as soon as the runtime rewinds.
+   * section waits for the finished reply, carried across retries, and removes
+   * it only if that reply's section is the one asked for, so a reply that
+   * fails or teaches the wrong section leaves the old version in the lesson
+   * (shown in place of the new one) rather than losing it. Any other redo
+   * removes it as soon as the runtime rewinds.
    *
-   * Only finished lines are read, so a section id still streaming (`s1` on
-   * its way to `s10`) isn't taken for another.
-   *
-   * @param text The reply so far; the chat route passes the whole reply,
-   *   carried across retries, once the turn ends.
+   * @param finalReply The whole reply once the turn ends; absent while it streams.
    * @returns The removal, when one starts, for a caller that must wait for it.
    */
-  const dropReplacedIfReady = (text: string = state.text): Promise<unknown> | undefined => {
+  const dropReplacedIfReady = (finalReply?: string): Promise<unknown> | undefined => {
     const redo = options.redo
     if (!redo || !rewind.done || rewind.dropped || !redo.replacedMessageIds.length) return
     if (redo.sectionId) {
-      const marker = parseTeachSectionMarker(text.slice(0, text.lastIndexOf("\n") + 1))
+      // A marker read mid-stream can still change (an open fence, `s1` on its
+      // way to `s10`, or a retry that starts over), so only the end decides.
+      if (finalReply === undefined) return
+      const marker = parseTeachSectionMarker(finalReply)
       if (marker?.kind !== "section" || marker.id !== redo.sectionId) return
     }
     rewind.dropped = true
@@ -255,7 +255,6 @@ export function createTurnEvents(options: {
       state.text += event.delta
       progress.append(event.delta)
       send({ type: "delta", text: event.delta })
-      dropReplacedIfReady()
     }
   }
 
@@ -275,7 +274,7 @@ export function createTurnEvents(options: {
      * the lesson as it now stands.
      */
     async confirmReplacement(reply: string): Promise<void> {
-      await dropReplacedIfReady(`${reply}\n`)
+      await dropReplacedIfReady(reply)
     },
     /** Waits for every notice, compaction, and redo write. */
     settle(): Promise<unknown> {
