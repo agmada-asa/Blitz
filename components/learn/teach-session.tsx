@@ -128,6 +128,7 @@ import {
   followTeachReplies,
   isTeachUpdateRunning,
   nextTeachTarget,
+  replacesCountedReply,
   type TeachReplyMarker,
 } from "@/lib/teach-updates"
 
@@ -332,10 +333,13 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const lastUpdateAt = lessonUpdates.at(-1)?.at ?? 0
   // Each reply's section marker, read once for everything below.
   const replyMarkers: TeachReplyMarker[] = useMemo(() => {
-    const completed = new Set<string>(
-      messages.filter((message) => message.status === "completed").map((message) => message.id)
-    )
-    return messages.flatMap((message) => {
+    const counted = messages.map((message) => ({
+      id: message.id,
+      status: message.status,
+      createdAt: message.createdAt,
+      replacesMessageId: message.replacesMessageId,
+    }))
+    return messages.flatMap((message, index) => {
       if (message.role !== "assistant") return []
       const marker = parseTeachSectionMarker(message.content)
       if (!marker) return []
@@ -347,13 +351,16 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
       )
         return []
       // A section taught again in place counts as taught without moving the
-      // learner, but only while the reply it replaces is still in the lesson
-      // and finished, as the server records it: a stopped reply never moved
-      // the learner there, so its redo counts as an ordinary reply.
+      // learner, as the server records it, when its slot already moved them
+      // (see `replacesCountedReply`). A redo that stopped isn't recorded on
+      // the server until it is resumed and finishes, so it doesn't move the
+      // learner here either.
+      const stoppedRedo =
+        Boolean(message.replacesMessageId) &&
+        message.status !== "completed" &&
+        message.status !== "running"
       const inPlace =
-        message.replacesMessageId && completed.has(message.replacesMessageId)
-          ? { inPlace: true }
-          : {}
+        stoppedRedo || replacesCountedReply(counted[index], counted) ? { inPlace: true } : {}
       return [
         marker.kind === "done"
           ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }

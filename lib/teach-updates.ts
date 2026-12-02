@@ -586,6 +586,40 @@ export function followTeachReplies(
   }
 }
 
+/** The fields `replacesCountedReply` reads from a saved message. */
+export type TeachCountedMessage = {
+  id: string
+  status: string
+  createdAt: number
+  replacesMessageId: string | null
+}
+
+/**
+ * Whether a section taught again in place stands in for a reply that already
+ * moved the learner, so it marks the section taught without moving them. A
+ * slot has moved the learner once any finished reply in it was written: the
+ * original, or an earlier replacement shown in its place. Only replies
+ * written before this one count, so the answer never changes after the fact,
+ * and the server (when it records progress) and the lesson view agree.
+ *
+ * @param reply The reply taught again; false when it replaces nothing.
+ * @param messages The session's messages, in any order; others are ignored.
+ */
+export function replacesCountedReply(
+  reply: TeachCountedMessage,
+  messages: readonly TeachCountedMessage[]
+): boolean {
+  const slot = reply.replacesMessageId
+  if (!slot) return false
+  return messages.some(
+    (message) =>
+      message.id !== reply.id &&
+      message.createdAt < reply.createdAt &&
+      message.status === "completed" &&
+      (message.id === slot || message.replacesMessageId === slot)
+  )
+}
+
 /** The fields `arrangeTeachReplacements` reads from a saved message. */
 export type TeachArrangedMessage = {
   id: string
