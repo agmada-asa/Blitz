@@ -1,0 +1,114 @@
+# How Blitz works
+
+Blitz teaches you your own course material. Add a week's lecture slides, transcripts and notes, and it teaches them back in short lessons, quizzes you, and keeps returning to what hasn't stuck. In exam season, add past papers and sit mock exams marked against the mark scheme.
+
+This guide is for learners. It is shown in the app at **Settings › How Blitz works**, and the agents in Chat and Teach read it when you ask how Blitz works.
+
+## The screens
+
+The sidebar (or the bar at the bottom on a phone) has four places:
+
+- **Library**: the start page. Your projects, and the **Today** panel above them.
+- **Chat**: conversations about your material, or anything else.
+- **Notifications**: finished imports, research and other background work, each linking to its result.
+- **Settings**: your daily goal, appearance, audio voices and AI settings.
+
+## Projects and units
+
+A **project** is one course or module. Inside it, material is grouped into **units**, usually a week or a lecture each.
+
+1. In the Library, choose **New project**, name it, and choose **Create project**.
+2. Open the project and use **Add material**. Pick the unit to add to (or a new one), then add **Files**, **Paste** notes, or a **Link** to a public page.
+3. Each upload is ready to teach as soon as its text is extracted.
+
+Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain text, `.vtt` and `.srt` subtitles, HTML, CSV, JSON and code files. Page, slide and timestamp markers are kept, so lessons can cite them. Scanned PDFs have no text to read; run OCR on them elsewhere first. A whole textbook (up to 3,000 PDF pages) can be added and becomes a reference the tutor searches.
+
+**Find sources** (on a project's Sources page, or in a unit's menu) asks Blitz to search the web for material on a topic. You review the links and choose **Import selected**. Sources that aren't in a unit yet can be sent to one with **Group into a unit**.
+
+A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed, moved or deleted from the Sources page.
+
+## Teach
+
+Open a unit, or choose **Start learning** on a project, to start a live lesson.
+
+- It may start with a **Quick check** of what you already know. Choose **Plan my lesson**, or **Skip the check**.
+- The lesson works through an outline section by section. Sections you already know are marked **Known**, and ones it skims are marked **Quick**.
+- Claims cite your sources. Tap a citation to open the passage beside the lesson.
+- Quick checks along the way test what you've just read.
+- **Next section** moves on. On the last section it reads **Finish unit**, then offers **Practice this unit**.
+- To ask about something, select the text and choose **Ask Blitz**, use the Blitz mark in the margin, or the **Ask Blitz** button in the header. Questions open a side chat and don't move the lesson on.
+- The **Unit options** menu has **Read replies aloud**, **Finish for now**, and **Start this unit over**.
+- If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept.
+
+Each section earns 25 XP, and finishing a unit earns 50.
+
+## Practice
+
+Each project's **Practice** tab has a question bank built from its units.
+
+- **Start drill** runs 10 questions, weighted towards the topics you keep missing. **Weak topics** lists them.
+- **Timed test** gives results at the end, not after each question.
+- **Written answers** asks you to explain a concept in your own words. **Save draft** keeps your answer, and you can compare it with a prepared reference. It isn't scored.
+- **Relearn** on a weak topic or a wrong answer teaches that concept again.
+
+Questions are mostly single choice, multiple answers or true/false, with fill-in-the-blank, ordering, matching and code output where they fit. **Ask in chat** on any question opens Chat with that question and its source attached.
+
+Reading a question or skipping it never counts as knowing it.
+
+## Review, Today and your streak
+
+The **Today** panel at the top of the Library shows your streak, today's XP, the lesson to continue, and **Review**: a feed of questions that are due, mixed from every project. **Filter** narrows it to one project or topic.
+
+XP: 10 for a correct answer, 4 for a wrong one, 25 per Teach section and 50 per unit. Reaching your daily goal (set in **Settings › Daily goal**) keeps your streak going. You earn a streak freeze every 7 days, up to two, which covers a missed day. The desktop app can remind you in the evening if you haven't met your goal.
+
+## Exam mode
+
+Exam prep lives in a project's Practice tab.
+
+- Add a **Past paper** (with its mark scheme if you have one), or build a **Mock exam** from chosen units.
+- The timer counts down, answers save as you go, and the paper submits itself when time runs out.
+- Results show your score, a breakdown by concept with the weakest first, each with **Relearn**, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
+
+## Chat
+
+Chat is a conversation with your AI agent, using your material as evidence.
+
+- Attach context above the message box: up to three projects, public links, or files (images up to 5 MB). A question from **Ask in chat** is attached for you.
+- Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
+- The model picker chooses the model, reasoning effort and access level, so you decide what the agent may do.
+- A working project lets the agent work in that project's folder, for example to write notes. **Plan first** has it propose a plan before it changes anything.
+- While a reply is being written you can **Pause** it, add notes to steer it, or press **Play** to carry on.
+- Each chat can be renamed, pinned, archived, deleted or exported from its menu.
+- If your agent hits a usage limit, Blitz offers to carry the chat over to another agent you're signed in to.
+
+## Listen
+
+A project's **Listen** tab turns material into audio: **Create audiobook** narrates it, and **Create podcast** writes a conversation between two hosts (15 to 90 minutes). In the listening room you can ask Blitz about the passage you're hearing. Audio is made on your computer on macOS and Linux; choose voices in **Settings › Audio**.
+
+## Voice
+
+The microphone in the message box dictates; it never sends on its own. **Talk** starts a spoken conversation. In Teach you can speak a question. Spoken input needs an Apple silicon Mac, and on a phone it needs a secure (HTTPS) connection.
+
+## Your AI agent
+
+Blitz doesn't need an API key. It uses an AI coding agent you already have installed and signed in to: Codex, Claude Code, OpenCode or Antigravity. In **Settings › AI settings**:
+
+- **Provider connections** shows each agent as Connected, Needs sign in or Not installed. Choose **Connect** to sign in.
+- Pick the model and reasoning level for Research, Practice questions, and Teaching and chat.
+- A spending limit caps what one background task can use.
+
+## Your data
+
+Your projects, progress and files stay in a database and folders on your computer. The material for each lesson, question or chat is sent to the AI agent you chose so it can answer, under that provider's own terms.
+
+## On a phone
+
+Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, or anywhere over Tailscale. To use it without the desktop app open, set it up to run in the background (see the README). Your projects and progress are the same on every device.
+
+## Updates
+
+While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own. On a Mac, the Blitz menu also has **Check for updates…**.
+
+## See the walkthrough again
+
+**Settings › How Blitz works** has **Show the walkthrough**, the short tour that opens the first time you use Blitz.
