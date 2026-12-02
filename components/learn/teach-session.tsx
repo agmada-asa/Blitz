@@ -120,6 +120,7 @@ import {
   TEACH_QUICK_REPLIES,
   teachJumpMessage,
   type TeachOutline,
+  type TeachRedoStyle,
   type TeachSectionPlan,
 } from "@/lib/teach"
 import {
@@ -208,6 +209,8 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const restartTeach = useMutation(api.units.restartTeach)
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
   const [sending, setSending] = useState(false)
+  // The section in view, which the outline marks when it isn't the current one.
+  const [viewingSectionId, setViewingSectionId] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [source, setSource] = useState<
     SourceSelection | LearningSourceSelection
@@ -333,10 +336,12 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
         if (message.role !== "assistant") return []
         const marker = parseTeachSectionMarker(message.content)
         if (!marker) return []
+        // A section taught again in place counts as taught without moving the learner.
+        const inPlace = message.replacesMessageId ? { inPlace: true } : {}
         return [
           marker.kind === "done"
-            ? { id: message.id, createdAt: message.createdAt, done: true }
-            : { id: message.id, createdAt: message.createdAt, sectionId: marker.id },
+            ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }
+            : { id: message.id, createdAt: message.createdAt, sectionId: marker.id, ...inPlace },
         ]
       }),
     [messages]
@@ -817,13 +822,58 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
     [outline, send]
   )
 
-  // Shows a "latest" button when the learner has scrolled away from the end.
+  /**
+   * Teaches a section again in a new style. The new version replaces the
+   * section's reply where it stands, so the learner's place in the lesson
+   * does not move. The new reply is brought into view as it starts.
+   */
+  const teachAgain = useCallback(
+    async (messageId: string, style: TeachRedoStyle) => {
+      if (!activeChatId || sending || chat?.status === "running") return
+      setOutlineOpen(false)
+      setSending(true)
+      setError("")
+      revealNextReplyRef.current = true
+      const controller = new AbortController()
+      abortRef.current = controller
+      const result = await sendTeachTurn({
+        chatId: activeChatId,
+        message: "",
+        redo: { messageId, style },
+        signal: controller.signal,
+      })
+      abortRef.current = undefined
+      setSending(false)
+      if (!result.ok && !result.paused) setError(result.error)
+    },
+    [activeChatId, sending, chat?.status]
+  )
+
+  // The reply the outline opens for each section: the latest one written for
+  // it, which a section taught again in place also shows in its old slot.
+  const sectionReplies = useMemo(() => {
+    const replies = new Map<string, string>()
+    for (const marker of replyMarkers)
+      if (marker.sectionId) replies.set(marker.sectionId, marker.id)
+    return replies
+  }, [replyMarkers])
+
+  // Shows a "latest" button when the learner has scrolled away from the end,
+  // and follows which section is being read so the outline can mark it: the
+  // last section whose heading has passed the top third of the view.
   const onScroll = useCallback(() => {
     const element = scrollRef.current
     if (!element) return
     setShowJump(
       element.scrollHeight - element.scrollTop - element.clientHeight > 600
     )
+    const line = element.getBoundingClientRect().top + element.clientHeight / 3
+    let reading: string | null = null
+    for (const article of element.querySelectorAll<HTMLElement>('[id^="teach-section-"]')) {
+      if (article.getBoundingClientRect().top > line) break
+      reading = article.id.slice("teach-section-".length)
+    }
+    setViewingSectionId(reading)
   }, [])
 
   const projectHref = `/projects/${encodeURIComponent(String(unit.projectId))}`
@@ -879,8 +929,11 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
       plan={plan}
       pending={pendingSections}
       busy={running || updating}
+      sectionReplies={sectionReplies}
+      viewingSectionId={viewingSectionId}
       onOpenSection={openSection}
       onJumpToSection={jumpToSection}
+      onTeachAgain={(messageId, style) => void teachAgain(messageId, style)}
     />
   ) : null
 

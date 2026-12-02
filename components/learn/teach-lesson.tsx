@@ -4,8 +4,9 @@
  * Renders a Teach session as a lesson: tutor replies become section pages with
  * citations and interactive blocks, quick replies become quiet dividers, and
  * the learner's own questions stay visible as chat bubbles. Compactions show
- * and lesson updates as dividers where they happened, a redone reply says how
- * it was redone, a section taught again after an update says so and keeps the
+ * and lesson updates as dividers where they happened, a section taught again
+ * from the outline replaces its earlier reply in place and says how it was
+ * redone, a section taught again after an update says so and keeps the
  * earlier version above it, and a reply that stopped short because of a refusal
  * or a blocked tool says so.
  */
@@ -40,6 +41,7 @@ import {
   type TeachCompactionRecord,
 } from "@/lib/teach-compactions"
 import {
+  arrangeTeachReplacements,
   teachReplyUpdateLabels,
   teachUpdateDividerText,
   type TeachReplyMarker,
@@ -176,11 +178,14 @@ export function TeachLesson({
       replyMarkers.map((marker) => [marker.done ? "done" : marker.sectionId, marker.id])
     ).values()
   )
+  // A section taught again shows in its earlier reply's place; dividers stay
+  // where they happened.
+  const arranged = arrangeTeachReplacements(messages)
   return (
     <div className="space-y-10">
-      {messages.flatMap((message, index) => [
-        ...dividers(message.id),
-        message.role === "user" ? (
+      {arranged.flatMap(({ message: slot, show: message }, index) => [
+        ...dividers(slot.id),
+        !message ? null : message.role === "user" ? (
           // The opening request is implied by the screen itself.
           index === 0 && message.content.trim() === TEACH_QUICK_REPLIES.start ? null : (
             <LearnerMessage key={message.id} content={message.content} />
