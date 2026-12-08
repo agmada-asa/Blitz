@@ -20,7 +20,7 @@ Claude Code offers the `sonnet`, `opus`, `haiku` and `fable` aliases with their 
 
 ## Default model tiering
 
-Until a model is picked for a task, the task stores `auto` (`AUTO_AI_MODEL`). That is app behaviour, not a model: the picker never lists it, and instead marks the model it resolves to for the account's current catalogue. Picking any model, including that one, stores the model ID and stops the tiering for that task. At each turn, `auto` takes the provider's middle-tier model and falls back to a cheaper one when the account's plan doesn't offer it:
+Until a model is picked for a task, the task stores `auto` (`AUTO_AI_MODEL`). That is app behaviour, not a model: the picker never lists it, and instead marks the model it resolves to for the account's current catalogue. Choosing that ticked model changes nothing; picking any other model (or another provider's) stores its ID and stops the tiering for that task. At each turn, `auto` takes the provider's middle-tier model and falls back to a cheaper one when the account's plan doesn't offer it:
 
 | Provider | Tries, in order |
 | --- | --- |

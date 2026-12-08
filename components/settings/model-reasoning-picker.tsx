@@ -264,6 +264,12 @@ export function ModelReasoningPicker({
     chosenModelId: string
   ): void => {
     if (disabled) return
+    // Choosing the model the default tiering already shows changes nothing, so
+    // the task keeps its fallback to a cheaper tier instead of pinning it.
+    if (chosenProvider === provider && chosenModelId === shownModel) {
+      setModelPickerOpen(false)
+      return
+    }
     const nextEfforts = getSupportedAiReasoningEffortsForProvider(
       chosenProvider,
       chosenModelId,
@@ -560,6 +566,8 @@ export function ModelReasoningPicker({
                               e.stopPropagation()
                               toggleFavorite(item.id)
                             }}
+                            // Keep Enter and Space on the star from also choosing the row's model.
+                            onKeyDown={(e) => e.stopPropagation()}
                             className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
                             title={
                               isFavorite(item.id)
@@ -629,6 +637,7 @@ export function ModelReasoningPicker({
                                     e.stopPropagation()
                                     toggleFavorite(item.id)
                                   }}
+                                  onKeyDown={(e) => e.stopPropagation()}
                                   className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
                                   title={
                                     isFavorite(item.id)
@@ -727,6 +736,7 @@ export function ModelReasoningPicker({
                                           e.stopPropagation()
                                           toggleFavorite(item.id)
                                         }}
+                                        onKeyDown={(e) => e.stopPropagation()}
                                         className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
                                         title={
                                           isFavorite(item.id)
