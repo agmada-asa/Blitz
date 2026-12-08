@@ -16,7 +16,6 @@ This guide is for learners. It is shown in the app at **Settings › How Blitz w
 - **One project per course or module.** Its units, questions and Review stay together.
 - **Related topics in a unit.** A unit is taught as one lesson, so keep it to a week or a theme. Add everything for it before you start; material added later needs **Update lesson**.
 - **Take the Quick check.** It adapts the lesson: sections you already know are skimmed or skipped, so the time goes on the rest.
-- **Choose Auto for each model** in **Settings › AI settings** (Teaching and chat starts on it). Auto picks your agent's middle-tier model, and a cheaper one if your plan doesn't have it: the best results for the cost.
 - **Answer each quick check before reading on.** Recalling it is what makes it stick. When you're stuck, select the text and choose **Ask Blitz**.
 - **Practise straight after.** After **Finish unit**, choose **Practice this unit**, then come back to **Review** when questions are due.
 
@@ -113,7 +112,7 @@ The microphone in the message box dictates; it never sends on its own. **Talk** 
 Blitz doesn't need an API key. It uses an AI coding agent you already have installed and signed in to: Codex, Claude Code, OpenCode or Antigravity. In **Settings › AI settings**:
 
 - **Provider connections** shows each agent as Connected, Needs sign in or Not installed. Choose **Connect** to sign in.
-- Pick the model and reasoning level for Research, Practice questions, and Teaching and chat. **Auto** is the default for Teaching and chat.
+- Pick the model and reasoning level for Research, Practice questions, and Teaching and chat. Until you pick one, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The picker shows which model that is.
 - A spending limit caps what one background task can use.
 
 ## Your data

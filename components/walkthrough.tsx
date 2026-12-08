@@ -32,7 +32,7 @@ import {
 
 import { ProviderIcon } from "@/components/ai/provider-icons"
 import { Badge } from "@/components/ui/badge"
-import { CheckCircleIcon, FolderIcon, LayersIcon, SparklesIcon } from "@/components/ui/icon"
+import { CheckCircleIcon, FolderIcon, LayersIcon } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -101,11 +101,6 @@ const STEPS: WalkthroughStep[] = [
         icon: CheckCircleIcon,
         title: "Take the Quick check",
         text: "It adapts the lesson: what you know is skimmed.",
-      },
-      {
-        icon: SparklesIcon,
-        title: "Choose Auto for each model",
-        text: "The best results for the cost.",
       },
     ],
   },
