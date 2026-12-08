@@ -343,14 +343,16 @@ export type AiModelSettings = Record<AiModelField, string> &
   }
 
 /**
- * The model value that picks a provider's middle-tier model from the account's
- * live catalogue at each turn, falling back to a cheaper tier the plan has.
- * See {@link AUTO_AI_MODEL_TIERS}.
+ * The stored model value meaning "no model picked": each turn takes the
+ * provider's middle-tier model from the account's live catalogue, falling back
+ * to a cheaper tier the plan has (see {@link AUTO_AI_MODEL_TIERS}). It is how
+ * Blitz behaves by default, not a model, so the picker never lists it; it shows
+ * the model this resolves to instead, and picking any model replaces it.
  */
 export const AUTO_AI_MODEL = "auto"
 
 /**
- * Model families Auto tries for each provider, best first: the provider's
+ * Model families the default tries for each provider, best first: the provider's
  * middle tier, then cheaper ones. Plans differ in which models they offer, so
  * each pattern is matched against the signed-in account's own catalogue, and
  * the newest version of the first family present wins. A new version is
@@ -385,26 +387,19 @@ export const AUTO_AI_MODEL_TIERS: Readonly<
   ],
 }
 
-/** How the picker names Auto for each provider: what it tries first, then its fallback. */
-const AUTO_AI_MODEL_LABELS: Readonly<Record<AiProviderId, string>> = {
-  "claude-code": "Auto: Sonnet, else Haiku",
-  codex: "Auto: newest Terra, else Luna",
-  opencode: "Auto: Gemini Neon, else Hydrogen or Flash",
-  antigravity: "Auto: Gemini Neon, else Hydrogen or Flash",
-}
-
-/** Codex's curated default model, for tasks that name one rather than Auto. */
+/** Codex's curated stand-in model when a provider's catalogue offers nothing better. */
 const DEFAULT_CODEX_MODEL = "gpt-6-luna"
 
 /**
  * Model used by each task before a setting or legacy environment fallback
- * exists. Replies, which include Teach, use Auto so a lesson gets a
- * middle-tier model whichever plan the account is on.
+ * exists. Every task starts on the default tiering ({@link AUTO_AI_MODEL}), so
+ * it gets the provider's middle-tier model (Sonnet, Terra) whichever plan the
+ * account is on, and a cheaper one (Haiku, Luna) when the plan lacks it.
  */
 export const DEFAULT_AI_MODELS: Readonly<Record<AiModelField, string>> = {
-  researchModel: DEFAULT_CODEX_MODEL,
+  researchModel: AUTO_AI_MODEL,
   replyModel: AUTO_AI_MODEL,
-  cardGenerationModel: DEFAULT_CODEX_MODEL,
+  cardGenerationModel: AUTO_AI_MODEL,
 }
 
 /** Reasoning level used by each task before a setting or legacy fallback exists. */
@@ -488,37 +483,33 @@ export function getAiProviderOptionsForTask(
 }
 
 /**
- * The picker's Auto choice for one provider. Its reasoning levels are the ones
- * every model it can pick accepts; a level a fallback lacks is lowered at
+ * Reasoning levels offered while a task is on the default tiering: the ones
+ * every model it can settle on accepts. A level a fallback lacks is lowered at
  * dispatch by {@link resolveAutoAiModel}.
  */
-export function autoAiModelOption(
+function autoAiReasoningEfforts(
   provider: AiProviderId
-): AiProviderModelOption {
-  return {
-    id: AUTO_AI_MODEL,
-    label: AUTO_AI_MODEL_LABELS[provider],
-    reasoningEfforts:
-      provider === "claude-code"
-        ? CLAUDE_REASONING_EFFORTS
-        : provider === "codex"
-          ? ["low", "medium", "high", "xhigh", "max"]
-          : ["default"],
-  }
+): readonly AiReasoningEffort[] {
+  return provider === "claude-code"
+    ? CLAUDE_REASONING_EFFORTS
+    : provider === "codex"
+      ? ["low", "medium", "high", "xhigh", "max"]
+      : ["default"]
 }
 
-/** Returns Auto, then the provider's model choices, preserving a saved custom ID. */
+/**
+ * Returns the provider's model choices, preserving a saved custom ID. The
+ * default tiering ({@link AUTO_AI_MODEL}) is not a choice and is never listed.
+ */
 export function getAiModelPickerOptions(
   provider: AiProviderId,
   model: string,
   runtimeOptions?: readonly AiProviderModelOption[]
 ): readonly AiProviderModelOption[] {
   const savedModel = model === AUTO_AI_MODEL ? "" : model
-  const options =
-    provider === "codex"
-      ? getCodexModelPickerOptions(savedModel, runtimeOptions)
-      : providerModelPickerOptions(provider, savedModel, runtimeOptions)
-  return [autoAiModelOption(provider), ...options]
+  return provider === "codex"
+    ? getCodexModelPickerOptions(savedModel, runtimeOptions)
+    : providerModelPickerOptions(provider, savedModel, runtimeOptions)
 }
 
 /** Returns a non-Codex provider's model choices while preserving saved custom IDs. */
@@ -644,6 +635,7 @@ export function getSupportedAiReasoningEffortsForProvider(
   runtimeOptions?: readonly AiProviderModelOption[]
 ): readonly AiReasoningEffort[] {
   if (provider === "opencode" || provider === "antigravity") return ["default"]
+  if (model === AUTO_AI_MODEL) return autoAiReasoningEfforts(provider)
   const normalizedModel =
     provider === "claude-code"
       ? model.replace(/^claude-(sonnet|opus|haiku|fable)$/, "$1")
@@ -764,7 +756,7 @@ export function validateAiReasoningEffort(
   const label = AI_REASONING_FIELD_LABELS[field]
   if (effort.length > 64 || !AI_REASONING_EFFORT_PATTERN.test(effort))
     throw new Error(`${label} reasoning level is not supported`)
-  // Auto names no catalogue model; it settles on one, and an effort it accepts, at dispatch.
+  // The default tiering names no catalogue model; it settles on one, and an effort it accepts, at dispatch.
   if (model === AUTO_AI_MODEL) return effort as AiReasoningEffort
   const providerCatalog = provider ? modelCatalogs?.[provider] : undefined
   const catalogOption = providerCatalog?.find((option) => option.id === model)
@@ -964,7 +956,8 @@ function compareVersionsDescending(
 }
 
 /**
- * Settles Auto on one model and effort for a turn.
+ * Settles the default tiering ({@link AUTO_AI_MODEL}) on one model and effort
+ * for a turn.
  *
  * Walks {@link AUTO_AI_MODEL_TIERS} for the provider and takes the newest
  * model of the first family the catalogue offers. The catalogue should be the

@@ -70,7 +70,11 @@ test("validates complete model and reasoning settings", () => {
       replyEffort: "medium",
       cardGenerationEffort: "medium",
     }),
-    { ...DEFAULT_AI_MODEL_SETTINGS }
+    {
+      ...DEFAULT_AI_MODEL_SETTINGS,
+      researchModel: "gpt-6-luna",
+      cardGenerationModel: "gpt-6-luna",
+    }
   )
   assert.throws(
     () =>
@@ -474,18 +478,26 @@ test("OpenCode Auto uses available Flash previews, aliases, and Lite models befo
   }
 })
 
-/** Confirms Auto is offered first in every picker, is not a "saved model", and passes validation. */
-test("Auto is a selectable, valid model for every provider", () => {
+/**
+ * Confirms the default tiering is app behaviour, not a model: the picker never
+ * lists it (nor as a "saved model"), every task starts on it, and it still
+ * passes validation.
+ */
+test("The default tiering is never listed as a model, and every task starts on it", () => {
   for (const provider of ["codex", "claude-code", "opencode", "antigravity"] as const) {
     const options = getAiModelPickerOptions(provider, AUTO_AI_MODEL, [
       { ...row("only-model"), label: "Only model" },
     ])
     assert.deepEqual(
       options.map((option) => option.id),
-      [AUTO_AI_MODEL, "only-model"]
+      ["only-model"]
     )
-    assert.match(options[0]?.label ?? "", /^Auto: /)
   }
+  assert.deepEqual(Object.values(DEFAULT_AI_MODELS), [
+    AUTO_AI_MODEL,
+    AUTO_AI_MODEL,
+    AUTO_AI_MODEL,
+  ])
   assert.equal(
     validateAiReasoningEffort("medium", AUTO_AI_MODEL, "replyEffort", "codex", {
       codex: [row("gpt-6-luna")],

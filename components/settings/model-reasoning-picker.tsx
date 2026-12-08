@@ -40,11 +40,13 @@ import {
 import {
   AI_PROVIDER_APPROVAL_POLICIES,
   AI_PROVIDER_OPTIONS,
+  AUTO_AI_MODEL,
   getAiModelPickerOptions,
   getAiProviderOptionsForTask,
   getSupportedAiReasoningEffortsForProvider,
   isLegacyAiModelOption,
   matchesModelSearch,
+  resolveAutoAiModel,
   type AiApprovalPolicy,
   type AiProviderModelOption,
   type AiProviderId,
@@ -180,17 +182,24 @@ export function ModelReasoningPicker({
     : AI_PROVIDER_OPTIONS
 
   /**
-   * Converts the latest provider probe into the shared picker option shape.
-   * Until the first probe returns, the last cached live catalog stands in so
-   * the picker does not fall back to Blitz's built-in list.
+   * Returns a provider's live model catalogue from the latest probe. Until the
+   * first probe returns, the last cached catalogue stands in so the picker does
+   * not fall back to Blitz's built-in list.
    */
+  const providerCatalog = useCallback(
+    (providerId: AiProviderId) =>
+      availability.length
+        ? availability.find((item) => item.providerId === providerId)?.models
+        : cachedModels[providerId],
+    [availability, cachedModels]
+  )
+
+  /** Converts a provider's catalogue into the shared picker option shape. */
   const runtimeModelOptions = useCallback(
     (
       providerId: AiProviderId
     ): readonly AiProviderModelOption[] | undefined => {
-      const models = availability.length
-        ? availability.find((item) => item.providerId === providerId)?.models
-        : cachedModels[providerId]
+      const models = providerCatalog(providerId)
       return models?.map((option) => ({
         id: option.id,
         label: option.label,
@@ -202,7 +211,7 @@ export function ModelReasoningPicker({
           : {}),
       }))
     },
-    [availability, cachedModels]
+    [providerCatalog]
   )
 
   const modelOptions = useMemo(
@@ -211,8 +220,24 @@ export function ModelReasoningPicker({
     [provider, model, runtimeModelOptions]
   )
 
-  const selectedModel = modelOptions.find((option) => option.id === model)
-  const selectedModelLabel = selectedModel?.label ?? model
+  /**
+   * The model shown as chosen. A task nobody has picked a model for runs on
+   * Blitz's default tiering (Sonnet or Terra, else Haiku or Luna), so it shows
+   * the model that tiering settles on for this account's catalogue right now.
+   */
+  const shownModel = useMemo(
+    () =>
+      model === AUTO_AI_MODEL
+        ? resolveAutoAiModel(provider, reasoning, providerCatalog(provider))
+            .model
+        : model,
+    [provider, model, reasoning, providerCatalog]
+  )
+
+  const selectedModel = modelOptions.find((option) => option.id === shownModel)
+  const selectedModelLabel =
+    selectedModel?.label ??
+    (shownModel === "default" ? "Provider default" : shownModel)
   const selectedProviderLabel =
     AI_PROVIDER_OPTIONS.find((option) => option.id === provider)?.label ??
     provider
@@ -335,7 +360,7 @@ export function ModelReasoningPicker({
   )
 
   const selectedModelIsLegacy = legacyModels.some(
-    (item) => item.id === model && item.provider === provider
+    (item) => item.id === shownModel && item.provider === provider
   )
   const showLegacyModels = legacyExpanded || selectedModelIsLegacy
 
@@ -496,7 +521,7 @@ export function ModelReasoningPicker({
                     {/* Modern / Curated Models */}
                     {modernModels.map((item) => {
                       const isSelected =
-                        item.id === model && item.provider === provider
+                        item.id === shownModel && item.provider === provider
                       return (
                         <div
                           key={`${item.provider}:${item.id}`}
@@ -563,7 +588,7 @@ export function ModelReasoningPicker({
                         {searchQuery ? (
                           legacyModels.map((item) => {
                             const isSelected =
-                              item.id === model && item.provider === provider
+                              item.id === shownModel && item.provider === provider
                             return (
                               <div
                                 key={`${item.provider}:${item.id}`}
@@ -651,7 +676,7 @@ export function ModelReasoningPicker({
                               <div className="mt-1 ml-2 space-y-0.5 border-l border-border/40 pl-1.5">
                                 {legacyModels.map((item) => {
                                   const isSelected =
-                                    item.id === model &&
+                                    item.id === shownModel &&
                                     item.provider === provider
                                   return (
                                     <div
