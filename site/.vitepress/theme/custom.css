@@ -1,5 +1,5 @@
 /*
- * Visual theme for the public landing site, adapted from agent-engines.
+ * Visual theme for the public landing site.
  * Warm paper and near-black ink, swapped round in dark mode; one blue for links
  * and focus; the app's Instrument Sans throughout; pill-shaped buttons.
  * Variables come first; the rules below only cover what variables can't reach.
@@ -70,7 +70,7 @@
   --vp-code-copy-code-border-color: var(--ae-rule-soft);
   --vp-code-copy-code-hover-border-color: var(--ae-rule);
 
-  /* Primary buttons are ink, as on the site. Alternative buttons are outlines. */
+  /* Primary buttons are ink. Alternative buttons are outlines. */
   --vp-button-brand-border: var(--ae-ink);
   --vp-button-brand-text: var(--ae-paper);
   --vp-button-brand-bg: var(--ae-ink);
@@ -132,7 +132,7 @@
   color: var(--ae-ink);
 }
 
-/* Theme toggle: a quiet round button, like the one on the site */
+/* Theme toggle: a quiet round button */
 .VPSwitchAppearance {
   border-color: var(--ae-rule);
   background-color: transparent;
@@ -226,7 +226,7 @@
   border-radius: 14px;
 }
 
-/* Sidebar: uppercase group labels like the site's small section labels */
+/* Sidebar: small uppercase group labels */
 .VPSidebar .VPSidebarItem.level-0 .text {
   font-size: 12px;
   font-weight: 550;
@@ -340,14 +340,14 @@
   font-size: 15px;
 }
 
-/* Links keep a visible focus ring, shaped like the site's */
+/* Links keep a visible focus ring */
 a:focus-visible {
   outline: 2px solid var(--ae-blue-deep);
   outline-offset: 5px;
   border-radius: 2px;
 }
 
-/* Buttons: pills with the site's 13px semibold label */
+/* Buttons: pills with a 13px semibold label */
 .VPHome .VPHero .VPButton {
   display: inline-flex;
   align-items: center;
