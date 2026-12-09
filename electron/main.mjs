@@ -565,6 +565,10 @@ app
   .whenReady()
   .then(boot)
   .catch(async (error) => {
+    // Quitting while Blitz starts stops what it was waiting on, such as the
+    // first launch's database setup; that is not a failure to report, and a
+    // dialog now would hold the quit until it is dismissed.
+    if (shutdownStarted) return
     await shutdown()
     const message = error instanceof Error ? error.message : String(error)
     dialog.showErrorBox(
