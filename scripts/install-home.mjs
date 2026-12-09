@@ -66,13 +66,21 @@ function convexConfigPath(root) {
  * keeps the database on this computer even when the Convex CLI is signed in
  * to an account, where it would otherwise offer to create a cloud project.
  * @param {string} sharedRoot The main checkout, with its dependencies installed.
- * @param {{log?: (message: string) => void}} [options]
+ * @param {{log?: (message: string) => void, node?: string, processes?: import("../electron/service-manager.mjs").ServiceManager}} [options]
+ *   `node` runs the Convex CLI; it defaults to the Node.js running this code,
+ *   and the self-contained Mac app passes its `node` command instead, because
+ *   its own executable is Electron (see `electron/bundle.mjs`). `processes`
+ *   records the CLI's process group, so an app that quits or crashes during
+ *   setup doesn't leave its database server running.
  * @returns {Promise<boolean>} Whether a database was created.
  * @throws When `.env.local` names a Convex cloud or self-hosted deployment,
  *   which `convex dev` would push to instead of making a local database, or
  *   when the Convex CLI fails; its output ends the message.
  */
-export async function ensureLocalDatabase(sharedRoot, { log = console.log } = {}) {
+export async function ensureLocalDatabase(
+  sharedRoot,
+  { log = console.log, node = process.execPath, processes } = {}
+) {
   const envPath = join(sharedRoot, ".env.local")
   if (existsSync(envPath) && existsSync(convexConfigPath(sharedRoot))) return false
   // Anonymous mode only decides what an unconfigured checkout gets; a
@@ -88,7 +96,7 @@ export async function ensureLocalDatabase(sharedRoot, { log = console.log } = {}
   const ports = await resolveLocalConvexPorts(sharedRoot)
   log("Creating the local database…")
   await runCommand(
-    process.execPath,
+    node,
     [
       cli,
       "dev",
@@ -109,6 +117,7 @@ export async function ensureLocalDatabase(sharedRoot, { log = console.log } = {}
       env: { ...process.env, CONVEX_AGENT_MODE: "anonymous" },
       timeoutMs: 5 * 60_000,
       label: "Creating the local database",
+      processes,
     }
   )
   if (!existsSync(convexConfigPath(sharedRoot)))

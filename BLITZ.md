@@ -127,6 +127,8 @@ Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, 
 
 While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own. On a Mac, the Blitz menu also has **Check for updates…**.
 
+The downloaded Mac app checks when it opens and every few hours instead. When a new version is ready it asks to restart, or installs it the next time you quit. Your projects and progress stay in place.
+
 ## See the walkthrough again
 
 **Settings › How Blitz works** has **Show the walkthrough**, the short tour that opens the first time you use Blitz.
