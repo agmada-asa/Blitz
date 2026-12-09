@@ -52,7 +52,7 @@ import {
   ReleaseManager,
 } from "./release-manager.mjs"
 import { startStudyReminders } from "./reminders.mjs"
-import { findRunningStack, ServiceManager } from "./service-manager.mjs"
+import { findRunningStack, resolveLocalConvexPorts, ServiceManager } from "./service-manager.mjs"
 import { assertProjectPath, repositoryRoot } from "./paths.mjs"
 import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
 import { offerMoveToApplications, startBundleUpdates } from "./bundle-updates.mjs"
@@ -384,11 +384,19 @@ async function hostStack() {
   if (bundle) {
     // The first launch creates the database; Convex downloads its local
     // backend for this Mac then, which needs the internet once.
-    if (!existsSync(join(repositoryRoot(), ".convex", "local", "default", "config.json")))
+    if (!existsSync(join(repositoryRoot(), ".convex", "local", "default", "config.json"))) {
+      // The database keeps the ports it is created on, so creating it on any
+      // but the build's would stop Blitz from ever starting, even once the
+      // other program has quit.
+      const ports = await resolveLocalConvexPorts(repositoryRoot())
+      assertBundlePorts(bundle, `http://127.0.0.1:${ports.cloud}`)
       await mainWindow?.loadURL(
         statusPage("Setting up Blitz. This takes a minute or two the first time…")
       )
-    await ensureLocalDatabase(repositoryRoot(), { node: "node" })
+    }
+    // Tracked like a service, so quitting during setup stops it rather than
+    // leaving a database server running that the next launch can't start beside.
+    await ensureLocalDatabase(repositoryRoot(), { node: "node", processes: services })
     assertBundlePorts(bundle, (await services.prepareEnvironment()).BLITZ_CONVEX_URL)
   } else if (release && config) {
     updater = new AutoUpdater({
