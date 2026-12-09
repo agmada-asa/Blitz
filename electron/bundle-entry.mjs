@@ -10,7 +10,8 @@
  * runtime/<build id>`, as an APFS clone that takes no extra disk space, and
  * then loads `electron/main.mjs` from the copy. The database and settings live
  * in `…/Blitz/data` and every copy links to them, so a newer build keeps the
- * learner's projects. Copies of older builds are removed.
+ * learner's projects. Copies of older builds are removed. Before any of that,
+ * an app opened from outside Applications offers to move there.
  *
  * Like the shell `install-desktop.mjs` writes, it queues `blitz://` links on
  * `globalThis.blitzLinkQueue` until the loaded code takes them, because macOS
@@ -89,13 +90,36 @@ function prepareRuntime() {
   return runtime
 }
 
+/**
+ * Offers to move the app into Applications before anything is copied out of
+ * it, where it can update itself (see `electron/bundle-updates.mjs`). Asked
+ * first because an app opened from the disk image is copied byte for byte,
+ * not cloned: minutes with no window on the first launch, and a second copy
+ * of the build on disk. A build without an update feed, or a test run with
+ * its own data folder, stays where it is.
+ * @returns {Promise<boolean>} Whether the app is moving, and so quitting to relaunch.
+ */
+async function offerMove() {
+  const bundled = join(process.resourcesPath, "blitz")
+  const { updateFeed } = JSON.parse(readFileSync(join(bundled, ".blitz-bundle.json"), "utf8"))
+  if (!updateFeed || testDataDirectory) return false
+  await app.whenReady()
+  const { offerMoveToApplications } = await import(
+    pathToFileURL(join(bundled, "electron", "bundle-updates.mjs")).href
+  )
+  return offerMoveToApplications()
+}
+
 // A second launch hands its links to the running copy through the lock that
 // `main.mjs` takes, and must not touch the runtime folder the first copy uses.
 if (app.requestSingleInstanceLock()) {
   let main
   try {
-    main = join(prepareRuntime(), "electron", "main.mjs")
-    await import(pathToFileURL(main).href)
+    // Moving quits this copy and opens the one in Applications.
+    if (!(await offerMove())) {
+      main = join(prepareRuntime(), "electron", "main.mjs")
+      await import(pathToFileURL(main).href)
+    }
   } catch (error) {
     await app.whenReady()
     dialog.showErrorBox(

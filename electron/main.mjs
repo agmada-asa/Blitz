@@ -55,7 +55,7 @@ import { startStudyReminders } from "./reminders.mjs"
 import { findRunningStack, resolveLocalConvexPorts, ServiceManager } from "./service-manager.mjs"
 import { assertProjectPath, repositoryRoot } from "./paths.mjs"
 import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
-import { offerMoveToApplications, startBundleUpdates } from "./bundle-updates.mjs"
+import { startBundleUpdates } from "./bundle-updates.mjs"
 import { ensureLocalDatabase } from "../scripts/install-home.mjs"
 
 const desktopPort = Number(process.env.BLITZ_PORT || 3008)
@@ -448,10 +448,8 @@ async function boot() {
   })
   registerIpc()
   installMenu()
-  // The self-contained app can only replace itself from Applications. A test
-  // run with its own data folder stays where it is.
-  if (bundle?.updateFeed && app.isPackaged && !process.env.BLITZ_APP_DATA_DIR)
-    if (await offerMoveToApplications()) return
+  // The self-contained app has already offered to move into Applications,
+  // before its entry point copied the build (`./bundle-entry.mjs`).
   await createWindow()
   // Windows apps get the user's full PATH from Explorer; macOS and Linux
   // desktops start apps without what the login shell adds, such as nvm's Node.
