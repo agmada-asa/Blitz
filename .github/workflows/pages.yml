@@ -1,7 +1,14 @@
-# Validates the static site on pull requests and publishes it when run manually on main.
+# Validates the static site on pull requests and publishes it from main.
 name: GitHub Pages
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "app/icon.svg"
+      - "docs/images/blitz-hero.png"
+      - ".github/workflows/pages.yml"
   pull_request:
     paths:
       - "site/**"
@@ -30,12 +37,12 @@ jobs:
       - run: npm ci
       - run: npm run build
       - uses: actions/upload-pages-artifact@v5
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: site/.vitepress/dist
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
