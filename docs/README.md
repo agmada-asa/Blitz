@@ -2,6 +2,12 @@
 
 How Blitz works, for anyone changing it. Start with [architecture](architecture.md). The [README](../README.md) covers installing and running it.
 
+## Public site
+
+The [VitePress site](../site/index.md) uses the [agent-engines](https://github.com/agmada-asa/agent-engines) theme with the app's Instrument Sans font. The theme uses the same MIT licence as this repository. Run `npm ci` and `npm run dev` from `site/` to preview it at `/Blitz/`. Run `npm run build` there to check the static output.
+
+To publish, set **Settings › Pages › Source** to **GitHub Actions**, then run the **GitHub Pages** workflow on `main`.
+
 ## Running Blitz
 
 - [Architecture](architecture.md): processes, the background worker, code layout and data model
