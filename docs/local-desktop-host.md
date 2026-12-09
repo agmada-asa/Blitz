@@ -99,8 +99,9 @@ edits. Installing again is only needed after Electron's version changes. On
 Windows, quit Blitz first, since Windows locks a running program's files.
 `--ref <branch>` builds the first release from a local branch instead of
 `main`; CI uses it to install the commit under test. The shell is unsigned and
-for the computer that built it, not an installer to share; Windows may show a
-SmartScreen warning the first time.
+for the computer that built it, not an installer to share (see
+[a Mac app to share](#a-mac-app-to-share)); Windows may show a SmartScreen
+warning the first time.
 
 The Blitz menu has `Check for updates…` and `Rebuild Blitz now`. They ask the
 background server (or the app's own updater when it hosts the stack) and report
@@ -148,6 +149,60 @@ Mac or a browser driven by an agent or test stays put), and only while
 Settings › Desktop app › `Open links in the app` is on. That choice is saved per browser and address. A browser may
 ask before it opens the app. On Windows and Linux, `http` links stay in the
 browser for now; `blitz://` links still open the app.
+
+### A Mac app to share
+
+`npm run desktop:install` builds Blitz on the computer that runs it, from a
+checkout. To give Blitz to someone without Node.js, Git or a terminal,
+build a disk image on a Mac instead:
+
+```bash
+node scripts/package-mac.mjs --arch x64 --version 0.2.0 --notary-profile <profile> --publish
+```
+
+It writes `out/mac/Blitz-<version>-<arch>.dmg` to give out and
+`out/mac/Blitz-darwin-<arch>-<version>.zip` for updates: `x64` for Intel
+Macs, `arm64` for Apple silicon (the default is the Mac that builds it).
+`--publish` uploads both to the GitHub Release `v<version>` of the
+repository `origin` points at, creating it if needed, so building the other
+processor's copy of the same version adds to the same release. Each release
+needs a higher `--version` than the last. The app inside holds a
+production build and the runtime dependencies for that processor, plus the
+Codex CLI (`--no-codex` leaves it out; Claude Code already comes with the
+Claude Agent SDK). It runs its services on Electron's own Node.js, so the
+person needs only the app and a signed-in agent. The first launch downloads
+the Convex local backend for that Mac, so it needs the internet once.
+
+Signing uses the keychain's Developer ID Application certificate (or
+`--identity`), with the hardened runtime and `electron/entitlements.mac.plist`.
+`--notary-profile` names credentials saved with
+`xcrun notarytool store-credentials`; with it the image is notarized and
+stapled, so it opens without a Gatekeeper warning. `--no-sign` makes an image
+that only opens on the Mac that built it.
+
+On each new build's first launch, the app clones the build out of the
+read-only bundle into `~/Library/Application Support/Blitz/runtime/<build>`
+and runs from there (`electron/bundle-entry.mjs`); its database and settings
+live in `…/Blitz/data`, which every build links to, and project files in
+`~/Documents/Blitz` as usual. The browser code is built for Convex on
+`3220`, so the app says so and stops if another program holds that port
+(`electron/bundle.mjs`).
+
+It updates from those GitHub Releases, not from `main`
+(`electron/bundle-updates.mjs`): once Blitz has started, and every four hours,
+Electron's updater asks update.electronjs.org, the free update service for
+open-source Electron apps on GitHub, for a newer release for its processor,
+downloads the zip in the background and asks to restart. An update left
+waiting installs the next time Blitz quits. `Check for updates…` in the Blitz
+menu checks straight away. Updates need a signed app in Applications, so
+opened from anywhere else, the app first offers to move itself there.
+Updating replaces only the app; the learner's data stays where it is. The
+app's bundle ID is `dev.blitz.app`, not the installed shell's
+`dev.blitz.desktop`, because Squirrel.Mac waits for every app with the ID to
+quit before installing; releases must keep it for updates to apply.
+For testing, `BLITZ_UPDATE_FEED` points the updater at another feed URL,
+and `BLITZ_APP_DATA_DIR` gives the app another data folder, so it can run
+beside an installed Blitz.
 
 ## Project folders
 

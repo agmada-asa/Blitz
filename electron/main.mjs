@@ -54,6 +54,9 @@ import {
 import { startStudyReminders } from "./reminders.mjs"
 import { findRunningStack, ServiceManager } from "./service-manager.mjs"
 import { assertProjectPath, repositoryRoot } from "./paths.mjs"
+import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
+import { offerMoveToApplications, startBundleUpdates } from "./bundle-updates.mjs"
+import { ensureLocalDatabase } from "../scripts/install-home.mjs"
 
 const desktopPort = Number(process.env.BLITZ_PORT || 3008)
 /** Where the background server and `npm run dev:lan` serve Blitz, which the desktop app can share. */
@@ -66,6 +69,13 @@ const appIconPath = join(repositoryRoot(), "app", "apple-icon.png")
 const logPath = app.isPackaged ? join(app.getPath("logs"), "blitz.log") : undefined
 const isOnlyInstance = app.requestSingleInstanceLock()
 const launchedAt = new Date().toISOString()
+/**
+ * Set when this is the self-contained Mac app (`./bundle.mjs`), which runs a
+ * prebuilt copy of Blitz and never builds or updates itself.
+ */
+const bundle = readBundle(repositoryRoot())
+/** @type {{check: () => void} | undefined} The self-contained app's updater, once Blitz has started. */
+let bundleUpdates
 /** @type {ServiceManager | undefined} Set only when this app hosts the stack. */
 let services
 /** @type {AutoUpdater | undefined} Set only when this app hosts a release. */
@@ -181,13 +191,19 @@ function registerIpc() {
 /**
  * Installs the app menu with the update actions: beside the standard items in
  * macOS's app menu, and in a Blitz menu in the window's menu bar elsewhere.
+ * The self-contained app only checks for a new release (`./bundle-updates.mjs`),
+ * and has no update actions when it was built without an update feed.
  * A Help menu opens the learner's guide at `/guide`.
  */
 function installMenu() {
-  const updateItems = [
-    { label: "Check for updates…", click: () => void runUpdate("check") },
-    { label: "Rebuild Blitz now", click: () => void runUpdate("rebuild") },
-  ]
+  const updateItems = bundle
+    ? bundle.updateFeed
+      ? [{ label: "Check for updates…", click: () => bundleUpdates?.check() }]
+      : []
+    : [
+        { label: "Check for updates…", click: () => void runUpdate("check") },
+        { label: "Rebuild Blitz now", click: () => void runUpdate("rebuild") },
+      ]
   const appMenu =
     process.platform === "darwin"
       ? [
@@ -346,11 +362,13 @@ async function waitForStack(timeoutMs) {
 }
 
 /**
- * Starts the stack inside this app: the current release with the updater, or
- * a production build of this checkout.
+ * Starts the stack inside this app: the self-contained app's prebuilt copy,
+ * the current release with the updater, or a production build of this checkout.
  */
 async function hostStack() {
-  const home = blitzHome()
+  // The self-contained app keeps its process records with its own data, apart
+  // from a Blitz home that a checkout on the same Mac may use.
+  const home = bundle ? app.getPath("userData") : blitzHome()
   const config = await readServerConfig(home)
   const release = await readRelease(repositoryRoot())
   services = new ServiceManager({
@@ -358,12 +376,21 @@ async function hostStack() {
     port: desktopPort,
     host,
     production: true,
-    distDir: release ? undefined : CHECKOUT_DIST_DIR,
+    distDir: release || bundle ? undefined : CHECKOUT_DIST_DIR,
     pidFile: join(homePaths(home).run, "desktop-services.json"),
     stdio: serviceOutput(),
   })
   await services.reapOrphans()
-  if (release && config) {
+  if (bundle) {
+    // The first launch creates the database; Convex downloads its local
+    // backend for this Mac then, which needs the internet once.
+    if (!existsSync(join(repositoryRoot(), ".convex", "local", "default", "config.json")))
+      await mainWindow?.loadURL(
+        statusPage("Setting up Blitz. This takes a minute or two the first time…")
+      )
+    await ensureLocalDatabase(repositoryRoot(), { node: "node" })
+    assertBundlePorts(bundle, (await services.prepareEnvironment()).BLITZ_CONVEX_URL)
+  } else if (release && config) {
     updater = new AutoUpdater({
       releases: new ReleaseManager({ home, config, processes: services }),
       services,
@@ -413,13 +440,25 @@ async function boot() {
   })
   registerIpc()
   installMenu()
+  // The self-contained app can only replace itself from Applications. A test
+  // run with its own data folder stays where it is.
+  if (bundle?.updateFeed && app.isPackaged && !process.env.BLITZ_APP_DATA_DIR)
+    if (await offerMoveToApplications()) return
   await createWindow()
   // Windows apps get the user's full PATH from Explorer; macOS and Linux
   // desktops start apps without what the login shell adds, such as nvm's Node.
   if (app.isPackaged && process.platform !== "win32")
     Object.assign(process.env, await loadLoginEnvironment())
-  let running = await findRunningStack(repositoryRoot(), [lanPort, desktopPort])
-  if (!running && isServerInstalled()) {
+  if (bundle) provideBundledNode(repositoryRoot(), process.execPath)
+  // The self-contained app always hosts its own stack: one still answering
+  // is a copy left by an earlier launch, possibly an older version, which
+  // `hostStack` stops before starting this one.
+  let running = bundle
+    ? undefined
+    : await findRunningStack(repositoryRoot(), [lanPort, desktopPort])
+  // The self-contained app has its own database, which a background server
+  // installed from a checkout never serves.
+  if (!running && !bundle && isServerInstalled()) {
     await startServer().catch(() => undefined)
     running = await waitForStack(serverStartTimeoutMs)
   }
@@ -427,8 +466,10 @@ async function boot() {
   else await hostStack()
   // The learner may have closed the window while the services were starting.
   if (!mainWindow) return
-  shownRelease = (await readServerState(blitzHome()))?.release?.commit
-  watchServerState()
+  if (!bundle) {
+    shownRelease = (await readServerState(blitzHome()))?.release?.commit
+    watchServerState()
+  }
   const origin = `http://127.0.0.1:${port}`
   const firstPage = (pendingLink && linkTarget(pendingLink, origin)) || origin
   pendingLink = undefined
@@ -441,6 +482,12 @@ async function boot() {
     openLink(link)
   }
   startReminders(running?.convexUrl ?? services.environment.BLITZ_CONVEX_URL)
+  if (bundle?.updateFeed && app.isPackaged)
+    bundleUpdates = startBundleUpdates({
+      feed: bundle.updateFeed,
+      window: () => mainWindow,
+      onBeforeRestart: shutdown,
+    })
 }
 
 /**

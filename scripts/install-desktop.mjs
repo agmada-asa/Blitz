@@ -31,6 +31,7 @@ import sharp from "sharp"
 import { isServerInstalled } from "../electron/background-server.mjs"
 import { blitzHome, readServerConfig } from "../electron/release-manager.mjs"
 import { desktopExecQuote, packIco } from "./desktop-files.mjs"
+import { buildIcns, FLAT_ICON, renderIcon } from "./desktop-icons.mjs"
 import { ensureLocalDatabase, mainCheckout, setUpHome } from "./install-home.mjs"
 
 /** Display name, bundle name and executable name. */
@@ -65,92 +66,6 @@ function run(command, args, options = {}) {
 function option(name) {
   const index = process.argv.indexOf(`--${name}`)
   return index === -1 ? undefined : process.argv[index + 1]
-}
-
-/**
- * Returns a superellipse path, the continuous curve of a macOS icon's corners
- * that a plain rounded rectangle only approximates.
- */
-function squirclePath(center, radius, exponent = 5, steps = 360) {
-  const points = Array.from({ length: steps }, (_, step) => {
-    const angle = (step / steps) * 2 * Math.PI
-    /** Moves along one axis, keeping the sign the fractional power would lose. */
-    const along = (value) =>
-      Math.sign(value) * Math.abs(value) ** (2 / exponent) * radius + center
-    return `${along(Math.cos(angle)).toFixed(2)} ${along(Math.sin(angle)).toFixed(2)}`
-  })
-  return `M${points.join("L")}Z`
-}
-
-/**
- * Draws the bolt from `app/icon.svg` on a dark rounded tile, centred on a
- * transparent 1024 px canvas, and returns it as a PNG. macOS wants Apple's
- * icon grid: an 824 px tile with a soft shadow. Windows and Linux draw no
- * shadow and expect the tile to fill most of the canvas. The web icon stays a
- * full square because phones and browsers apply their own mask.
- * @param {string} sourceSvg The app icon.
- * @param {{tile: number, shadow: boolean}} layout The tile's width and whether it casts a shadow.
- * @returns {Promise<Buffer>} A 1024 px PNG.
- */
-async function renderIcon(sourceSvg, { tile, shadow }) {
-  const mark = readFileSync(sourceSvg, "utf8")
-    .replace(/<svg[^>]*>/, "")
-    .replace("</svg>", "")
-    .replace(/<rect[^>]*\/>/, "")
-  const path = squirclePath(512, tile / 2)
-  const inset = (1024 - tile) / 2
-  return sharp(
-    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <defs>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000000" flood-opacity="0.3"/>
-    </filter>
-  </defs>
-  <path d="${path}" fill="#0c0c0e"${shadow ? ' filter="url(#shadow)"' : ""}/>
-  <path d="${path}" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="3"/>
-  <svg x="${inset}" y="${inset}" width="${tile}" height="${tile}" viewBox="0 0 1000 1000" fill="none">${mark}</svg>
-</svg>`)
-  )
-    .png()
-    .toBuffer()
-}
-
-/** The icon as macOS draws it. */
-const MAC_ICON = { tile: 824, shadow: true }
-/** The icon as Windows and Linux draw it. */
-const FLAT_ICON = { tile: 960, shadow: false }
-
-/**
- * Builds an `.icns` from the app icon with sips and iconutil, which ship with
- * macOS, so no derived image is committed.
- * @param {string} sourceSvg The app icon.
- * @param {string} workDirectory A scratch folder.
- * @returns {Promise<string>} The `.icns` path.
- */
-async function buildIcns(sourceSvg, workDirectory) {
-  const sourcePng = join(workDirectory, `${APP_NAME}.png`)
-  writeFileSync(sourcePng, await renderIcon(sourceSvg, MAC_ICON))
-  const iconset = join(workDirectory, `${APP_NAME}.iconset`)
-  mkdirSync(iconset, { recursive: true })
-  for (const size of [16, 32, 128, 256, 512]) {
-    for (const [scale, suffix] of [
-      [1, ""],
-      [2, "@2x"],
-    ]) {
-      const pixels = String(size * scale)
-      run("sips", [
-        "-z",
-        pixels,
-        pixels,
-        sourcePng,
-        "--out",
-        join(iconset, `icon_${size}x${size}${suffix}.png`),
-      ])
-    }
-  }
-  const icns = join(workDirectory, `${APP_NAME}.icns`)
-  run("iconutil", ["-c", "icns", iconset, "-o", icns])
-  return icns
 }
 
 /**
@@ -259,7 +174,7 @@ async function packageShell(checkout, workDirectory) {
     ).version,
     icon:
       platform === "darwin"
-        ? await buildIcns(icon, workDirectory)
+        ? await buildIcns(icon, workDirectory, APP_NAME)
         : platform === "win32"
           ? await buildIco(icon, workDirectory)
           : undefined,
