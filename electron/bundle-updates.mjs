@@ -62,6 +62,13 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
   let manual = false
   /** True once an update is downloaded; later checks would only download it again. */
   let downloaded = false
+  /**
+   * True from a check until its outcome, which includes the download.
+   * Squirrel.Mac refuses a second check meanwhile with an error ("The command
+   * is disabled and cannot be executed"), so a check asked for then waits
+   * for the running one instead.
+   */
+  let checking = false
 
   autoUpdater.on("update-available", () => {
     if (manual)
@@ -71,6 +78,7 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
       }).show()
   })
   autoUpdater.on("update-not-available", () => {
+    checking = false
     if (!manual) return
     manual = false
     void ask({
@@ -102,6 +110,7 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
   }
 
   autoUpdater.on("update-downloaded", (_event, _notes, releaseName) => {
+    checking = false
     manual = false
     downloaded = true
     downloadedName = releaseName
@@ -111,6 +120,7 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
     // Background checks fail quietly, such as when the Mac is offline; the
     // next one tries again.
     console.error(`Update check failed: ${error.message}`)
+    checking = false
     if (!manual) return
     manual = false
     void ask({
@@ -120,9 +130,14 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
     })
   })
 
-  /** Asks the feed for a newer release, unless one is already downloaded. */
+  /**
+   * Asks the feed for a newer release, unless one is already downloaded or a
+   * check is still running, whose outcome then answers this one too.
+   */
   const checkNow = () => {
-    if (!downloaded) autoUpdater.checkForUpdates()
+    if (downloaded || checking) return
+    checking = true
+    autoUpdater.checkForUpdates()
   }
   checkNow()
   setInterval(checkNow, CHECK_INTERVAL_MS).unref?.()
