@@ -13,7 +13,13 @@ import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { CancelIcon, CheckIcon } from "@/components/ui/icon"
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CancelIcon,
+  CheckIcon,
+} from "@/components/ui/icon"
+import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import {
   getSessionProgress,
@@ -295,124 +301,146 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
   const isLast = currentIndex === questions.length - 1
 
   return (
-    <main className="flex min-h-svh flex-col bg-background font-sans text-foreground selection:bg-brand selection:text-brand-foreground">
-      <header className="mx-auto flex w-full max-w-3xl items-center justify-between px-5 py-5 sm:px-8">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="h-10 px-3.5 text-sm"
-        >
-          <Link href={`/projects/${encodeURIComponent(projectId)}`}>Exit</Link>
-        </Button>
-        <p className="text-xs text-muted-foreground">
-          {mode === "practice" ? "Questions" : "Test"} · {currentIndex + 1} of {questions.length}
-          {mode === "test" ? " · Results at the end" : ""}
-        </p>
-        <span className="w-12" aria-hidden="true" />
+    <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col px-4 py-6 font-sans text-foreground selection:bg-brand selection:text-brand-foreground sm:px-6 sm:py-10">
+      <header>
+        <div className="flex items-center justify-between gap-3">
+          <ExitButton projectId={projectId} />
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {currentIndex + 1} of {questions.length}
+          </p>
+        </div>
+        <Progress
+          value={((currentIndex + 1) / questions.length) * 100}
+          aria-label={`Question ${currentIndex + 1} of ${questions.length}`}
+          className="mt-3 h-1 [&_[data-slot=progress-indicator]]:bg-brand"
+        />
       </header>
 
-      <section className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-5 pb-12 sm:px-8">
-        <h1 className="max-w-[620px] text-[clamp(1.8rem,6vw,3rem)] leading-[1.05] font-medium tracking-[-0.04em]">
-          {question.prompt}
-        </h1>
+      <section
+        className="mt-8"
+        aria-label={`Question ${currentIndex + 1}`}
+      >
+        <p className="mb-3 text-xs text-muted-foreground">
+          {mode === "test" ? "Test · Results at the end" : "Questions"}
+        </p>
+        <div className="rounded-xl border border-border bg-card p-4 sm:p-5">
+          <h1 className="text-base leading-relaxed font-medium break-words sm:text-lg">
+            {question.prompt}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {questionHint(question)}
+          </p>
 
-        {question.type === "multiple-answer" ? (
-          <p className="mt-4 text-sm text-muted-foreground">Select all that apply</p>
-        ) : null}
-        <div
-          className="mt-6 space-y-2.5"
-          role={question.type === "multiple-answer" ? "group" : "radiogroup"}
-          aria-label={
-            question.type === "multiple-answer"
-              ? "Select all that apply"
-              : "Answer options"
-          }
-          aria-busy={submitting || finishing}
-        >
-          {sessionOptions(question).map((option) => {
-            const selected = isOptionSelected(
-              question,
-              selectedAnswer,
-              option.id
-            )
-            const correct = optionIsCorrect(question, practiceResult, option.id)
-            return (
-              <Button
-                key={option.id}
-                type="button"
-                role={
-                  question.type === "multiple-answer" ? "checkbox" : "radio"
-                }
-                disabled={
-                  submitting ||
-                  Boolean(practiceResult) ||
-                  (mode === "test" && testLocked)
-                }
-                aria-pressed={selected}
-                aria-checked={selected}
-                aria-label={sessionOptionLabel(
-                  option.text,
-                  selected,
-                  practiceResult,
-                  correct
-                )}
-                onClick={() =>
-                  question.type === "multiple-answer"
-                    ? toggleMultipleOption(option.id)
-                    : chooseAnswer(
-                        question.type === "true-false"
-                          ? option.id === "true"
-                          : option.id
-                      )
-                }
-                variant="ghost"
-                className={sessionOptionClass(
-                  practiceResult,
-                  selected,
-                  correct
-                )}
-              >
-                {practiceResult?.feedback && correct ? (
-                  <CheckIcon aria-hidden="true" className="size-4 shrink-0" />
-                ) : practiceResult?.feedback && selected ? (
-                  <CancelIcon aria-hidden="true" className="size-4 shrink-0" />
-                ) : null}
-                {option.text}
-              </Button>
-            )
-          })}
+          <div
+            className="mt-4 grid gap-2"
+            role={question.type === "multiple-answer" ? "group" : "radiogroup"}
+            aria-label={
+              question.type === "multiple-answer"
+                ? "Select all that apply"
+                : "Answer options"
+            }
+            aria-busy={submitting || finishing}
+          >
+            {sessionOptions(question).map((option, index) => {
+              const selected = isOptionSelected(
+                question,
+                selectedAnswer,
+                option.id
+              )
+              const correct = optionIsCorrect(
+                question,
+                practiceResult,
+                option.id
+              )
+              return (
+                <Button
+                  key={option.id}
+                  type="button"
+                  role={
+                    question.type === "multiple-answer" ? "checkbox" : "radio"
+                  }
+                  disabled={
+                    submitting ||
+                    Boolean(practiceResult) ||
+                    (mode === "test" && testLocked)
+                  }
+                  aria-pressed={selected}
+                  aria-checked={selected}
+                  aria-label={sessionOptionLabel(
+                    option.text,
+                    selected,
+                    practiceResult,
+                    correct
+                  )}
+                  onClick={() =>
+                    question.type === "multiple-answer"
+                      ? toggleMultipleOption(option.id)
+                      : chooseAnswer(
+                          question.type === "true-false"
+                            ? option.id === "true"
+                            : option.id
+                        )
+                  }
+                  variant="ghost"
+                  className={sessionOptionClass(
+                    practiceResult,
+                    selected,
+                    correct
+                  )}
+                >
+                  <OptionMarker
+                    question={question}
+                    index={index}
+                    result={practiceResult}
+                    selected={selected}
+                    correct={correct}
+                  />
+                  <span className="min-w-0 flex-1 break-words">
+                    {option.text}
+                  </span>
+                </Button>
+              )
+            })}
+          </div>
         </div>
 
         {requestError ? (
-          <p className="mt-5 text-sm text-destructive" role="alert">
+          <p className="mt-4 text-sm text-destructive" role="alert">
             {requestError}
           </p>
         ) : null}
         {practiceResult ? <AnswerFeedback result={practiceResult} /> : null}
 
-        <div className="mt-7 flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           {mode === "test" && currentIndex > 0 ? (
             <Button
-              variant="ghost"
+              variant="outline"
+              className={secondaryActionClass}
               onClick={() => moveTo(currentIndex - 1)}
               disabled={testLocked}
             >
-              Back
+              <ArrowLeftIcon aria-hidden="true" /> Back
             </Button>
-          ) : (
-            <span />
-          )}
+          ) : null}
           <div className="ml-auto flex gap-2">
             {mode === "test" && !isLast ? (
               <Button
+                variant={answeredTest ? "default" : "outline"}
+                className={
+                  answeredTest ? primaryActionClass : secondaryActionClass
+                }
                 onClick={() => moveTo(currentIndex + 1)}
                 disabled={testLocked}
               >
                 {answeredTest ? "Next" : "Skip"}
+                <ArrowRightIcon aria-hidden="true" />
               </Button>
             ) : mode === "test" ? (
-              <Button onClick={() => void finishTest()} disabled={finishing}>
+              <Button
+                className={primaryActionClass}
+                onClick={() => void finishTest()}
+                disabled={finishing}
+              >
                 {finishing
                   ? "Saving…"
                   : testLocked
@@ -421,18 +449,29 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
               </Button>
             ) : question.type === "multiple-answer" && !practiceResult ? (
               <Button
+                className={primaryActionClass}
                 onClick={() => void submitPractice(selectedAnswer ?? [])}
                 disabled={!canCheckMultiple}
               >
                 Check answer
               </Button>
             ) : practiceResult ? (
-              <Button onClick={advance} disabled={submitting}>
+              <Button
+                className={primaryActionClass}
+                onClick={advance}
+                disabled={submitting}
+              >
                 {isLast ? "Finish" : "Next"}
+                <ArrowRightIcon aria-hidden="true" />
               </Button>
             ) : null}
             {mode === "practice" && !practiceResult ? (
-              <Button variant="ghost" onClick={advance} disabled={submitting}>
+              <Button
+                variant="outline"
+                className={secondaryActionClass}
+                onClick={advance}
+                disabled={submitting}
+              >
                 Skip
               </Button>
             ) : null}
@@ -440,6 +479,72 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
         </div>
       </section>
     </main>
+  )
+}
+
+/** Pill styling for the forward action, matching the drill's Next button. */
+const primaryActionClass =
+  "min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
+
+/** Pill styling for Back and Skip, kept subordinate to the forward action. */
+const secondaryActionClass = "min-h-11 rounded-full px-5"
+
+/** Leaves the session for the project page. */
+function ExitButton({ projectId }: { projectId: string }) {
+  return (
+    <Button asChild variant="ghost" size="sm" className="-ml-2 min-h-9">
+      <Link href={`/projects/${encodeURIComponent(projectId)}`}>
+        <ArrowLeftIcon aria-hidden="true" /> Exit
+      </Link>
+    </Button>
+  )
+}
+
+/**
+ * Shows an option's letter, or once scored a tick or cross for the correct and
+ * wrongly chosen options. Multiple-answer markers are square, like checkboxes.
+ * True-false options have no letter, so they show nothing until scored.
+ * Decorative: the option's accessible name already carries its state.
+ */
+function OptionMarker({
+  question,
+  index,
+  result,
+  selected,
+  correct,
+}: {
+  question: SessionQuestion
+  index: number
+  result: SessionAnswerResult | undefined
+  selected: boolean
+  correct: boolean
+}) {
+  const showFeedback = Boolean(result?.feedback)
+  const scoredIcon =
+    showFeedback && correct ? (
+      <CheckIcon className="size-4" />
+    ) : showFeedback && selected ? (
+      <CancelIcon className="size-4" />
+    ) : null
+  if (question.type === "true-false" && !scoredIcon) return null
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "flex size-7 shrink-0 items-center justify-center border border-border text-xs text-muted-foreground",
+        question.type === "multiple-answer" ? "rounded-md" : "rounded-full",
+        selected && !showFeedback && "border-brand bg-brand text-brand-foreground",
+        showFeedback &&
+          correct &&
+          "border-emerald-500/60 text-emerald-700 dark:text-emerald-300",
+        showFeedback &&
+          selected &&
+          !correct &&
+          "border-destructive/60 text-destructive"
+      )}
+    >
+      {scoredIcon ?? String.fromCharCode(65 + index)}
+    </span>
   )
 }
 
@@ -454,18 +559,17 @@ function TestSetup({
   onStart: () => void
 }) {
   return (
-    <main className="flex min-h-svh flex-col bg-background px-5 py-5 font-sans text-foreground sm:px-8 sm:py-6">
-      <header className="mx-auto flex w-full max-w-3xl items-center justify-between border-b border-border pb-3">
-        <h1 className="text-sm font-medium">Test</h1>
-        <Button asChild variant="ghost" size="sm">
-          <Link href={`/projects/${encodeURIComponent(projectId)}`}>Exit</Link>
-        </Button>
+    <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col px-4 py-6 font-sans text-foreground sm:px-6 sm:py-10">
+      <header>
+        <ExitButton projectId={projectId} />
       </header>
-      <section className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center px-0 pb-12">
-        <h2 className="font-heading text-3xl font-medium tracking-tight">
-          {questionCount} questions
-        </h2>
-        <Button onClick={onStart} className="mt-6 min-h-11 w-fit">
+      <section className="mt-8 rounded-xl border border-border bg-card p-5 sm:p-6">
+        <h1 className="font-heading text-xl font-semibold">Timed test</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {questionCount} {questionCount === 1 ? "question" : "questions"} ·
+          Results at the end
+        </p>
+        <Button onClick={onStart} className={cn("mt-5", primaryActionClass)}>
           Start test
         </Button>
       </section>
@@ -554,17 +658,10 @@ function TestResults({
     progress.unanswered
   )
   return (
-    <main className="min-h-svh bg-background px-5 py-8 font-sans text-foreground sm:px-8 sm:py-12">
-      <div className="mx-auto max-w-3xl">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="h-10 px-3.5 text-sm"
-        >
-          <Link href={`/projects/${encodeURIComponent(projectId)}`}>Exit</Link>
-        </Button>
-        <h1 className="mt-8 text-3xl font-medium tracking-tight">
+    <main className="min-h-svh px-4 py-6 font-sans text-foreground sm:px-6 sm:py-10">
+      <div className="mx-auto max-w-2xl">
+        <ExitButton projectId={projectId} />
+        <h1 className="mt-8 font-heading text-2xl font-semibold">
           Test results
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
@@ -599,7 +696,7 @@ function TestResults({
                     }
                     aria-label="Answer options"
                   >
-                    {sessionOptions(question).map((option) => {
+                    {sessionOptions(question).map((option, index) => {
                       const selected = isOptionSelected(
                         question,
                         answers[question.itemId],
@@ -632,18 +729,16 @@ function TestResults({
                             correct
                           )}
                         >
-                          {result.feedback && correct ? (
-                            <CheckIcon
-                              aria-hidden="true"
-                              className="size-4 shrink-0"
-                            />
-                          ) : result.feedback && selected ? (
-                            <CancelIcon
-                              aria-hidden="true"
-                              className="size-4 shrink-0"
-                            />
-                          ) : null}
-                          <span>{option.text}</span>
+                          <OptionMarker
+                            question={question}
+                            index={index}
+                            result={result}
+                            selected={selected}
+                            correct={correct}
+                          />
+                          <span className="min-w-0 flex-1 break-words">
+                            {option.text}
+                          </span>
                         </div>
                       )
                     })}
@@ -658,7 +753,7 @@ function TestResults({
             )
           })}
         </div>
-        <Button asChild className="mt-7">
+        <Button asChild className={cn("mt-7", primaryActionClass)}>
           <Link href={`/projects/${encodeURIComponent(projectId)}/practice`}>
             Back to Practice
           </Link>
@@ -678,6 +773,13 @@ function sessionOptions(
       { id: "false", text: "False" },
     ]
   return question.options ?? []
+}
+
+/** The instruction under a question, worded like the drill's quiz hints. */
+function questionHint(question: SessionQuestion): string {
+  if (question.type === "multiple-answer") return "Choose all that apply"
+  if (question.type === "true-false") return "True or false"
+  return "Choose one"
 }
 
 /** Reports whether one option is currently selected in the session. */
@@ -714,7 +816,7 @@ function sessionOptionClass(
 ): string {
   const showFeedback = Boolean(result?.feedback)
   return cn(
-    "flex h-auto min-h-14 w-full cursor-pointer items-center justify-start gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left text-sm whitespace-normal text-card-foreground transition-colors hover:border-brand/50 hover:bg-brand/10 disabled:cursor-default disabled:opacity-100",
+    "flex h-auto min-h-11 w-full cursor-pointer items-center justify-start gap-3 rounded-xl border border-border bg-background px-3 py-2.5 text-left text-sm leading-5 font-normal whitespace-normal text-foreground transition-colors hover:border-brand/50 hover:bg-brand/10 disabled:cursor-default disabled:opacity-100",
     selected &&
       !showFeedback &&
       "border-brand/70 bg-brand/15 text-foreground hover:border-brand/80 hover:bg-brand/25",
