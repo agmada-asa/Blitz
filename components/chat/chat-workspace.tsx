@@ -549,6 +549,8 @@ export function ChatWorkspace({
     if (lessonQuoteId) composerRef.current?.focus()
   }, [lessonQuoteId])
   const persistedAttachments = activeChat?.attachments ?? []
+  // The project the chat belongs to goes without a chip; only cards and other attached projects get one.
+  const homeProjectId = activeChat?.projectId ?? newChatProjectId
   const contextualAttachments = [
     ...attachments.filter(
       (attachment) =>
@@ -560,6 +562,7 @@ export function ChatWorkspace({
     ),
   ].filter(
     (attachment, index, all) =>
+      !(attachment.kind === "project" && attachment.projectId === homeProjectId) &&
       all.findIndex(
         (candidate) =>
           candidate.kind === attachment.kind &&
@@ -2031,7 +2034,7 @@ export function ChatWorkspace({
               </Button>
             ) : null}
           </div>
-          {/* The row only appears when there are context chips to show; a bare project label adds nothing. */}
+          {/* The row only appears when there are context chips to show; the chat's own project adds nothing. */}
           {contextualAttachments.length ? (
             <div
               className={cn(
@@ -2039,12 +2042,10 @@ export function ChatWorkspace({
                 !embedded && "border-b border-border/60"
               )}
             >
-              {contextProjectId && !embedded ? (
+              {contextualCard && contextProjectId && !embedded ? (
                 <Button asChild type="button" variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-xs">
-                  <Link href={contextualCard
-                    ? `/projects/${encodeURIComponent(contextProjectId)}/learn?resume=1`
-                    : `/projects/${encodeURIComponent(contextProjectId)}`}>
-                    ← {contextualCard ? "Lesson" : "Project"}
+                  <Link href={`/projects/${encodeURIComponent(contextProjectId)}/learn?resume=1`}>
+                    ← Lesson
                   </Link>
                 </Button>
               ) : null}
@@ -2061,8 +2062,6 @@ export function ChatWorkspace({
                         label={attachment.label}
                         onRemove={isDraft ? () => {
                           setAttachments((current) => current.filter((item) => item.id !== attachment.id))
-                          if (attachment.kind === "project" && attachment.projectId === newChatProjectId)
-                            setNewChatProjectId(undefined)
                         } : undefined}
                       />
                     )
