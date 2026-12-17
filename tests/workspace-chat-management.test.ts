@@ -5,9 +5,11 @@ import test from "node:test"
 
 type Row = { _id: string; table: string; [key: string]: unknown }
 type Handler<TArgs = Record<string, unknown>, TReturn = unknown> = (
-  ctx: { db: MemoryDb },
+  ctx: { db: MemoryDb; scheduler?: typeof scheduler },
   args: TArgs
 ) => Promise<TReturn>
+/** Scheduler stand-in; chat deletion schedules an upload purge these tests do not run. */
+const scheduler = { runAfter: async () => null }
 
 /** In-memory database supporting the workspace chat queries and mutations under test. */
 class MemoryDb {
@@ -233,7 +235,7 @@ test("remove deletes chat and its dependent messages and attachments", async () 
   const att1 = db.seed("workspaceChatAttachments", { chatId: chat1, label: "Source 1" })
   const otherAtt = db.seed("workspaceChatAttachments", { chatId: chat2, label: "Keep source" })
 
-  await remove({ db }, { chatId: chat1 })
+  await remove({ db, scheduler }, { chatId: chat1 })
 
   assert.equal(await db.get(chat1), null)
   assert.equal(await db.get(msg1), null)

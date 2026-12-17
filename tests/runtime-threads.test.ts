@@ -16,9 +16,11 @@ import {
 
 type Row = { _id: string; _table: string; [key: string]: unknown }
 type Handler = (
-  ctx: { db: MemoryDb },
+  ctx: { db: MemoryDb; scheduler?: typeof scheduler },
   args: Record<string, unknown>
 ) => Promise<unknown>
+/** Scheduler stand-in; chat deletion schedules an upload purge these tests do not run. */
+const scheduler = { runAfter: async () => null }
 
 /** Equality filters collected from a `withIndex` callback. */
 class IndexFilter {
@@ -246,7 +248,7 @@ test("deleting a chat queues its thread's deletion and drops pending renames", a
       providerTurnId: "t1",
     }
   )
-  await handlers.remove({ db }, { chatId })
+  await handlers.remove({ db, scheduler }, { chatId })
   assert.deepEqual(
     db
       .jobs()
@@ -297,7 +299,7 @@ test("a branch's copied thread takes the branch's title in the folder it shares 
     ]
   )
   // Deleting the branch deletes its own copy, never the source's thread.
-  await handlers.remove({ db }, { chatId: branch.chatId })
+  await handlers.remove({ db, scheduler }, { chatId: branch.chatId })
   assert.deepEqual(
     db.jobs().map(({ kind, threadId }) => ({ kind, threadId })),
     [{ kind: "delete", threadId: "sess-fork" }]
@@ -312,7 +314,7 @@ test("deleting a chat mid-handoff also deletes the thread waiting to be carried 
     providerId: "claude-code",
     providerHandoff: { fromProviderId: "codex", fromSessionId: "thr-old" },
   })
-  await handlers.remove({ db }, { chatId })
+  await handlers.remove({ db, scheduler }, { chatId })
   assert.deepEqual(
     db.jobs().map(({ kind, providerId, threadId }) => ({
       kind,
@@ -328,12 +330,12 @@ test("chats without a Codex or Claude Code thread queue nothing", async () => {
   const db = new MemoryDb()
   const fresh = await seedChat(db)
   await handlers.rename({ db }, { chatId: fresh.chatId, title: "Renamed" })
-  await handlers.remove({ db }, { chatId: fresh.chatId })
+  await handlers.remove({ db, scheduler }, { chatId: fresh.chatId })
   const opencode = await seedChat(db, {
     providerId: "opencode",
     providerSessionId: "ses_1",
   })
-  await handlers.remove({ db }, { chatId: opencode.chatId })
+  await handlers.remove({ db, scheduler }, { chatId: opencode.chatId })
   assert.equal(db.jobs().length, 0)
 })
 

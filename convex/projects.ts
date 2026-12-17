@@ -110,7 +110,7 @@ export const deleteProject = mutation({
     await owned(db.query("agentTasks").withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId)))
 
     // Chats, their messages and uploads. Project uploads are listed by
-    // project; each chat adds the drafts it owns without a project.
+    // project; uploads a chat owns without a project are purged afterwards.
     await owned(db.query("chatDocuments").withIndex("by_project", (q) => q.eq("projectId", projectId)))
     const chats = await owned(db.query("workspaceChats").withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId)))
     for (const chat of chats) await planChat(ctx, plan, chat)

@@ -4,8 +4,15 @@ import test from "node:test"
 
 /** One stored record; `table` stands in for the table an ID belongs to. */
 type Row = { _id: string; table: string; [key: string]: unknown }
+/** Records the follow-up work a mutation schedules. */
+type Scheduler = {
+  runAfter: (delay: number, fn: unknown, args: Record<string, unknown>) => Promise<unknown>
+}
 /** Mutation signature under test. */
-type Handler = (ctx: { db: MemoryDb }, args: Record<string, unknown>) => Promise<unknown>
+type Handler = (
+  ctx: { db: MemoryDb; scheduler?: Scheduler },
+  args: Record<string, unknown>
+) => Promise<unknown>
 /** Index fields by table and index name, read from the real schema. */
 type Indexes = Map<string, Map<string, string[]>>
 
@@ -16,6 +23,8 @@ type Indexes = Map<string, Map<string, string[]>>
 class MemoryDb {
   rows = new Map<string, Row>()
   writes = 0
+  /** Scheduled upload purge steps run so far. */
+  purgeSteps = 0
   indexes: Indexes
   next = 0
 
@@ -82,11 +91,25 @@ class MemoryDb {
           },
         }
         build(builder)
+        const matching = () =>
+          this.table(table).filter((row) =>
+            conditions.every(([field, value]) => row[field] === value)
+          )
+        /** Seed order of an ID, which stands in for index order. */
+        const position = (id: string) => Number(id.split(":").at(-1))
         return {
-          take: async (limit: number) =>
-            this.table(table)
-              .filter((row) => conditions.every(([field, value]) => row[field] === value))
-              .slice(0, limit),
+          take: async (limit: number) => matching().slice(0, limit),
+          // The cursor is the last position read, so rows deleted between
+          // pages never shift the next page, as with Convex cursors.
+          paginate: async ({ numItems, cursor }: { numItems: number; cursor: string | null }) => {
+            const rest = matching().filter((row) => position(row._id) > Number(cursor ?? -1))
+            const page = rest.slice(0, numItems)
+            return {
+              page,
+              isDone: rest.length <= numItems,
+              continueCursor: String(page.length ? position(page.at(-1)!._id) : cursor),
+            }
+          },
         }
       },
     }
@@ -147,7 +170,22 @@ async function load() {
     }
     const chats = (await import("../convex/workspaceChats.ts")) as unknown as {
       remove: { _handler: Handler }
+      purgeChatUploads: { _handler: Handler }
     }
+    /** Runs a deletion, then each upload purge step it schedules, as Convex would. */
+    const drained =
+      (handler: Handler): Handler =>
+      async ({ db }, args) => {
+        const queued: Record<string, unknown>[] = []
+        const scheduler: Scheduler = {
+          runAfter: async (_delay, _fn, next) => queued.push(next),
+        }
+        await handler({ db, scheduler }, args)
+        for (let next = queued.shift(); next; next = queued.shift()) {
+          db.purgeSteps++
+          await chats.purgeChatUploads._handler({ db, scheduler }, next)
+        }
+      }
     const schema = (await import("../convex/schema.ts")) as unknown as {
       default: { tables: Record<string, SchemaTable> }
     }
@@ -166,8 +204,8 @@ async function load() {
       .map(([name]) => name)
     return {
       rename: projects.renameProject._handler,
-      removeProject: projects.deleteProject._handler,
-      removeChat: chats.remove._handler,
+      removeProject: drained(projects.deleteProject._handler),
+      removeChat: drained(chats.remove._handler),
       newDb: () => new MemoryDb(indexes),
       projectTables,
     }
@@ -292,6 +330,7 @@ test("an oversized project deletion refuses before any write", async () => {
     const size = db.rows.size
     await assert.rejects(removeProject({ db }, { projectId }), /too large/)
     assert.equal(db.writes, 0)
+    assert.equal(db.purgeSteps, 0)
     assert.equal(db.rows.size, size)
   }
 })
@@ -310,6 +349,7 @@ test("chat deletion removes every child up to the limit and refuses past it with
     if (count > 2000) {
       await assert.rejects(removeChat({ db }, { chatId }), /too long/)
       assert.equal(db.writes, 0, `${count} messages`)
+      assert.equal(db.purgeSteps, 0)
       assert.deepEqual([...db.rows.keys()], before)
       continue
     }
@@ -348,4 +388,23 @@ test("deleting a chat or its branch removes only that chat's own uploads", async
   assert.ok(await db.get(shared))
   // Project uploads stay with the project until it is deleted.
   assert.ok(await db.get(sharedCopy))
+})
+
+test("the upload purge pages through every deleted chat and keeps project uploads", async () => {
+  const { removeProject, newDb } = await loaded
+  const db = newDb()
+  const projectId = db.seed("projects", { title: "Uploads" })
+  const first = db.seed("workspaceChats", { projectId })
+  const second = db.seed("workspaceChats", { projectId })
+  const projectOwned: string[] = []
+  for (let i = 0; i < 40; i++) {
+    db.seed("chatDocuments", { chatId: first })
+    // Another project's upload bound to this chat is not this project's to delete.
+    if (i % 2) projectOwned.push(db.seed("chatDocuments", { chatId: first, projectId: "projects:other" }))
+  }
+  db.seed("chatDocuments", { chatId: second })
+  await removeProject({ db }, { projectId })
+  assert.deepEqual(db.table("chatDocuments").map((row) => row._id), projectOwned)
+  // Each step reads one bounded page, so the 60 rows of the first chat take several.
+  assert.ok(db.purgeSteps >= 4, `${db.purgeSteps} steps`)
 })
