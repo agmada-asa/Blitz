@@ -17,19 +17,6 @@ function bytes(text: string, size = 1) {
   })
 }
 
-test("stream decodes split Unicode, newlines, and heartbeat packets", async () => {
-  const snapshots: unknown[] = []
-  await readChatStream(
-    bytes('\n{"reply":"café 🧠\\nnext"}\n{"reply":"done"}\n'),
-    (value) => snapshots.push(value)
-  )
-  assert.deepEqual(snapshots, [{ reply: "café 🧠\nnext" }, { reply: "done" }])
-  await assert.rejects(
-    readChatStream(bytes('{"reply":"cut'), () => {}),
-    /interrupted/
-  )
-})
-
 test("stream reads a whole last line without a newline", async () => {
   const snapshots: unknown[] = []
   await readChatStream(bytes('{"reply":"one"}\n{"reply":"two"}', 3), (value) =>
@@ -55,6 +42,19 @@ test("stream cancels the body when its reader stops early", async () => {
     /Reply failed/
   )
   assert.equal(cancelled, true)
+})
+
+test("stream decodes split Unicode, newlines, and heartbeat packets", async () => {
+  const snapshots: unknown[] = []
+  await readChatStream(
+    bytes('\n{"reply":"café 🧠\\nnext"}\n{"reply":"done"}\n'),
+    (value) => snapshots.push(value)
+  )
+  assert.deepEqual(snapshots, [{ reply: "café 🧠\nnext" }, { reply: "done" }])
+  await assert.rejects(
+    readChatStream(bytes('{"reply":"cut'), () => {}),
+    /interrupted/
+  )
 })
 
 test("reconnect restores a newer snapshot and closing stops further requests", async () => {
