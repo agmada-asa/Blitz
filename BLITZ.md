@@ -34,7 +34,7 @@ A **project** is one course or module. Inside it, material is grouped into **uni
 
 1. In the Library, choose **New project**, name it, and choose **Create project**.
 2. Open the project and use **Add material**. Pick the unit to add to (or a new one), then add **Files**, **Paste** notes, or a **Link** to a public page.
-3. Each upload is ready to teach as soon as its text is extracted.
+3. Each upload is ready to teach as soon as its text is extracted. If the same file is still being read from an earlier upload, its row says so, and **Start learning** appears once it's ready.
 
 Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain text, `.vtt` and `.srt` subtitles, HTML, CSV, JSON and code files. Page, slide and timestamp markers are kept, so lessons can cite them. Scanned PDFs have no text to read; run OCR on them elsewhere first. A whole textbook (up to 3,000 PDF pages) can be added and becomes a reference the tutor searches.
 

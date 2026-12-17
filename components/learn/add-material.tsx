@@ -7,10 +7,13 @@
  * source gets the same extraction, passages, and citations.
  *
  * Material is ready to teach as soon as it is extracted, usually within
- * seconds, so the dialog ends with a direct `Start learning` action.
+ * seconds, so the dialog ends with a direct `Start learning` action. A file
+ * another upload is still reading comes back pending; its row waits on the
+ * saved status, and `Start learning` appears only once nothing is still
+ * being read and something teachable landed in the unit.
  */
 
-import { useMutation } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { useRouter } from "next/navigation"
 import { useRef, useState, type DragEvent } from "react"
 
@@ -37,6 +40,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { extractSourceResponse } from "@/lib/client/extract-source"
+import { uploadRow, withSavedState, type UploadRow } from "@/lib/client/upload-rows"
+import type { SourceUploadResult } from "@/lib/source-upload"
 import { suggestUnitTitle } from "@/lib/teach"
 import { cn } from "@/lib/utils"
 
@@ -47,12 +52,8 @@ const NEW_UNIT = "new"
 const ACCEPT =
   ".pdf,.pptx,.docx,.txt,.vtt,.srt,.md,.markdown,.html,.htm,.csv,.json,.py,.ts,.tsx,.js,.jsx,.java,.c,.cpp,.h,.go,.rs,.sql,.sh"
 
-/** One file's progress through the upload. */
-type UploadRow = {
-  name: string
-  state: "waiting" | "uploading" | "ready" | "failed"
-  detail?: string
-}
+/** One body to add: a chosen file, pasted notes, or a fetched link's text. */
+type UploadItem = { file: File; sourceUrl?: string }
 
 /** Props for the dialog. */
 type AddMaterialProps = {
@@ -71,43 +72,28 @@ async function responseError(response: Response, fallback: string): Promise<stri
 }
 
 /**
- * Uploads one file or text body to a unit.
- * @throws With a learner-facing message when the upload or extraction fails.
+ * Uploads one file or text body to a unit and returns its row.
+ * @throws With a learner-facing message when the upload fails.
  */
-async function uploadToUnit(input: {
-  projectId: Id<"projects">
-  unitId: Id<"units">
-  file: File
-  sourceUrl?: string
-}): Promise<{ duplicate: boolean; reference: boolean; inThisUnit: boolean }> {
+async function uploadToUnit(
+  projectId: Id<"projects">,
+  unitId: Id<"units">,
+  { file, sourceUrl }: UploadItem
+): Promise<UploadRow> {
   const response = await fetch("/api/sources/upload", {
     method: "POST",
     headers: {
-      "x-blitz-project-id": String(input.projectId),
-      "x-blitz-unit-id": String(input.unitId),
-      "x-blitz-filename": encodeURIComponent(input.file.name),
-      ...(input.sourceUrl ? { "x-blitz-source-url": encodeURIComponent(input.sourceUrl) } : {}),
-      ...(input.file.type ? { "content-type": input.file.type } : {}),
+      "x-blitz-project-id": String(projectId),
+      "x-blitz-unit-id": String(unitId),
+      "x-blitz-filename": encodeURIComponent(file.name),
+      ...(sourceUrl ? { "x-blitz-source-url": encodeURIComponent(sourceUrl) } : {}),
+      ...(file.type ? { "content-type": file.type } : {}),
     },
-    body: input.file,
+    body: file,
   })
   if (!response.ok)
     throw new Error(await responseError(response, "This file could not be uploaded."))
-  const result = (await response.json()) as {
-    duplicate?: boolean
-    reference?: boolean
-    unitId?: string
-    unsupported?: boolean
-    extractionError?: string
-  }
-  if (result.unsupported)
-    throw new Error(result.extractionError || "Blitz can't read this file type yet.")
-  return {
-    duplicate: Boolean(result.duplicate),
-    reference: Boolean(result.reference),
-    // A duplicate counts for this unit only when its existing copy is here.
-    inThisUnit: !result.duplicate || result.unitId === String(input.unitId),
-  }
+  return uploadRow(file.name, String(unitId), (await response.json()) as SourceUploadResult)
 }
 
 /** Renders the add-material dialog. */
@@ -130,6 +116,20 @@ export function AddMaterial({
   const [error, setError] = useState("")
   const [dragging, setDragging] = useState(false)
   const [doneUnitId, setDoneUnitId] = useState<Id<"units">>()
+  // Rows still being read follow their saved status until it settles.
+  const waitingIds = rows.flatMap((row) =>
+    row.state === "reading" && row.sourceId ? [row.sourceId as Id<"sources">] : []
+  )
+  const saved = useQuery(
+    api.preparation.sourceStates,
+    waitingIds.length ? { projectId, sourceIds: waitingIds } : "skip"
+  )
+  const savedById = new Map(saved?.map((state) => [String(state.sourceId), state]))
+  const shownRows = rows.map((row) =>
+    withSavedState(row, row.sourceId ? savedById.get(String(row.sourceId)) : undefined)
+  )
+  const reading = shownRows.some((row) => row.state === "reading")
+  const teachable = shownRows.some((row) => row.teachable)
 
   /** Clears progress when the dialog closes so the next visit starts fresh. */
   function changeOpen(next: boolean) {
@@ -158,131 +158,118 @@ export function AddMaterial({
     return unitId
   }
 
-  /** Uploads files one at a time so a failure never blocks the rest. */
-  async function addFiles(files: File[]) {
-    if (!files.length || busy) return
+  /** Runs one add action with the dialog locked, so actions never overlap. */
+  async function run(action: () => Promise<void>) {
+    if (busy) return
     setBusy(true)
     setError("")
-    const initial: UploadRow[] = files.map((file) => ({ name: file.name, state: "waiting" }))
-    setRows(initial)
     try {
-      const unitId = await resolveUnit(files.map((file) => file.name))
-      const next = [...initial]
-      let succeeded = 0
-      // Reference books leave the unit, so only teachable files make it worth opening.
-      let teachable = 0
-      for (const [index, file] of files.entries()) {
-        next[index] = { ...next[index], state: "uploading" }
-        setRows([...next])
-        try {
-          const { duplicate, reference, inThisUnit } = await uploadToUnit({
-            projectId,
-            unitId,
-            file,
-          })
-          next[index] = {
-            ...next[index],
-            state: "ready",
-            ...(reference
-              ? { detail: "Saved as a reference book that backs up every unit" }
-              : duplicate && !inThisUnit
-                ? { detail: "Already in another unit of this project" }
-                : duplicate
-                  ? { detail: "Already in this project" }
-                  : {}),
-          }
-          succeeded += 1
-          if (!reference && inThisUnit) teachable += 1
-        } catch (uploadError) {
-          next[index] = {
-            ...next[index],
-            state: "failed",
-            detail: uploadError instanceof Error ? uploadError.message : "Upload failed",
-          }
-        }
-        setRows([...next])
-      }
-      if (teachable) setDoneUnitId(unitId)
-      else if (!succeeded) setError("None of these files could be added.")
-      // A new unit that only received reference books is empty; remove it.
-      // `units.remove` refuses units that still have sources.
-      if (!teachable && target === NEW_UNIT) await removeUnit({ unitId }).catch(() => undefined)
-    } catch {
-      setError("A unit could not be created for this material. Try again.")
+      await action()
     } finally {
       setBusy(false)
     }
   }
 
-  /** Saves pasted notes as a Markdown source. */
-  async function addPaste() {
-    const text = paste.trim()
-    if (!text || busy) return
-    setBusy(true)
-    setError("")
+  /**
+   * Uploads bodies one at a time so a failure never blocks the rest, and
+   * records each row's outcome. Files, notes and links all end here.
+   *
+   * @returns Whether any body was accepted, so its input can be cleared.
+   */
+  async function upload(items: UploadItem[]): Promise<boolean> {
+    const next: UploadRow[] = items.map(({ file }) => ({ name: file.name, state: "waiting" }))
+    setRows(next)
+    let unitId: Id<"units">
     try {
-      const firstLine = text.split("\n")[0].replace(/^#+\s*/, "").trim().slice(0, 60)
-      const name = `${firstLine || "Pasted notes"}.md`
-      const unitId = await resolveUnit([name])
-      await uploadToUnit({
-        projectId,
-        unitId,
-        file: new File([text], name, { type: "text/markdown" }),
-      })
-      setRows([{ name, state: "ready" }])
-      setPaste("")
-      setDoneUnitId(unitId)
-    } catch (pasteError) {
-      setError(pasteError instanceof Error ? pasteError.message : "Notes could not be saved.")
-    } finally {
-      setBusy(false)
+      unitId = await resolveUnit(items.map(({ file }) => file.name))
+    } catch {
+      setError("A unit could not be created for this material. Try again.")
+      return false
     }
+    for (const [index, item] of items.entries()) {
+      next[index] = { ...next[index], state: "uploading" }
+      setRows([...next])
+      next[index] = await uploadToUnit(projectId, unitId, item).catch((uploadError: unknown) => ({
+        name: item.file.name,
+        state: "failed" as const,
+        detail: uploadError instanceof Error ? uploadError.message : "Upload failed",
+      }))
+      setRows([...next])
+    }
+    const accepted = next.some((row) => row.state !== "failed")
+    if (!accepted && items.length > 1) setError("None of these files could be added.")
+    // A new unit that received nothing it can teach is empty; remove it and
+    // pick New unit again. `units.remove` refuses units that still have
+    // sources, such as a file whose reading failed, and then the unit stays.
+    const removed =
+      target === NEW_UNIT &&
+      !next.some((row) => row.teachable || row.state === "reading") &&
+      (await removeUnit({ unitId }).then(
+        () => true,
+        () => false
+      ))
+    if (removed) setTarget(NEW_UNIT)
+    else if (accepted) setDoneUnitId(unitId)
+    return accepted
+  }
+
+  /** Uploads chosen or dropped files. */
+  function addFiles(files: File[]) {
+    if (!files.length) return
+    void run(async () => {
+      await upload(files.map((file) => ({ file })))
+    })
+  }
+
+  /** Saves pasted notes as a Markdown source named after their first line. */
+  function addPaste() {
+    const text = paste.trim()
+    if (!text) return
+    const firstLine = text.split("\n")[0].replace(/^#+\s*/, "").trim().slice(0, 60)
+    const file = new File([text], `${firstLine || "Pasted notes"}.md`, { type: "text/markdown" })
+    void run(async () => {
+      if (await upload([{ file }])) setPaste("")
+    })
   }
 
   /** Fetches a public link, extracts its text, and saves it as a source. */
-  async function addLink() {
+  function addLink() {
     const link = url.trim()
-    if (!link || busy) return
-    setBusy(true)
-    setError("")
-    try {
-      const response = await fetch("/api/sources/fetch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: link }),
-      })
-      if (!response.ok)
-        throw new Error(await responseError(response, "That link could not be fetched."))
-      const finalUrl = response.headers.get("x-source-url") ?? link
-      const source = await extractSourceResponse(response, finalUrl)
-      const name = `${source.filename.replace(/\.[A-Za-z0-9]{1,5}$/, "")}.md`
-      const unitId = await resolveUnit([name])
-      await uploadToUnit({
-        projectId,
-        unitId,
-        file: new File([source.text], name, { type: "text/markdown" }),
-        sourceUrl: finalUrl,
-      })
-      setRows([{ name, state: "ready" }])
-      setUrl("")
-      setDoneUnitId(unitId)
-    } catch (linkError) {
-      setError(linkError instanceof Error ? linkError.message : "That link could not be added.")
-    } finally {
-      setBusy(false)
-    }
+    if (!link) return
+    void run(async () => {
+      let item: UploadItem
+      try {
+        const response = await fetch("/api/sources/fetch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: link }),
+        })
+        if (!response.ok)
+          throw new Error(await responseError(response, "That link could not be fetched."))
+        const finalUrl = response.headers.get("x-source-url") ?? link
+        const source = await extractSourceResponse(response, finalUrl)
+        const name = `${source.filename.replace(/\.[A-Za-z0-9]{1,5}$/, "")}.md`
+        item = { file: new File([source.text], name, { type: "text/markdown" }), sourceUrl: finalUrl }
+      } catch (linkError) {
+        setError(linkError instanceof Error ? linkError.message : "That link could not be added.")
+        return
+      }
+      if (await upload([item])) setUrl("")
+    })
   }
 
   /** Accepts files dropped on the drop zone. */
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault()
     setDragging(false)
-    void addFiles(Array.from(event.dataTransfer.files))
+    addFiles(Array.from(event.dataTransfer.files))
   }
 
-  const teachHref = doneUnitId
-    ? `/projects/${encodeURIComponent(String(projectId))}/learn/${encodeURIComponent(String(doneUnitId))}`
-    : undefined
+  // Teach only once nothing is still being read and something teachable landed here.
+  const teachHref =
+    doneUnitId && teachable && !reading
+      ? `/projects/${encodeURIComponent(String(projectId))}/learn/${encodeURIComponent(String(doneUnitId))}`
+      : undefined
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -291,7 +278,7 @@ export function AddMaterial({
           <DialogTitle>Add material</DialogTitle>
           <DialogDescription>
             Add a week&apos;s transcripts, slides, and notes together. Blitz can
-            teach them as soon as they upload.
+            teach them as soon as they&apos;re read.
           </DialogDescription>
         </DialogHeader>
 
@@ -355,7 +342,7 @@ export function AddMaterial({
                 tabIndex={-1}
                 aria-hidden="true"
                 onChange={(event) => {
-                  void addFiles(Array.from(event.target.files ?? []))
+                  addFiles(Array.from(event.target.files ?? []))
                   event.target.value = ""
                 }}
               />
@@ -376,7 +363,7 @@ export function AddMaterial({
             <Button
               type="button"
               disabled={busy || !paste.trim()}
-              onClick={() => void addPaste()}
+              onClick={addPaste}
               className="min-h-11 rounded-full px-5"
             >
               Add notes
@@ -399,7 +386,7 @@ export function AddMaterial({
             <Button
               type="button"
               disabled={busy || !url.trim()}
-              onClick={() => void addLink()}
+              onClick={addLink}
               className="min-h-11 rounded-full px-5"
             >
               Add link
@@ -407,12 +394,12 @@ export function AddMaterial({
           </TabsContent>
         </Tabs>
 
-        {rows.length ? (
-          <ul aria-label="Upload progress" className="space-y-1.5">
-            {rows.map((row, index) => (
+        {shownRows.length ? (
+          <ul aria-label="Upload progress" aria-live="polite" className="space-y-1.5">
+            {shownRows.map((row, index) => (
               <li key={`${row.name}-${index}`} className="flex items-start gap-2.5 text-sm">
                 <span aria-hidden="true" className="mt-0.5 size-4 shrink-0">
-                  {row.state === "uploading" ? (
+                  {row.state === "uploading" || row.state === "reading" ? (
                     <LoadingIcon className="size-4 motion-safe:animate-spin" />
                   ) : row.state === "ready" ? (
                     <CheckIcon className="size-4 text-brand" />

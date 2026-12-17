@@ -9,6 +9,7 @@ import { resolveProjectFile } from "@/lib/server/project-files"
 import { SourceIngestionError } from "@/lib/server/source-ingestion/errors"
 import { persistedChunkRows } from "@/lib/server/source-ingestion/chunk-rows"
 import { prepareStoredSource } from "@/lib/server/source-ingestion/prepare"
+import { duplicateUploadStatus, sourceUploadResponse } from "@/lib/source-upload"
 
 /** Uses Node.js streams and the local filesystem for durable upload storage. */
 export const runtime = "nodejs"
@@ -129,28 +130,19 @@ export async function POST(request: Request): Promise<Response> {
       contentHash: stored.sha256,
       unsupported: !format.supported,
     })
-    if (record.duplicate || !record.ingestionJobId) {
-      const ingestionStillRunning =
-        record.ingestionStatus === "running" &&
-        (record.ingestionLeaseExpiresAt ?? 0) > Date.now()
-      return Response.json(
-        {
-          ...stored,
-          sourceId: record.sourceId,
-          duplicate: true,
-          // Which unit the existing copy belongs to, so the uploader can tell
-          // whether this unit gained anything.
-          ...("unitId" in record && record.unitId ? { unitId: record.unitId } : {}),
-          ...("reference" in record && record.reference ? { reference: true } : {}),
-          pending: ingestionStillRunning,
-          unsupported: "unsupported" in record ? record.unsupported : false,
-        },
-        {
-          status: ingestionStillRunning ? 202 : 200,
-          headers: { "Cache-Control": "no-store" },
-        }
-      )
-    }
+    // Which unit the existing copy now belongs to, so the uploader can tell
+    // whether this unit gained anything.
+    const unitPlacement =
+      "unitId" in record && record.unitId ? { unitId: String(record.unitId) } : {}
+    if (record.duplicate || !record.ingestionJobId)
+      // The file is already in the module, and another upload may still be reading it.
+      return sourceUploadResponse(stored, {
+        status: duplicateUploadStatus(record),
+        sourceId: String(record.sourceId),
+        duplicate: true,
+        ...unitPlacement,
+        ...("reference" in record && record.reference ? { reference: true } : {}),
+      })
     const leaseToken = randomUUID()
     if (
       !(await convex.mutation(api.sources.claimOriginalIngestion, {
@@ -158,20 +150,13 @@ export async function POST(request: Request): Promise<Response> {
         leaseToken,
       }))
     )
-      return Response.json(
-        {
-          ...stored,
-          sourceId: record.sourceId,
-          duplicate: true,
-          // Another upload of the same file is reading it, but this unit has
-          // it already, so the uploader can still offer to teach it.
-          ...("unitId" in record && record.unitId ? { unitId: record.unitId } : {}),
-          // The other upload is still reading it, so the uploader keeps
-          // polling instead of reporting the file ready.
-          pending: true,
-        },
-        { status: 202, headers: { "Cache-Control": "no-store" } }
-      )
+      // Another upload of the same file claimed the job first and is reading it.
+      return sourceUploadResponse(stored, {
+        status: "pending",
+        sourceId: String(record.sourceId),
+        duplicate: true,
+        ...unitPlacement,
+      })
     if (!format.supported) {
       await convex.mutation(api.sources.completeOriginalIngestion, {
         sourceId: record.sourceId,
@@ -181,10 +166,10 @@ export async function POST(request: Request): Promise<Response> {
         status: "completed",
         unsupported: true,
       })
-      return Response.json(
-        { ...stored, sourceId: record.sourceId, unsupported: true },
-        { headers: { "Cache-Control": "no-store" } }
-      )
+      return sourceUploadResponse(stored, {
+        status: "unsupported",
+        sourceId: String(record.sourceId),
+      })
     }
     try {
       const { document: normalized, chunks } = await prepareStoredSource(
@@ -224,16 +209,11 @@ export async function POST(request: Request): Promise<Response> {
         extractedText: boundedStoredText(normalized.text),
         status: "completed",
       })
-      return Response.json(
-        {
-          ...stored,
-          sourceId: record.sourceId,
-          ingestionJobId: record.ingestionJobId,
-          extracted: true,
-          ...(reference ? { reference: true } : {}),
-        },
-        { headers: { "Cache-Control": "no-store" } }
-      )
+      return sourceUploadResponse(stored, {
+        status: "ready",
+        sourceId: String(record.sourceId),
+        ...(reference ? { reference: true } : {}),
+      })
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Source extraction failed"
@@ -254,16 +234,11 @@ export async function POST(request: Request): Promise<Response> {
           { error: "This file could not be prepared. Try again." },
           { status: 500, headers: { "Cache-Control": "no-store" } }
         )
-      return Response.json(
-        {
-          ...stored,
-          sourceId: record.sourceId,
-          ingestionJobId: record.ingestionJobId,
-          unsupported: true,
-          extractionError: message,
-        },
-        { headers: { "Cache-Control": "no-store" } }
-      )
+      return sourceUploadResponse(stored, {
+        status: "unsupported",
+        sourceId: String(record.sourceId),
+        extractionError: message,
+      })
     }
   } catch (error) {
     const message =
