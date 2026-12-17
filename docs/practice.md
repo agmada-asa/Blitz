@@ -98,8 +98,9 @@ the feed to one module; there is no topic filter, and an older `/review` link
 with `topicId` opens its module's feed. A load follows at most three pages in
 a row that add no new cards before it waits for the learner to scroll again.
 The screen keeps at most 120 cards (`lib/learning/review-feed.ts`), dropping
-ones already passed, and tracks answers per card key, so answering a repeated
-card records a new answer.
+ones already passed, and tracks answers and recall grades per card key, so
+answering a repeated card records a new answer while retrying a lost request
+reuses its event ID.
 
 Each visit to `/review` is a **session** with a target: the number of concepts
 due for review, capped at `REVIEW_SESSION_SIZE` (20), or a round of ten when

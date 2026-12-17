@@ -263,6 +263,15 @@ test("an older caller without a position still gets the old keys", async () => {
   assert.equal(result.cards[0].key, "q1:2")
 })
 
+test("a cursor with a very large position keeps advancing", async () => {
+  const start = encodeFeedCursor({ position: 1_000_000_000, seen: [] })
+  const { cards } = await runFeed(feedProject([question("q1", "c1")]), 3, 1, start)
+  assert.deepEqual(
+    cards.map((card) => card.key),
+    ["q1:1000000000", "q1:1000000001", "q1:1000000002"]
+  )
+})
+
 test("malformed cursors and positions are rejected", async () => {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url")
   for (const bad of [

@@ -102,21 +102,29 @@ async function requestFeedPage(
 /** Renders the Review screen at `/review`. */
 export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const router = useRouter()
-  // Answer attempts and answered cards are tracked per card key, so a card
-  // that comes back in a later round is a new attempt, while a retry of the
-  // same answer to the same card reuses its event ID.
+  // Answer attempts, recall grades and answered cards are tracked per card
+  // key, so a card that comes back in a later round is a new attempt, while
+  // a retry of the same answer to the same card reuses its event ID. They are
+  // cleared when the filter changes, because card keys start again from zero.
   const answerRequests = useRef(
     new Map<string, { cardKey: string; request: AnswerRequest }>()
   )
+  const recallEvents = useRef(
+    new Map<string, { cardKey: string; clientEventId: string; occurredAt: number }>()
+  )
   const answeredCards = useRef(new Set<string>())
-  // Cards loaded so far when the last prefetch began, counting dropped ones.
+  // Feed position up to which cards were loaded when the last prefetch began.
   const prefetchedAtCount = useRef<number | null>(null)
-  const droppedCards = useRef(0)
   const [data, setData] = useState<FeedResponse | null>(null)
   const [filter, setFilter] = useState<FeedFilter>(
     initialFilter ?? { projectId: "" }
   )
+  // `activeIndex` is the card's position in the whole feed session, not in
+  // `data.cards`: older cards are dropped from the front, and `firstIndex` is
+  // the position of `data.cards[0]`. Keeping positions absolute means a
+  // Next pressed while a trim lands still moves exactly one card on.
   const [activeIndex, setActiveIndex] = useState(0)
+  const [firstIndex, setFirstIndex] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState("")
@@ -194,6 +202,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       }
       if (requestGeneration.current !== generation || !nextData) return
       setData(nextData)
+      setFirstIndex(0)
       setActiveIndex(0)
     }
 
@@ -222,6 +231,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   }, [filter, reloadToken])
 
   const cardCount = data?.cards.length ?? 0
+  /** Feed position just past the last loaded card. */
+  const loadedEnd = firstIndex + cardCount
 
   /** Sends one answer request for server scoring and post-answer feedback. */
   const answerCard = useCallback(
@@ -277,6 +288,16 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   /** Records whether the learner knew a recalled answer. */
   const recallCard = useCallback(
     async (card: FeedCard, knewIt: boolean): Promise<void> => {
+      const cardKey = feedCardKey(card)
+      const outcome = knewIt ? "correct" : "incorrect"
+      const key = JSON.stringify([cardKey, outcome])
+      // A lost response retries the same grade instead of saving it twice.
+      const event = recallEvents.current.get(key) ?? {
+        cardKey,
+        clientEventId: createClientEventId(),
+        occurredAt: Date.now(),
+      }
+      recallEvents.current.set(key, event)
       const response = await fetch("/api/learning/recall", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -284,15 +305,15 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
           action: "grade",
           projectId: card.projectId,
           itemId: card.id,
-          clientEventId: createClientEventId(),
-          occurredAt: Date.now(),
-          outcome: knewIt ? "correct" : "incorrect",
+          clientEventId: event.clientEventId,
+          occurredAt: event.occurredAt,
+          outcome,
         }),
       })
       if (!response.ok)
         throw new Error(await readRouteError(response, "Could not save that."))
-      if (!answeredCards.current.has(feedCardKey(card))) {
-        answeredCards.current.add(feedCardKey(card))
+      if (!answeredCards.current.has(cardKey)) {
+        answeredCards.current.add(cardKey)
         countAnswer(knewIt)
       }
     },
@@ -323,14 +344,14 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   /**
    * Appends bounded continuation pages and ignores responses from old filters.
    * Once more than `MAX_RETAINED_CARDS` are loaded, cards the learner has
-   * moved past are dropped and the card index shifts back to match.
-   * @returns How many cards were added and how many were dropped from the front.
+   * moved past are dropped and `firstIndex` moves on to match.
+   * @returns How many cards were added.
    */
-  const loadMore = useCallback(async (): Promise<{ added: number; dropped: number }> => {
-    const none = { added: 0, dropped: 0 }
+  const loadMore = useCallback(async (): Promise<number> => {
     const currentData = data
+    const currentFirst = firstIndex
     const cursor = currentData?.continueCursor ?? null
-    if (!currentData || !cursor || loadingMore) return none
+    if (!currentData || !cursor || loadingMore) return 0
 
     const controller = new AbortController()
     const generation = requestGeneration.current
@@ -348,31 +369,32 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
           nextCursor,
           controller.signal
         )
-        if (requestGeneration.current !== generation) return none
+        if (requestGeneration.current !== generation) return 0
         const merged = mergeFeedResponses(nextData, page)
         addedCards += merged.cards.length - nextData.cards.length
         nextData = merged
         nextCursor = page.continueCursor ?? null
         if (addedCards > 0 || !nextCursor) break
       }
-      if (requestGeneration.current !== generation) return none
+      if (requestGeneration.current !== generation) return 0
       // `activeIndex` may be behind if the learner moved on during the load,
-      // which only drops fewer cards; the index update below is relative.
-      const trimmed = trimFeedCards(nextData.cards, activeIndex)
+      // which only drops fewer cards. Cards and `firstIndex` change together,
+      // so absolute positions held elsewhere stay valid.
+      const trimmed = trimFeedCards(nextData.cards, activeIndex - currentFirst)
       if (trimmed.dropped) {
-        droppedCards.current += trimmed.dropped
         const kept = new Set(trimmed.cards.map(feedCardKey))
         for (const key of answeredCards.current)
           if (!kept.has(key)) answeredCards.current.delete(key)
-        for (const [key, entry] of answerRequests.current)
-          if (!kept.has(entry.cardKey)) answerRequests.current.delete(key)
-        setActiveIndex((index) => index - trimmed.dropped)
+        for (const store of [answerRequests.current, recallEvents.current])
+          for (const [key, entry] of store)
+            if (!kept.has(entry.cardKey)) store.delete(key)
       }
       setData({ ...nextData, cards: trimmed.cards })
-      return { added: addedCards, dropped: trimmed.dropped }
+      setFirstIndex(currentFirst + trimmed.dropped)
+      return addedCards
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError")
-        return none
+        return 0
       if (requestGeneration.current === generation) {
         setLoadMoreError(
           reason instanceof Error
@@ -380,12 +402,15 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
             : "Could not load more cards."
         )
       }
-      return none
+      return 0
     } finally {
-      if (feedRequest.current === controller) feedRequest.current = null
-      if (requestGeneration.current === generation) setLoadingMore(false)
+      // A request replaced by a newer one leaves the loading state to it.
+      if (feedRequest.current === controller) {
+        feedRequest.current = null
+        if (requestGeneration.current === generation) setLoadingMore(false)
+      }
     }
-  }, [activeIndex, data, filter, loadingMore])
+  }, [activeIndex, data, filter, firstIndex, loadingMore])
 
   /** Prefetches once near each loaded boundary without endlessly scanning empty pages. */
   useEffect(() => {
@@ -395,38 +420,39 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       loadMoreError ||
       !data?.continueCursor ||
       cardCount === 0 ||
-      activeIndex < cardCount - 3 ||
-      prefetchedAtCount.current === droppedCards.current + cardCount
+      activeIndex < loadedEnd - 3 ||
+      prefetchedAtCount.current === loadedEnd
     )
       return
-    // Counted including dropped cards, so trimming never repeats a count.
-    prefetchedAtCount.current = droppedCards.current + cardCount
+    // A feed position, so dropping old cards never repeats a value.
+    prefetchedAtCount.current = loadedEnd
     void loadMore()
   }, [
     activeIndex,
     cardCount,
     data?.continueCursor,
     loadMore,
+    loadedEnd,
     loading,
     loadingMore,
     loadMoreError,
   ])
 
   /**
-   * Shows the card at `index`, loading the next page first when it is past
-   * the loaded cards. Past the last card of the last page, the index rests on
-   * `cardCount`, which shows the caught-up state.
+   * Shows the card at feed position `index`, loading the next page first
+   * when it is past the loaded cards. Past the last card of the last page,
+   * the index rests on `loadedEnd`, which shows the caught-up state.
    */
   function showCard(index: number) {
     window.scrollTo({ top: 0, behavior: "auto" })
-    if (index < cardCount) {
+    if (index < loadedEnd) {
       setActiveIndex(index)
       return
     }
-    setActiveIndex(cardCount)
+    setActiveIndex(loadedEnd)
     if (data?.continueCursor)
-      void loadMore().then(({ added, dropped }) => {
-        if (added) setActiveIndex(index - dropped)
+      void loadMore().then((added) => {
+        if (added) setActiveIndex(index)
       })
   }
 
@@ -446,10 +472,20 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     showCard(activeIndex + 1)
   }
 
+  /**
+   * Forgets per-card answer state before a new feed session, whose card keys
+   * start again from zero and would otherwise match earlier cards.
+   */
+  function forgetCards() {
+    prefetchedAtCount.current = null
+    answerRequests.current.clear()
+    recallEvents.current.clear()
+    answeredCards.current.clear()
+  }
+
   /** Applies a filter and returns to the beginning of the feed. */
   function changeFilter(next: FeedFilter) {
-    prefetchedAtCount.current = null
-    droppedCards.current = 0
+    forgetCards()
     requestGeneration.current += 1
     feedRequest.current?.abort()
     setData(null)
@@ -463,8 +499,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
 
   /** Reloads the feed after a failed first request. */
   function retry() {
-    prefetchedAtCount.current = null
-    droppedCards.current = 0
+    forgetCards()
     requestGeneration.current += 1
     feedRequest.current?.abort()
     setData(null)
@@ -475,7 +510,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     setReloadToken((value) => value + 1)
   }
 
-  const card = data?.cards[activeIndex]
+  const card = data?.cards[activeIndex - firstIndex]
   const projectTitles = new Map((data?.projects ?? []).map((project) => [project.id, project.title]))
   const answeredShown = target !== null ? Math.min(sessionAnswered, target) : 0
 

@@ -701,9 +701,6 @@ export const drillCards = query({
 /** Most recently shown items avoided when the feed starts a new round. */
 const FEED_ROUND_GAP = 8
 
-/** Largest feed position accepted; keeps keys exact well past any real session. */
-const MAX_FEED_POSITION = 1_000_000_000
-
 /**
  * Serves the Review feed: questions and short recaps from units the learner has
  * started, missed and weak material first, never ending. Each page excludes
@@ -733,10 +730,7 @@ export const feed = query({
   },
   handler: async (ctx, { projectId, seen, position, limit, now }) => {
     const pageSize = Math.max(1, Math.min(30, Math.round(limit)))
-    if (
-      position !== undefined &&
-      (!Number.isSafeInteger(position) || position < 0 || position > MAX_FEED_POSITION)
-    )
+    if (position !== undefined && (!Number.isSafeInteger(position) || position < 0))
       throw new Error("Feed position is invalid")
     const start = position ?? seen.length
     const allUnits = projectId

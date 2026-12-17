@@ -176,9 +176,6 @@ function convexClient(): ConvexHttpClient {
 /** Item IDs remembered in a feed cursor; enough to avoid repeats within a session. */
 export const MAX_FEED_SEEN = 300
 
-/** Largest feed position a cursor may carry; matches `practice.feed`. */
-const MAX_FEED_POSITION = 1_000_000_000
-
 /**
  * Where a Review feed session has got to: the most recent item IDs shown
  * (at most `MAX_FEED_SEEN`, newest last) and how many cards have been shown
@@ -220,8 +217,7 @@ export function decodeFeedCursor(cursor: string | undefined): FeedCursor {
         typeof p === "number" &&
         Number.isSafeInteger(p) &&
         isSeenList(s) &&
-        p >= s.length &&
-        p <= MAX_FEED_POSITION
+        p >= s.length
       )
         return { position: p, seen: s }
     }
@@ -232,12 +228,13 @@ export function decodeFeedCursor(cursor: string | undefined): FeedCursor {
 }
 
 /**
- * Moves a feed cursor past one page of cards.
+ * Moves a feed cursor past one page of cards. The position never stops
+ * growing, so no two cards in a session share a key.
  * @returns The cursor for the next page, keeping the latest `MAX_FEED_SEEN` IDs.
  */
 export function advanceFeedCursor(cursor: FeedCursor, cardIds: readonly string[]): FeedCursor {
   return {
-    position: Math.min(cursor.position + cardIds.length, MAX_FEED_POSITION),
+    position: cursor.position + cardIds.length,
     seen: [...cursor.seen, ...cardIds].slice(-MAX_FEED_SEEN),
   }
 }
