@@ -582,7 +582,8 @@ export const replySelection = query({
  * quizzes in it without loading the whole transcript.
  *
  * @returns The reply's text, or null when the message ID is malformed, the
- *   message is missing, belongs to another chat, or is not an assistant reply.
+ *   message is missing, belongs to another or a deleted chat, or is not an
+ *   assistant reply.
  */
 export const assistantReply = query({
   // A string, so a stale or malformed ID reads as a missing reply, not an error.
@@ -592,6 +593,8 @@ export const assistantReply = query({
     const message = id ? await ctx.db.get(id) : null
     if (!message || message.chatId !== chatId || message.role !== "assistant")
       return null
+    // A deleted chat can leave messages behind; they are not readable.
+    if (!(await ctx.db.get(chatId))) return null
     return { content: message.content }
   },
 })

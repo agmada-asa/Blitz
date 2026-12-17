@@ -686,6 +686,9 @@ test("a saved reply is read alone, and only from its own chat", async () => {
   assert.equal(await reply({ chatId, messageId: "not-an-id" }), null)
   assert.equal(await reply({ chatId, messageId: chatId }), null)
   assert.equal(db.rowsRead, 0)
+  // Messages a chat deletion left behind stay unreadable.
+  await db.delete(chatId)
+  assert.equal(await reply({ chatId, messageId: ids[99] }), null)
 })
 
 test("prewarm accepts only a new Teach session and reads at most three messages", async () => {
