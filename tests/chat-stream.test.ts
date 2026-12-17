@@ -17,6 +17,33 @@ function bytes(text: string, size = 1) {
   })
 }
 
+test("stream reads a whole last line without a newline", async () => {
+  const snapshots: unknown[] = []
+  await readChatStream(bytes('{"reply":"one"}\n{"reply":"two"}', 3), (value) =>
+    snapshots.push(value)
+  )
+  assert.deepEqual(snapshots, [{ reply: "one" }, { reply: "two" }])
+})
+
+test("stream cancels the body when its reader stops early", async () => {
+  let cancelled = false
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"type":"error"}\n'))
+    },
+    cancel() {
+      cancelled = true
+    },
+  })
+  await assert.rejects(
+    readChatStream(body, () => {
+      throw new Error("Reply failed")
+    }),
+    /Reply failed/
+  )
+  assert.equal(cancelled, true)
+})
+
 test("stream decodes split Unicode, newlines, and heartbeat packets", async () => {
   const snapshots: unknown[] = []
   await readChatStream(

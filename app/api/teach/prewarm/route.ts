@@ -40,27 +40,17 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "Teach session is required" }, { status: 400 })
   try {
     const client = serverConvexClient(() => new Error("Blitz data is unavailable"))
-    const chat = await client.query(api.workspaceChats.get, {
-      chatId: chatId as Id<"workspaceChats">,
-    })
     // Only a new thread benefits: a resumed one cannot be opened ahead. The
     // first turn may already have saved its request and placeholder reply.
-    if (
-      !chat ||
-      chat.purpose !== "teach" ||
-      !chat.projectId ||
-      chat.providerSessionId ||
-      chat.messages.length > 2 ||
-      chat.messages.some(
-        (message) => message.role === "assistant" && message.status !== "running"
-      )
-    )
-      return Response.json({ prewarmed: false })
+    const target = await client.query(api.workspaceChats.prewarmTarget, {
+      chatId: chatId as Id<"workspaceChats">,
+    })
+    if (!target) return Response.json({ prewarmed: false })
     const selection = chatReplySelection(await loadSavedAiModelSettings(client))
     if (!providerThreadFeatures(selection.providerId).prewarm)
       return Response.json({ prewarmed: false })
     const workspaceDirectory = (
-      await prepareProjectAgentWorkspace(chat.projectId)
+      await prepareProjectAgentWorkspace(target.projectId)
     ).projectDirectory
     const prewarmed = await prewarmProviderTextTurn({
       providerId: selection.providerId,

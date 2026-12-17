@@ -177,7 +177,6 @@ function teachContext(overrides: Record<string, unknown> = {}) {
 beforeEach(() => {
   harness = resetChatRouteHarness(join(directory, "projects"))
   harness.handlers = {
-    "workspaceChats:get": () => ({}),
     "chatContext:getProjects": () => [],
     "settings:get": () => null,
     "workspaceChats:replySelection": () => null,
@@ -651,6 +650,48 @@ test("a file the chat does not own stops the turn before it starts", async () =>
     { type: "error", message: "Blitz could not finish that reply. Try again." },
   ])
   assert.deepEqual(calls("workspaceChats:startTurn"), [])
+})
+
+test("a saved chat's files are checked against its project without reading the transcript", async () => {
+  harness.handlers["workspaceChats:replySelection"] = () => ({
+    projectId: "project-1",
+    providerId: null,
+    providerModel: null,
+    providerEffort: null,
+  })
+  harness.handlers["chatCitations:getDocument"] = (args) =>
+    args.documentId === "doc-3" && args.projectId === "project-1"
+      ? { _id: "doc-3", filename: "notes.txt", mimeType: "text/plain", text: "Cache notes" }
+      : null
+  harness.attempts = [replies("Noted.")]
+
+  const { events } = await post(
+    message({ attachments: [{ kind: "file", label: "notes.txt", documentId: "doc-3" }] })
+  )
+
+  assert.equal(events.at(-1)?.type, "complete")
+  assert.equal(calls("workspaceChats:get").length, 0)
+  assert.match(harness.requests[0].prompt, /Cache notes/)
+})
+
+test("a provider handoff made while context loads is the one the turn starts with", async () => {
+  let handedOff = false
+  harness.handlers["workspaceChats:replySelection"] = () => ({
+    projectId: null,
+    providerId: handedOff ? "claude-code" : "codex",
+    providerModel: null,
+    providerEffort: null,
+  })
+  // Another tab hands the chat off while this turn reads its settings.
+  harness.handlers["settings:get"] = () => {
+    handedOff = true
+    return null
+  }
+  harness.attempts = [replies("Done.")]
+
+  await post(message())
+
+  assert.equal(calls("workspaceChats:startTurn")[0].providerId, "claude-code")
 })
 
 test("a failed Codex catalogue probe leaves Auto for turn preflight to resolve", async () => {

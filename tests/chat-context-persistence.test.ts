@@ -1,6 +1,7 @@
 /**
  * Exercises the Convex side of branching by fork, redoing a Teach reply,
- * compaction planning, Compact now, and saved notices, with the real
+ * compaction planning, Compact now, saved notices, and the bounded reads that
+ * turns, quiz answers and prewarm make, with the real
  * `workspaceChats` handlers over an in-memory database.
  */
 import assert from "node:assert/strict"
@@ -24,9 +25,15 @@ class MemoryDb {
     this.rows.push({ _id: id, table, ...data })
     return id
   }
+  /** Rows returned by indexed reads, so a test can prove a read stayed bounded. */
+  rowsRead = 0
   /** Reads a test document. */
   async get(id: string) {
     return this.rows.find((row) => row._id === id) ?? null
+  }
+  /** Accepts an ID of the named table, as test IDs start with their table name. */
+  normalizeId(table: string, id: string) {
+    return id.startsWith(`${table}_`) ? id : null
   }
   /** Applies a patch, removing fields set to undefined as Convex does. */
   async patch(id: string, data: Record<string, unknown>) {
@@ -74,8 +81,16 @@ class MemoryDb {
         direction = order === "desc" ? -1 : 1
         return chain
       },
-      take: async (limit: number) => rows().slice(0, limit),
-      collect: async () => rows(),
+      take: async (limit: number) => {
+        const taken = rows().slice(0, limit)
+        this.rowsRead += taken.length
+        return taken
+      },
+      collect: async () => {
+        const all = rows()
+        this.rowsRead += all.length
+        return all
+      },
     }
     return chain
   }
@@ -635,4 +650,75 @@ test("notices are saved once each on the reply they explain", async () => {
   await api.addNotice!({ db }, { chatId, messageId: ids[1], notice })
   await api.addNotice!({ db }, { chatId, messageId: ids[1], notice })
   assert.deepEqual((await db.get(ids[1]!))?.notices, [notice])
+})
+
+test("a turn reads its chat's project and saved selection without the transcript", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId } = seedChat(
+    db,
+    { projectId: "projects_1", providerId: "claude-code", providerModel: "default" },
+    Array.from({ length: 50 }, (_, index) => ({ request: `Q${index}`, reply: `A${index}` }))
+  )
+  assert.deepEqual(await api.replySelection!({ db }, { chatId }), {
+    projectId: "projects_1",
+    providerId: "claude-code",
+    providerModel: "default",
+    providerEffort: null,
+  })
+  assert.equal(db.rowsRead, 0)
+})
+
+test("a saved reply is read alone, and only from its own chat", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    {},
+    Array.from({ length: 50 }, (_, index) => ({ request: `Q${index}`, reply: `A${index}` }))
+  )
+  const other = seedChat(db, {}, [{ request: "Elsewhere", reply: "Other reply" }])
+  const reply = (args: Record<string, unknown>) => api.assistantReply!({ db }, args)
+  assert.deepEqual(await reply({ chatId, messageId: ids[99] }), { content: "A49" })
+  // A learner's own message, another chat's reply and a malformed ID read as missing.
+  assert.equal(await reply({ chatId, messageId: ids[98] }), null)
+  assert.equal(await reply({ chatId, messageId: other.ids[1] }), null)
+  assert.equal(await reply({ chatId, messageId: "not-an-id" }), null)
+  assert.equal(await reply({ chatId, messageId: chatId }), null)
+  assert.equal(db.rowsRead, 0)
+  // Messages a chat deletion left behind stay unreadable.
+  await db.delete(chatId)
+  assert.equal(await reply({ chatId, messageId: ids[99] }), null)
+})
+
+test("prewarm accepts only a new Teach session and reads at most three messages", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const teach = { purpose: "teach", projectId: "projects_1" }
+  const target = (chatId: string) => api.prewarmTarget!({ db }, { chatId })
+
+  const fresh = seedChat(db, teach, []).chatId
+  assert.deepEqual(await target(fresh), { projectId: "projects_1" })
+
+  // The first turn may already have saved its request and a running placeholder.
+  const starting = seedChat(db, teach, []).chatId
+  db.seed("workspaceChatMessages", { chatId: starting, role: "user", content: "Start", status: "completed", createdAt: 10 })
+  db.seed("workspaceChatMessages", { chatId: starting, role: "assistant", content: "", status: "running", createdAt: 11 })
+  assert.deepEqual(await target(starting), { projectId: "projects_1" })
+
+  const answered = seedChat(db, teach, [{ request: "Start", reply: "Plan" }]).chatId
+  assert.equal(await target(answered), null)
+  assert.equal(await target(seedChat(db, { ...teach, providerSessionId: "s" }, []).chatId), null)
+  assert.equal(await target(seedChat(db, { ...teach, codexThreadId: "t" }, []).chatId), null)
+  assert.equal(await target(seedChat(db, { projectId: "projects_1" }, []).chatId), null)
+  assert.equal(await target(seedChat(db, { purpose: "teach" }, []).chatId), null)
+
+  const long = seedChat(
+    db,
+    teach,
+    Array.from({ length: 200 }, (_, index) => ({ request: `Q${index}`, reply: `A${index}` }))
+  ).chatId
+  db.rowsRead = 0
+  assert.equal(await target(long), null)
+  assert.equal(db.rowsRead, 3)
 })

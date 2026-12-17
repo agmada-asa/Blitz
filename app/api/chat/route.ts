@@ -211,12 +211,13 @@ export async function POST(request: Request): Promise<Response> {
       }
       try {
         const client = convexClient()
+        // The project that owns this chat's uploads, read without the transcript.
         const ownerProjectId = input.chatId
-          ? (
-              await client.query(api.workspaceChats.get, {
+          ? ((
+              await client.query(api.workspaceChats.replySelection, {
                 chatId: input.chatId,
               })
-            )?.projectId
+            )?.projectId ?? undefined)
           : input.projectId
         const native = await resolveSubmittedAttachments(
           client,
@@ -263,6 +264,8 @@ export async function POST(request: Request): Promise<Response> {
         ]
         const modelSettings = await loadSavedAiModelSettings(client)
         const configuredSelection = chatReplySelection(modelSettings)
+        // Read again just before the turn starts, so a provider handoff made
+        // in another tab while context loaded is the one this turn uses.
         const requestedSelection = savedChatReplySelection(
           configuredSelection,
           input.chatId

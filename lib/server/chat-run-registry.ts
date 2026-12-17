@@ -76,6 +76,15 @@ export function registerChatRun(
   }
 }
 
+/**
+ * Unregisters `run` only while it is still the registration under `runKey`.
+ * A continuation can register a replacement under the same identity while an
+ * earlier pause is still waiting, and that replacement must stay registered.
+ */
+function removeIfCurrent(runKey: ChatRunKey, run: ActiveRun): void {
+  if (registry().get(runKey) === run) registry().delete(runKey)
+}
+
 /** Aborts exactly one active run, returning false for an unknown or expired identity. */
 export function pauseChatRun(chatId: string, messageId: string): boolean {
   removeExpired()
@@ -83,11 +92,15 @@ export function pauseChatRun(chatId: string, messageId: string): boolean {
   const run = registry().get(runKey)
   if (!run) return false
   run.controller.abort()
-  registry().delete(runKey)
+  removeIfCurrent(runKey, run)
   return true
 }
 
-/** Aborts one active run and awaits its background cleanup or a maximum timeout. */
+/**
+ * Aborts one active run and awaits its background cleanup or a maximum
+ * timeout. Only the run that was paused is unregistered afterwards, never a
+ * replacement registered under the same identity while this waited.
+ */
 export async function pauseAndAwaitChatRun(
   chatId: string,
   messageId: string,
@@ -99,12 +112,16 @@ export async function pauseAndAwaitChatRun(
   if (!run) return false
   run.controller.abort()
   if (timeoutMs > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined
     await Promise.race([
       run.finished,
-      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+      new Promise((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
     ])
+    clearTimeout(timer)
   }
-  registry().delete(runKey)
+  removeIfCurrent(runKey, run)
   return true
 }
 

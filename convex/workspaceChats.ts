@@ -735,17 +735,79 @@ export const remove = mutation({
   },
 })
 
-/** Reads the saved reply selection before a turn, without loading its transcript. */
+/**
+ * Reads a chat's project and saved reply selection before a turn, without
+ * loading its transcript. The project is the owner that chat-scoped uploads
+ * are checked against.
+ */
 export const replySelection = query({
   args: { chatId: v.id("workspaceChats") },
   handler: async (ctx, { chatId }) => {
     const chat = await ctx.db.get(chatId)
     if (!chat) throw new Error("Chat not found")
     return {
+      projectId: chat.projectId ?? null,
       providerId: persistedChatProvider(chat) ?? null,
       providerModel: chat.providerModel ?? null,
       providerEffort: chat.providerEffort ?? null,
     }
+  },
+})
+
+/**
+ * Reads one saved assistant reply's text, so a server route can re-read the
+ * quizzes in it without loading the whole transcript.
+ *
+ * @returns The reply's text, or null when the message ID is malformed, the
+ *   message is missing, belongs to another or a deleted chat, or is not an
+ *   assistant reply.
+ */
+export const assistantReply = query({
+  // A string, so a stale or malformed ID reads as a missing reply, not an error.
+  args: { chatId: v.id("workspaceChats"), messageId: v.string() },
+  handler: async (ctx, { chatId, messageId }) => {
+    const id = ctx.db.normalizeId("workspaceChatMessages", messageId)
+    const message = id ? await ctx.db.get(id) : null
+    if (!message || message.chatId !== chatId || message.role !== "assistant")
+      return null
+    // A deleted chat can leave messages behind; they are not readable.
+    if (!(await ctx.db.get(chatId))) return null
+    return { content: message.content }
+  },
+})
+
+/**
+ * Says whether a Teach session's first turn can still use a prewarmed
+ * runtime: a Teach chat in a project, with no runtime session yet, and at most
+ * its first request and a running placeholder reply. Reads at most three
+ * messages, however long the session is.
+ *
+ * @returns The project to prewarm in, or null when prewarming cannot help.
+ */
+export const prewarmTarget = query({
+  args: { chatId: v.id("workspaceChats") },
+  handler: async (ctx, { chatId }) => {
+    const chat = await ctx.db.get(chatId)
+    if (
+      !chat ||
+      chat.purpose !== "teach" ||
+      !chat.projectId ||
+      chat.providerSessionId ||
+      chat.codexThreadId
+    )
+      return null
+    const messages = await ctx.db
+      .query("workspaceChatMessages")
+      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
+      .take(3)
+    if (
+      messages.length > 2 ||
+      messages.some(
+        (message) => message.role === "assistant" && message.status !== "running"
+      )
+    )
+      return null
+    return { projectId: chat.projectId }
   },
 })
 

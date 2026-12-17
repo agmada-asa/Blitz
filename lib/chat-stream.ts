@@ -1,6 +1,26 @@
 /** Reads reconnectable conversation streams in browsers and Expo without replaying questions. */
 
-/** Decodes NDJSON across arbitrary byte boundaries, including split UTF-8 characters. */
+/**
+ * Parses the text left when a stream ends without a final newline.
+ * @throws "Chat stream was interrupted" when that text is not whole JSON.
+ */
+function parseLastLine(line: string): unknown {
+  try {
+    return JSON.parse(line)
+  } catch {
+    throw new Error("Chat stream was interrupted")
+  }
+}
+
+/**
+ * Decodes NDJSON across arbitrary byte boundaries, including split UTF-8
+ * characters. Chat and Teach both read `/api/chat` through this.
+ *
+ * A complete last line without a newline is still read; a cut-off one throws
+ * "Chat stream was interrupted", and an unfinished line over 16 MB throws
+ * "Chat response is too large". The body is
+ * cancelled when reading stops early, including when `onSnapshot` throws.
+ */
 export async function readChatStream(
   body: ReadableStream<Uint8Array>,
   onSnapshot: (value: unknown) => void
@@ -21,7 +41,7 @@ export async function readChatStream(
       if (pending.length > 16_000_000)
         throw new Error("Chat response is too large")
       if (done) {
-        if (pending.trim()) throw new Error("Chat stream was interrupted")
+        if (pending.trim()) onSnapshot(parseLastLine(pending))
         return
       }
     }

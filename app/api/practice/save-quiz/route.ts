@@ -9,8 +9,9 @@
 
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { findQuizBlocks, quizPayload } from "@/lib/interactive-blocks"
+import { quizPayload } from "@/lib/interactive-blocks"
 import { serverConvexClient } from "@/lib/server/convex"
+import { savedReplyQuizzes } from "@/lib/server/reply-quizzes"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
@@ -41,11 +42,8 @@ export async function POST(request: Request): Promise<Response> {
     const quizIds = body.quizIds.map((id) => boundedId(id, "Question"))
 
     const client = serverConvexClient()
-    const chat = await client.query(api.workspaceChats.get, { chatId })
-    const message = chat?.messages.find((item) => item.id === messageId)
-    if (!message || message.role !== "assistant")
-      throw new SaveQuizError("That question is no longer available")
-    const quizzes = findQuizBlocks(message.content)
+    const quizzes = await savedReplyQuizzes(client, chatId, messageId)
+    if (!quizzes) throw new SaveQuizError("That question is no longer available")
     let saved = 0
     for (const quizId of quizIds) {
       const quiz = quizzes.find((block) => block.id === quizId)
