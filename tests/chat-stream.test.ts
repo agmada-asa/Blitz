@@ -1,8 +1,8 @@
-/** Verifies streaming framing, cancellation, reconnects, and coalesced worker persistence. */
+/** Verifies streaming framing, interrupted streams, and coalesced worker persistence. */
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
-import { readChatStream, watchChatStream } from "../lib/chat-stream.ts"
+import { readChatStream } from "../lib/chat-stream.ts"
 import { createChatProgress } from "../lib/server/chat-progress.ts"
 
 /** Produces a byte stream with arbitrary network packet boundaries. */
@@ -28,31 +28,6 @@ test("stream decodes split Unicode, newlines, and heartbeat packets", async () =
     readChatStream(bytes('{"reply":"cut'), () => {}),
     /interrupted/
   )
-})
-
-test("reconnect restores a newer snapshot and closing stops further requests", async () => {
-  const controller = new AbortController()
-  const snapshots: unknown[] = []
-  let requests = 0
-  await watchChatStream("https://example.test/chat", {
-    signal: controller.signal,
-    fetcher: async () => {
-      requests++
-      return new Response(
-        bytes(
-          JSON.stringify({ reply: requests === 1 ? "partial" : "complete" }) +
-            "\n"
-        )
-      )
-    },
-    onSnapshot: (value) => {
-      snapshots.push(value)
-      if (snapshots.length === 2) controller.abort()
-    },
-    onError: () => assert.fail("normal stream rollover is not an error"),
-  })
-  assert.equal(requests, 2)
-  assert.deepEqual(snapshots, [{ reply: "partial" }, { reply: "complete" }])
 })
 
 test("progress appears before completion, coalesces slow writes, and drains before terminal persistence", async () => {

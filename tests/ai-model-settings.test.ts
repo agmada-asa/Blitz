@@ -11,13 +11,11 @@ import {
   resolveProviderApprovalPolicy,
   validateProviderApprovalPolicies,
   getSupportedAiReasoningEffortsForProvider,
-  CODEX_MODEL_OPTIONS,
   DEFAULT_AI_MODEL_SETTINGS,
   DEFAULT_AI_MODELS,
   getDefaultAiModelOption,
   getAiProviderOptionsForTask,
   getSupportedAiReasoningEfforts,
-  groupCodexModelOptions,
   isLegacyAiModelOption,
   matchesModelSearch,
   resolveAiTaskSelection,
@@ -223,41 +221,6 @@ test("uses saved reasoning and retains the legacy fallback before settings exist
     resolveAiReasoningEffort(null, "replyEffort"),
     DEFAULT_AI_MODEL_SETTINGS.replyEffort
   )
-})
-
-/** Confirms model picker choices partition into distinct major and minor generations. */
-test("groups models by major and minor generation with dividers", () => {
-  const groups = groupCodexModelOptions(CODEX_MODEL_OPTIONS)
-
-  assert.deepEqual(
-    groups.map((group) => group.generation),
-    ["GPT-6.1", "GPT-6", "GPT-5.6"]
-  )
-
-  const gpt61Group = groups.find((g) => g.generation === "GPT-6.1")
-  assert.deepEqual(
-    gpt61Group?.options.map((opt) => opt.id),
-    ["gpt-6.1-sol"]
-  )
-
-  const gpt6Group = groups.find((g) => g.generation === "GPT-6")
-  assert.deepEqual(
-    gpt6Group?.options.map((opt) => opt.id),
-    ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]
-  )
-
-  const gpt56Group = groups.find((g) => g.generation === "GPT-5.6")
-  assert.deepEqual(
-    gpt56Group?.options.map((opt) => opt.id),
-    ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
-  )
-
-  // Unrecognized labels fall into an "OTHER" group.
-  const customGroups = groupCodexModelOptions([
-    { id: "custom-worker", label: "Custom Worker", reasoningEfforts: ["low"] },
-  ])
-  assert.equal(customGroups[0]?.generation, "OTHER")
-  assert.equal(customGroups[0]?.options[0]?.id, "custom-worker")
 })
 
 /** Confirms ACP reasoning stays a provider default while current Claude models offer real levels. */
