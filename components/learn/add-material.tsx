@@ -13,9 +13,9 @@
  * being read and something teachable landed in the unit.
  */
 
-import { useMutation, useQuery } from "convex/react"
+import { useMutation, useQueries } from "convex/react"
 import { useRouter } from "next/navigation"
-import { useRef, useState, type DragEvent } from "react"
+import { useEffect, useRef, useState, type DragEvent } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -40,8 +40,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { extractSourceResponse } from "@/lib/client/extract-source"
-import { uploadRow, withSavedState, type UploadRow } from "@/lib/client/upload-rows"
-import type { SourceUploadResult } from "@/lib/source-upload"
+import {
+  savedStates,
+  statusReads,
+  uploadRow,
+  withSavedState,
+  type UploadRow,
+} from "@/lib/client/upload-rows"
+import { MAX_STATUS_SOURCES, type SourceUploadResult } from "@/lib/source-upload"
 import { suggestUnitTitle } from "@/lib/teach"
 import { cn } from "@/lib/utils"
 
@@ -106,7 +112,7 @@ export function AddMaterial({
 }: AddMaterialProps) {
   const router = useRouter()
   const createUnit = useMutation(api.units.create)
-  const removeUnit = useMutation(api.units.remove)
+  const removeIfEmpty = useMutation(api.units.removeIfEmpty)
   const inputRef = useRef<HTMLInputElement>(null)
   const [target, setTarget] = useState<string>(defaultUnitId ?? NEW_UNIT)
   const [rows, setRows] = useState<UploadRow[]>([])
@@ -116,20 +122,53 @@ export function AddMaterial({
   const [error, setError] = useState("")
   const [dragging, setDragging] = useState(false)
   const [doneUnitId, setDoneUnitId] = useState<Id<"units">>()
-  // Rows still being read follow their saved status until it settles.
-  const waitingIds = rows.flatMap((row) =>
-    row.state === "reading" && row.sourceId ? [row.sourceId as Id<"sources">] : []
+  // The unit this visit created, which it may remove again if it stays empty.
+  const [createdUnitId, setCreatedUnitId] = useState<Id<"units">>()
+  const cleanupTried = useRef("")
+  // Rows still being read follow their saved status until it settles, in
+  // reads small enough to stay within Convex's read limit.
+  const reads = statusReads(rows, MAX_STATUS_SOURCES)
+  const results = useQueries(
+    Object.fromEntries(
+      Object.entries(reads).map(([key, sourceIds]) => [
+        key,
+        {
+          query: api.preparation.sourceStates,
+          args: {
+            projectId,
+            sourceIds: sourceIds as Id<"sources">[],
+            ...(doneUnitId ? { unitId: doneUnitId } : {}),
+          },
+        },
+      ])
+    )
   )
-  const saved = useQuery(
-    api.preparation.sourceStates,
-    waitingIds.length ? { projectId, sourceIds: waitingIds } : "skip"
-  )
-  const savedById = new Map(saved?.map((state) => [String(state.sourceId), state]))
+  const saved = savedStates(reads, results)
   const shownRows = rows.map((row) =>
-    withSavedState(row, row.sourceId ? savedById.get(String(row.sourceId)) : undefined)
+    withSavedState(row, row.sourceId ? saved.get(row.sourceId) : undefined)
   )
   const reading = shownRows.some((row) => row.state === "reading")
   const teachable = shownRows.some((row) => row.teachable)
+
+  // A unit this visit created that ends up with nothing to teach, such as
+  // when every file failed or a file still being read turned out to be a
+  // reference book, is removed and New unit is picked again. The server
+  // refuses while anything points at the unit, so material is never lost.
+  useEffect(() => {
+    const attempt = `${createdUnitId}:${rows.length}`
+    if (!createdUnitId || busy || reading || teachable || cleanupTried.current === attempt) return
+    cleanupTried.current = attempt
+    void removeIfEmpty({ unitId: createdUnitId }).then(
+      (removed) => {
+        if (!removed) return
+        // This request can finish after the dialog has reopened on another unit.
+        setCreatedUnitId((id) => id === createdUnitId ? undefined : id)
+        setDoneUnitId((id) => id === createdUnitId ? undefined : id)
+        setTarget((id) => id === createdUnitId ? NEW_UNIT : id)
+      },
+      () => undefined
+    )
+  }, [createdUnitId, busy, reading, teachable, rows.length, removeIfEmpty])
 
   /** Clears progress when the dialog closes so the next visit starts fresh. */
   function changeOpen(next: boolean) {
@@ -140,6 +179,7 @@ export function AddMaterial({
       setUrl("")
       setError("")
       setDoneUnitId(undefined)
+      setCreatedUnitId(undefined)
       setTarget(defaultUnitId ?? NEW_UNIT)
     }
     onOpenChange(next)
@@ -155,6 +195,7 @@ export function AddMaterial({
     })
     // Further additions in this visit go to the same new unit.
     setTarget(unitId)
+    setCreatedUnitId(unitId)
     return unitId
   }
 
@@ -172,13 +213,16 @@ export function AddMaterial({
 
   /**
    * Uploads bodies one at a time so a failure never blocks the rest, and
-   * records each row's outcome. Files, notes and links all end here.
+   * records each row's outcome. Files, notes and links all end here. Rows
+   * from earlier adds in this visit stay, so one still being read keeps
+   * holding back `Start learning`.
    *
    * @returns Whether any body was accepted, so its input can be cleared.
    */
   async function upload(items: UploadItem[]): Promise<boolean> {
+    const earlier = rows
     const next: UploadRow[] = items.map(({ file }) => ({ name: file.name, state: "waiting" }))
-    setRows(next)
+    setRows([...earlier, ...next])
     let unitId: Id<"units">
     try {
       unitId = await resolveUnit(items.map(({ file }) => file.name))
@@ -188,28 +232,18 @@ export function AddMaterial({
     }
     for (const [index, item] of items.entries()) {
       next[index] = { ...next[index], state: "uploading" }
-      setRows([...next])
+      setRows([...earlier, ...next])
       next[index] = await uploadToUnit(projectId, unitId, item).catch((uploadError: unknown) => ({
         name: item.file.name,
         state: "failed" as const,
         detail: uploadError instanceof Error ? uploadError.message : "Upload failed",
       }))
-      setRows([...next])
+      setRows([...earlier, ...next])
     }
     const accepted = next.some((row) => row.state !== "failed")
     if (!accepted && items.length > 1) setError("None of these files could be added.")
-    // A new unit that received nothing it can teach is empty; remove it and
-    // pick New unit again. `units.remove` refuses units that still have
-    // sources, such as a file whose reading failed, and then the unit stays.
-    const removed =
-      target === NEW_UNIT &&
-      !next.some((row) => row.teachable || row.state === "reading") &&
-      (await removeUnit({ unitId }).then(
-        () => true,
-        () => false
-      ))
-    if (removed) setTarget(NEW_UNIT)
-    else if (accepted) setDoneUnitId(unitId)
+    // A new unit left empty is removed once the dialog settles; see above.
+    if (accepted) setDoneUnitId(unitId)
     return accepted
   }
 

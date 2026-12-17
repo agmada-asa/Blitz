@@ -34,6 +34,8 @@ export type UploadRow = {
 export type SavedSourceState = {
   readiness: "ready" | "pending" | "unsupported" | "failed"
   reference: boolean
+  /** Still in the unit the status was asked about; it may move while being read. */
+  inUnit?: boolean
 }
 
 /**
@@ -59,21 +61,70 @@ export function uploadRow(name: string, unitId: string, result: SourceUploadResu
 }
 
 /**
- * Applies the saved state of a row that was still being read. Rows that
- * were not waiting, or whose state hasn't loaded or is still pending, are
- * returned unchanged.
+ * Applies the saved state of a row that was still being read: `undefined`
+ * while the state is loading, `null` once it has loaded without this source,
+ * which means it was deleted. Rows that were not waiting, or are still
+ * pending, are returned unchanged.
  */
-export function withSavedState(row: UploadRow, saved: SavedSourceState | undefined): UploadRow {
-  if (row.state !== "reading" || !saved || saved.readiness === "pending") return row
+export function withSavedState(
+  row: UploadRow,
+  saved: SavedSourceState | null | undefined
+): UploadRow {
+  if (row.state !== "reading" || saved === undefined) return row
+  if (saved === null) return { ...row, state: "failed", detail: "Removed before it was read" }
+  if (saved.readiness === "pending") return row
   if (saved.readiness === "failed") return { ...row, state: "failed", detail: PREPARE_FAILED }
   if (saved.readiness === "unsupported") return { ...row, state: "failed", detail: UNREADABLE }
   // Another upload may have found it is a whole book while reading it.
-  if (saved.reference) return { ...row, state: "ready", detail: REFERENCE_NOTE }
+  if (saved.reference) return { ...row, state: "ready", teachable: false, detail: REFERENCE_NOTE }
+  // It may have been moved out of the unit while it was being read.
+  const inThisUnit = saved.inUnit ?? row.inThisUnit
   // Only a duplicate is ever pending, so a ready one was already in the module.
   return {
     ...row,
     state: "ready",
-    teachable: row.inThisUnit,
-    detail: row.inThisUnit ? "Already in this project" : "Already in another unit of this project",
+    inThisUnit,
+    teachable: inThisUnit,
+    detail: inThisUnit ? "Already in this project" : "Already in another unit of this project",
   }
+}
+
+/**
+ * Groups the sources of rows that came back still being read into status
+ * reads of at most `size`, keyed by each read's first source. Rows are only
+ * ever appended within a visit, so a full read keeps its key, and its
+ * subscription, as more files are added.
+ */
+export function statusReads(rows: UploadRow[], size: number): Record<string, string[]> {
+  const ids = [
+    ...new Set(rows.flatMap((row) => (row.state === "reading" && row.sourceId ? [row.sourceId] : []))),
+  ]
+  const reads: Record<string, string[]> = {}
+  for (let start = 0; start < ids.length; start += size) {
+    const chunk = ids.slice(start, start + size)
+    reads[chunk[0]] = chunk
+  }
+  return reads
+}
+
+/**
+ * Collects saved states from the status reads' results, keyed like
+ * {@link statusReads}. Only sources whose own read has loaded appear: with
+ * their state, or `null` when that read left them out because they were
+ * deleted. A read still loading or failed leaves its sources waiting.
+ */
+export function savedStates(
+  reads: Record<string, string[]>,
+  results: Record<string, unknown>
+): Map<string, SavedSourceState | null> {
+  const states = new Map<string, SavedSourceState | null>()
+  for (const [key, ids] of Object.entries(reads)) {
+    const result = results[key]
+    if (!Array.isArray(result)) continue
+    const byId = new Map(
+      (result as Array<SavedSourceState & { sourceId: string }>).map((state) => [String(state.sourceId), state])
+    )
+    for (const id of ids) states.set(id, byId.get(id) ?? null)
+  }
+  return states
 }
