@@ -4,9 +4,9 @@ import { spawnCommand as spawn } from "./spawn-command.ts"
 import { tmpdir } from "node:os"
 
 import type { AiProviderId } from "../../ai-model-settings.ts"
+import { providerCommand } from "./command.ts"
 import {
   checkProviderAvailability,
-  providerCommand,
   readOpenCodeIntegrations,
 } from "./registry.ts"
 import { openTerminalLogin } from "./terminal-login.ts"

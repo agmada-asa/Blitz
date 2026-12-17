@@ -18,7 +18,7 @@
 import { AcpEngine, type AcpEngineOptions } from "agent-engines"
 
 import type { ProviderTextTurnRequest } from "./types.ts"
-import { providerCommand } from "./registry.ts"
+import { providerCommand } from "./command.ts"
 import { windowsSpawnOption } from "./spawn-command.ts"
 
 /** The access settings of one turn that decide how Antigravity starts. */

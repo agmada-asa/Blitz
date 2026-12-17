@@ -9,10 +9,9 @@
  */
 
 import { spawnCommand as spawn } from "./spawn-command.ts"
-import { existsSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
-import { join } from "node:path"
+import { tmpdir } from "node:os"
 import { CHAT_PROVIDER_CAPABILITIES } from "../../provider-capabilities.ts"
+import { providerCommand } from "./command.ts"
 
 import {
   AI_PROVIDER_TASKS,
@@ -42,42 +41,6 @@ import {
 const DEFAULT_INSTANCE_ID = "local"
 const PROBE_TIMEOUT_MS = 5_000
 const MAX_STATUS_BYTES = 16_000
-
-/** Returns a local command without interpreting user input through a shell. */
-export function providerCommand(providerId: AiProviderId): ProviderCommand {
-  switch (providerId) {
-    case "codex":
-      return {
-        executable: process.env.BLITZ_CODEX_COMMAND?.trim() || "codex",
-        args: [],
-      }
-    case "claude-code":
-      return {
-        executable: process.env.BLITZ_CLAUDE_CODE_COMMAND?.trim() || "claude",
-        args: [],
-      }
-    case "opencode":
-      return {
-        executable: process.env.BLITZ_OPENCODE_COMMAND?.trim() || "opencode",
-        args: ["acp"],
-      }
-    case "antigravity":
-      return {
-        executable:
-          process.env.BLITZ_ANTIGRAVITY_COMMAND?.trim() ||
-          (existsSync(ANTIGRAVITY_INSTALLED_COMMAND)
-            ? ANTIGRAVITY_INSTALLED_COMMAND
-            : "agy"),
-        args: ["acp"],
-      }
-  }
-}
-
-/**
- * Where Antigravity's installer puts `agy`. That folder is often missing from
- * the PATH a desktop app inherits, so this copy wins when it exists.
- */
-const ANTIGRAVITY_INSTALLED_COMMAND = join(homedir(), ".local", "bin", "agy")
 
 /** Returns the stable instance key used by the default local configuration. */
 export function providerInstanceId(providerId: AiProviderId): string {

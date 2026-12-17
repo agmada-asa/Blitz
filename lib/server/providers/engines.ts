@@ -20,7 +20,7 @@ import {
 } from "agent-engines"
 
 import type { AiReasoningEffort } from "../../ai-model-settings.ts"
-import { providerCommand } from "./registry.ts"
+import { providerCommand } from "./command.ts"
 import { windowsSpawnOption } from "./spawn-command.ts"
 import type { ProviderAvailability, ProviderModelOption } from "./types.ts"
 
