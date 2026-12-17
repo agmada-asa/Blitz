@@ -206,7 +206,7 @@ export function parseChatEvent(value: unknown): ChatEvent {
  * (`readChatStream`): chunk boundaries and split characters are handled, and a
  * cut-off last line rejects as an interrupted stream.
  *
- * @throws "Blitz returned an invalid response." for an event it does not know.
+ * @throws The `parseChatEvent` invalid-response error for an unknown event.
  */
 export async function readChatEvents(
   body: ReadableStream<Uint8Array>,
