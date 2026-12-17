@@ -6,14 +6,17 @@
  * An uploaded original is tracked by its ingestion job. A source written from
  * text has a preparation job instead: research imports still write completed
  * ones as import checkpoints, and older rows from the removed batch worker
- * remain readable so their status stays accurate. Each source costs one
- * indexed read of its newest job, so the Sources page can show status for
+ * remain readable so their status stays accurate. Each source costs at most
+ * one indexed job read, so the Sources page can show status for
  * every file without a separate, separately limited job list.
  */
 
 import { query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
+import { MAX_STATUS_SOURCES } from "../lib/source-upload"
+
+export { MAX_STATUS_SOURCES }
 
 /**
  * Whether a source can be taught now. `pending` is still being read and
@@ -30,9 +33,6 @@ export type SourceState = {
   /** Percentage through an older chunked preparation that reported its size. */
   progress?: number
 }
-
-/** Most sources one status read may name; the dialog and MCP ask about one upload batch. */
-export const MAX_STATUS_SOURCES = 50
 
 /**
  * Reads one source's newest job and derives its state.
@@ -67,6 +67,11 @@ export async function sourceState(
       ...(failed && error ? { error } : {}),
     }
   }
+  // A ready text source is teachable whatever its older job says. Its job
+  // holds a copy of the text, so it is read only when the source isn't
+  // ready; research imports, which are always ready, cost no extra read.
+  if (source.status === "ready")
+    return { readiness: source.unsupported ? "unsupported" : "ready" }
   const job = await ctx.db
     .query("preparationJobs")
     .withIndex("by_project_source", (q) =>
@@ -92,27 +97,49 @@ export async function sourceState(
   }
 }
 
+/** Whether a source is in a unit, as its home unit or shared into it. */
+async function inUnit(
+  ctx: Pick<QueryCtx, "db">,
+  source: Doc<"sources">,
+  unitId: Id<"units">
+): Promise<boolean> {
+  if (source.unitId === unitId) return true
+  const links = await ctx.db
+    .query("sourceUnitLinks")
+    .withIndex("by_source", (q) => q.eq("sourceId", source._id))
+    .collect()
+  return links.some((link) => link.unitId === unitId)
+}
+
 /**
  * Returns the state of a few named sources in one project, for an upload
  * waiting on extraction and a source's own page. Sources from another
- * project or since deleted are left out.
+ * project or since deleted are left out, so a caller that gets no row for a
+ * source knows it is gone. With `unitId`, each row also says whether the
+ * source is still in that unit, since it may have moved while being read.
  *
- * @throws When more than {@link MAX_STATUS_SOURCES} sources are named.
+ * @throws When more than {@link MAX_STATUS_SOURCES} distinct sources are named.
  */
 export const sourceStates = query({
-  args: { projectId: v.id("projects"), sourceIds: v.array(v.id("sources")) },
-  handler: async (ctx, { projectId, sourceIds }) => {
-    if (sourceIds.length > MAX_STATUS_SOURCES)
+  args: {
+    projectId: v.id("projects"),
+    sourceIds: v.array(v.id("sources")),
+    unitId: v.optional(v.id("units")),
+  },
+  handler: async (ctx, { projectId, sourceIds, unitId }) => {
+    const distinct = [...new Set(sourceIds)]
+    if (distinct.length > MAX_STATUS_SOURCES)
       throw new Error(`Status may include at most ${MAX_STATUS_SOURCES} sources`)
     const now = Date.now()
     const states = await Promise.all(
-      [...new Set(sourceIds)].map(async (sourceId: Id<"sources">) => {
+      distinct.map(async (sourceId: Id<"sources">) => {
         const source = await ctx.db.get(sourceId)
         if (!source || source.projectId !== projectId) return null
         return {
           sourceId,
           // A book that turned out too long to teach as one unit is a reference.
           reference: source.role === "reference",
+          ...(unitId ? { inUnit: await inUnit(ctx, source, unitId) } : {}),
           ...(await sourceState(ctx, source, now)),
         }
       })

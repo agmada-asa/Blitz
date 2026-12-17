@@ -11,6 +11,13 @@
  */
 export type SourceUploadStatus = "ready" | "pending" | "unsupported"
 
+/**
+ * Maximum distinct sources per status query. Reading an unfinished text
+ * source can also load a second copy of its text from its job. Small batches
+ * leave room for both copies. The tool client mirrors this limit.
+ */
+export const MAX_STATUS_SOURCES = 16
+
 /** JSON body of a successful upload response (HTTP 200, or 202 while pending). */
 export type SourceUploadResult = {
   status: SourceUploadStatus

@@ -13,7 +13,7 @@ type Ctx = { db: MemoryDb }
 type Handler<Args, Result> = { _handler: (ctx: Ctx, args: Args) => Promise<Result> }
 type SourceState = { readiness: string; error?: string; progress?: number }
 type ManagerRow = { _id: string; filename: string; state: SourceState; extractedText?: unknown }
-type StateRow = SourceState & { sourceId: string; reference: boolean }
+type StateRow = SourceState & { sourceId: string; reference: boolean; inUnit?: boolean }
 
 /**
  * The smallest Convex-like reader the status queries use: `get`, and an
@@ -38,8 +38,18 @@ class MemoryDb {
     return this.tables.get(table)?.find((row) => row._id === id) ?? null
   }
 
+  /** Records a successful cleanup by removing only the named fixture. */
+  async delete(id: string) {
+    const table = id.split(":")[0]
+    this.tables.set(table, this.tables.get(table)!.filter((row) => row._id !== id))
+  }
+
+  /** Tables queried so far, in order, so tests can check what was read. */
+  readonly queried: string[] = []
+
   /** Starts an index query over one table. */
   query(table: string) {
+    this.queried.push(table)
     return {
       withIndex: (
         _index: string,
@@ -108,10 +118,13 @@ async function loadModules() {
       listForManager: Handler<{ projectId: string }, ManagerRow[]>
     }
     const preparation = (await import("../convex/preparation.ts")) as unknown as {
-      sourceStates: Handler<{ projectId: string; sourceIds: string[] }, StateRow[]>
+      sourceStates: Handler<{ projectId: string; sourceIds: string[]; unitId?: string }, StateRow[]>
       MAX_STATUS_SOURCES: number
     }
-    return { sources, preparation }
+    const units = (await import("../convex/units.ts")) as unknown as {
+      removeIfEmpty: Handler<{ unitId: string }, boolean>
+    }
+    return { sources, preparation, units }
   } finally {
     hooks.deregister()
   }
@@ -204,6 +217,9 @@ test("sources written from text keep their preparation status", async () => {
     totalChunks: 4,
   })
   text(4, { status: "ready", unsupported: true })
+  // An older source whose text is saved is teachable whatever its old job says.
+  const older = text(5, { status: "ready" })
+  db.add("preparationJobs", { projectId, sourceId: older, status: "failed", lastError: "Old generator" })
 
   const rows = await sources.listForManager._handler({ db }, { projectId })
 
@@ -214,8 +230,11 @@ test("sources written from text keep their preparation status", async () => {
       { readiness: "failed", error: "Preparation stopped before it finished. Retry to resume." },
       { readiness: "pending", progress: 25 },
       { readiness: "unsupported" },
+      { readiness: "ready" },
     ]
   )
+  // Ready sources skip their preparation job, which holds a copy of the text.
+  assert.equal(db.queried.filter((table) => table === "preparationJobs").length, 2)
 })
 
 test("named source status stays in its project and is bounded", async () => {
@@ -232,9 +251,90 @@ test("named source status stays in its project and is bounded", async () => {
   )
   assert.deepEqual(states, [{ sourceId: mine, reference: true, readiness: "ready" }])
 
-  const tooMany = Array.from({ length: preparation.MAX_STATUS_SOURCES + 1 }, () => mine)
+  // Repeats of one source count once against the limit.
+  const repeats = Array.from({ length: preparation.MAX_STATUS_SOURCES + 1 }, () => mine)
+  assert.equal((await preparation.sourceStates._handler({ db }, { projectId, sourceIds: repeats })).length, 1)
+
+  const tooMany = Array.from(
+    { length: preparation.MAX_STATUS_SOURCES + 1 },
+    (_, index) => `sources:missing-${index}`
+  )
   await assert.rejects(
     preparation.sourceStates._handler({ db }, { projectId, sourceIds: tooMany }),
     /at most/
   )
+})
+
+test("named source status says whether a source is still in the unit", async () => {
+  const { preparation } = await loadModules()
+  const db = new MemoryDb()
+  const projectId = db.add("projects", { title: "Fixture module" })
+  const home = addUpload(db, projectId, 1, { status: "completed" }, { unitId: "units:1" })
+  const shared = addUpload(db, projectId, 2, { status: "completed" }, { unitId: "units:2" })
+  db.add("sourceUnitLinks", { projectId, sourceId: shared, unitId: "units:1" })
+  const moved = addUpload(db, projectId, 3, { status: "completed" }, { unitId: "units:2" })
+
+  const states = await preparation.sourceStates._handler(
+    { db },
+    { projectId, sourceIds: [home, shared, moved], unitId: "units:1" }
+  )
+
+  assert.deepEqual(
+    states.map((state) => [state.sourceId, state.inUnit]),
+    [
+      [home, true],
+      [shared, true],
+      [moved, false],
+    ]
+  )
+})
+
+test("upload cleanup only removes an untouched, empty, recent unit", async () => {
+  const { units } = await loadModules()
+  const db = new MemoryDb()
+  const projectId = db.add("projects", {})
+  const now = Date.now()
+  const fresh = { projectId, createdAt: now, updatedAt: now }
+  const remove = (unitId: string) => units.removeIfEmpty._handler({ db }, { unitId })
+  for (const table of ["sources", "sourceUnitLinks", "learningItems", "questionGenerations",
+    "workspaceChats", "learningActivity", "concepts", "researchProposals"]) {
+    const unitId = db.add("units", fresh)
+    db.add(table, { projectId, unitId })
+    assert.equal(await remove(unitId), false, table)
+    assert.ok(await db.get(unitId))
+  }
+  assert.equal(await remove(db.add("units", { ...fresh, updatedAt: now + 1 })), false)
+  assert.equal(await remove(db.add("units", { ...fresh, startedAt: now })), false)
+  assert.equal(await remove(db.add("units", { projectId, createdAt: 1, updatedAt: 1 })), false)
+  const empty = db.add("units", fresh)
+  assert.equal(await remove(empty), true)
+  assert.equal(await db.get(empty), null)
+  assert.equal(await remove(empty), false)
+})
+
+test("51 distinct sources all get their status in reads of the limit's size", async () => {
+  const { preparation } = await loadModules()
+  const db = new MemoryDb()
+  const projectId = db.add("projects", { title: "Fixture module" })
+  const ids = Array.from({ length: 51 }, (_, index) =>
+    addUpload(db, projectId, index, { status: index % 2 ? "queued" : "completed" })
+  )
+
+  const states: StateRow[] = []
+  for (let start = 0; start < ids.length; start += preparation.MAX_STATUS_SOURCES)
+    states.push(
+      ...(await preparation.sourceStates._handler(
+        { db },
+        { projectId, sourceIds: ids.slice(start, start + preparation.MAX_STATUS_SOURCES) }
+      ))
+    )
+
+  assert.ok(Math.ceil(51 / preparation.MAX_STATUS_SOURCES) > 1)
+  assert.deepEqual(
+    states.map((state) => [state.sourceId, state.readiness]),
+    ids.map((id, index) => [id, index % 2 ? "pending" : "ready"])
+  )
+  // Exactly the limit is allowed; one more distinct source is refused.
+  const full = ids.slice(0, preparation.MAX_STATUS_SOURCES)
+  assert.equal((await preparation.sourceStates._handler({ db }, { projectId, sourceIds: full })).length, full.length)
 })
