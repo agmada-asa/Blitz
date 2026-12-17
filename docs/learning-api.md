@@ -12,7 +12,7 @@ Study screens talk to the learning core through a small HTTP boundary under `/ap
 
 ## Feed
 
-`GET /api/learning/feed` takes optional `projectId`, `limit` (1–30, default 20) and the `cursor` from the previous page, and serves `practice.feed` (see [practice](practice.md#review-feed)). The cursor is an opaque list of up to 300 item IDs already shown, so pages don't repeat; a malformed cursor returns 400. The feed never ends, so `isDone` is true only when a page comes back empty. `topicId` is accepted but currently ignored, and the returned topic list is always empty.
+`GET /api/learning/feed` takes optional `projectId`, `limit` (1–30, default 20) and the `cursor` from the previous page, and serves `practice.feed` (see [practice](practice.md#review-feed)). The cursor is opaque: it holds the latest 300 item IDs shown, so pages don't repeat, and a count of every card shown, so each card's `key` stays unique however long the session runs. Cursors from before the count was added still work; a malformed cursor returns 400. The feed never ends, so `isDone` is true only when a page comes back empty. Review filters by project only: a `topicId` from an older link is ignored, and the returned topic list is always empty.
 
 Feed cards carry the unit title as `sourceLabel` and the source IDs, never an answer key. A question's explanation arrives only in the answer response.
 

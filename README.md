@@ -49,11 +49,11 @@ On a phone, Blitz works in the browser over the same Wi-Fi or Tailscale, with th
 
 ## Learn
 
-Create a project in Library and add files, pasted notes, or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach as soon as its text is extracted. Opening a unit starts a live Teach session; see [Teach](docs/teach.md). The Library is the start page. Its Today panel links to the lesson in progress and to Review, a feed that mixes projects; Filter narrows it to a project or topic.
+Create a project in Library and add files, pasted notes, or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach as soon as its text is extracted. Opening a unit starts a live Teach session; see [Teach](docs/teach.md). The Library is the start page. Its Today panel links to the lesson in progress and to Review, a feed that mixes projects; its project picker narrows it to one project.
 
 <img src="docs/images/blitz-project.png" alt="A Blitz project page with Practice, Sources and Listen, the lesson to continue, and its learning path of units" width="100%">
 
-Open a project or topic for a focused feed, Study with immediate feedback, or a Test with results at the end. Topics can be renamed or excluded from the mixed feed.
+Narrow Review to one project for a focused feed, Study with immediate feedback, or take a Test with results at the end.
 
 Choose `Study` then `Written answers` for a separate writing activity. Save a draft or compare your response with the prepared reference. Written activities resume where you left off and do not award an automatic score.
 

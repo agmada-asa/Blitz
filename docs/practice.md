@@ -82,9 +82,10 @@ so a paper's answers are never shown before it is taken.
 units the learner has started (a Teach outline exists or a question was
 answered), in drill order, with a recap placed before a question on a concept
 that is not strong yet (at most one recap per two questions). Archived modules
-are left out of the mixed feed. The cursor holds the item IDs already shown;
-when everything has been shown, a new round begins that still skips the most
-recent eight. The feed never ends.
+are left out of the mixed feed. The cursor holds the latest 300 item IDs
+shown and a count of all cards shown, which keys each card so a repeat in a
+later round is a new card; when everything has been shown, a new round begins
+that still skips the most recent eight. The feed never ends.
 
 `/review` (`components/feed/feed.tsx`) loads 20 cards at a time and fetches
 the next page as the learner nears the end. Explanation and recap cards show
@@ -93,8 +94,12 @@ their body at once; a question's explanation stays hidden until
 submit with **Check answers**. **Skip** records a passive event
 (`POST /api/learning/event`) and moves on without counting as wrong. **Ask in
 chat** opens `/chat` with the card and its module attached. A picker narrows
-the feed to one module. A load follows at most three pages in a row that add
-no new cards before it waits for the learner to scroll again.
+the feed to one module; there is no topic filter, and an older `/review` link
+with `topicId` opens its module's feed. A load follows at most three pages in
+a row that add no new cards before it waits for the learner to scroll again.
+The screen keeps at most 120 cards (`lib/learning/review-feed.ts`), dropping
+ones already passed, and tracks answers per card key, so answering a repeated
+card records a new answer.
 
 Each visit to `/review` is a **session** with a target: the number of concepts
 due for review, capped at `REVIEW_SESSION_SIZE` (20), or a round of ten when

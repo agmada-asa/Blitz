@@ -5,7 +5,10 @@ import { fetchLearningFeed, LearningApiError } from "@/lib/server/learning-api"
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
 
-/** Returns due/new cards and filter metadata with safe route errors. */
+/**
+ * Returns due/new cards and filter metadata with safe route errors. Review
+ * filters by module only, so a `topicId` sent by older clients is ignored.
+ */
 export async function GET(request: Request) {
   try {
     const url = new URL(request.url)
@@ -17,7 +20,6 @@ export async function GET(request: Request) {
     return Response.json(
       await fetchLearningFeed({
         projectId: url.searchParams.get("projectId") ?? undefined,
-        topicId: url.searchParams.get("topicId") ?? undefined,
         limit,
         cursor: url.searchParams.get("cursor") ?? undefined,
       })

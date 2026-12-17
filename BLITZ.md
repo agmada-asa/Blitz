@@ -75,7 +75,7 @@ Reading a question or skipping it never counts as knowing it.
 
 ## Review, Today and your streak
 
-The **Today** panel at the top of the Library shows your streak, today's XP, the lesson to continue, and **Review**: a feed of questions that are due, mixed from every project. **Filter** narrows it to one project or topic.
+The **Today** panel at the top of the Library shows your streak, today's XP, the lesson to continue, and **Review**: a feed of questions that are due, mixed from every project. The **All projects** picker narrows it to one project.
 
 XP: 10 for a correct answer, 4 for a wrong one, 25 per Teach section and 50 per unit. Reaching your daily goal (set in **Settings › Daily goal**) keeps your streak going. You earn a streak freeze every 7 days, up to two, which covers a missed day. The desktop app can remind you in the evening if you haven't met your goal.
 

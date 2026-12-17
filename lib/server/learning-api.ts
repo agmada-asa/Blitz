@@ -174,24 +174,57 @@ function convexClient(): ConvexHttpClient {
 }
 
 /** Item IDs remembered in a feed cursor; enough to avoid repeats within a session. */
-const MAX_FEED_SEEN = 300
+export const MAX_FEED_SEEN = 300
 
-/** Encodes the items shown so far as an opaque cursor. */
-function encodeFeedCursor(seen: string[]): string {
-  return Buffer.from(JSON.stringify(seen.slice(-MAX_FEED_SEEN))).toString("base64url")
+/** Largest feed position a cursor may carry; matches `practice.feed`. */
+const MAX_FEED_POSITION = 1_000_000_000
+
+/**
+ * Where a Review feed session has got to: the most recent item IDs shown
+ * (at most `MAX_FEED_SEEN`, newest last) and how many cards have been shown
+ * in total. The position keeps counting after the ID list is capped, so each
+ * card's key stays unique however long the session runs.
+ */
+export type FeedCursor = { position: number; seen: string[] }
+
+/** Returns whether a value is a bounded list of item IDs. */
+function isSeenList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= MAX_FEED_SEEN &&
+    value.every((id) => typeof id === "string" && id.length > 0 && id.length <= MAX_ID_LENGTH)
+  )
 }
 
-/** Decodes a feed cursor, rejecting anything that is not a bounded ID list. */
-function decodeFeedCursor(cursor: string | undefined): string[] {
-  if (!cursor) return []
+/** Encodes a feed position and the latest shown items as an opaque cursor. */
+export function encodeFeedCursor(cursor: FeedCursor): string {
+  return Buffer.from(
+    JSON.stringify({ p: cursor.position, s: cursor.seen.slice(-MAX_FEED_SEEN) })
+  ).toString("base64url")
+}
+
+/**
+ * Decodes a feed cursor. Accepts the current `{ p, s }` form and the older
+ * plain ID list, whose position is its length, so a page already open when
+ * the format changed keeps loading.
+ * @throws LearningApiError (400) for anything else.
+ */
+export function decodeFeedCursor(cursor: string | undefined): FeedCursor {
+  if (!cursor) return { position: 0, seen: [] }
   try {
     const value = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as unknown
-    if (
-      Array.isArray(value) &&
-      value.length <= MAX_FEED_SEEN &&
-      value.every((id) => typeof id === "string" && id.length > 0 && id.length <= MAX_ID_LENGTH)
-    )
-      return value
+    if (isSeenList(value)) return { position: value.length, seen: value }
+    if (value && typeof value === "object") {
+      const { p, s } = value as { p?: unknown; s?: unknown }
+      if (
+        typeof p === "number" &&
+        Number.isSafeInteger(p) &&
+        isSeenList(s) &&
+        p >= s.length &&
+        p <= MAX_FEED_POSITION
+      )
+        return { position: p, seen: s }
+    }
   } catch {
     // Fall through to the error below.
   }
@@ -199,13 +232,25 @@ function decodeFeedCursor(cursor: string | undefined): string[] {
 }
 
 /**
+ * Moves a feed cursor past one page of cards.
+ * @returns The cursor for the next page, keeping the latest `MAX_FEED_SEEN` IDs.
+ */
+export function advanceFeedCursor(cursor: FeedCursor, cardIds: readonly string[]): FeedCursor {
+  return {
+    position: Math.min(cursor.position + cardIds.length, MAX_FEED_POSITION),
+    seen: [...cursor.seen, ...cardIds].slice(-MAX_FEED_SEEN),
+  }
+}
+
+/**
  * Loads one page of the Review feed: questions and recaps from units the
  * learner has started, weakest material first. The feed never ends; the
- * cursor carries the items already shown so pages do not repeat them.
+ * cursor carries the items already shown so pages do not repeat them, and
+ * the feed position so card keys stay unique. Review filters by module only;
+ * the route ignores a `topicId` from older links.
  */
 export async function fetchLearningFeed(input: {
   projectId?: string
-  topicId?: string
   limit?: number
   cursor?: string
 }): Promise<FeedResponse> {
@@ -216,21 +261,25 @@ export async function fetchLearningFeed(input: {
   const projectId = input.projectId
     ? (boundedId(input.projectId, "Project ID") as Id<"projects">)
     : undefined
-  const seen = decodeFeedCursor(input.cursor)
+  const cursor = decodeFeedCursor(input.cursor)
   try {
     const result = await convexClient().query(api.practice.feed, {
       projectId,
-      seen,
+      seen: cursor.seen,
+      position: cursor.position,
       limit,
       now: Date.now(),
     })
-    const shown = [...seen, ...result.cards.map((card) => card.id)]
+    const next = advanceFeedCursor(
+      cursor,
+      result.cards.map((card) => card.id)
+    )
     return {
       cards: result.cards as FeedCard[],
       projects: result.projects,
       topics: result.topics,
       isDone: !result.cards.length,
-      continueCursor: result.cards.length ? encodeFeedCursor(shown) : null,
+      continueCursor: result.cards.length ? encodeFeedCursor(next) : null,
     }
   } catch (error) {
     if (error instanceof LearningApiError) throw error
