@@ -656,7 +656,7 @@ async function drillQuestions(
     return {
       item,
       unitTitle: unitTitles.get(String(item.unitId)) ?? "",
-      lastOutcome: candidates.find((entry) => entry.itemId === id)!.lastOutcome ?? null,
+      lastOutcome: item.lastOutcome ?? null,
     }
   })
 }

@@ -82,25 +82,33 @@ export function selectDrillQuestions(
   limit: number
 ): string[] {
   if (limit <= 0) return []
-  const ranked = [...candidates].sort(
-    (a, b) =>
-      drillBucket(a, now) - drillBucket(b, now) ||
-      strengthOrder[a.strength] - strengthOrder[b.strength] ||
-      (a.lastAnsweredAt ?? 0) - (b.lastAnsweredAt ?? 0) ||
-      a.createdAt - b.createdAt
-  )
+  // Work out each candidate's sort fields once, rather than inside every
+  // comparison; the sort is stable, so ties keep their input order as before.
+  const ranked = candidates
+    .map((candidate) => ({
+      candidate,
+      bucket: drillBucket(candidate, now),
+      strength: strengthOrder[candidate.strength],
+      answeredAt: candidate.lastAnsweredAt ?? 0,
+    }))
+    .sort(
+      (a, b) =>
+        a.bucket - b.bucket ||
+        a.strength - b.strength ||
+        a.answeredAt - b.answeredAt ||
+        a.candidate.createdAt - b.candidate.createdAt
+    )
   const chosen: DrillCandidate[] = []
   const remaining = ranked.slice(0, Math.max(limit * 4, limit))
   while (chosen.length < limit && remaining.length) {
     const previous = chosen.at(-1)?.conceptId
     // Prefer the best-ranked question from a different concept, but never skip
     // a whole bucket to find one.
-    const headBucket = drillBucket(remaining[0], now)
+    const headBucket = remaining[0].bucket
     const index = remaining.findIndex(
-      (candidate) =>
-        candidate.conceptId !== previous && drillBucket(candidate, now) === headBucket
+      (entry) => entry.candidate.conceptId !== previous && entry.bucket === headBucket
     )
-    chosen.push(remaining.splice(index >= 0 ? index : 0, 1)[0])
+    chosen.push(remaining.splice(index >= 0 ? index : 0, 1)[0].candidate)
   }
   return chosen.map((candidate) => candidate.itemId)
 }
