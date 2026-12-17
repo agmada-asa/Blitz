@@ -15,7 +15,6 @@ import { join } from "node:path"
 import { CHAT_PROVIDER_CAPABILITIES } from "../../provider-capabilities.ts"
 
 import {
-  AI_PROVIDER_IDS,
   AI_PROVIDER_TASKS,
   type AiProviderId,
 } from "../../ai-model-settings.ts"
@@ -514,11 +513,4 @@ export function getProviderDefinition(
   )
   if (!provider) throw new Error(`Provider ${providerId} is not registered`)
   return provider
-}
-
-/** Confirms the registry still contains every persisted provider ID. */
-export function registeredProviderIds(): readonly AiProviderId[] {
-  return AI_PROVIDER_IDS.filter((providerId) =>
-    PROVIDER_DEFINITIONS.some((provider) => provider.providerId === providerId)
-  )
 }

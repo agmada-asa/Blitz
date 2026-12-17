@@ -468,11 +468,6 @@ export function isAiProviderId(
   return AI_PROVIDER_IDS.includes(value as AiProviderId)
 }
 
-/** Returns the visible provider choices in their stable settings order. */
-export function getAiProviderOptions(): readonly AiProviderOption[] {
-  return AI_PROVIDER_OPTIONS
-}
-
 /** Returns providers currently reviewed for one task's capability requirements. */
 export function getAiProviderOptionsForTask(
   task: AiTask

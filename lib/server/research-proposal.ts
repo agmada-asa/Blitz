@@ -15,8 +15,6 @@ export const MAX_RESEARCH_TOPICS = 12
 export const MAX_RESEARCH_SOURCES = 20
 /** Maximum number of planned generated notes in one proposal. */
 export const MAX_RESEARCH_GENERATED_NOTES = 12
-/** Maximum persisted observable activity records per proposal. */
-export const MAX_RESEARCH_ACTIVITY_EVENTS = 32
 
 /** Safe lifecycle stages surfaced to the research interface. */
 export type ResearchActivityStage =
