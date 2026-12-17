@@ -211,12 +211,15 @@ export async function POST(request: Request): Promise<Response> {
       }
       try {
         const client = convexClient()
+        // One small read gives the saved selection and the project that owns
+        // this chat's uploads, without loading the transcript.
+        const savedSelection = input.chatId
+          ? await client.query(api.workspaceChats.replySelection, {
+              chatId: input.chatId,
+            })
+          : null
         const ownerProjectId = input.chatId
-          ? (
-              await client.query(api.workspaceChats.get, {
-                chatId: input.chatId,
-              })
-            )?.projectId
+          ? (savedSelection?.projectId ?? undefined)
           : input.projectId
         const native = await resolveSubmittedAttachments(
           client,
@@ -265,9 +268,7 @@ export async function POST(request: Request): Promise<Response> {
         const configuredSelection = chatReplySelection(modelSettings)
         const requestedSelection = savedChatReplySelection(
           configuredSelection,
-          input.chatId
-            ? await client.query(api.workspaceChats.replySelection, { chatId: input.chatId })
-            : null
+          savedSelection
         )
         const turn = await client
           .mutation(startWorkspaceTurn, {

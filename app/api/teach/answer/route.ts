@@ -9,13 +9,9 @@
 
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import {
-  findQuizBlocks,
-  isChoiceQuiz,
-  quizPayload,
-  type QuizBlock,
-} from "@/lib/interactive-blocks"
+import { isChoiceQuiz, quizPayload, type QuizBlock } from "@/lib/interactive-blocks"
 import { serverConvexClient } from "@/lib/server/convex"
+import { savedReplyQuizzes } from "@/lib/server/reply-quizzes"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
@@ -96,15 +92,9 @@ export async function POST(request: Request): Promise<Response> {
       throw new TeachAnswerError("Open Blitz to answer questions")
     const input = parseRequest(await request.json().catch(() => null))
     const client = serverConvexClient()
-    const chat = await client.query(api.workspaceChats.get, {
-      chatId: input.chatId,
-    })
-    const message = chat?.messages.find((item) => item.id === input.messageId)
-    if (!message || message.role !== "assistant")
-      throw new TeachAnswerError("That question is no longer available")
-    const quiz = findQuizBlocks(message.content).find(
-      (block) => block.id === input.quizId
-    )
+    const quiz = (
+      await savedReplyQuizzes(client, input.chatId, input.messageId)
+    )?.find((block) => block.id === input.quizId)
     if (!quiz) throw new TeachAnswerError("That question is no longer available")
     checkAnswerShape(quiz, input.selectedOptionIds)
     const { projectId, itemId } = await client.mutation(api.teach.registerQuiz, {
