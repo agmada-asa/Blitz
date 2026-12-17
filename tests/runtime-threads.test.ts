@@ -16,9 +16,11 @@ import {
 
 type Row = { _id: string; _table: string; [key: string]: unknown }
 type Handler = (
-  ctx: { db: MemoryDb },
+  ctx: { db: MemoryDb; scheduler?: typeof scheduler },
   args: Record<string, unknown>
 ) => Promise<unknown>
+/** Scheduler stand-in; chat deletion schedules an upload purge these tests do not run. */
+const scheduler = { runAfter: async () => null }
 
 /** Equality filters collected from a `withIndex` callback. */
 class IndexFilter {
@@ -246,7 +248,7 @@ test("deleting a chat queues its thread's deletion and drops pending renames", a
       providerTurnId: "t1",
     }
   )
-  await handlers.remove({ db }, { chatId })
+  await handlers.remove({ db, scheduler }, { chatId })
   assert.deepEqual(
     db
       .jobs()
@@ -297,7 +299,7 @@ test("a branch's copied thread takes the branch's title in the folder it shares 
     ]
   )
   // Deleting the branch deletes its own copy, never the source's thread.
-  await handlers.remove({ db }, { chatId: branch.chatId })
+  await handlers.remove({ db, scheduler }, { chatId: branch.chatId })
   assert.deepEqual(
     db.jobs().map(({ kind, threadId }) => ({ kind, threadId })),
     [{ kind: "delete", threadId: "sess-fork" }]
@@ -312,7 +314,7 @@ test("deleting a chat mid-handoff also deletes the thread waiting to be carried 
     providerId: "claude-code",
     providerHandoff: { fromProviderId: "codex", fromSessionId: "thr-old" },
   })
-  await handlers.remove({ db }, { chatId })
+  await handlers.remove({ db, scheduler }, { chatId })
   assert.deepEqual(
     db.jobs().map(({ kind, providerId, threadId }) => ({
       kind,
@@ -328,13 +330,123 @@ test("chats without a Codex or Claude Code thread queue nothing", async () => {
   const db = new MemoryDb()
   const fresh = await seedChat(db)
   await handlers.rename({ db }, { chatId: fresh.chatId, title: "Renamed" })
-  await handlers.remove({ db }, { chatId: fresh.chatId })
+  await handlers.remove({ db, scheduler }, { chatId: fresh.chatId })
   const opencode = await seedChat(db, {
     providerId: "opencode",
     providerSessionId: "ses_1",
   })
-  await handlers.remove({ db }, { chatId: opencode.chatId })
+  await handlers.remove({ db, scheduler }, { chatId: opencode.chatId })
   assert.equal(db.jobs().length, 0)
+})
+
+/** Seeds a chat whose reply is live: recently active with a running message. */
+async function seedLiveTurn(db: MemoryDb, fields: Record<string, unknown> = {}) {
+  const seeded = await seedChat(db, { updatedAt: Date.now(), ...fields })
+  await db.patch(seeded.messageId, { status: "running" })
+  return seeded
+}
+
+test("a chat whose reply has not saved its new thread is kept until the bind, then cleaned up", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const { chatId, messageId } = await seedLiveTurn(db, {
+    providerId: "claude-code",
+  })
+  // The runtime may already have opened a thread; nothing records it yet.
+  await assert.rejects(
+    handlers.remove({ db, scheduler }, { chatId }),
+    /still starting/
+  )
+  assert.ok(await db.get(chatId))
+  assert.ok(await db.get(messageId))
+  assert.equal(db.jobs().length, 0)
+  await handlers.bindTurn(
+    { db },
+    {
+      chatId,
+      messageId,
+      providerId: "claude-code",
+      providerSessionId: "sess-new",
+      providerTurnId: "t1",
+    }
+  )
+  await handlers.remove({ db, scheduler }, { chatId })
+  assert.equal(await db.get(chatId), null)
+  assert.deepEqual(
+    db.jobs().map(({ kind, threadId }) => ({ kind, threadId })),
+    [{ kind: "delete", threadId: "sess-new" }]
+  )
+  // A late bind for the deleted chat is rejected and names no thread to delete.
+  await assert.rejects(
+    handlers.bindTurn(
+      { db },
+      {
+        chatId,
+        messageId,
+        providerId: "claude-code",
+        providerSessionId: "someone-elses-thread",
+        providerTurnId: "t2",
+      }
+    )
+  )
+  assert.deepEqual(
+    db.jobs().map(({ threadId }) => threadId),
+    ["sess-new"]
+  )
+})
+
+test("a reply that will open a new thread holds deletion even when an older one is saved", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  // A continued reply already has a turn ID, but a pending handoff or a
+  // branch's fork means the runtime opens a thread `bindTurn` has not saved.
+  for (const fields of [
+    { providerHandoff: { fromProviderId: "codex", fromSessionId: "thr-old" } },
+    {
+      providerSessionId: "sess-copy",
+      forkSource: { sessionId: "sess-source", throughTurnId: "t1" },
+    },
+  ]) {
+    const { chatId, messageId } = await seedLiveTurn(db, {
+      providerId: "claude-code",
+      ...fields,
+    })
+    await db.patch(messageId, { providerTurnId: "t-earlier" })
+    await assert.rejects(
+      handlers.remove({ db, scheduler }, { chatId }),
+      /still starting/
+    )
+    assert.ok(await db.get(chatId))
+  }
+  assert.equal(db.jobs().length, 0)
+})
+
+test("deletion goes ahead mid-reply once the thread is saved, for other runtimes, and for a stalled turn", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  // A bound reply: its thread is saved, so deletion cleans it up as before.
+  const bound = await seedLiveTurn(db, {
+    providerId: "codex",
+    providerSessionId: "thr-live",
+  })
+  await db.patch(bound.messageId, { providerTurnId: "t1" })
+  await handlers.remove({ db, scheduler }, { chatId: bound.chatId })
+  assert.equal(await db.get(bound.chatId), null)
+  // OpenCode threads are never tidied, so there is nothing to wait for.
+  const opencode = await seedLiveTurn(db, { providerId: "opencode" })
+  await handlers.remove({ db, scheduler }, { chatId: opencode.chatId })
+  assert.equal(await db.get(opencode.chatId), null)
+  // A first reply idle past the stale-turn limit no longer blocks deletion.
+  const stalled = await seedLiveTurn(db, {
+    providerId: "claude-code",
+    updatedAt: Date.now() - 3 * 60_000,
+  })
+  await handlers.remove({ db, scheduler }, { chatId: stalled.chatId })
+  assert.equal(await db.get(stalled.chatId), null)
+  assert.deepEqual(
+    db.jobs().map(({ kind, threadId }) => ({ kind, threadId })),
+    [{ kind: "delete", threadId: "thr-live" }]
+  )
 })
 
 test("a failed job is retried at the back of the queue, then dropped", async () => {

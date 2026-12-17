@@ -285,7 +285,8 @@ export default defineSchema({
     finishedAt: v.optional(v.number()),
   })
     .index("by_unit_startedAt", ["unitId", "startedAt"])
-    .index("by_startedAt", ["startedAt"]),
+    .index("by_startedAt", ["startedAt"])
+    .index("by_project", ["projectId"]),
 
   /**
    * A past paper imported from an upload, or a mock paper written from a
@@ -371,7 +372,8 @@ export default defineSchema({
     availableMarks: v.optional(v.number()),
   })
     .index("by_paper_startedAt", ["paperId", "startedAt"])
-    .index("by_submittedAt", ["submittedAt"]),
+    .index("by_submittedAt", ["submittedAt"])
+    .index("by_project", ["projectId"]),
 
   writingActivities: defineTable({
     projectId: v.id("projects"),
@@ -431,7 +433,9 @@ export default defineSchema({
     occurredAt: v.number(),
   })
     .index("by_occurredAt", ["occurredAt"])
-    .index("by_unit_kind", ["unitId", "kind"]),
+    .index("by_unit_kind", ["unitId", "kind"])
+    // Milestones outlive a deleted unit, so project deletion finds them here.
+    .index("by_project", ["projectId"]),
 
   /** Personal study preferences for this installation. */
   studyPreferences: defineTable({

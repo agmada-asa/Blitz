@@ -3,7 +3,12 @@
 import { mutation, query } from "./_generated/server"
 import { ConvexError, v } from "convex/values"
 import type { Id, TableNames } from "./_generated/dataModel"
-import { queueRuntimeThreadDeletion } from "./workspaceChats"
+import {
+  deletionPlan,
+  planChat,
+  planRows,
+  runDeletion,
+} from "./workspaceChats"
 
 /** Lists project metadata newest first without scanning related collections. */
 export const listProjects = query({
@@ -62,152 +67,64 @@ export const setProjectArchived = mutation({
   },
 })
 
-/** Deletes a project and its dependent records atomically. Failed or oversized deletions leave all data intact. */
+/**
+ * Deletes a project and every record it owns atomically: study content and
+ * history, exams, chats with their messages and uploads, and worker jobs.
+ * Records owned by other projects or by unassigned chats are left alone.
+ * Local files stay on disk for recovery. A project too large to delete at
+ * once, or with a chat whose reply is still opening its runtime thread, is
+ * refused with nothing deleted, and deleting it again is a no-op.
+ */
 export const deleteProject = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     if (!(await ctx.db.get(projectId))) return
-    // Bound each indexed read and the total writes below Convex transaction limits.
-    const rows: { _id: Id<TableNames> }[] = []
-    /** Collects a bounded dependent group; throwing rolls back this entire mutation. */
-    const add = (group: typeof rows) => {
-      if (group.length > 2000 || rows.length + group.length > 8000) {
-        throw new ConvexError(
-          "This project is too large to delete at once. Nothing was deleted."
-        )
-      }
-      rows.push(...group)
-    }
-    add(
-      await ctx.db
-        .query("sources")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
+    const plan = deletionPlan(
+      "This project is too large to delete at once. Nothing was deleted.",
+      "A chat in this project is still starting its reply. Try again in a few seconds."
     )
-    add(
-      await ctx.db
-        .query("sourceUnitLinks")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("topics")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("concepts")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("learningItems")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("writingActivities")
-        .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("studyEvents")
-        .withIndex("by_project_clientEventId", (q) =>
-          q.eq("projectId", projectId)
-        )
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("conceptReviews")
-        .withIndex("by_project_concept", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    // Local bytes remain on disk for recovery; metadata must not outlive its
-    // project or appear in retrieval and worker queues after deletion.
-    add(
-      await ctx.db
-        .query("chatDocuments")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("sourceChunks")
-        .withIndex("by_project", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("sourceOutlines")
-        .withIndex("by_project_source", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("ingestionJobs")
-        .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("artifacts")
-        .withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    add(
-      await ctx.db
-        .query("agentTasks")
-        .withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    const workspaceChats = await ctx.db
-      .query("workspaceChats")
-      .withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId))
-      .take(2001)
-    add(workspaceChats)
-    for (const chat of workspaceChats) {
-      await queueRuntimeThreadDeletion(ctx, chat)
-      add(
-        await ctx.db
-          .query("workspaceChatMessages")
-          .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
-          .take(2001)
-      )
-      add(
-        await ctx.db
-          .query("workspaceChatAttachments")
-          .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
-          .take(2001)
-      )
-    }
-    add(
-      await ctx.db
-        .query("preparationJobs")
-        .withIndex("by_project_source", (q) => q.eq("projectId", projectId))
-        .take(2001)
-    )
-    const proposals = await ctx.db
-      .query("researchProposals")
-      .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
-      .take(2001)
-    add(proposals)
+    /** Plans every row of one table that an index lists under this project. */
+    const owned = <Row extends { _id: Id<TableNames> }>(query: {
+      take(count: number): Promise<Row[]>
+    }) => planRows(plan, query)
+    const db = ctx.db
+
+    // Study content and history. Milestones and question runs are found by
+    // project because they can outlive a deleted unit.
+    await owned(db.query("units").withIndex("by_project_order", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("sources").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("sourceUnitLinks").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("topics").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("concepts").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("learningItems").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("questionGenerations").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("writingActivities").withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("studyEvents").withIndex("by_project_clientEventId", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("conceptReviews").withIndex("by_project_concept", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("learningActivity").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("examPapers").withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("examAttempts").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+
+    // Search data, generated files, and agent work.
+    await owned(db.query("sourceChunks").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("sourceOutlines").withIndex("by_project_source", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("artifacts").withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("agentTasks").withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId)))
+
+    // Chats, their messages and uploads. Project uploads are listed by
+    // project; uploads a chat owns without a project are purged afterwards.
+    await owned(db.query("chatDocuments").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    const chats = await owned(db.query("workspaceChats").withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId)))
+    for (const chat of chats) await planChat(ctx, plan, chat)
+
+    // Removing job and lease records in this transaction stops late worker commits.
+    await owned(db.query("ingestionJobs").withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId)))
+    await owned(db.query("preparationJobs").withIndex("by_project_source", (q) => q.eq("projectId", projectId)))
+    const proposals = await owned(db.query("researchProposals").withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId)))
     for (const proposal of proposals)
-      add(
-        await ctx.db
-          .query("researchProposalImports")
-          .withIndex("by_proposal_sourceIndex", (q) =>
-            q.eq("proposalId", proposal._id)
-          )
-          .take(2001)
-      )
-    // Removing job and lease records in this transaction prevents late worker commits.
-    for (const row of rows) await ctx.db.delete(row._id)
+      await owned(db.query("researchProposalImports").withIndex("by_proposal_sourceIndex", (q) => q.eq("proposalId", proposal._id)))
+
+    await runDeletion(ctx, plan)
     await ctx.db.delete(projectId)
   },
 })

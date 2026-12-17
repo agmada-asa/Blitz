@@ -7,6 +7,7 @@
  * dialogs that go with it. Used by the chat workspace.
  */
 import { useMutation } from "convex/react"
+import { ConvexError } from "convex/values"
 import { useState, type RefObject } from "react"
 
 import type { ChatHistoryItem } from "@/components/chat/chat-history"
@@ -70,6 +71,7 @@ export function useChatManagement({
   const [renameDraft, setRenameDraft] = useState("")
   const [deleteChatId, setDeleteChatId] = useState<Id<"workspaceChats">>()
   const [deletingChat, setDeletingChat] = useState(false)
+  const [deleteError, setDeleteError] = useState("")
   const [renamePending, setRenamePending] = useState(false)
   const [renameError, setRenameError] = useState("")
 
@@ -143,26 +145,41 @@ export function useChatManagement({
     })
   }
 
-  /** Asks to confirm deleting a chat. */
-  const requestDelete = (chatId: Id<"workspaceChats">): void =>
+  /** Asks to confirm deleting a chat, with no error left from an earlier attempt. */
+  const requestDelete = (chatId: Id<"workspaceChats">): void => {
+    setDeleteError("")
     setDeleteChatId(chatId)
-
-  /** Closes the delete confirmation unless the deletion is in progress. */
-  const closeDelete = (): void => {
-    if (!deletingChat) setDeleteChatId(undefined)
   }
 
-  /** Permanently removes the chat being confirmed and its dependencies. */
+  /** Closes the delete confirmation and its error unless the deletion is in progress. */
+  const closeDelete = (): void => {
+    if (deletingChat) return
+    setDeleteChatId(undefined)
+    setDeleteError("")
+  }
+
+  /**
+   * Permanently removes the chat being confirmed and its dependencies. A
+   * failure stays in the open dialog so the learner can try again: the
+   * server's own learner-facing reason when it sent one as `ConvexError` data
+   * (such as a reply that is still starting), otherwise a generic message, so
+   * the client's request details never reach the screen.
+   */
   const confirmDelete = async (): Promise<void> => {
     if (!deleteChatId || deletingChat) return
     setDeletingChat(true)
+    setDeleteError("")
     try {
       const targetId = deleteChatId
       await deleteChat({ chatId: targetId })
       setDeleteChatId(undefined)
       if (activeChatId === targetId) onActiveChatDeleted()
     } catch (cause) {
-      onError(messageForError(cause, "This chat could not be deleted."))
+      setDeleteError(
+        cause instanceof ConvexError && typeof cause.data === "string"
+          ? cause.data
+          : "This chat could not be deleted. Try again."
+      )
     } finally {
       setDeletingChat(false)
     }
@@ -188,6 +205,7 @@ export function useChatManagement({
       open: deleteChatId !== undefined,
       title: findChat(deleteChatId)?.title,
       pending: deletingChat,
+      error: deleteError,
       close: closeDelete,
       confirm: confirmDelete,
     },
@@ -289,6 +307,11 @@ export function ChatManagementDialogs({
                 : "This permanently deletes this chat and its messages. This cannot be undone."}
             </DialogDescription>
           </DialogHeader>
+          {deletion.error ? (
+            <p role="alert" className="text-sm text-destructive">
+              {deletion.error}
+            </p>
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
