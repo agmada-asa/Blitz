@@ -8,7 +8,10 @@ from pathlib import Path
 
 # This lifecycle test needs neither downloaded models nor installed speech packages.
 sys.modules["certifi"] = types.ModuleType("certifi")
-worker = runpy.run_path(str(Path(__file__).parents[2] / "scripts/kokoro-worker.py"))
+scripts = Path(__file__).parents[2] / "scripts"
+# Running the worker as a script puts its folder on the path; run_path does not.
+sys.path.insert(0, str(scripts))
+worker = runpy.run_path(str(scripts / "kokoro-worker.py"))
 
 
 class StalledModel:
