@@ -18,11 +18,13 @@
 4. Marks a source over 600,000 extracted characters (about 250 dense pages) as a **reference**: Teach searches it instead of teaching it as one unit.
 5. Saves up to 450,000 bytes of the text on the source record. The full text stays searchable through its passages.
 
+Every accepted upload answers with a `status` (`SourceUploadResult` in `lib/source-upload.ts`): `ready`, `unsupported`, or `pending` with HTTP 202 when the same file is already in the module and another upload is still reading it. A duplicate is filed in the requested unit too and reports `duplicate: true` with its `unitId`. A pending upload is not ready to teach: the Add material dialog shows the row as still being read and follows `preparation.sourceStates` until it settles, and offers **Start learning** only once nothing is still being read and something teachable landed in the unit. Files, pasted notes and links all take that same path.
+
 A file Blitz can't read (a scanned PDF, an unknown format) stays saved and is marked unreadable, so an agent can still open the original. Other failures mark the job failed and can be retried. `POST /api/sources/retry` re-reads the stored original through the same extraction; the worker's `ingestion` loop calls it to finish uploads cut off by a restart.
 
 ## The Sources page
 
-The Sources page lists every source in the module with `sources.listForManager`, without the extracted text, so large sources don't travel to the browser. Extraction status comes from one query that reads only the newest job for each listed source, for up to 500 sources (`MAX_JOB_STATUS_SOURCES` in `convex/preparation.ts`). Progress and retry state are saved, so they survive a reload.
+The Sources page lists every source in the module with `sources.listForManager`. Each row carries only what the list draws (no extracted text or summary) and its state from `sourceState` in `convex/preparation.ts`: `ready`, `pending`, `unsupported` (an original with no readable text) or `failed`, with the error to show. Status and metadata come from the same query, so every row has a status however many files the module has. `sourceState` reads one job per source: the newest ingestion job for an uploaded original, or the newest preparation job for a source written from text, which covers research import checkpoints and older chunked preparations with their progress. A source's own page and the Add material dialog read the same state for a few named sources through `preparation.sourceStates`. Progress and retry state are saved, so they survive a reload.
 
 Sources can be renamed (the original file keeps its name), placed in units and deleted.
 
