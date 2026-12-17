@@ -7,6 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
 import { sourceImportFingerprint } from "../lib/source-fingerprint"
 import { resolveQueuedAiSelection } from "./ai_provider_settings"
+import { sourceState } from "./preparation"
 import { addSourceToUnit, deleteSourceLinks } from "./sourceUnits"
 
 /** Validator for source formats accepted by the extraction interface. */
@@ -567,8 +568,10 @@ async function examSourceIds(
 }
 
 /**
- * Lists every source in a module for the Sources manager, without extracted
- * text, each with its placement so the page can group files by unit.
+ * Lists every source in a module for the Sources manager, oldest first, with
+ * its placement so the page can group files by unit, and its preparation
+ * state, so status covers every row however many files the module has.
+ * Rows carry only what the list draws: no extracted text or summary.
  */
 export const listForManager = query({
   args: { projectId: v.id("projects") },
@@ -585,24 +588,34 @@ export const listForManager = query({
       .withIndex("by_project", (q) => q.eq("projectId", projectId))
       .collect())
       shared.set(link.sourceId, [...(shared.get(link.sourceId) ?? []), link.unitId])
-    return sources
-      .sort((a, b) => a.createdAt - b.createdAt)
-      .map((source) => {
-        // The manager needs status and metadata, not the extracted text.
-        const rest = Object.fromEntries(
-          Object.entries(source).filter(([key]) => key !== "extractedText")
-        ) as Omit<typeof source, "extractedText">
-        const others = (shared.get(source._id) ?? []).filter((id) => id !== source.unitId)
-        const placement: SourcePlacement =
-          source.role === "reference"
-            ? { kind: "reference" }
-            : source.unitId
-              ? { kind: "unit", unitId: source.unitId, unitIds: [source.unitId, ...others] }
-              : examIds.has(source._id)
-                ? { kind: "exam" }
-                : { kind: "unsorted" }
-        return { ...rest, placement }
-      })
+    const now = Date.now()
+    return Promise.all(
+      sources
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map(async (source) => {
+          const others = (shared.get(source._id) ?? []).filter((id) => id !== source.unitId)
+          const placement: SourcePlacement =
+            source.role === "reference"
+              ? { kind: "reference" }
+              : source.unitId
+                ? { kind: "unit", unitId: source.unitId, unitIds: [source.unitId, ...others] }
+                : examIds.has(source._id)
+                  ? { kind: "exam" }
+                  : { kind: "unsorted" }
+          return {
+            _id: source._id,
+            filename: source.filename,
+            kind: source.kind,
+            mimeType: source.mimeType,
+            sizeBytes: source.sizeBytes,
+            originalUrl: source.originalUrl,
+            relativeKey: source.relativeKey,
+            createdAt: source.createdAt,
+            placement,
+            state: await sourceState(ctx, source, now),
+          }
+        })
+    )
   },
 })
 

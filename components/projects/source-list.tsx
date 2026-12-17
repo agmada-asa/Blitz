@@ -5,9 +5,8 @@
  * then reference books, files not in a unit, and exam papers. Long lists
  * start with each group folded so the units read as an index. Each file opens
  * from anywhere on its row and can be downloaded, renamed, put in one or more
- * units (a shared file is listed under each), or deleted. Upload and
- * preparation state comes from the Sources page
- * through props.
+ * units (a shared file is listed under each), or deleted. Each file's
+ * preparation state arrives on its own row from `sources.listForManager`.
  */
 
 import Link from "next/link"
@@ -15,12 +14,7 @@ import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
 import { useState } from "react"
 
-import type {
-  ProjectFileIngestion,
-  ProjectFilePreparation,
-  ProjectFileSource,
-  ProjectFileUnit,
-} from "@/components/projects/project-files"
+import type { ProjectFileSource, ProjectFileUnit } from "@/components/projects/project-files"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -58,6 +52,7 @@ import { Progress } from "@/components/ui/progress"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import type { SourceReadiness } from "@/convex/preparation"
 import { sourceDisplayName, sourceTypeLabel } from "@/lib/source-display"
 import { PLACEMENT_CHANGED } from "@/lib/source-placement"
 
@@ -75,8 +70,6 @@ type SourceListProps = {
   projectId: string
   sources: ProjectFileSource[]
   units: ProjectFileUnit[]
-  ingestion: ProjectFileIngestion[]
-  preparation: ProjectFilePreparation[]
   onRetryIngestion?: (sourceId: string) => void | Promise<void>
 }
 
@@ -94,58 +87,18 @@ export function formatSize(sizeBytes?: number): string | undefined {
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/** Returns an accessible label and badge style for each source lifecycle state. */
-function sourceStatus(
-  source: ProjectFileSource,
-  ingestionJob: ProjectFileIngestion | undefined,
-  preparationJob: ProjectFilePreparation | undefined
-) {
-  if (source.unsupported && !preparationJob)
-    return { label: "Original saved", variant: "outline" as const }
-  if (
-    ingestionJob?.status === "failed" ||
-    preparationJob?.status === "failed" ||
-    preparationJob?.leaseExpired ||
-    source.status === "failed"
-  )
-    return { label: "Needs attention", variant: "destructive" as const }
-  if (ingestionJob?.status === "running" || ingestionJob?.status === "queued")
-    return {
-      label: ingestionJob.status === "queued" ? "Queued" : "Ingesting",
-      variant: "outline" as const,
-    }
-  if (preparationJob?.status === "queued" || preparationJob?.status === "leased")
-    return {
-      label: preparationJob.status === "queued" ? "Queued" : "Preparing",
-      variant: "outline" as const,
-    }
-  if (preparationJob?.status === "completed")
-    return { label: "Ready", variant: "secondary" as const }
-  if (source.status === "processing") return { label: "Preparing", variant: "outline" as const }
-  return { label: "Ready", variant: "secondary" as const }
-}
-
-/** Returns the most useful recoverable error for a source row. */
-function sourceError(
-  source: ProjectFileSource,
-  ingestionJob: ProjectFileIngestion | undefined,
-  preparationJob: ProjectFilePreparation | undefined
-): string | undefined {
-  if (ingestionJob?.error) return ingestionJob.error
-  if (preparationJob?.error) return preparationJob.error
-  if (preparationJob?.leaseExpired) return "Preparation stopped before it finished. Retry to resume."
-  return source.error
-}
-
-/** Returns preparation progress as a percentage when a chunk count is known. */
-function preparationProgress(preparationJob: ProjectFilePreparation | undefined): number | undefined {
-  if (
-    preparationJob?.status === "completed" ||
-    preparationJob?.totalChunks === undefined ||
-    preparationJob.totalChunks <= 0
-  )
-    return undefined
-  return Math.min(100, ((preparationJob.nextChunkOrdinal ?? 0) / preparationJob.totalChunks) * 100)
+/**
+ * Badge for each readiness. Ready is the normal state and gets none, so only
+ * files that need a look stand out. The source page uses the same labels.
+ */
+export const READINESS_BADGE: Record<
+  SourceReadiness,
+  { label: string; variant: "outline" | "destructive" } | undefined
+> = {
+  ready: undefined,
+  pending: { label: "Preparing", variant: "outline" },
+  unsupported: { label: "Original saved", variant: "outline" },
+  failed: { label: "Needs attention", variant: "destructive" },
 }
 
 /** Describes a file's type, size, and upload date in one short line. */
@@ -222,8 +175,6 @@ export function SourceList({
   projectId,
   sources,
   units,
-  ingestion,
-  preparation,
   onRetryIngestion,
 }: SourceListProps) {
   const [filter, setFilter] = useState("")
@@ -318,8 +269,6 @@ export function SourceList({
                         source={source}
                         units={units}
                         groupKey={group.key}
-                        ingestionJob={ingestion.find((item) => item.sourceId === String(source._id))}
-                        preparationJob={preparation.find((item) => item.sourceId === String(source._id))}
                         onRetryIngestion={onRetryIngestion}
                         onOpenDialog={(dialog) =>
                           setActive((current) => ({
@@ -360,8 +309,6 @@ type SourceRowProps = {
   units: ProjectFileUnit[]
   /** The group the row is listed under, so a shared file can name its other units. */
   groupKey: string
-  ingestionJob?: ProjectFileIngestion
-  preparationJob?: ProjectFilePreparation
   onRetryIngestion?: (sourceId: string) => void | Promise<void>
   /** Opens one of the file's management dialogs. */
   onOpenDialog: (dialog: RowDialog) => void
@@ -407,8 +354,6 @@ function SourceRow({
   source,
   units,
   groupKey,
-  ingestionJob,
-  preparationJob,
   onRetryIngestion,
   onOpenDialog,
 }: SourceRowProps) {
@@ -417,8 +362,8 @@ function SourceRow({
 
   const sourceId = String(source._id)
   const isExam = source.placement?.kind === "exam"
-  const state = sourceStatus(source, ingestionJob, preparationJob)
-  const progress = preparationProgress(preparationJob)
+  const { readiness, error, progress } = source.state
+  const badge = READINESS_BADGE[readiness]
   const href = `/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}`
   const downloadHref = `/api/sources/file?projectId=${encodeURIComponent(projectId)}&sourceId=${encodeURIComponent(sourceId)}`
 
@@ -463,10 +408,9 @@ function SourceRow({
             <p className="mt-0.5 text-xs text-muted-foreground">Also in {alsoIn.join(", ")}</p>
           ) : null}
         </div>
-        {/* Ready is the normal state, so only states that need a look get a badge. */}
-        {state.label !== "Ready" ? (
-          <Badge variant={state.variant} className="shrink-0">
-            {state.label}
+        {badge ? (
+          <Badge variant={badge.variant} className="shrink-0">
+            {badge.label}
           </Badge>
         ) : null}
         <DropdownMenu>
@@ -514,17 +458,14 @@ function SourceRow({
           <Progress value={progress} aria-label={`Preparation ${Math.round(progress)} percent complete`} />
         </div>
       ) : null}
-      {source.unsupported && !preparationJob ? (
+      {readiness === "unsupported" ? (
         <p className="mt-1 pl-[30px] text-xs text-muted-foreground">
           Blitz cannot read this file type yet, so it is not used for teaching.
         </p>
       ) : null}
-      {state.label === "Needs attention" ? (
+      {readiness === "failed" ? (
         <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <span>
-            {sourceError(source, ingestionJob, preparationJob) ||
-              "This file could not be prepared for retrieval."}
-          </span>
+          <span>{error || "This file could not be prepared for retrieval."}</span>
           {retryError ? <span className="basis-full text-xs">{retryError}</span> : null}
           {onRetryIngestion ? (
             <Button variant="outline" size="sm" disabled={retrying} onClick={() => void retry()}>
