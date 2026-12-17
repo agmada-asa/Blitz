@@ -53,6 +53,45 @@ type TimelineItem =
   | { kind: "events"; id: string; events: ProviderActivityEvent[] }
   | { kind: "request"; id: string; request: AgentRequest }
 
+/** Renders the expanded trace body: thoughts, grouped tool activity and read-only requests, in order. */
+function TimelineBody({ items }: { items: readonly TimelineItem[] }) {
+  return (
+    <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border/40 pl-3 leading-relaxed text-muted-foreground/80">
+      {items.map((item) => {
+        if (item.kind === "thought") {
+          return (
+            <div
+              key={item.id}
+              className="[&_.chat-markdown]:text-xs [&_.chat-markdown]:leading-relaxed [&_.chat-markdown_p]:text-muted-foreground/80 [&_.chat-markdown_pre]:text-[11px]"
+            >
+              <Markdown text={item.text} />
+            </div>
+          )
+        }
+        if (item.kind === "events") {
+          return (
+            <ul key={item.id} className="space-y-1">
+              {item.events.map((event) => (
+                <ProviderActivityRow key={event.id} event={event} />
+              ))}
+            </ul>
+          )
+        }
+        return (
+          <div key={item.id} className="my-0.5">
+            <AgentRequestPanel
+              request={item.request}
+              readOnly
+              className="p-2.5 text-xs"
+              onSubmit={() => undefined}
+            />
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 /** Renders an active or finished agent thought trace with tool activity and approvals in chronological order. */
 export function ThoughtTrace({
   thought,
@@ -165,8 +204,8 @@ export function ThoughtTrace({
 
   return (
     <div className={cn("mb-3 rounded-lg text-xs", className)}>
-      {isRunning ? (
-        <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2">
+        {isRunning ? (
           <button
             type="button"
             onClick={timeline.length > 0 ? toggleExpanded : undefined}
@@ -194,47 +233,7 @@ export function ThoughtTrace({
               )
             ) : null}
           </button>
-          {isExpanded && timeline.length > 0 ? (
-            <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border/40 pl-3 leading-relaxed text-muted-foreground/80">
-              {timeline.map((item) => {
-                if (item.kind === "thought") {
-                  return (
-                    <div
-                      key={item.id}
-                      className="[&_.chat-markdown]:text-xs [&_.chat-markdown]:leading-relaxed [&_.chat-markdown_p]:text-muted-foreground/80 [&_.chat-markdown_pre]:text-[11px]"
-                    >
-                      <Markdown text={item.text} />
-                    </div>
-                  )
-                }
-                if (item.kind === "events") {
-                  return (
-                    <ul key={item.id} className="space-y-1">
-                      {item.events.map((event) => (
-                        <ProviderActivityRow key={event.id} event={event} />
-                      ))}
-                    </ul>
-                  )
-                }
-                if (item.kind === "request") {
-                  return (
-                    <div key={item.id} className="my-0.5">
-                      <AgentRequestPanel
-                        request={item.request}
-                        readOnly
-                        className="p-2.5 text-xs"
-                        onSubmit={() => undefined}
-                      />
-                    </div>
-                  )
-                }
-                return null
-              })}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-2">
+        ) : (
           <button
             type="button"
             onClick={toggleExpanded}
@@ -251,46 +250,11 @@ export function ThoughtTrace({
               <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground" />
             )}
           </button>
-          {isExpanded && timeline.length > 0 ? (
-            <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border/40 pl-3 leading-relaxed text-muted-foreground/80">
-              {timeline.map((item) => {
-                if (item.kind === "thought") {
-                  return (
-                    <div
-                      key={item.id}
-                      className="[&_.chat-markdown]:text-xs [&_.chat-markdown]:leading-relaxed [&_.chat-markdown_p]:text-muted-foreground/80 [&_.chat-markdown_pre]:text-[11px]"
-                    >
-                      <Markdown text={item.text} />
-                    </div>
-                  )
-                }
-                if (item.kind === "events") {
-                  return (
-                    <ul key={item.id} className="space-y-1">
-                      {item.events.map((event) => (
-                        <ProviderActivityRow key={event.id} event={event} />
-                      ))}
-                    </ul>
-                  )
-                }
-                if (item.kind === "request") {
-                  return (
-                    <div key={item.id} className="my-0.5">
-                      <AgentRequestPanel
-                        request={item.request}
-                        readOnly
-                        className="p-2.5 text-xs"
-                        onSubmit={() => undefined}
-                      />
-                    </div>
-                  )
-                }
-                return null
-              })}
-            </div>
-          ) : null}
-        </div>
-      )}
+        )}
+        {isExpanded && timeline.length > 0 ? (
+          <TimelineBody items={timeline} />
+        ) : null}
+      </div>
     </div>
   )
 }
