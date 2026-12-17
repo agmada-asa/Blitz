@@ -96,7 +96,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - The model picker chooses the model, reasoning effort and access level, so you decide what the agent may do.
 - A working project lets the agent work in that project's folder, for example to write notes. **Plan first** has it propose a plan before it changes anything.
 - While a reply is being written you can **Pause** it, add notes to steer it, or press **Play** to carry on.
-- Each chat can be renamed, pinned, archived, deleted or exported from its menu.
+- Each chat can be renamed, pinned, archived, deleted or exported from its menu. A chat whose reply is still starting can't be deleted for a few seconds; the delete dialog says so and stays open so you can try again.
 - If your agent hits a usage limit, Blitz offers to carry the chat over to another agent you're signed in to.
 
 ## Listen
