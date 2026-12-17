@@ -766,14 +766,13 @@ async function upload(
   // Another upload of the same file is still reading it; addMaterial waits on it.
   if (result.status === "pending")
     return { filename, ok: true, pending: true, sourceId: result.sourceId }
+  // A reference book is saved to the module but not to this unit.
+  if (result.reference)
+    return { filename, ok: true, reference: true, note: UPLOAD_NOTES.reference }
   return {
     filename,
     ok: true,
-    note: result.reference
-      ? UPLOAD_NOTES.reference
-      : result.duplicate
-        ? "already in this unit"
-        : "added",
+    note: result.duplicate ? "already in this unit" : "added",
   }
 }
 
@@ -790,29 +789,75 @@ const UPLOAD_NOTES = {
 export const PENDING_WAIT = { totalMs: 30_000, pollMs: 1_000 }
 
 /**
+ * Most sources one `preparation.sourceStates` read may name; mirrors
+ * `MAX_STATUS_SOURCES` in lib/source-upload.ts, which a test checks.
+ */
+export const MAX_STATUS_SOURCES = 16
+
+/**
+ * Reads the saved state of sources in `unitId`, in reads of at most
+ * {@link MAX_STATUS_SOURCES}. Deleted sources are left out.
+ */
+async function sourceStates(blitz, projectId, unitId, sourceIds) {
+  const states = []
+  for (let start = 0; start < sourceIds.length; start += MAX_STATUS_SOURCES)
+    states.push(
+      ...(await blitz.convex.query(anyApi.preparation.sourceStates, {
+        projectId,
+        unitId,
+        sourceIds: sourceIds.slice(start, start + MAX_STATUS_SOURCES),
+      }))
+    )
+  return states
+}
+
+/**
+ * Settles `promise`, or resolves `null` once `deadline` passes first, so a
+ * stalled read can't hold the tool past its wait.
+ */
+async function beforeDeadline(deadline, promise) {
+  let timer
+  const expired = new Promise((done) => {
+    timer = setTimeout(() => done(null), Math.max(0, deadline - Date.now()))
+  })
+  try {
+    return await Promise.race([promise, expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
  * Waits, up to {@link PENDING_WAIT}, for pending uploads to finish being read,
  * then gives each its final outcome from the saved status. A file still being
  * read stays accepted and says so, so it isn't reported ready to teach.
  */
-async function settlePending(blitz, projectId, results) {
+async function settlePending(blitz, projectId, unitId, results) {
   const deadline = Date.now() + PENDING_WAIT.totalMs
   while (true) {
     const waiting = results.filter((result) => result.pending)
     if (!waiting.length) return
-    const states = await blitz.convex.query(anyApi.preparation.sourceStates, {
-      projectId,
-      sourceIds: waiting.map((result) => result.sourceId),
-    })
+    const states = await beforeDeadline(
+      deadline,
+      sourceStates(blitz, projectId, unitId, [...new Set(waiting.map((result) => result.sourceId))])
+    )
+    // A status read still running at the deadline leaves the rest pending.
+    if (!states) break
     const byId = new Map(states.map((state) => [String(state.sourceId), state]))
     for (const result of waiting) {
       const state = byId.get(String(result.sourceId))
       // A source deleted while it was being read is gone, not ready.
       if (!state) Object.assign(result, { pending: false, ok: false, note: "it was removed while being read" })
-      else if (state.readiness === "ready")
+      else if (state.readiness === "ready" && state.reference)
+        Object.assign(result, { pending: false, reference: true, note: UPLOAD_NOTES.reference })
+      else if (state.readiness === "ready" && state.inUnit === false)
         Object.assign(result, {
           pending: false,
-          note: state.reference ? UPLOAD_NOTES.reference : "already in this unit",
+          ok: false,
+          note: "it was moved out of this unit while being read",
         })
+      else if (state.readiness === "ready")
+        Object.assign(result, { pending: false, note: "already in this unit" })
       else if (state.readiness !== "pending")
         Object.assign(result, {
           pending: false,
@@ -979,24 +1024,37 @@ export async function addMaterial(blitz, input) {
     )
   }
 
-  await settlePending(blitz, found.id, results)
-  const added = results.filter((result) => result.ok).length
+  await settlePending(blitz, found.id, unitId, results)
+  // A reference book is saved to the module, not to this unit.
+  const added = results.filter((result) => result.ok && !result.reference).length
   const stillReading = results.some((result) => result.pending)
+  const teachable = results.some((result) => result.ok && !result.pending && !result.reference)
   const unitTitle = existing?.title ?? unitName
-  const outcome = [
-    `${added} of ${results.length} added to ${found.title} › ${unitTitle}${existing ? "" : " (new unit)"}. ${stillReading ? "Teach can use it once every file is read" : "Teach it"}: ${blitz.links}/projects/${found.id}/learn/${unitId}`,
-    ...results.map((result) => `- ${result.filename}: ${result.note}`),
-  ]
-  // A new unit that received nothing is empty; remove it, as the web dialog does.
-  if (!existing && !added) {
-    await blitz.convex
-      .mutation(anyApi.units.remove, { unitId })
-      .catch(() => undefined)
-    return [
-      `Nothing was added to ${found.title}, so no unit was created.`,
-      ...results.map((result) => `- ${result.filename}: ${result.note}`),
-    ].join("\n")
+  const lines = results.map((result) => `- ${result.filename}: ${result.note}`)
+  // A new unit with nothing to teach and nothing still being read is empty;
+  // remove it, as the web dialog does. The server refuses when anything
+  // points at it, such as a file whose reading failed.
+  if (!existing && !teachable && !stillReading) {
+    const removed = await blitz.convex
+      .mutation(anyApi.units.removeIfEmpty, { unitId })
+      .catch(() => false)
+    if (removed)
+      return [
+        results.some((result) => result.reference)
+          ? `Nothing ${found.title} can teach as a unit was added, so no unit was created.`
+          : `Nothing was added to ${found.title}, so no unit was created.`,
+        ...lines,
+      ].join("\n")
   }
+  const teach = stillReading
+    ? `Teach can use it once every file is read: ${blitz.links}/projects/${found.id}/learn/${unitId}`
+    : teachable
+      ? `Teach it: ${blitz.links}/projects/${found.id}/learn/${unitId}`
+      : "Nothing in it can be taught yet."
+  const outcome = [
+    `${added} of ${results.length} added to ${found.title} › ${unitTitle}${existing ? "" : " (new unit)"}. ${teach}`,
+    ...lines,
+  ]
   // A unit that already has a lesson doesn't use new files until it is updated.
   if (existing && added) {
     // An update now would leave out a file that is still being read.
