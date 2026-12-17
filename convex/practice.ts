@@ -92,8 +92,13 @@ function isQuestion(item: Doc<"learningItems">): boolean {
   return QUESTION_TYPES.has(item.type) && !item.archivedAt && Boolean(item.question)
 }
 
-/** Returns whether a question may be drilled or shown in the feed; exam paper questions may not. */
-function isPracticeQuestion(item: Doc<"learningItems">): boolean {
+/**
+ * Returns whether a question may be drilled, shown in the feed or asked in a
+ * Study or Test deck: an answerable format, not archived (its last source was
+ * removed) and not an exam paper question. Deck queries narrow the formats
+ * further but share this availability rule.
+ */
+export function isPracticeQuestion(item: Doc<"learningItems">): boolean {
   return isQuestion(item) && item.origin !== "exam"
 }
 
@@ -656,7 +661,7 @@ async function drillQuestions(
     return {
       item,
       unitTitle: unitTitles.get(String(item.unitId)) ?? "",
-      lastOutcome: candidates.find((entry) => entry.itemId === id)!.lastOutcome ?? null,
+      lastOutcome: item.lastOutcome ?? null,
     }
   })
 }
@@ -702,39 +707,55 @@ const FEED_ROUND_GAP = 8
  * items already shown in this feed session; once everything has been shown,
  * a new round begins that still skips the most recent few.
  *
+ * Every card carries a key made from its item and its position in the feed
+ * session, so a card repeated in a later round renders as a new card. The
+ * position comes from the caller because `seen` is capped and stops growing.
+ *
  * Cards match the shared feed contract, so question cards carry no answer key;
  * answers are scored by `learning.recordAnswerEvent`.
  */
 export const feed = query({
   args: {
     projectId: v.optional(v.id("projects")),
-    /** Item IDs already shown in this feed session, newest last. */
+    /** Item IDs already shown in this feed session, newest last; capped by the caller. */
     seen: v.array(v.string()),
+    /**
+     * Cards already shown in this feed session, which keeps counting after
+     * `seen` is capped. Older callers leave it out and get `seen.length`.
+     */
+    position: v.optional(v.number()),
     limit: v.number(),
     /** Server clock from the route, so due reviews are judged at request time. */
     now: v.number(),
   },
-  handler: async (ctx, { projectId, seen, limit, now }) => {
+  handler: async (ctx, { projectId, seen, position, limit, now }) => {
     const pageSize = Math.max(1, Math.min(30, Math.round(limit)))
+    if (position !== undefined && (!Number.isSafeInteger(position) || position < 0))
+      throw new Error("Feed position is invalid")
+    const start = position ?? seen.length
     const allUnits = projectId
       ? await ctx.db
           .query("units")
           .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
           .collect()
       : await ctx.db.query("units").collect()
-    // Archived modules leave the mixed feed; filtering to one still shows it.
-    const archived = projectId
-      ? new Set<string>()
-      : new Set(
-          (await ctx.db.query("projects").collect())
-            .filter((project) => project.archivedAt !== undefined)
-            .map((project) => String(project._id))
-        )
+    // Module titles, read once. Archived modules leave the mixed feed;
+    // filtering to one still shows it.
+    const projectTitles = new Map<string, string>()
+    const archived = new Set<string>()
+    if (projectId) {
+      const project = await ctx.db.get(projectId)
+      if (project) projectTitles.set(String(projectId), project.title)
+    } else {
+      for (const project of await ctx.db.query("projects").collect()) {
+        projectTitles.set(String(project._id), project.title)
+        if (project.archivedAt !== undefined) archived.add(String(project._id))
+      }
+    }
     // Only units the learner has started belong in the feed.
     const startedUnits = allUnits.filter(
       (unit) => unit.startedAt && !archived.has(String(unit.projectId))
     )
-    const projectTitles = new Map<string, string>()
     const reviewCache = new Map<string, Awaited<ReturnType<typeof reviewsByConcept>>>()
     const questions: Array<{ item: Doc<"learningItems">; candidate: DrillCandidate }> = []
     const recaps = new Map<string, Doc<"learningItems">>()
@@ -752,21 +773,25 @@ export const feed = query({
       if (!reviewCache.has(projectKey))
         reviewCache.set(projectKey, await reviewsByConcept(ctx, unit.projectId))
       const reviews = reviewCache.get(projectKey)!
-      const unitQuestions: typeof questions = []
       for (const item of items) {
-        const strength = conceptStrength(historyOf(reviews.get(String(item.conceptId))))
-        strengthByConcept.set(String(item.conceptId), strength)
+        const conceptKey = String(item.conceptId)
+        const review = reviews.get(conceptKey)
+        // Many questions share a concept, so judge each concept once.
+        let strength = strengthByConcept.get(conceptKey)
+        if (!strength) {
+          strength = conceptStrength(historyOf(review))
+          strengthByConcept.set(conceptKey, strength)
+        }
         if (item.type === "explain") {
-          recaps.set(String(item.conceptId), item)
+          recaps.set(conceptKey, item)
           continue
         }
         if (!isPracticeQuestion(item)) continue
-        const review = reviews.get(String(item.conceptId))
-        unitQuestions.push({
+        questions.push({
           item,
           candidate: {
             itemId: String(item._id),
-            conceptId: String(item.conceptId),
+            conceptId: conceptKey,
             createdAt: item.createdAt,
             ...(item.lastOutcome
               ? { lastOutcome: item.lastOutcome, lastAnsweredAt: item.lastAnsweredAt }
@@ -776,12 +801,7 @@ export const feed = query({
           },
         })
       }
-      questions.push(...unitQuestions)
       studiedProjects.add(projectKey)
-      if (!projectTitles.has(projectKey)) {
-        const project = await ctx.db.get(unit.projectId)
-        if (project) projectTitles.set(projectKey, project.title)
-      }
     }
     const unitTitles = new Map(allUnits.map((unit) => [String(unit._id), unit.title]))
 
@@ -803,7 +823,7 @@ export const feed = query({
 
     /** A feed card whose key is unique within the feed session, so repeats render anew. */
     const card = (item: Doc<"learningItems">) =>
-      feedCard(item, unitTitles.get(String(item.unitId)) ?? "", `${String(item._id)}:${seen.length + cards.length}`)
+      feedCard(item, unitTitles.get(String(item.unitId)) ?? "", `${String(item._id)}:${start + cards.length}`)
 
     const cards = []
     const placedRecaps = new Set<string>()

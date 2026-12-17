@@ -22,7 +22,7 @@ import { FeedCardView } from "@/components/feed/feed-card"
 import { SessionSummary } from "@/components/progress/session-summary"
 import { TodayXpChip } from "@/components/progress/today-panel"
 import { Button } from "@/components/ui/button"
-import { ArrowLeftIcon, CancelIcon } from "@/components/ui/icon"
+import { ArrowLeftIcon } from "@/components/ui/icon"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -36,6 +36,11 @@ import type {
   FeedResponse,
   RecallReveal,
 } from "@/lib/learning/client-contracts"
+import {
+  feedCardKey,
+  mergeFeedResponses,
+  trimFeedCards,
+} from "@/lib/learning/review-feed"
 import { COMBO_START, comboBonus, XP } from "@/lib/progress"
 
 const FEED_LIMIT = 20
@@ -48,39 +53,12 @@ const QUICK_ROUND_SIZE = 10
 const ALL_PROJECTS = "all"
 
 /**
- * A selected project or topic filter, with empty values meaning all. Only the
- * project has a picker; a topic arrives from a link and can be cleared.
+ * The selected project filter; an empty value means every project. Review
+ * filters by project only; older links that also carry a topic open the
+ * project's feed.
  */
 type FeedFilter = {
   projectId: string
-  topicId: string
-}
-
-/** Combines one feed page with existing cards and filter metadata. */
-function mergeFeedResponses(
-  current: FeedResponse | null,
-  next: FeedResponse
-): FeedResponse {
-  // Cards repeat across rounds with a new key, so merge by key when present.
-  const cards = new Map(
-    (current?.cards ?? []).map((card) => [card.key ?? card.id, card])
-  )
-  for (const card of next.cards) cards.set(card.key ?? card.id, card)
-  const projects = new Map(
-    (current?.projects ?? []).map((project) => [project.id, project])
-  )
-  for (const project of next.projects) projects.set(project.id, project)
-  const topics = new Map(
-    (current?.topics ?? []).map((topic) => [topic.id, topic])
-  )
-  for (const topic of next.topics) topics.set(topic.id, topic)
-  return {
-    cards: [...cards.values()],
-    projects: [...projects.values()],
-    topics: [...topics.values()],
-    isDone: next.isDone,
-    continueCursor: next.continueCursor ?? null,
-  }
 }
 
 /** Returns a stable client event identifier in browser environments. */
@@ -109,7 +87,6 @@ async function requestFeedPage(
 ): Promise<FeedResponse> {
   const query = new URLSearchParams({ limit: String(FEED_LIMIT) })
   if (filter.projectId) query.set("projectId", filter.projectId)
-  if (filter.topicId) query.set("topicId", filter.topicId)
   if (cursor) query.set("cursor", cursor)
   const response = await fetch(`/api/learning/feed?${query.toString()}`, {
     signal,
@@ -125,14 +102,29 @@ async function requestFeedPage(
 /** Renders the Review screen at `/review`. */
 export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const router = useRouter()
-  const answerRequests = useRef(new Map<string, AnswerRequest>())
+  // Answer attempts, recall grades and answered cards are tracked per card
+  // key, so a card that comes back in a later round is a new attempt, while
+  // a retry of the same answer to the same card reuses its event ID. They are
+  // cleared when the filter changes, because card keys start again from zero.
+  const answerRequests = useRef(
+    new Map<string, { cardKey: string; request: AnswerRequest }>()
+  )
+  const recallEvents = useRef(
+    new Map<string, { cardKey: string; clientEventId: string; occurredAt: number }>()
+  )
   const answeredCards = useRef(new Set<string>())
+  // Feed position up to which cards were loaded when the last prefetch began.
   const prefetchedAtCount = useRef<number | null>(null)
   const [data, setData] = useState<FeedResponse | null>(null)
   const [filter, setFilter] = useState<FeedFilter>(
-    initialFilter ?? { projectId: "", topicId: "" }
+    initialFilter ?? { projectId: "" }
   )
+  // `activeIndex` is the card's position in the whole feed session, not in
+  // `data.cards`: older cards are dropped from the front, and `firstIndex` is
+  // the position of `data.cards[0]`. Keeping positions absolute means a
+  // Next pressed while a trim lands still moves exactly one card on.
   const [activeIndex, setActiveIndex] = useState(0)
+  const [firstIndex, setFirstIndex] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState("")
@@ -210,6 +202,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       }
       if (requestGeneration.current !== generation || !nextData) return
       setData(nextData)
+      setFirstIndex(0)
       setActiveIndex(0)
     }
 
@@ -238,6 +231,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   }, [filter, reloadToken])
 
   const cardCount = data?.cards.length ?? 0
+  /** Feed position just past the last loaded card. */
+  const loadedEnd = firstIndex + cardCount
 
   /** Sends one answer request for server scoring and post-answer feedback. */
   const answerCard = useCallback(
@@ -246,8 +241,9 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       answer: AnswerRequest["answer"],
       confidence?: "guess"
     ): Promise<AnswerResponse> => {
-      const key = JSON.stringify([card.id, answer, confidence ?? null])
-      const request: AnswerRequest = answerRequests.current.get(key) ?? {
+      const cardKey = feedCardKey(card)
+      const key = JSON.stringify([cardKey, answer, confidence ?? null])
+      const request: AnswerRequest = answerRequests.current.get(key)?.request ?? {
         projectId: card.projectId,
         itemId: card.id,
         clientEventId: createClientEventId(),
@@ -256,7 +252,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         ...(confidence ? { confidence } : {}),
       }
       // A lost response retries the same attempt instead of counting it twice.
-      answerRequests.current.set(key, request)
+      answerRequests.current.set(key, { cardKey, request })
       const response = await fetch("/api/learning/answer", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -268,8 +264,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         )
       }
       const result = (await response.json()) as AnswerResponse
-      if (result.status !== "invalid" && !answeredCards.current.has(card.id)) {
-        answeredCards.current.add(card.id)
+      if (result.status !== "invalid" && !answeredCards.current.has(cardKey)) {
+        answeredCards.current.add(cardKey)
         countAnswer(result.isCorrect)
       }
       return result
@@ -292,6 +288,16 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   /** Records whether the learner knew a recalled answer. */
   const recallCard = useCallback(
     async (card: FeedCard, knewIt: boolean): Promise<void> => {
+      const cardKey = feedCardKey(card)
+      const outcome = knewIt ? "correct" : "incorrect"
+      const key = JSON.stringify([cardKey, outcome])
+      // A lost response retries the same grade instead of saving it twice.
+      const event = recallEvents.current.get(key) ?? {
+        cardKey,
+        clientEventId: createClientEventId(),
+        occurredAt: Date.now(),
+      }
+      recallEvents.current.set(key, event)
       const response = await fetch("/api/learning/recall", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -299,15 +305,15 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
           action: "grade",
           projectId: card.projectId,
           itemId: card.id,
-          clientEventId: createClientEventId(),
-          occurredAt: Date.now(),
-          outcome: knewIt ? "correct" : "incorrect",
+          clientEventId: event.clientEventId,
+          occurredAt: event.occurredAt,
+          outcome,
         }),
       })
       if (!response.ok)
         throw new Error(await readRouteError(response, "Could not save that."))
-      if (!answeredCards.current.has(card.id)) {
-        answeredCards.current.add(card.id)
+      if (!answeredCards.current.has(cardKey)) {
+        answeredCards.current.add(cardKey)
         countAnswer(knewIt)
       }
     },
@@ -335,9 +341,15 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     }
   }, [])
 
-  /** Appends bounded continuation pages and ignores responses from old filters. */
+  /**
+   * Appends bounded continuation pages and ignores responses from old filters.
+   * Once more than `MAX_RETAINED_CARDS` are loaded, cards the learner has
+   * moved past are dropped and `firstIndex` moves on to match.
+   * @returns How many cards were added.
+   */
   const loadMore = useCallback(async (): Promise<number> => {
     const currentData = data
+    const currentFirst = firstIndex
     const cursor = currentData?.continueCursor ?? null
     if (!currentData || !cursor || loadingMore) return 0
 
@@ -365,7 +377,20 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         if (addedCards > 0 || !nextCursor) break
       }
       if (requestGeneration.current !== generation) return 0
-      setData(nextData)
+      // `activeIndex` may be behind if the learner moved on during the load,
+      // which only drops fewer cards. Cards and `firstIndex` change together,
+      // so absolute positions held elsewhere stay valid.
+      const trimmed = trimFeedCards(nextData.cards, activeIndex - currentFirst)
+      if (trimmed.dropped) {
+        const kept = new Set(trimmed.cards.map(feedCardKey))
+        for (const key of answeredCards.current)
+          if (!kept.has(key)) answeredCards.current.delete(key)
+        for (const store of [answerRequests.current, recallEvents.current])
+          for (const [key, entry] of store)
+            if (!kept.has(entry.cardKey)) store.delete(key)
+      }
+      setData({ ...nextData, cards: trimmed.cards })
+      setFirstIndex(currentFirst + trimmed.dropped)
       return addedCards
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === "AbortError")
@@ -379,10 +404,13 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       }
       return 0
     } finally {
-      if (feedRequest.current === controller) feedRequest.current = null
-      if (requestGeneration.current === generation) setLoadingMore(false)
+      // A request replaced by a newer one leaves the loading state to it.
+      if (feedRequest.current === controller) {
+        feedRequest.current = null
+        if (requestGeneration.current === generation) setLoadingMore(false)
+      }
     }
-  }, [data, filter, loadingMore])
+  }, [activeIndex, data, filter, firstIndex, loadingMore])
 
   /** Prefetches once near each loaded boundary without endlessly scanning empty pages. */
   useEffect(() => {
@@ -392,34 +420,36 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       loadMoreError ||
       !data?.continueCursor ||
       cardCount === 0 ||
-      activeIndex < cardCount - 3 ||
-      prefetchedAtCount.current === cardCount
+      activeIndex < loadedEnd - 3 ||
+      prefetchedAtCount.current === loadedEnd
     )
       return
-    prefetchedAtCount.current = cardCount
+    // A feed position, so dropping old cards never repeats a value.
+    prefetchedAtCount.current = loadedEnd
     void loadMore()
   }, [
     activeIndex,
     cardCount,
     data?.continueCursor,
     loadMore,
+    loadedEnd,
     loading,
     loadingMore,
     loadMoreError,
   ])
 
   /**
-   * Shows the card at `index`, loading the next page first when it is past
-   * the loaded cards. Past the last card of the last page, the index rests on
-   * `cardCount`, which shows the caught-up state.
+   * Shows the card at feed position `index`, loading the next page first
+   * when it is past the loaded cards. Past the last card of the last page,
+   * the index rests on `loadedEnd`, which shows the caught-up state.
    */
   function showCard(index: number) {
     window.scrollTo({ top: 0, behavior: "auto" })
-    if (index < cardCount) {
+    if (index < loadedEnd) {
       setActiveIndex(index)
       return
     }
-    setActiveIndex(cardCount)
+    setActiveIndex(loadedEnd)
     if (data?.continueCursor)
       void loadMore().then((added) => {
         if (added) setActiveIndex(index)
@@ -432,7 +462,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
    * next card.
    */
   function nextCard(card: FeedCard) {
-    if (!answeredCards.current.has(card.id)) void recordSkip(card)
+    if (!answeredCards.current.has(feedCardKey(card))) void recordSkip(card)
     if (summaryDue) {
       setSummaryDue(false)
       setShowingSummary(true)
@@ -442,9 +472,20 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     showCard(activeIndex + 1)
   }
 
+  /**
+   * Forgets per-card answer state before a new feed session, whose card keys
+   * start again from zero and would otherwise match earlier cards.
+   */
+  function forgetCards() {
+    prefetchedAtCount.current = null
+    answerRequests.current.clear()
+    recallEvents.current.clear()
+    answeredCards.current.clear()
+  }
+
   /** Applies a filter and returns to the beginning of the feed. */
   function changeFilter(next: FeedFilter) {
-    prefetchedAtCount.current = null
+    forgetCards()
     requestGeneration.current += 1
     feedRequest.current?.abort()
     setData(null)
@@ -458,6 +499,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
 
   /** Reloads the feed after a failed first request. */
   function retry() {
+    forgetCards()
     requestGeneration.current += 1
     feedRequest.current?.abort()
     setData(null)
@@ -468,11 +510,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     setReloadToken((value) => value + 1)
   }
 
-  const card = data?.cards[activeIndex]
+  const card = data?.cards[activeIndex - firstIndex]
   const projectTitles = new Map((data?.projects ?? []).map((project) => [project.id, project.title]))
-  const topicTitle = filter.topicId
-    ? (data?.topics.find((topic) => topic.id === filter.topicId)?.title ?? "One topic")
-    : ""
   const answeredShown = target !== null ? Math.min(sessionAnswered, target) : 0
 
   return (
@@ -504,7 +543,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
           <Select
             value={filter.projectId || ALL_PROJECTS}
             onValueChange={(value) =>
-              changeFilter({ projectId: value === ALL_PROJECTS ? "" : value, topicId: "" })
+              changeFilter({ projectId: value === ALL_PROJECTS ? "" : value })
             }
           >
             <SelectTrigger aria-label="Project" className="h-9 w-auto max-w-64 min-w-36 rounded-full px-3.5 text-sm">
@@ -522,18 +561,6 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
               ))}
             </SelectContent>
           </Select>
-          {topicTitle ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => changeFilter({ ...filter, topicId: "" })}
-              className="h-9 max-w-56 rounded-full px-3 text-sm"
-              aria-label={`Clear the ${topicTitle} filter`}
-            >
-              <span className="truncate">{topicTitle}</span>
-              <CancelIcon aria-hidden="true" />
-            </Button>
-          ) : null}
         </div>
         {target !== null ? (
           <p className="flex items-center gap-3 text-sm text-muted-foreground tabular-nums">

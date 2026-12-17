@@ -22,6 +22,7 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { cn } from "@/lib/utils"
 import {
+  collectSessionDeck,
   getSessionProgress,
   makeAnswerSubmission,
   summarizeSessionResults,
@@ -31,6 +32,16 @@ import {
   type SessionQuestionPage,
   type SessionResultSummary,
 } from "@/lib/learning/session-contracts"
+
+/** Questions in one session; the session route serves at most this many per page. */
+const DECK_SIZE = 20
+
+/**
+ * Route requests one load may make while a deck is short. Each request scans
+ * up to ten stored pages, so a load reads at most a few hundred items before
+ * offering Keep looking.
+ */
+const MAX_DECK_REQUESTS = 3
 
 /** The two deliberate session modes supported by the routes. */
 export type StudySessionMode = "practice" | "test"
@@ -72,19 +83,40 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
   const [requestError, setRequestError] = useState<string>()
   const requestKey = `${projectId}:${topicId ?? ""}`
   const [loadAttempt, setLoadAttempt] = useState(0)
+  // Where an unfinished scan stopped, so Keep looking carries on from there
+  // instead of scanning the same items again. On a short test's setup it
+  // also carries the questions already loaded, which the next load keeps.
+  const [resume, setResume] = useState<{
+    key: string
+    cursor: string
+    existing?: readonly SessionQuestion[]
+  }>()
+  const resumeFrom = resume?.key === requestKey ? resume : undefined
 
   useEffect(() => {
     const controller = new AbortController()
-    const params = new URLSearchParams({ projectId, limit: "20" })
-    if (topicId) params.set("topicId", topicId)
-    void fetch(`/api/learning/session?${params.toString()}`, {
-      signal: controller.signal,
+    /** Requests one deck page from the session route. */
+    const fetchPage = async (
+      cursor: string | null,
+      count: number
+    ): Promise<SessionQuestionPage> => {
+      const params = new URLSearchParams({ projectId, limit: String(count) })
+      if (topicId) params.set("topicId", topicId)
+      if (cursor) params.set("cursor", cursor)
+      const response = await fetch(
+        `/api/learning/session?${params.toString()}`,
+        { signal: controller.signal }
+      )
+      const body = (await response.json()) as unknown
+      if (!response.ok) throw new Error(readError(body))
+      return body as SessionQuestionPage
+    }
+    void collectSessionDeck(fetchPage, {
+      limit: DECK_SIZE,
+      maxRequests: MAX_DECK_REQUESTS,
+      cursor: resumeFrom?.cursor,
+      existing: resumeFrom?.existing,
     })
-      .then(async (response) => {
-        const body = (await response.json()) as unknown
-        if (!response.ok) throw new Error(readError(body))
-        return body as SessionQuestionPage
-      })
       .then((page) => {
         setDeck(page)
         setLoadError(undefined)
@@ -100,7 +132,7 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
         setLoadedKey(requestKey)
       })
     return () => controller.abort()
-  }, [loadAttempt, projectId, requestKey, topicId])
+  }, [loadAttempt, projectId, requestKey, resumeFrom, topicId])
 
   const questions = useMemo(() => deck?.items ?? [], [deck])
   const question = questions[currentIndex]
@@ -253,14 +285,22 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
       />
     )
   if (!questions.length)
-    return (
+    return deck.isDone || !deck.continueCursor ? (
       <SessionStatus
-        message={
-          deck.isDone
-            ? "There are no questions in this selection yet."
-            : "The initial question deck is limited. Try again to load more prepared material."
-        }
+        message="There are no questions in this selection yet."
         projectId={projectId}
+      />
+    ) : (
+      <SessionStatus
+        message="No questions turned up in the first part of this project. Keep looking through the rest?"
+        projectId={projectId}
+        retryLabel="Keep looking"
+        onRetry={() => {
+          setLoadedKey(undefined)
+          setResume({ key: requestKey, cursor: deck.continueCursor })
+          // Loads again even if the cursor matches the last one.
+          setLoadAttempt((attempt) => attempt + 1)
+        }}
       />
     )
   if (mode === "test" && finished)
@@ -279,10 +319,39 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
         projectId={projectId}
         questionCount={questions.length}
         onStart={startTest}
+        onKeepLooking={
+          // A short deck whose scan stopped early can look further before
+          // the test starts; once started, its deck stays as it is.
+          !deck.isDone && deck.continueCursor && questions.length < DECK_SIZE
+            ? () => {
+                setLoadedKey(undefined)
+                setResume({
+                  key: requestKey,
+                  cursor: deck.continueCursor,
+                  existing: questions,
+                })
+              }
+            : undefined
+        }
       />
     )
   if (mode === "practice" && complete)
-    return (
+    return !deck.isDone && deck.continueCursor ? (
+      <SessionStatus
+        message="Questions complete. This project has more further on."
+        projectId={projectId}
+        retryLabel="Keep going"
+        onRetry={() => {
+          // Carry on from where this deck's scan stopped, as a fresh round.
+          setComplete(false)
+          moveTo(0)
+          setPracticeResults({})
+          setLoadedKey(undefined)
+          setResume({ key: requestKey, cursor: deck.continueCursor })
+          setLoadAttempt((attempt) => attempt + 1)
+        }}
+      />
+    ) : (
       <SessionStatus
         message="Questions complete."
         projectId={projectId}
@@ -553,10 +622,13 @@ function TestSetup({
   projectId,
   questionCount,
   onStart,
+  onKeepLooking,
 }: {
   projectId: string
   questionCount: number
   onStart: () => void
+  /** Looks further for questions; set only while the deck may have more. */
+  onKeepLooking?: () => void
 }) {
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col px-4 py-6 font-sans text-foreground sm:px-6 sm:py-10">
@@ -566,12 +638,23 @@ function TestSetup({
       <section className="mt-8 rounded-xl border border-border bg-card p-5 sm:p-6">
         <h1 className="font-heading text-xl font-semibold">Timed test</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {questionCount} {questionCount === 1 ? "question" : "questions"} ·
-          Results at the end
+          {questionCount} {questionCount === 1 ? "question" : "questions"}
+          {onKeepLooking ? " so far" : ""} · Results at the end
         </p>
-        <Button onClick={onStart} className={cn("mt-5", primaryActionClass)}>
-          Start test
-        </Button>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button onClick={onStart} className={primaryActionClass}>
+            Start test
+          </Button>
+          {onKeepLooking ? (
+            <Button
+              variant="outline"
+              onClick={onKeepLooking}
+              className={secondaryActionClass}
+            >
+              Keep looking
+            </Button>
+          ) : null}
+        </div>
       </section>
     </main>
   )
@@ -582,10 +665,13 @@ function SessionStatus({
   message,
   projectId,
   onRetry,
+  retryLabel = "Try again",
 }: {
   message: string
   projectId?: string
   onRetry?: () => void
+  /** Label of the retry button, when `onRetry` is set. */
+  retryLabel?: string
 }) {
   return (
     <main className="flex min-h-svh items-center justify-center bg-background px-5 text-center font-sans text-foreground">
@@ -594,7 +680,7 @@ function SessionStatus({
         <div className="flex justify-center gap-2">
           {onRetry ? (
             <Button variant="outline" onClick={onRetry}>
-              Try again
+              {retryLabel}
             </Button>
           ) : null}
           {projectId ? (
