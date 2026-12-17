@@ -83,10 +83,15 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
   const [requestError, setRequestError] = useState<string>()
   const requestKey = `${projectId}:${topicId ?? ""}`
   const [loadAttempt, setLoadAttempt] = useState(0)
-  // Where an empty, unfinished scan stopped, so Keep looking carries on from
-  // there instead of scanning the same items again.
-  const [resume, setResume] = useState<{ key: string; cursor: string }>()
-  const resumeCursor = resume?.key === requestKey ? resume.cursor : null
+  // Where an unfinished scan stopped, so Keep looking carries on from there
+  // instead of scanning the same items again. On a short test's setup it
+  // also carries the questions already loaded, which the next load keeps.
+  const [resume, setResume] = useState<{
+    key: string
+    cursor: string
+    existing?: readonly SessionQuestion[]
+  }>()
+  const resumeFrom = resume?.key === requestKey ? resume : undefined
 
   useEffect(() => {
     const controller = new AbortController()
@@ -109,7 +114,8 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
     void collectSessionDeck(fetchPage, {
       limit: DECK_SIZE,
       maxRequests: MAX_DECK_REQUESTS,
-      cursor: resumeCursor,
+      cursor: resumeFrom?.cursor,
+      existing: resumeFrom?.existing,
     })
       .then((page) => {
         setDeck(page)
@@ -126,7 +132,7 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
         setLoadedKey(requestKey)
       })
     return () => controller.abort()
-  }, [loadAttempt, projectId, requestKey, resumeCursor, topicId])
+  }, [loadAttempt, projectId, requestKey, resumeFrom, topicId])
 
   const questions = useMemo(() => deck?.items ?? [], [deck])
   const question = questions[currentIndex]
@@ -313,6 +319,20 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
         projectId={projectId}
         questionCount={questions.length}
         onStart={startTest}
+        onKeepLooking={
+          // A short deck whose scan stopped early can look further before
+          // the test starts; once started, its deck stays as it is.
+          !deck.isDone && deck.continueCursor && questions.length < DECK_SIZE
+            ? () => {
+                setLoadedKey(undefined)
+                setResume({
+                  key: requestKey,
+                  cursor: deck.continueCursor,
+                  existing: questions,
+                })
+              }
+            : undefined
+        }
       />
     )
   if (mode === "practice" && complete)
@@ -602,10 +622,13 @@ function TestSetup({
   projectId,
   questionCount,
   onStart,
+  onKeepLooking,
 }: {
   projectId: string
   questionCount: number
   onStart: () => void
+  /** Looks further for questions; set only while the deck may have more. */
+  onKeepLooking?: () => void
 }) {
   return (
     <main className="mx-auto flex min-h-svh w-full max-w-2xl flex-col px-4 py-6 font-sans text-foreground sm:px-6 sm:py-10">
@@ -615,12 +638,23 @@ function TestSetup({
       <section className="mt-8 rounded-xl border border-border bg-card p-5 sm:p-6">
         <h1 className="font-heading text-xl font-semibold">Timed test</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          {questionCount} {questionCount === 1 ? "question" : "questions"} ·
-          Results at the end
+          {questionCount} {questionCount === 1 ? "question" : "questions"}
+          {onKeepLooking ? " so far" : ""} · Results at the end
         </p>
-        <Button onClick={onStart} className={cn("mt-5", primaryActionClass)}>
-          Start test
-        </Button>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button onClick={onStart} className={primaryActionClass}>
+            Start test
+          </Button>
+          {onKeepLooking ? (
+            <Button
+              variant="outline"
+              onClick={onKeepLooking}
+              className={secondaryActionClass}
+            >
+              Keep looking
+            </Button>
+          ) : null}
+        </div>
       </section>
     </main>
   )

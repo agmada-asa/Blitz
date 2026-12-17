@@ -181,19 +181,32 @@ export function makeAnswerSubmission(
  *
  * @param fetchPage Requests one page from `cursor` (null for the start) with
  *   at most `count` questions.
- * @param options `limit` questions wanted, `maxRequests` pages at most, and
- *   an optional `cursor` to carry on from an earlier, unfinished scan.
+ * @param options `limit` questions wanted, `maxRequests` pages at most, an
+ *   optional `cursor` to carry on from an earlier, unfinished scan, and the
+ *   `existing` questions that scan already found. Existing questions keep
+ *   their order and count toward `limit`; a repeat of one is skipped.
  * @returns The questions found, without repeats, and where the scan stopped.
+ *   With `limit` already reached it makes no request and returns the
+ *   existing questions with the given cursor, not done.
  */
 export async function collectSessionDeck(
   fetchPage: (cursor: string | null, count: number) => Promise<SessionQuestionPage>,
-  options: { limit: number; maxRequests: number; cursor?: string | null }
+  options: {
+    limit: number
+    maxRequests: number
+    cursor?: string | null
+    existing?: readonly SessionQuestion[]
+  }
 ): Promise<SessionQuestionPage> {
-  const items: SessionQuestion[] = []
-  const shown = new Set<string>()
+  const items: SessionQuestion[] = (options.existing ?? []).slice(
+    0,
+    options.limit
+  )
+  const shown = new Set<string>(items.map((item) => item.itemId))
   let cursor = options.cursor || null
   let isDone = false
   for (let request = 0; request < options.maxRequests; request += 1) {
+    if (items.length >= options.limit) break
     const page = await fetchPage(cursor, options.limit - items.length)
     for (const item of page.items) {
       if (shown.has(item.itemId) || items.length >= options.limit) continue

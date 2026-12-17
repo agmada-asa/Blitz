@@ -6,7 +6,8 @@
  *   one-question deck and a large deck with recaps, and older cursors work.
  * - A retried page adds nothing twice, and the screen keeps a bounded history.
  * - Archived questions (last source removed) stay out of Study and Test decks.
- * - A sparse deck follows its cursor instead of restarting.
+ * - A sparse deck follows its cursor instead of restarting, and Keep looking
+ *   on a short test adds later questions without losing or repeating any.
  * - Drill ranking returns the same order as the previous implementation.
  */
 
@@ -376,6 +377,56 @@ test("a sparse deck follows its cursor and carries on with Keep looking", async 
   )
   assert.equal(requests[3], "600")
   assert.equal(more.isDone, true)
+})
+
+test("Keep looking on a short test adds later questions up to 20, keeping the loaded ones", async () => {
+  // One question every 500 items: the first load finds just one.
+  const { fetchPage, requests } = sparseDeck(20_000, 500)
+  let deck = await collectSessionDeck(fetchPage, { limit: 20, maxRequests: 3 })
+  assert.deepEqual(deck.items.map((item) => item.itemId), ["q499"])
+  assert.equal(deck.isDone, false)
+  let looks = 0
+  while (!deck.isDone && deck.continueCursor && deck.items.length < 20) {
+    const before = deck.items.map((item) => item.itemId)
+    const sent = requests.length
+    deck = await collectSessionDeck(fetchPage, {
+      limit: 20,
+      maxRequests: 3,
+      cursor: deck.continueCursor,
+      existing: deck.items,
+    })
+    looks += 1
+    const after = deck.items.map((item) => item.itemId)
+    // Bounded, resumes where the last scan stopped, and keeps what was loaded.
+    assert.ok(requests.length - sent <= 3)
+    assert.deepEqual(after.slice(0, before.length), before)
+    assert.equal(new Set(after).size, after.length)
+    assert.ok(looks < 20, "Keep looking should reach 20 questions")
+  }
+  assert.equal(deck.items.length, 20)
+  assert.equal(deck.items.at(-1)?.itemId, "q9999")
+  // A full deck makes no further request.
+  const sent = requests.length
+  const again = await collectSessionDeck(fetchPage, {
+    limit: 20,
+    maxRequests: 3,
+    cursor: deck.continueCursor,
+    existing: deck.items,
+  })
+  assert.equal(requests.length, sent)
+  assert.deepEqual(again.items, deck.items)
+})
+
+test("Keep looking skips a question it already has and stops when the scan is done", async () => {
+  const loaded: SessionQuestion = { itemId: "q1", conceptId: "c", type: "true-false", title: "", prompt: "?" }
+  const fetchPage = async (): Promise<SessionQuestionPage> => ({
+    items: [loaded, { ...loaded, itemId: "q2" }],
+    isDone: true,
+    continueCursor: "",
+  })
+  const deck = await collectSessionDeck(fetchPage, { limit: 20, maxRequests: 3, cursor: "5", existing: [loaded] })
+  assert.deepEqual(deck.items.map((item) => item.itemId), ["q1", "q2"])
+  assert.equal(deck.isDone, true)
 })
 
 test("a deck stops at its limit and when the scan is done", async () => {
