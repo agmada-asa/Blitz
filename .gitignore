@@ -35,6 +35,9 @@ pnpm-debug.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# python bytecode from the speech workers in scripts/
+__pycache__/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts

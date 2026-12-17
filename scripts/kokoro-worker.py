@@ -14,7 +14,13 @@ from pathlib import Path
 
 import certifi
 
-from kokoro_worker_support import watch_parent
+# The shared watchdog sits beside this script. Python leaves the script's own
+# folder off the import path under PYTHONSAFEPATH or -I, so add it explicitly.
+_SCRIPTS = str(Path(__file__).resolve().parent)
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+
+from kokoro_worker_support import watch_parent  # noqa: E402
 
 
 MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"

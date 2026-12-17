@@ -10,10 +10,7 @@ from pathlib import Path
 sys.modules["certifi"] = types.ModuleType("certifi")
 # Keep test runs from leaving a bytecode cache in the scripts folder.
 sys.dont_write_bytecode = True
-scripts = Path(__file__).parents[2] / "scripts"
-# Running the worker as a script puts its folder on the path; run_path does not.
-sys.path.insert(0, str(scripts))
-worker = runpy.run_path(str(scripts / "kokoro-worker.py"))
+worker = runpy.run_path(str(Path(__file__).parents[2] / "scripts/kokoro-worker.py"))
 
 
 class StalledModel:
