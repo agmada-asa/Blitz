@@ -11,7 +11,7 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
 import { PageContainer } from "@/components/page-container"
-import { formatSize } from "@/components/projects/source-list"
+import { formatSize, READINESS_BADGE } from "@/components/projects/source-list"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { PdfReader } from "@/components/ui/pdf-reader"
@@ -68,10 +68,8 @@ export function ProjectSourceDetail({
     projectId: projectIdValue,
     sourceId: sourceIdValue,
   })
-  const ingestion = useQuery(api.projectAgents.listIngestion, {
-    projectId: projectIdValue,
-  })
-  const preparation = useQuery(api.preparation.listJobsForProject, {
+  // Reads only this source's newest job, however many files the module has.
+  const states = useQuery(api.preparation.sourceStates, {
     projectId: projectIdValue,
     sourceIds: [sourceIdValue],
   })
@@ -130,30 +128,10 @@ export function ProjectSourceDetail({
     return <SourceDetailLoading />
   if (!project || !source) return <SourceDetailNotFound projectId={projectId} />
 
-  const ingestionJob = ingestion?.find(
-    (job) => String(job.sourceId) === sourceId
-  )
-  const preparationJob = preparation?.find(
-    (job) => String(job.sourceId) === sourceId
-  )
-  const needsAttention =
-    source.status === "failed" ||
-    ingestionJob?.status === "failed" ||
-    preparationJob?.status === "failed" ||
-    preparationJob?.leaseExpired
-  const isBusy =
-    source.status === "processing" ||
-    ingestionJob?.status === "queued" ||
-    ingestionJob?.status === "running" ||
-    preparationJob?.status === "queued" ||
-    preparationJob?.status === "leased"
-  const statusLabel = needsAttention
-    ? "Needs attention"
-    : isBusy
-      ? "Preparing"
-      : source.unsupported && !preparationJob
-        ? "Original saved"
-        : "Ready"
+  // Until the state loads no badge shows, as for a ready file.
+  const state = states?.[0]
+  const needsAttention = state?.readiness === "failed"
+  const badge = state ? READINESS_BADGE[state.readiness] : undefined
   const downloadUrl = `/api/sources/file?projectId=${encodeURIComponent(projectId)}&sourceId=${encodeURIComponent(sourceId)}`
   const inlineUrl = `${downloadUrl}&inline=1`
   const isPdf = source.kind === "pdf" || source.mimeType === "application/pdf"
@@ -213,16 +191,7 @@ export function ProjectSourceDetail({
             ) : null}
           </div>
         <div className="flex flex-wrap items-center gap-2">
-          {/* Ready is the normal state, so only states that need a look get a badge. */}
-          {statusLabel !== "Ready" ? (
-            <Badge
-              variant={
-                needsAttention ? "destructive" : isBusy ? "outline" : "secondary"
-              }
-            >
-              {statusLabel}
-            </Badge>
-          ) : null}
+          {badge ? <Badge variant={badge.variant}>{badge.label}</Badge> : null}
           <Button asChild variant="outline" size="sm">
             <a href={downloadUrl} download={source.filename}>
               <ArrowDownIcon size={15} className="mr-1" />
@@ -261,11 +230,7 @@ export function ProjectSourceDetail({
       {needsAttention ? (
         <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
           <p role="alert" className="text-sm">
-            {retryError ||
-              ingestionJob?.error ||
-              preparationJob?.error ||
-              source.error ||
-              "This file could not be prepared."}
+            {retryError || state?.error || "This file could not be prepared."}
           </p>
           <Button
             className="mt-3"
@@ -361,7 +326,7 @@ export function ProjectSourceDetail({
               </pre>
             ) : (
               <p className="text-sm text-muted-foreground">
-                {isBusy
+                {state?.readiness === "pending"
                   ? "Text is being extracted."
                   : "No extracted text is available."}
               </p>

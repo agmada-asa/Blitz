@@ -73,19 +73,6 @@ export const listArtifacts = query({
   },
 })
 
-/** Lists ingestion state for the project's uploaded sources for the file browser. */
-export const listIngestion = query({
-  args: { projectId: v.id("projects") },
-  handler: async (ctx, { projectId }) => {
-    if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
-    return ctx.db
-      .query("ingestionJobs")
-      .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
-      .order("desc")
-      .take(500)
-  },
-})
-
 /** Lists bounded source citation labels without exposing chunk text. */
 export const listCitations = query({
   args: { projectId: v.id("projects") },

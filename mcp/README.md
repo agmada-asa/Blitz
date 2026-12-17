@@ -144,7 +144,7 @@ Archiving keeps a module's material, answers and review schedules, and `restore_
 
 A module's gaps come from the week numbers in its unit titles ("Week 4", "Wk 4", "W4"): weeks between the first and last that have no unit, and weeks not taught although a later one has been.
 
-Material goes through the same upload and extraction routes as the web app's Add material dialog, so it is ready to teach afterwards. A new unit that ends up with nothing in it is removed again. Links that redirect to a sign-in page are refused: download those to a file first.
+The web app and `add_material` share the same upload route. If an earlier upload is still reading a file, the route returns HTTP 202. The tool checks status in batches of 16 for up to 30 seconds. Remaining files are reported as pending and hold back `update_lesson`. A reference book stays in the module. Files moved or deleted while being read do not count toward the unit. The tool tries to remove a new unit that is still empty once processing finishes. For links that require sign-in, download the file first.
 
 A lesson already planned doesn't use new files until it is updated. `add_material` and `read_module` say when a unit needs that; `update_unit`, or `update_lesson: true` on `add_material`, starts it. The update runs in the app in the background, so the tool returns straight away and `read_module` shows when it has finished.
 

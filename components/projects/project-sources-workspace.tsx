@@ -45,10 +45,10 @@ export function ProjectSourcesWorkspace({
   const project = useQuery(api.projects.getProject, {
     projectId: convexProjectId,
   })
+  // Each row carries its own preparation state, so status covers every file.
   const managedSources = useQuery(api.sources.listForManager, {
     projectId: convexProjectId,
   })
-  const sources = managedSources ?? []
   const unitData = useQuery(api.units.listForProject, {
     projectId: convexProjectId,
   })
@@ -59,13 +59,6 @@ export function ProjectSourcesWorkspace({
   )
   const [agentWorkspaceDirectory, setAgentWorkspaceDirectory] = useState("")
   const [desktopAvailable, setDesktopAvailable] = useState(false)
-  const ingestion = useQuery(api.projectAgents.listIngestion, {
-    projectId: convexProjectId,
-  })
-  const preparation = useQuery(api.preparation.listJobsForProject, {
-    projectId: convexProjectId,
-    sourceIds: sources.map((source) => source._id),
-  })
   const artifacts = useQuery(api.projectAgents.listArtifacts, {
     projectId: convexProjectId,
   })
@@ -149,17 +142,6 @@ export function ProjectSourcesWorkspace({
   if (project === undefined) return <SourcesLoadingState />
   if (!project) return <SourcesNotFoundState />
 
-  const preparationJobs = preparation?.map((job) => ({
-    jobId: String(job.jobId),
-    sourceId: String(job.sourceId),
-    status: job.status,
-    error: job.error ?? undefined,
-    nextChunkOrdinal: job.nextChunkOrdinal,
-    totalChunks: job.totalChunks ?? undefined,
-    generatedItemCount: job.generatedItemCount ?? undefined,
-    leaseExpired: job.leaseExpired,
-  }))
-
   const unitOptions = (unitData?.units ?? []).map((unit) => ({
     id: unit.id,
     title: unit.title,
@@ -227,17 +209,8 @@ export function ProjectSourcesWorkspace({
           ) : (
             <ProjectFiles
               projectId={convexProjectId}
-              sources={sources}
-              units={(unitData?.units ?? []).map((unit) => ({
-                id: unit.id,
-                title: unit.title,
-              }))}
-              ingestion={ingestion?.map((job) => ({
-                sourceId: String(job.sourceId),
-                status: job.status,
-                error: job.error,
-              }))}
-              preparation={preparationJobs}
+              sources={managedSources}
+              units={unitOptions}
               artifacts={artifacts?.map((artifact) => ({
                 id: String(artifact._id),
                 relativeKey: artifact.relativeKey,

@@ -753,29 +753,127 @@ async function upload(
       ok: false,
       note: await responseError(response, "the upload failed"),
     }
+  // The route's `status` is ready, pending or unsupported; see lib/source-upload.ts.
   const result = await response.json()
-  if (result.unsupported)
+  if (result.status === "unsupported")
     return {
       filename,
       ok: false,
-      note: result.extractionError || "Blitz can't read this file type",
+      note: result.extractionError || UPLOAD_NOTES.unsupported,
     }
-  if (result.duplicate)
-    return {
-      filename,
-      ok: result.unitId === unitId,
-      note:
-        result.unitId === unitId
-          ? "already in this unit"
-          : "already in another unit of this module",
-    }
+  if (result.duplicate && result.unitId !== unitId)
+    return { filename, ok: false, note: "already in another unit of this module" }
+  // Another upload of the same file is still reading it; addMaterial waits on it.
+  if (result.status === "pending")
+    return { filename, ok: true, pending: true, sourceId: result.sourceId }
+  // A reference book is saved to the module but not to this unit.
+  if (result.reference)
+    return { filename, ok: true, reference: true, note: UPLOAD_NOTES.reference }
   return {
     filename,
     ok: true,
-    note: result.reference
-      ? "saved as a reference book that backs up every unit"
-      : "added",
+    note: result.duplicate ? "already in this unit" : "added",
   }
+}
+
+/** Notes shared by an upload's first answer and a pending upload's final one. */
+const UPLOAD_NOTES = {
+  unsupported: "Blitz can't read this file type",
+  reference: "saved as a reference book that backs up every unit",
+}
+
+/**
+ * How long add_material waits for files another upload is still reading,
+ * and how often it checks. Exported so tests can shorten the wait.
+ */
+export const PENDING_WAIT = { totalMs: 30_000, pollMs: 1_000 }
+
+/**
+ * Most sources one `preparation.sourceStates` read may name; mirrors
+ * `MAX_STATUS_SOURCES` in lib/source-upload.ts, which a test checks.
+ */
+export const MAX_STATUS_SOURCES = 16
+
+/**
+ * Reads the saved state of sources in `unitId`, in reads of at most
+ * {@link MAX_STATUS_SOURCES}. Deleted sources are left out.
+ */
+async function sourceStates(blitz, projectId, unitId, sourceIds) {
+  const states = []
+  for (let start = 0; start < sourceIds.length; start += MAX_STATUS_SOURCES)
+    states.push(
+      ...(await blitz.convex.query(anyApi.preparation.sourceStates, {
+        projectId,
+        unitId,
+        sourceIds: sourceIds.slice(start, start + MAX_STATUS_SOURCES),
+      }))
+    )
+  return states
+}
+
+/**
+ * Settles `promise`, or resolves `null` once `deadline` passes first, so a
+ * stalled read can't hold the tool past its wait.
+ */
+async function beforeDeadline(deadline, promise) {
+  let timer
+  const expired = new Promise((done) => {
+    timer = setTimeout(() => done(null), Math.max(0, deadline - Date.now()))
+  })
+  try {
+    return await Promise.race([promise, expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Waits, up to {@link PENDING_WAIT}, for pending uploads to finish being read,
+ * then gives each its final outcome from the saved status. A file still being
+ * read stays accepted and says so, so it isn't reported ready to teach.
+ */
+async function settlePending(blitz, projectId, unitId, results) {
+  const deadline = Date.now() + PENDING_WAIT.totalMs
+  while (true) {
+    const waiting = results.filter((result) => result.pending)
+    if (!waiting.length) return
+    const states = await beforeDeadline(
+      deadline,
+      sourceStates(blitz, projectId, unitId, [...new Set(waiting.map((result) => result.sourceId))])
+    )
+    // A status read still running at the deadline leaves the rest pending.
+    if (!states) break
+    const byId = new Map(states.map((state) => [String(state.sourceId), state]))
+    for (const result of waiting) {
+      const state = byId.get(String(result.sourceId))
+      // A source deleted while it was being read is gone, not ready.
+      if (!state) Object.assign(result, { pending: false, ok: false, note: "it was removed while being read" })
+      else if (state.readiness === "ready" && state.reference)
+        Object.assign(result, { pending: false, reference: true, note: UPLOAD_NOTES.reference })
+      else if (state.readiness === "ready" && state.inUnit === false)
+        Object.assign(result, {
+          pending: false,
+          ok: false,
+          note: "it was moved out of this unit while being read",
+        })
+      else if (state.readiness === "ready")
+        Object.assign(result, { pending: false, note: "already in this unit" })
+      else if (state.readiness !== "pending")
+        Object.assign(result, {
+          pending: false,
+          ok: false,
+          note:
+            state.readiness === "unsupported"
+              ? UPLOAD_NOTES.unsupported
+              : "it couldn't be read; add it again to retry",
+        })
+    }
+    if (Date.now() >= deadline) break
+    if (results.some((result) => result.pending))
+      await new Promise((done) => setTimeout(done, PENDING_WAIT.pollMs))
+  }
+  for (const result of results)
+    if (result.pending) result.note = "still being read; Teach can use it once that finishes"
 }
 
 /** Picks a file name for a fetched link: its last path segment, with an extension matching what came back. */
@@ -926,25 +1024,45 @@ export async function addMaterial(blitz, input) {
     )
   }
 
-  const added = results.filter((result) => result.ok).length
+  await settlePending(blitz, found.id, unitId, results)
+  // A reference book is saved to the module, not to this unit.
+  const added = results.filter((result) => result.ok && !result.reference).length
+  const stillReading = results.some((result) => result.pending)
+  const teachable = results.some((result) => result.ok && !result.pending && !result.reference)
   const unitTitle = existing?.title ?? unitName
-  const outcome = [
-    `${added} of ${results.length} added to ${found.title} › ${unitTitle}${existing ? "" : " (new unit)"}. Teach it: ${blitz.links}/projects/${found.id}/learn/${unitId}`,
-    ...results.map((result) => `- ${result.filename}: ${result.note}`),
-  ]
-  // A new unit that received nothing is empty; remove it, as the web dialog does.
-  if (!existing && !added) {
-    await blitz.convex
-      .mutation(anyApi.units.remove, { unitId })
-      .catch(() => undefined)
-    return [
-      `Nothing was added to ${found.title}, so no unit was created.`,
-      ...results.map((result) => `- ${result.filename}: ${result.note}`),
-    ].join("\n")
+  const lines = results.map((result) => `- ${result.filename}: ${result.note}`)
+  // A new unit with nothing to teach and nothing still being read is empty;
+  // remove it, as the web dialog does. The server refuses when anything
+  // points at it, such as a file whose reading failed.
+  if (!existing && !teachable && !stillReading) {
+    const removed = await blitz.convex
+      .mutation(anyApi.units.removeIfEmpty, { unitId })
+      .catch(() => false)
+    if (removed)
+      return [
+        results.some((result) => result.reference)
+          ? `Nothing ${found.title} can teach as a unit was added, so no unit was created.`
+          : `Nothing was added to ${found.title}, so no unit was created.`,
+        ...lines,
+      ].join("\n")
   }
+  const teach = stillReading
+    ? `Teach can use it once every file is read: ${blitz.links}/projects/${found.id}/learn/${unitId}`
+    : teachable
+      ? `Teach it: ${blitz.links}/projects/${found.id}/learn/${unitId}`
+      : "Nothing in it can be taught yet."
+  const outcome = [
+    `${added} of ${results.length} added to ${found.title} › ${unitTitle}${existing ? "" : " (new unit)"}. ${teach}`,
+    ...lines,
+  ]
   // A unit that already has a lesson doesn't use new files until it is updated.
   if (existing && added) {
-    if (input.update_lesson)
+    // An update now would leave out a file that is still being read.
+    if (input.update_lesson && stillReading)
+      outcome.push(
+        "The lesson wasn't updated because a file is still being read. Call update_unit once it's ready."
+      )
+    else if (input.update_lesson)
       // The material is already in; a failed update mustn't read as a failed upload.
       outcome.push(
         await startUpdate(blitz, unitId, unitTitle).catch(

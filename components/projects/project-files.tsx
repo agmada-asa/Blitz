@@ -15,22 +15,20 @@ import {
   LoadingIcon,
 } from "@/components/ui/icon"
 import type { Id } from "@/convex/_generated/dataModel"
+import type { SourceState } from "@/convex/preparation"
 
-/** The source fields needed by the file browser; extra Convex fields are intentionally ignored. */
+/** The source fields the file browser draws, as `sources.listForManager` returns them. */
 export type ProjectFileSource = {
   _id: Id<"sources"> | string
   filename: string
-  status: "processing" | "ready" | "failed"
-  summary?: string
-  error?: string
   relativeKey?: string
   mimeType?: string
   sizeBytes?: number
   originalUrl?: string
-  unsupported?: boolean
   createdAt?: number
-  extractedText?: string
   kind?: "pdf" | "markdown" | "text" | "paste"
+  /** Whether Teach can use it yet, with the failure or older progress to show. */
+  state: SourceState
   /**
    * Where the file sits in the module; files without one are listed as not in
    * a unit. A file in units has a home `unitId` and may be shared with more:
@@ -45,25 +43,6 @@ export type ProjectFileSource = {
 
 /** A unit of the module, in learning-path order, used to group and move files. */
 export type ProjectFileUnit = { id: Id<"units"> | string; title: string }
-
-/** Durable ingestion state associated with an uploaded source. */
-export type ProjectFileIngestion = {
-  sourceId: string
-  status: "queued" | "running" | "completed" | "failed"
-  error?: string
-}
-
-/** Durable study-preparation state associated with an uploaded source. */
-export type ProjectFilePreparation = {
-  jobId: string
-  sourceId: string
-  status: "queued" | "leased" | "failed" | "completed"
-  error?: string | null
-  nextChunkOrdinal?: number
-  totalChunks?: number
-  generatedItemCount?: number
-  leaseExpired?: boolean
-}
 
 /** Agent-created file metadata; file contents remain in the local project workspace. */
 export type ProjectArtifact = {
@@ -91,8 +70,6 @@ export type ProjectFilesProps = {
   projectId: Id<"projects"> | string
   sources: ProjectFileSource[]
   units?: ProjectFileUnit[]
-  ingestion?: ProjectFileIngestion[]
-  preparation?: ProjectFilePreparation[]
   artifacts?: ProjectArtifact[]
   actions?: ProjectFilesActions
 }
@@ -102,8 +79,6 @@ export function ProjectFiles({
   projectId,
   sources,
   units = [],
-  ingestion = [],
-  preparation = [],
   artifacts = [],
   actions = {},
 }: ProjectFilesProps) {
@@ -148,8 +123,6 @@ export function ProjectFiles({
           projectId={String(projectId)}
           sources={sources}
           units={units}
-          ingestion={ingestion}
-          preparation={preparation}
           onRetryIngestion={actions.onRetryIngestion}
         />
       </section>

@@ -18,11 +18,15 @@
 4. Marks a source over 600,000 extracted characters (about 250 dense pages) as a **reference**: Teach searches it instead of teaching it as one unit.
 5. Saves up to 450,000 bytes of the text on the source record. The full text stays searchable through its passages.
 
+The upload route returns `ready`, `unsupported` or `pending` in `SourceUploadResult`. If another upload is still reading the same file, the route returns HTTP 202 with its source ID. The dialog keeps the rows from earlier adds and follows pending IDs in batches of 16. It offers **Start learning** when the last read settles and at least one teachable source belongs to the selected unit. A source moved away, deleted or classified as a reference while being read does not qualify.
+
+If an upload leaves a newly created unit empty, the dialog or MCP can ask `units.removeIfEmpty` to remove it. Cleanup is best effort. It skips edited, started or populated units and units over an hour old. Closing the dialog while a file is pending can leave an empty unit.
+
 A file Blitz can't read (a scanned PDF, an unknown format) stays saved and is marked unreadable, so an agent can still open the original. Other failures mark the job failed and can be retried. `POST /api/sources/retry` re-reads the stored original through the same extraction; the worker's `ingestion` loop calls it to finish uploads cut off by a restart.
 
 ## The Sources page
 
-The Sources page lists every source in the module with `sources.listForManager`, without the extracted text, so large sources don't travel to the browser. Extraction status comes from one query that reads only the newest job for each listed source, for up to 500 sources (`MAX_JOB_STATUS_SOURCES` in `convex/preparation.ts`). Progress and retry state are saved, so they survive a reload.
+The Sources page reads placement and status with `sources.listForManager` and returns only the fields the list draws. This avoids a separate list of status IDs capped at 500. The query still reads the project's source records and is subject to database transaction limits. Uploaded originals use their newest ingestion job. Text sources that are already ready skip the extra preparation job read because research checkpoints duplicate their text. Older unfinished text sources use the latest job for progress. Source detail and Add material use `preparation.sourceStates` for individual sources and batches.
 
 Sources can be renamed (the original file keeps its name), placed in units and deleted.
 

@@ -605,6 +605,69 @@ export const remove = mutation({
   },
 })
 
+/** How long after creation an add flow may still clean up its own empty unit. */
+const EMPTY_UNIT_CLEANUP_MS = 60 * 60 * 1000
+
+/**
+ * Deletes a unit an add flow just created when nothing it can use ended up
+ * in it, such as when every file failed or turned out to be a reference
+ * book. Callers pass only a unit they created themselves; the server still
+ * refuses, and returns false, unless the unit was created within the last
+ * hour, was never edited or started, and nothing points at it: no source (home or
+ * shared), question, concept, question run, Teach session, activity or Find
+ * sources request. So it can never remove material or learning history.
+ *
+ * @returns Whether the unit was deleted.
+ */
+export const removeIfEmpty = mutation({
+  args: { unitId: v.id("units") },
+  handler: async (ctx, { unitId }) => {
+    const unit = await ctx.db.get(unitId)
+    if (!unit || unit.startedAt !== undefined || unit.updatedAt !== unit.createdAt) return false
+    if (Date.now() - unit.createdAt > EMPTY_UNIT_CLEANUP_MS) return false
+    const sharedLink = await ctx.db
+      .query("sourceUnitLinks")
+      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
+      .first()
+    const homeSource = await ctx.db
+      .query("sources")
+      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
+      .first()
+    const item = await ctx.db
+      .query("learningItems")
+      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
+      .first()
+    const run = await ctx.db
+      .query("questionGenerations")
+      .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
+      .first()
+    const chat = await ctx.db
+      .query("workspaceChats")
+      .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unitId))
+      .first()
+    const activity = await ctx.db
+      .query("learningActivity")
+      .withIndex("by_unit_kind", (q) => q.eq("unitId", unitId))
+      .first()
+    if (sharedLink || homeSource || item || run || chat || activity) return false
+    // Older concepts or research requests may have been moved to this unit.
+    const concepts = await ctx.db
+      .query("concepts")
+      .withIndex("by_project", (q) => q.eq("projectId", unit.projectId))
+      .collect()
+    if (concepts.some((concept) => concept.unitId === unitId)) return false
+    const proposals = await ctx.db
+      .query("researchProposals")
+      .withIndex("by_project_createdAt", (q) =>
+        q.eq("projectId", unit.projectId)
+      )
+      .collect()
+    if (proposals.some((proposal) => proposal.unitId === unitId)) return false
+    await ctx.db.delete(unitId)
+    return true
+  },
+})
+
 /**
  * Returns the unit's Teach session, creating it on first use.
  * @returns The chat ID and whether the session already has messages.
