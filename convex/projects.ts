@@ -72,14 +72,16 @@ export const setProjectArchived = mutation({
  * history, exams, chats with their messages and uploads, and worker jobs.
  * Records owned by other projects or by unassigned chats are left alone.
  * Local files stay on disk for recovery. A project too large to delete at
- * once is refused with nothing deleted, and deleting it again is a no-op.
+ * once, or with a chat whose reply is still opening its runtime thread, is
+ * refused with nothing deleted, and deleting it again is a no-op.
  */
 export const deleteProject = mutation({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     if (!(await ctx.db.get(projectId))) return
     const plan = deletionPlan(
-      "This project is too large to delete at once. Nothing was deleted."
+      "This project is too large to delete at once. Nothing was deleted.",
+      "A chat in this project is still starting its reply. Try again in a few seconds."
     )
     /** Plans every row of one table that an index lists under this project. */
     const owned = <Row extends { _id: Id<TableNames> }>(query: {

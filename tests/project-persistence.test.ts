@@ -335,6 +335,28 @@ test("an oversized project deletion refuses before any write", async () => {
   }
 })
 
+test("project deletion waits while one of its chats is opening a runtime thread", async () => {
+  const { removeProject, newDb } = await loaded
+  const db = newDb()
+  const projectId = db.seed("projects", { title: "Course" })
+  db.seed("sources", { projectId })
+  // A first reply the provider has started but `bindTurn` has not saved yet.
+  const chatId = db.seed("workspaceChats", { projectId, providerId: "codex", status: "running", updatedAt: Date.now() })
+  const messageId = db.seed("workspaceChatMessages", { chatId, status: "running" })
+  await db.patch(chatId, { activeMessageId: messageId })
+  const writes = db.writes
+  const size = db.rows.size
+  await assert.rejects(removeProject({ db }, { projectId }), /still starting its reply/)
+  assert.equal(db.writes, writes)
+  assert.equal(db.purgeSteps, 0)
+  assert.equal(db.rows.size, size)
+  // Once the reply has stalled past the stale-turn limit, deletion goes ahead.
+  await db.patch(chatId, { updatedAt: Date.now() - 3 * 60_000 })
+  await removeProject({ db }, { projectId })
+  assert.equal(await db.get(projectId), null)
+  assert.equal(await db.get(chatId), null)
+})
+
 test("chat deletion removes every child up to the limit and refuses past it with nothing deleted", async () => {
   const { removeChat, newDb } = await loaded
   for (const count of [0, 2000, 2001, 2002]) {

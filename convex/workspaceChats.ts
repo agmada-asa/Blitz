@@ -552,15 +552,63 @@ const DELETE_TOTAL_LIMIT = 8_000
 export type DeletionPlan = {
   /** Learner-facing reason given when the deletion is over a limit. */
   refusal: string
+  /** Learner-facing reason given when a planned chat's reply is still starting. */
+  starting: string
   /** Every planned row; a set, so a row reached twice is deleted once. */
   rows: Set<Id<TableNames>>
   /** Planned chats, whose runtime threads are queued for deletion. */
   chats: Doc<"workspaceChats">[]
 }
 
-/** Starts an empty deletion plan that refuses with `refusal` when it grows too large. */
-export function deletionPlan(refusal: string): DeletionPlan {
-  return { refusal, rows: new Set(), chats: [] }
+/**
+ * Starts an empty deletion plan that refuses with `refusal` when it grows too
+ * large, and with `starting` when a chat it plans is still opening its
+ * runtime thread (see `awaitingThreadBind`).
+ */
+export function deletionPlan(
+  refusal: string,
+  starting = "This chat's reply is still starting. Try again in a few seconds."
+): DeletionPlan {
+  return { refusal, starting, rows: new Set(), chats: [] }
+}
+
+/**
+ * Whether a chat's live turn may have opened a Codex or Claude Code thread
+ * whose ID `bindTurn` has not saved yet. Deletion can only clean up the
+ * threads a chat records, and a bind that arrives after the chat is gone is
+ * rejected, so deleting now would leave that thread behind in the runtime's
+ * app. Provider IDs from the turn handler are never trusted for cleanup on
+ * their own, so the deletion waits for the bind instead.
+ *
+ * A turn counts as unbound until its reply records a provider turn ID, and
+ * while the chat has no saved thread or still waits on a branch's fork or a
+ * handoff, which `bindTurn` clears. A turn idle for `STALE_TURN_MS` is
+ * treated as dead, so a chat stranded before its bind can still be deleted.
+ */
+async function awaitingThreadBind(
+  ctx: Pick<MutationCtx, "db">,
+  chat: Doc<"workspaceChats">,
+  now: number
+): Promise<boolean> {
+  if (
+    chat.status !== "running" ||
+    !chat.activeMessageId ||
+    chat.updatedAt <= now - STALE_TURN_MS ||
+    // Other runtimes' threads are never tidied, so there is nothing to wait for.
+    (chat.providerId !== undefined && !TIDY_PROVIDERS.has(chat.providerId))
+  )
+    return false
+  const active = await ctx.db.get(chat.activeMessageId)
+  if (!active || active.status !== "running") return false
+  const turnBound =
+    active.providerTurnId !== undefined || active.codexTurnId !== undefined
+  const threadSaved = Boolean(chat.providerSessionId || chat.codexThreadId)
+  return (
+    !turnBound ||
+    !threadSaved ||
+    chat.forkSource !== undefined ||
+    chat.providerHandoff !== undefined
+  )
 }
 
 /**
@@ -588,12 +636,17 @@ export async function planRows<Row extends { _id: Id<TableNames> }>(
 /**
  * Plans a chat with its messages and context attachments. Its uploads are
  * purged once the deletion commits (`purgeChatUploads`).
+ *
+ * @throws ConvexError with the plan's `starting` reason while the chat's reply
+ *   is still opening a runtime thread, so the whole deletion is refused.
  */
 export async function planChat(
   ctx: MutationCtx,
   plan: DeletionPlan,
   chat: Doc<"workspaceChats">
 ): Promise<void> {
+  if (await awaitingThreadBind(ctx, chat, Date.now()))
+    throw new ConvexError(plan.starting)
   const chatId = chat._id
   // The chat row counts toward the limit like its children.
   await planRows(plan, { take: async () => [chat] })
