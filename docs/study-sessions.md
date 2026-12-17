@@ -11,7 +11,7 @@ Both take an optional `topicId`. `/projects/[projectId]/study` is an old link an
 
 `GET /api/learning/session` builds the deck from `study.listStudyQuestions`. The query reads `learningItems` in order (`by_project_order`), 20 per page, and keeps single-choice, multiple-answer and true/false questions. It skips explanations, archived questions (whose last source was removed), exam paper questions, malformed items and items outside the requested topic, using the same availability rule as drills and Review (`isPracticeQuestion` in `convex/practice.ts`), and includes concepts already reviewed, because deliberate practice should revisit known material. It returns questions and choices without answer keys or explanations.
 
-The route follows up to ten pages to fill a sparse deck and stops once it has `limit` questions (default 20). A cursor in the response means there are more. `StudySession` follows that cursor for up to three requests (`collectSessionDeck` in `lib/learning/session-contracts.ts`). If it still has no questions and the scan isn't done, **Keep looking** carries on from the cursor rather than starting again.
+The route follows up to ten pages to fill a sparse deck and stops once it has `limit` questions (default 20). A cursor in the response means there are more. `StudySession` follows that cursor for up to three requests (`collectSessionDeck` in `lib/learning/session-contracts.ts`). If it still has no questions and the scan isn't done, **Keep looking** carries on from the cursor rather than starting again. When a Study session ends before the scan is done, **Keep going** starts a new round from the same cursor. A Test keeps the deck it started with. Changing the project or topic starts a fresh session.
 
 ## Answers
 

@@ -292,6 +292,8 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
         onRetry={() => {
           setLoadedKey(undefined)
           setResume({ key: requestKey, cursor: deck.continueCursor })
+          // Loads again even if the cursor matches the last one.
+          setLoadAttempt((attempt) => attempt + 1)
         }}
       />
     )
@@ -314,7 +316,22 @@ export function StudySession({ projectId, mode, topicId }: StudySessionProps) {
       />
     )
   if (mode === "practice" && complete)
-    return (
+    return !deck.isDone && deck.continueCursor ? (
+      <SessionStatus
+        message="Questions complete. This project has more further on."
+        projectId={projectId}
+        retryLabel="Keep going"
+        onRetry={() => {
+          // Carry on from where this deck's scan stopped, as a fresh round.
+          setComplete(false)
+          moveTo(0)
+          setPracticeResults({})
+          setLoadedKey(undefined)
+          setResume({ key: requestKey, cursor: deck.continueCursor })
+          setLoadAttempt((attempt) => attempt + 1)
+        }}
+      />
+    ) : (
       <SessionStatus
         message="Questions complete."
         projectId={projectId}

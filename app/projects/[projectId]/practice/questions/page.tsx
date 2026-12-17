@@ -11,8 +11,10 @@ export default async function PracticeQuestionsPage({
   searchParams: Promise<{ topicId?: string }>
 }) {
   const [{ projectId }, query] = await Promise.all([params, searchParams])
+  // A new project or topic is a new session, so its progress starts afresh.
   return (
     <StudySession
+      key={`${projectId}:${query.topicId ?? ""}`}
       projectId={projectId}
       mode="practice"
       topicId={query.topicId}
