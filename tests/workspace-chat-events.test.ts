@@ -45,6 +45,18 @@ test("reads events split across packets, including a last line without a newline
   ])
 })
 
+test("rejects a cut-off last event as an interrupted stream, as Teach does", async () => {
+  const events: ChatEvent[] = []
+  await assert.rejects(
+    readChatEvents(
+      bytes('{"type":"started","chatId":"c1"}\n{"type":"delta","text":"Hal', 4),
+      (event) => events.push(event)
+    ),
+    /Chat stream was interrupted/
+  )
+  assert.deepEqual(events, [{ type: "started", chatId: "c1" }])
+})
+
 test("rejects events it does not recognise", async () => {
   assert.throws(() => parseChatEvent({ type: "delta" }), /invalid response/)
   assert.throws(() => parseChatEvent([]), /invalid response/)

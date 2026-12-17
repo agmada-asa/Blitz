@@ -5,6 +5,7 @@
  */
 import type { Id } from "../../convex/_generated/dataModel"
 import type { AgentRequest } from "../agent-request"
+import { readChatStream } from "../chat-stream.ts"
 import type { ProviderActivityEvent } from "../provider-activity"
 import { shownTurnNotice, type TurnNotice } from "../turn-notices.ts"
 
@@ -200,30 +201,17 @@ export function parseChatEvent(value: unknown): ChatEvent {
   throw new Error("Blitz returned an invalid response.")
 }
 
-/** Reads newline-delimited events without assuming network chunk boundaries. */
+/**
+ * Reads checked events from a chat stream, with the same framing Teach uses
+ * (`readChatStream`): chunk boundaries and split characters are handled, and a
+ * cut-off last line rejects as an interrupted stream.
+ *
+ * @throws "Blitz returned an invalid response." for an event it does not know.
+ */
 export async function readChatEvents(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: ChatEvent) => void
 ): Promise<void> {
-  const reader = body.getReader()
-  const decoder = new TextDecoder()
-  let pending = ""
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      pending += decoder.decode(value, { stream: !done })
-      let newline = pending.indexOf("\n")
-      while (newline >= 0) {
-        const line = pending.slice(0, newline)
-        pending = pending.slice(newline + 1)
-        if (line.trim()) onEvent(parseChatEvent(JSON.parse(line)))
-        newline = pending.indexOf("\n")
-      }
-      if (done) break
-    }
-    if (pending.trim()) onEvent(parseChatEvent(JSON.parse(pending)))
-  } finally {
-    reader.releaseLock()
-  }
+  await readChatStream(body, (value) => onEvent(parseChatEvent(value)))
 }
 
