@@ -1,8 +1,8 @@
 /** Persists general Blitz chats, messages, attachments, and streaming progress. */
 
 import { mutation, query, type MutationCtx } from "./_generated/server"
-import type { Doc, Id } from "./_generated/dataModel"
-import { v } from "convex/values"
+import type { Doc, Id, TableNames } from "./_generated/dataModel"
+import { ConvexError, v } from "convex/values"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
@@ -533,28 +533,115 @@ export const setArchived = mutation({
   },
 })
 
-/** Deletes one saved chat, its messages, and its context attachments atomically. */
+/** Most rows a deletion reads from one index; a larger group refuses the whole deletion. */
+const DELETE_GROUP_LIMIT = 2_000
+/** Most rows one deletion removes, kept well inside Convex's per-transaction limits. */
+const DELETE_TOTAL_LIMIT = 8_000
+
+/**
+ * Rows one atomic deletion will remove, gathered before anything is written so
+ * an oversized chat or project is refused whole instead of deleted in part.
+ * Shared with project deletion in `convex/projects.ts`.
+ */
+export type DeletionPlan = {
+  /** Learner-facing reason given when the deletion is over a limit. */
+  refusal: string
+  /** Every planned row; a set, so a row reached twice is deleted once. */
+  rows: Set<Id<TableNames>>
+  /** Planned chats, whose runtime threads are queued for deletion. */
+  chats: Doc<"workspaceChats">[]
+}
+
+/** Starts an empty deletion plan that refuses with `refusal` when it grows too large. */
+export function deletionPlan(refusal: string): DeletionPlan {
+  return { refusal, rows: new Set(), chats: [] }
+}
+
+/**
+ * Reads one indexed group and plans the rows that pass `keep`.
+ *
+ * @returns The planned rows, so callers can follow what they own.
+ * @throws ConvexError with the plan's refusal when the group or the plan is
+ *   over its limit. Nothing has been written yet, so the mutation rolls back.
+ */
+export async function planRows<Row extends { _id: Id<TableNames> }>(
+  plan: DeletionPlan,
+  query: { take(count: number): Promise<Row[]> },
+  keep: (row: Row) => boolean = () => true
+): Promise<Row[]> {
+  const group = await query.take(DELETE_GROUP_LIMIT + 1)
+  const kept = group.filter(keep)
+  const added = kept.filter((row) => !plan.rows.has(row._id)).length
+  if (
+    group.length > DELETE_GROUP_LIMIT ||
+    plan.rows.size + added > DELETE_TOTAL_LIMIT
+  )
+    throw new ConvexError(plan.refusal)
+  for (const row of kept) plan.rows.add(row._id)
+  return kept
+}
+
+/**
+ * Plans a chat with its messages, context attachments, and the uploads only
+ * it owns. Project uploads, including a branch's copies of them, stay with
+ * their project, which other chats may still cite; project deletion removes
+ * them. Original files stay on disk either way, for recovery.
+ */
+export async function planChat(
+  ctx: MutationCtx,
+  plan: DeletionPlan,
+  chat: Doc<"workspaceChats">
+): Promise<void> {
+  const chatId = chat._id
+  // The chat row counts toward the limit like its children.
+  await planRows(plan, { take: async () => [chat] })
+  plan.chats.push(chat)
+  await planRows(
+    plan,
+    ctx.db
+      .query("workspaceChatMessages")
+      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
+  )
+  await planRows(
+    plan,
+    ctx.db
+      .query("workspaceChatAttachments")
+      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
+  )
+  await planRows(
+    plan,
+    ctx.db
+      .query("chatDocuments")
+      .withIndex("by_chat", (index) => index.eq("chatId", chatId)),
+    (document) => !document.projectId
+  )
+}
+
+/** Queues runtime thread cleanup for the planned chats, then deletes every planned row. */
+export async function runDeletion(
+  ctx: MutationCtx,
+  plan: DeletionPlan
+): Promise<void> {
+  for (const chat of plan.chats) await queueRuntimeThreadDeletion(ctx, chat)
+  for (const id of plan.rows) await ctx.db.delete(id)
+}
+
+/**
+ * Deletes one saved chat, its messages, context attachments, and its own
+ * uploads atomically. A chat too long to delete at once is left untouched.
+ * Branches keep their own copies, so deleting the chat they came from leaves
+ * them whole.
+ */
 export const remove = mutation({
   args: { chatId: v.id("workspaceChats") },
   handler: async (ctx, args) => {
     const chat = await ctx.db.get(args.chatId)
     if (!chat) return
-    const messages = await ctx.db
-      .query("workspaceChatMessages")
-      .withIndex("by_chat_createdAt", (index) =>
-        index.eq("chatId", args.chatId)
-      )
-      .take(2001)
-    const attachments = await ctx.db
-      .query("workspaceChatAttachments")
-      .withIndex("by_chat_createdAt", (index) =>
-        index.eq("chatId", args.chatId)
-      )
-      .take(2001)
-    for (const message of messages) await ctx.db.delete(message._id)
-    for (const attachment of attachments) await ctx.db.delete(attachment._id)
-    await queueRuntimeThreadDeletion(ctx, chat)
-    await ctx.db.delete(chat._id)
+    const plan = deletionPlan(
+      "This chat is too long to delete at once. Nothing was deleted."
+    )
+    await planChat(ctx, plan, chat)
+    await runDeletion(ctx, plan)
   },
 })
 
