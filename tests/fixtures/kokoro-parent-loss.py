@@ -8,6 +8,8 @@ from pathlib import Path
 
 # This lifecycle test needs neither downloaded models nor installed speech packages.
 sys.modules["certifi"] = types.ModuleType("certifi")
+# Keep test runs from leaving a bytecode cache in the scripts folder.
+sys.dont_write_bytecode = True
 scripts = Path(__file__).parents[2] / "scripts"
 # Running the worker as a script puts its folder on the path; run_path does not.
 sys.path.insert(0, str(scripts))
