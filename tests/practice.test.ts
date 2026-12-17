@@ -59,6 +59,30 @@ test("avoids asking the same concept twice in a row when it can", () => {
   assert.deepEqual(order, ["a1", "b1", "a2"])
 })
 
+test("concept spacing never pulls a question ahead of a higher-priority bucket", () => {
+  const order = selectDrillQuestions(
+    [
+      candidate("a1", { conceptId: "a", lastOutcome: "incorrect", lastAnsweredAt: 1, strength: "weak" }),
+      candidate("a2", { conceptId: "a", lastOutcome: "incorrect", lastAnsweredAt: 2, strength: "weak" }),
+      candidate("b1", { conceptId: "b", strength: "new" }),
+    ],
+    now,
+    3
+  )
+  assert.deepEqual(order, ["a1", "a2", "b1"])
+})
+
+test("equal-ranked questions keep a stable, repeatable order", () => {
+  const candidates = [
+    candidate("q1", { conceptId: "a" }),
+    candidate("q2", { conceptId: "b" }),
+    candidate("q3", { conceptId: "c" }),
+  ]
+  const first = selectDrillQuestions(candidates, now, 3)
+  assert.deepEqual(first, ["q1", "q2", "q3"])
+  assert.deepEqual(selectDrillQuestions(candidates, now, 3), first)
+})
+
 test("respects the limit and handles empty input", () => {
   assert.deepEqual(selectDrillQuestions([], now, 5), [])
   assert.deepEqual(selectDrillQuestions([candidate("x")], now, 0), [])

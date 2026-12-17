@@ -8,6 +8,8 @@ from pathlib import Path
 
 # This lifecycle test needs neither downloaded models nor installed speech packages.
 sys.modules["certifi"] = types.ModuleType("certifi")
+# Keep test runs from leaving a bytecode cache in the scripts folder.
+sys.dont_write_bytecode = True
 worker = runpy.run_path(str(Path(__file__).parents[2] / "scripts/kokoro-worker.py"))
 
 

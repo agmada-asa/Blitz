@@ -20,7 +20,7 @@ import {
 } from "agent-engines"
 
 import type { AiReasoningEffort } from "../../ai-model-settings.ts"
-import { providerCommand } from "./registry.ts"
+import { providerCommand } from "./command.ts"
 import { windowsSpawnOption } from "./spawn-command.ts"
 import type { ProviderAvailability, ProviderModelOption } from "./types.ts"
 
@@ -29,13 +29,6 @@ export type EngineProviderId = "codex" | "claude-code"
 
 /** Reasoning tokens a provider may report; unknown future values are kept when well formed. */
 const REASONING_EFFORT_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/
-
-/** Returns whether a Blitz provider runs through agent-engines. */
-export function isEngineProvider(
-  providerId: string
-): providerId is EngineProviderId {
-  return providerId === "codex" || providerId === "claude-code"
-}
 
 /**
  * Returns the environment for one engine: the server's own, as a plain record.

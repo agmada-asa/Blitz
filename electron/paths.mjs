@@ -52,11 +52,6 @@ export async function assertProjectPath(projectId, candidate) {
   return realCandidate
 }
 
-/** Returns a safe default directory for native source selection. */
-export function projectSourcesDirectory(projectId) {
-  return join(projectDirectory(projectId), "Sources")
-}
-
 /** Returns the repository directory from this module's location. */
 export function repositoryRoot() {
   return dirname(dirname(fileURLToPath(import.meta.url)))

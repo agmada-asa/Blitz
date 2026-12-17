@@ -2,7 +2,6 @@
 
 import {
   Add01Icon,
-  AiSearch01Icon as AiSearch01Glyph,
   AiSparklesIcon,
   ArrowDown01Icon,
   ArrowUpDownIcon,
@@ -12,20 +11,15 @@ import {
   ArrowUp01Icon,
   ArrowUpRight01Icon,
   ArrowExpand01Icon,
-  BookOpen01Icon,
-  BulbIcon,
   Cancel01Icon,
   DragDropVerticalIcon,
   Chat01Icon,
   CheckmarkCircle02Icon,
   CheckIcon as CheckmarkIcon,
-  ClipboardIcon,
   ComputerIcon,
   File01Icon,
-  FileUploadIcon,
   Folder01Icon,
   HeadphonesIcon as HeadphonesGlyph,
-  HelpCircleIcon,
   Layers01Icon,
   Link02Icon,
   Loading03Icon,
@@ -33,8 +27,6 @@ import {
   PlusIcon as PlusGlyph,
   Refresh04Icon as Refresh04Glyph,
   RotateLeft01Icon,
-  SendIcon as SendGlyph,
-  ShieldCheckIcon as ShieldCheckGlyph,
   Sun03Icon,
   SnowflakeIcon as SnowflakeGlyph,
   ZapIcon as ZapGlyph,
@@ -53,8 +45,6 @@ const makeIcon = (icon: HugeiconsIconProps["icon"]) =>
 
 /** Add action glyph. */
 export const AddIcon = makeIcon(Add01Icon)
-/** AI search and deep dive glyph. */
-export const AiSearch01Icon = makeIcon(AiSearch01Glyph)
 /** Downward direction glyph. */
 export const ArrowDownIcon = makeIcon(ArrowDown01Icon)
 /** Upward direction glyph. */
@@ -67,10 +57,6 @@ export const ArrowRightIcon = makeIcon(ArrowRight01Icon)
 export const ArrowLeftIcon = makeIcon(ArrowLeft01Icon)
 /** External or forward navigation glyph. */
 export const ArrowUpRightIcon = makeIcon(ArrowUpRight01Icon)
-/** Study and reading glyph. */
-export const BookOpenIcon = makeIcon(BookOpen01Icon)
-/** Explanation card glyph. */
-export const BulbLineIcon = makeIcon(BulbIcon)
 /** Cancel and close glyph. */
 export const CancelIcon = makeIcon(Cancel01Icon)
 /** Chat conversation glyph. */
@@ -79,20 +65,14 @@ export const ChatIcon = makeIcon(Chat01Icon)
 export const CheckCircleIcon = makeIcon(CheckmarkCircle02Icon)
 /** Confirmation glyph. */
 export const CheckIcon = makeIcon(CheckmarkIcon)
-/** Paste action glyph. */
-export const ClipboardPasteIcon = makeIcon(ClipboardIcon)
 /** System theme glyph. */
 export const ComputerIconComponent = makeIcon(ComputerIcon)
 /** Source file glyph. */
 export const FileIcon = makeIcon(File01Icon)
-/** File upload glyph. */
-export const FileUploadIconComponent = makeIcon(FileUploadIcon)
 /** Open a figure at a larger size. */
 export const ExpandIcon = makeIcon(ArrowExpand01Icon)
 /** Project folder glyph. */
 export const FolderIcon = makeIcon(Folder01Icon)
-/** Recall prompt glyph. */
-export const HelpIcon = makeIcon(HelpCircleIcon)
 /** Headphones glyph for listening and podcasts. */
 export const HeadphonesIcon = makeIcon(HeadphonesGlyph)
 /** Source collection glyph. */
@@ -111,14 +91,10 @@ export const Refresh04Icon = makeIcon(Refresh04Glyph)
 export const RefreshIcon = Refresh04Icon
 /** Retry glyph. */
 export const RotateLeftIcon = makeIcon(RotateLeft01Icon)
-/** Send message action glyph. */
-export const SendIcon = makeIcon(SendGlyph)
 /** Generation glyph. */
 export const SparklesIcon = makeIcon(AiSparklesIcon)
 /** Light theme glyph. */
 export const SunIcon = makeIcon(Sun03Icon)
-/** Verification and safety shield glyph. */
-export const ShieldCheckIcon = makeIcon(ShieldCheckGlyph)
 /** Snowflake for streak freezes. */
 export const SnowflakeIcon = makeIcon(SnowflakeGlyph)
 /** Search field glyph. */

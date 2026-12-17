@@ -1,6 +1,6 @@
 "use client"
 
-/** Renders compact, bounded provider tool activity without exposing raw tool payloads. */
+/** Renders one compact, bounded provider tool activity row for thought traces without exposing raw tool payloads. */
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
 import { cn } from "@/lib/utils"
 
@@ -44,26 +44,5 @@ export function ProviderActivityRow({
         </div>
       </div>
     </li>
-  )
-}
-
-/** Shows one provider tool lifecycle timeline beside an assistant response. */
-export function ProviderActivity({
-  events,
-}: {
-  events: readonly ProviderActivityEvent[]
-}) {
-  if (!events.length) return null
-  return (
-    <details className="mb-3 text-xs text-muted-foreground">
-      <summary className="cursor-pointer select-none font-medium text-muted-foreground hover:text-foreground">
-        Activity ({events.length})
-      </summary>
-      <ul className="mt-2 space-y-1.5 border-l border-border/60 pl-3">
-        {events.map((event) => (
-          <ProviderActivityRow key={event.id} event={event} />
-        ))}
-      </ul>
-    </details>
   )
 }

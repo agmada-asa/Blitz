@@ -114,6 +114,79 @@ export function accessPolicyDescription(policy: AiApprovalPolicy, provider: AiPr
   return providerAccessChoice(provider, policy).description
 }
 
+/** One model choice in the picker list, labelled with its provider. */
+type EnrichedModel = {
+  id: string
+  label: string
+  provider: AiProviderId
+  providerLabel: string
+  isLegacy: boolean
+}
+
+/**
+ * Renders one model choice with its favorite toggle. The row and the star are
+ * separate keyboard targets: Enter or Space on the row selects the model, and
+ * on the star only toggles the favorite.
+ */
+function ModelRow({
+  item,
+  selected,
+  favorite,
+  onSelect,
+  onToggleFavorite,
+}: {
+  item: EnrichedModel
+  selected: boolean
+  favorite: boolean
+  onSelect: () => void
+  onToggleFavorite: () => void
+}) {
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") onSelect()
+      }}
+      className={cn(
+        "group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors select-none",
+        selected
+          ? "bg-accent/80 font-medium text-accent-foreground"
+          : "text-foreground hover:bg-muted/70"
+      )}
+    >
+      <div className="min-w-0 flex-1 pr-2">
+        <p className="truncate font-medium">{item.label}</p>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <ProviderIcon provider={item.provider} className="size-3 shrink-0" />
+          <span className="truncate">{item.providerLabel}</span>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation()
+          onToggleFavorite()
+        }}
+        // Keep Enter and Space on the star from also choosing the row's model.
+        onKeyDown={(e) => e.stopPropagation()}
+        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
+        title={favorite ? "Remove from favorites" : "Add to favorites"}
+        aria-label={
+          favorite ? `Unfavorite ${item.label}` : `Favorite ${item.label}`
+        }
+      >
+        {favorite ? (
+          <StarFilledIcon className="size-3.5 fill-amber-400 text-amber-400" />
+        ) : (
+          <StarOutlineIcon className="size-3.5 opacity-60 group-hover:opacity-100" />
+        )}
+      </button>
+    </div>
+  )
+}
+
 /**
  * Renders the t3 code-styled segmented control bar with model popover, reasoning dropdown, and access policy.
  *
@@ -284,14 +357,6 @@ export function ModelReasoningPicker({
   }
 
   // Aggregate models for the right panel based on selected rail tab
-  type EnrichedModel = {
-    id: string
-    label: string
-    provider: AiProviderId
-    providerLabel: string
-    isLegacy: boolean
-  }
-
   const displayedModels: EnrichedModel[] = useMemo(() => {
     if (selectedRailTab === "favorites") {
       // Gather favorited models from all available task providers
@@ -369,6 +434,18 @@ export function ModelReasoningPicker({
     (item) => item.id === shownModel && item.provider === provider
   )
   const showLegacyModels = legacyExpanded || selectedModelIsLegacy
+
+  /** Renders one list row bound to this picker's selection and favorites. */
+  const renderModelRow = (item: EnrichedModel) => (
+    <ModelRow
+      key={`${item.provider}:${item.id}`}
+      item={item}
+      selected={item.id === shownModel && item.provider === provider}
+      favorite={isFavorite(item.id)}
+      onSelect={() => handleSelectModel(item.provider, item.id)}
+      onToggleFavorite={() => toggleFavorite(item.id)}
+    />
+  )
 
   const accessibleLabel = `${labelPrefix} ${selectedProviderLabel}, ${selectedModelLabel}, ${selectedReasoningLabel} reasoning${
     accessPolicy
@@ -525,140 +602,13 @@ export function ModelReasoningPicker({
                 ) : (
                   <>
                     {/* Modern / Curated Models */}
-                    {modernModels.map((item) => {
-                      const isSelected =
-                        item.id === shownModel && item.provider === provider
-                      return (
-                        <div
-                          key={`${item.provider}:${item.id}`}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() =>
-                            handleSelectModel(item.provider, item.id)
-                          }
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              handleSelectModel(item.provider, item.id)
-                            }
-                          }}
-                          className={cn(
-                            "group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors select-none",
-                            isSelected
-                              ? "bg-accent/80 font-medium text-accent-foreground"
-                              : "text-foreground hover:bg-muted/70"
-                          )}
-                        >
-                          <div className="min-w-0 flex-1 pr-2">
-                            <p className="truncate font-medium">{item.label}</p>
-                            <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                              <ProviderIcon
-                                provider={item.provider}
-                                className="size-3 shrink-0"
-                              />
-                              <span className="truncate">
-                                {item.providerLabel}
-                              </span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              toggleFavorite(item.id)
-                            }}
-                            // Keep Enter and Space on the star from also choosing the row's model.
-                            onKeyDown={(e) => e.stopPropagation()}
-                            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
-                            title={
-                              isFavorite(item.id)
-                                ? "Remove from favorites"
-                                : "Add to favorites"
-                            }
-                            aria-label={
-                              isFavorite(item.id)
-                                ? `Unfavorite ${item.label}`
-                                : `Favorite ${item.label}`
-                            }
-                          >
-                            {isFavorite(item.id) ? (
-                              <StarFilledIcon className="size-3.5 fill-amber-400 text-amber-400" />
-                            ) : (
-                              <StarOutlineIcon className="size-3.5 opacity-60 group-hover:opacity-100" />
-                            )}
-                          </button>
-                        </div>
-                      )
-                    })}
+                    {modernModels.map(renderModelRow)}
 
                     {/* Collapsible Legacy Models Section */}
                     {legacyModels.length > 0 ? (
                       <div className="pt-1">
                         {searchQuery ? (
-                          legacyModels.map((item) => {
-                            const isSelected =
-                              item.id === shownModel && item.provider === provider
-                            return (
-                              <div
-                                key={`${item.provider}:${item.id}`}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() =>
-                                  handleSelectModel(item.provider, item.id)
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    handleSelectModel(item.provider, item.id)
-                                  }
-                                }}
-                                className={cn(
-                                  "group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors select-none",
-                                  isSelected
-                                    ? "bg-accent/80 font-medium text-accent-foreground"
-                                    : "text-foreground hover:bg-muted/70"
-                                )}
-                              >
-                                <div className="min-w-0 flex-1 pr-2">
-                                  <p className="truncate font-medium">
-                                    {item.label}
-                                  </p>
-                                  <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                    <ProviderIcon
-                                      provider={item.provider}
-                                      className="size-3 shrink-0"
-                                    />
-                                    <span className="truncate">
-                                      {item.providerLabel}
-                                    </span>
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    toggleFavorite(item.id)
-                                  }}
-                                  onKeyDown={(e) => e.stopPropagation()}
-                                  className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
-                                  title={
-                                    isFavorite(item.id)
-                                      ? "Remove from favorites"
-                                      : "Add to favorites"
-                                  }
-                                  aria-label={
-                                    isFavorite(item.id)
-                                      ? `Unfavorite ${item.label}`
-                                      : `Favorite ${item.label}`
-                                  }
-                                >
-                                  {isFavorite(item.id) ? (
-                                    <StarFilledIcon className="size-3.5 fill-amber-400 text-amber-400" />
-                                  ) : (
-                                    <StarOutlineIcon className="size-3.5 opacity-60 group-hover:opacity-100" />
-                                  )}
-                                </button>
-                              </div>
-                            )
-                          })
+                          legacyModels.map(renderModelRow)
                         ) : (
                           <>
                             <button
@@ -683,81 +633,7 @@ export function ModelReasoningPicker({
                             </button>
                             {showLegacyModels ? (
                               <div className="mt-1 ml-2 space-y-0.5 border-l border-border/40 pl-1.5">
-                                {legacyModels.map((item) => {
-                                  const isSelected =
-                                    item.id === shownModel &&
-                                    item.provider === provider
-                                  return (
-                                    <div
-                                      key={`${item.provider}:${item.id}`}
-                                      role="button"
-                                      tabIndex={0}
-                                      onClick={() =>
-                                        handleSelectModel(
-                                          item.provider,
-                                          item.id
-                                        )
-                                      }
-                                      onKeyDown={(e) => {
-                                        if (
-                                          e.key === "Enter" ||
-                                          e.key === " "
-                                        ) {
-                                          handleSelectModel(
-                                            item.provider,
-                                            item.id
-                                          )
-                                        }
-                                      }}
-                                      className={cn(
-                                        "group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors select-none",
-                                        isSelected
-                                          ? "bg-accent/80 font-medium text-accent-foreground"
-                                          : "text-foreground hover:bg-muted/70"
-                                      )}
-                                    >
-                                      <div className="min-w-0 flex-1 pr-2">
-                                        <p className="truncate font-medium">
-                                          {item.label}
-                                        </p>
-                                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                                          <ProviderIcon
-                                            provider={item.provider}
-                                            className="size-3 shrink-0"
-                                          />
-                                          <span className="truncate">
-                                            {item.providerLabel}
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation()
-                                          toggleFavorite(item.id)
-                                        }}
-                                        onKeyDown={(e) => e.stopPropagation()}
-                                        className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-background/80 hover:text-foreground"
-                                        title={
-                                          isFavorite(item.id)
-                                            ? "Remove from favorites"
-                                            : "Add to favorites"
-                                        }
-                                        aria-label={
-                                          isFavorite(item.id)
-                                            ? `Unfavorite ${item.label}`
-                                            : `Favorite ${item.label}`
-                                        }
-                                      >
-                                        {isFavorite(item.id) ? (
-                                          <StarFilledIcon className="size-3.5 fill-amber-400 text-amber-400" />
-                                        ) : (
-                                          <StarOutlineIcon className="size-3.5 opacity-60 group-hover:opacity-100" />
-                                        )}
-                                      </button>
-                                    </div>
-                                  )
-                                })}
+                                {legacyModels.map(renderModelRow)}
                               </div>
                             ) : null}
                           </>

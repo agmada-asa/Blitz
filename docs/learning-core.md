@@ -44,6 +44,6 @@ The review also counts the distinct question items answered, right or wrong. Ans
 
 `recallProbability` gives the predicted chance of recalling a concept now. Exam readiness uses it; see [practice](practice.md#xp-goals-and-streaks).
 
-## Older code
+## Older data
 
-`convex/learning.ts` still has the first feed (`getLearningFeed`, `listLearningFeedCandidates`, and `selectFeedItems` in `lib/learning/core.ts`), the `topics` table, and `createTopic`, `createConcept` and `insertLearningItems`. Nothing in the app calls them now: the Review feed is `practice.feed` (see [practice](practice.md#review-feed)), and concepts come from Teach outlines and question banks.
+The first feed, its selector and the functions that created topics, concepts and items directly have been removed. The Review feed is `practice.feed` (see [practice](practice.md#review-feed)), its order comes from `selectDrillQuestions` in `lib/drill.ts`, and concepts come from Teach outlines and question banks. The `topics` table stays: older rows may still exist, Study and Written answers accept a topic ID, and project deletion clears it.

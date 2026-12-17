@@ -60,16 +60,6 @@ export async function prepareProjectAgentWorkspace(
   }
 }
 
-/** Returns an explicit policy for a research task, the sole network exception. */
-export function researchAgentPolicy(
-  policy: ProjectAgentPolicy,
-  research: boolean
-): ProjectAgentPolicy {
-  if (policy.network === "research" && !research)
-    throw new Error("Research network access must be explicitly requested")
-  return research ? { ...policy, network: "research" } : policy
-}
-
 /** User-selected execution policies. Folder exclusions remain instructions in every mode. */
 export type ProjectAgentAutonomy = "approval" | "project" | "full"
 

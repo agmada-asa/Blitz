@@ -9,24 +9,22 @@ import shutil
 import ssl
 import sys
 import threading
-import time
 import urllib.request
 from pathlib import Path
 
 import certifi
 
+# The shared watchdog sits beside this script. Python leaves the script's own
+# folder off the import path under PYTHONSAFEPATH or -I, so add it explicitly.
+_SCRIPTS = str(Path(__file__).resolve().parent)
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+
+from kokoro_worker_support import watch_parent  # noqa: E402
+
 
 MODEL_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/kokoro-v1.0.onnx"
 VOICES_URL = "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/voices-v1.0.bin"
-
-
-def watch_parent(parent_pid: int) -> None:
-    """Exit even during native inference if the owning Node server disappears."""
-    while True:
-        if os.getppid() != parent_pid or parent_pid == 1:
-            # A signal handler may wait for native inference to return; _exit does not.
-            os._exit(1)
-        time.sleep(1)
 
 
 def ensure_asset(path: Path, url: str) -> None:

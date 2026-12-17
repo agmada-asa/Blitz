@@ -6,7 +6,8 @@ Blitz runs Codex, Claude Code, OpenCode and Antigravity through [agent-engines](
 
 | File | Owns |
 | --- | --- |
-| `lib/server/providers/registry.ts` | Resolves each provider's command (`BLITZ_CODEX_COMMAND`, `BLITZ_CLAUDE_CODE_COMMAND`, `BLITZ_OPENCODE_COMMAND`, or the usual command on `PATH`). |
+| `lib/server/providers/command.ts` | Resolves each provider's command (`BLITZ_CODEX_COMMAND`, `BLITZ_CLAUDE_CODE_COMMAND`, `BLITZ_OPENCODE_COMMAND`, `BLITZ_ANTIGRAVITY_COMMAND`, or the usual command on `PATH`). A leaf module, so the registry and the engine adapters never import each other. |
+| `lib/server/providers/registry.ts` | Lists the providers and checks each one's install and sign-in. |
 | `lib/server/providers/engines.ts` | Creates each engine on that executable, and maps availability and model catalogues into Blitz's provider shapes. |
 | `lib/server/providers/runtime-compat.ts` | Blitz's own version floors for OpenCode (2.3.0, within v2) and Antigravity (1.5.0). |
 | `lib/server/providers/run-text-turn.ts` | Turns Blitz's access settings into each runtime's thread options, checks a Codex selection against its catalogue, and checks an ACP provider's install before its turn. |
