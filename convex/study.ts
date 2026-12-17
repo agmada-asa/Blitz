@@ -12,6 +12,7 @@ import { v } from "convex/values"
 import { query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { cardOptionsForDisplay } from "../lib/option-order"
+import { isPracticeQuestion } from "./practice"
 
 /** Maximum number of questions one session page may request. */
 export const MAX_STUDY_PAGE_SIZE = 20
@@ -120,8 +121,10 @@ export const listStudyQuestions = query({
         numItems: Math.min(args.paginationOpts.numItems, MAX_STUDY_PAGE_SIZE),
       })
     for (const item of page.page) {
-      // Exam paper questions are only asked inside their paper.
-      if (item.type === "explain" || item.origin === "exam") continue
+      // Same availability rule as drills and Review: no recaps, no archived
+      // questions whose last source was removed, and no exam paper questions,
+      // which are only asked inside their paper.
+      if (!isPracticeQuestion(item)) continue
       const concept = await ctx.db.get(item.conceptId)
       if (
         !concept ||

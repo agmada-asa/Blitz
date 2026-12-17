@@ -92,8 +92,13 @@ function isQuestion(item: Doc<"learningItems">): boolean {
   return QUESTION_TYPES.has(item.type) && !item.archivedAt && Boolean(item.question)
 }
 
-/** Returns whether a question may be drilled or shown in the feed; exam paper questions may not. */
-function isPracticeQuestion(item: Doc<"learningItems">): boolean {
+/**
+ * Returns whether a question may be drilled, shown in the feed or asked in a
+ * Study or Test deck: an answerable format, not archived (its last source was
+ * removed) and not an exam paper question. Deck queries narrow the formats
+ * further but share this availability rule.
+ */
+export function isPracticeQuestion(item: Doc<"learningItems">): boolean {
   return isQuestion(item) && item.origin !== "exam"
 }
 

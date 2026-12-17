@@ -172,6 +172,42 @@ export function makeAnswerSubmission(
   }
 }
 
+/**
+ * Builds a deck by following the session route's cursor until it has `limit`
+ * questions, the scan reaches the end, or `maxRequests` pages have been
+ * requested. A project whose first stored items are mostly recaps or other
+ * formats can return empty pages that are not done; following the cursor,
+ * rather than asking again from the start, is what finds its questions.
+ *
+ * @param fetchPage Requests one page from `cursor` (null for the start) with
+ *   at most `count` questions.
+ * @param options `limit` questions wanted, `maxRequests` pages at most, and
+ *   an optional `cursor` to carry on from an earlier, unfinished scan.
+ * @returns The questions found, without repeats, and where the scan stopped.
+ */
+export async function collectSessionDeck(
+  fetchPage: (cursor: string | null, count: number) => Promise<SessionQuestionPage>,
+  options: { limit: number; maxRequests: number; cursor?: string | null }
+): Promise<SessionQuestionPage> {
+  const items: SessionQuestion[] = []
+  const shown = new Set<string>()
+  let cursor = options.cursor || null
+  let isDone = false
+  for (let request = 0; request < options.maxRequests; request += 1) {
+    const page = await fetchPage(cursor, options.limit - items.length)
+    for (const item of page.items) {
+      if (shown.has(item.itemId) || items.length >= options.limit) continue
+      shown.add(item.itemId)
+      items.push(item)
+    }
+    isDone = page.isDone
+    // A page that is not done but has no cursor cannot be followed.
+    cursor = page.continueCursor || null
+    if (isDone || !cursor || items.length >= options.limit) break
+  }
+  return { items, isDone, continueCursor: cursor ?? "" }
+}
+
 /** Summarizes scored results while keeping unanswered items separate. */
 export function summarizeSessionResults(
   total: number,
