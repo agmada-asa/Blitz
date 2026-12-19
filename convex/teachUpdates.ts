@@ -216,6 +216,23 @@ export const apply = mutation({
   },
 })
 
+/**
+ * Clears a failed update's error so the lesson stops showing it. The lesson
+ * is unchanged and files the update did not cover stay new, so Update lesson
+ * can still bring them in. A running or finished update is left alone.
+ *
+ * @returns Whether a failed update was cleared.
+ */
+export const dismissFailure = mutation({
+  args: { unitId: v.id("units") },
+  handler: async (ctx, { unitId }) => {
+    const chat = await activeTeachChat(ctx, unitId)
+    if (chat?.teachUpdateRun?.status !== "failed") return false
+    await ctx.db.patch(chat._id, { teachUpdateRun: undefined })
+    return true
+  },
+})
+
 /** Records why an update failed, leaving the lesson exactly as it was. */
 export const fail = mutation({
   args: { chatId: v.id("workspaceChats"), token: v.string(), error: v.string() },

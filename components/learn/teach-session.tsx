@@ -311,6 +311,27 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
     setStartingUpdate(false)
   }, [unit.id])
 
+  const dismissTeachUpdate = useMutation(api.teachUpdates.dismissFailure)
+  const [dismissingUpdate, setDismissingUpdate] = useState(false)
+
+  /**
+   * Clears the update error: one that only this page saw (the update could
+   * not start) and any failed update saved on the lesson. If clearing the
+   * saved one fails, its error stays and says so.
+   */
+  const dismissUpdateError = useCallback(async () => {
+    setUpdateStartError(null)
+    if (lessonUpdate?.run?.status !== "failed") return
+    setDismissingUpdate(true)
+    try {
+      await dismissTeachUpdate({ unitId: unit.id })
+    } catch {
+      setUpdateStartError("This message could not be dismissed. Try again.")
+    } finally {
+      setDismissingUpdate(false)
+    }
+  }, [dismissTeachUpdate, lessonUpdate?.run?.status, unit.id])
+
   // Starts the reply provider while the session opens, so the first reply
   // comes sooner. The server prewarms only a session with no thread yet.
   useEffect(() => {
@@ -1222,6 +1243,8 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
               blocked={running || compacting}
               starting={startingUpdate}
               onUpdate={() => void updateLesson()}
+              onDismiss={() => void dismissUpdateError()}
+              dismissing={dismissingUpdate}
             />
           ) : null}
         </header>

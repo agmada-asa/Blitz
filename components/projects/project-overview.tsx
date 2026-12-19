@@ -412,6 +412,7 @@ function UnitListItem({
   const rename = useMutation(api.units.rename)
   const move = useMutation(api.units.move)
   const remove = useMutation(api.units.remove)
+  const dismissUpdate = useMutation(api.teachUpdates.dismissFailure)
   const [renaming, setRenaming] = useState(false)
   const [title, setTitle] = useState(unit.title)
   const [error, setError] = useState("")
@@ -429,6 +430,21 @@ function UnitListItem({
     updateError ??
     (lessonUpdate?.run?.status === "failed" ? `Lesson update failed. ${lessonUpdate.run.error ?? ""}`.trim() : null)
   const newFiles = lessonUpdate?.newSources.length ?? 0
+
+  /**
+   * Clears the lesson update error shown on this row: one only this page saw
+   * (the update could not start) and any failed update saved on the lesson.
+   * Files the update did not cover stay new. A failure to clear says so.
+   */
+  async function dismissFailure() {
+    setUpdateError(null)
+    if (lessonUpdate?.run?.status !== "failed") return
+    try {
+      await dismissUpdate({ unitId: unit.id })
+    } catch {
+      setUpdateError("This message could not be dismissed. Try again.")
+    }
+  }
 
   /** Saves a new title from the rename dialog. */
   async function saveTitle() {
@@ -530,6 +546,11 @@ function UnitListItem({
               }}
             >
               Update lesson
+            </DropdownMenuItem>
+          ) : null}
+          {failure && !updating ? (
+            <DropdownMenuItem onSelect={() => void dismissFailure()}>
+              Dismiss error
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem asChild>

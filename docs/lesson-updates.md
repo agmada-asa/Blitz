@@ -4,7 +4,7 @@ A Teach lesson is a live conversation, so files added to a unit after its outlin
 
 ## Starting one
 
-`teachNewSources` (`lib/teach-updates.ts`) compares a unit's sources with the ones its lesson was planned from, and `units` returns the difference with the Teach session. When new ones have arrived, `TeachUpdateNotice` (`components/learn/teach-update-notice.tsx`) shows a notice in the header with **Update lesson**, then the update's progress, or its error with **Try again**. The MCP server's `update_unit` tool starts the same thing (see [the MCP server](../mcp/README.md)).
+`teachNewSources` (`lib/teach-updates.ts`) compares a unit's sources with the ones its lesson was planned from, and `units` returns the difference with the Teach session. When new ones have arrived, `TeachUpdateNotice` (`components/learn/teach-update-notice.tsx`) shows a notice in the header with **Update lesson**, then the update's progress, or its error with **Try again** (while new files remain) and **Dismiss**. Dismiss, and **Dismiss error** in the overview's unit menu, call `teachUpdates.dismissFailure`, which clears a failed run only; the lesson is unchanged and uncovered files stay new. The MCP server's `update_unit` tool starts the same thing (see [the MCP server](../mcp/README.md)).
 
 All of them call `POST /api/teach/update` (`lib/client/teach-update.ts` from the browser). The route starts the update in the background and returns; the run's state is saved on the Teach session, so callers follow it through Convex instead of holding a request open.
 
