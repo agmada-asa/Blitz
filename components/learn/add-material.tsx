@@ -10,7 +10,8 @@
  * seconds, so the dialog ends with a direct `Start learning` action. A file
  * another upload is still reading comes back pending; its row waits on the
  * saved status, and `Start learning` appears only once nothing is still
- * being read and something teachable landed in the unit.
+ * being read and something teachable landed in the unit. A failed row offers
+ * Try again when trying again could succeed.
  */
 
 import { useMutation, useQueries } from "convex/react"
@@ -60,6 +61,9 @@ const ACCEPT =
 
 /** One body to add: a chosen file, pasted notes, or a fetched link's text. */
 type UploadItem = { file: File; sourceUrl?: string }
+
+/** A progress row; one whose upload failed before reaching Blitz keeps what it sent, for Try again. */
+type MaterialRow = UploadRow & { retryItem?: UploadItem }
 
 /** Props for the dialog. */
 type AddMaterialProps = {
@@ -115,7 +119,7 @@ export function AddMaterial({
   const removeIfEmpty = useMutation(api.units.removeIfEmpty)
   const inputRef = useRef<HTMLInputElement>(null)
   const [target, setTarget] = useState<string>(defaultUnitId ?? NEW_UNIT)
-  const [rows, setRows] = useState<UploadRow[]>([])
+  const [rows, setRows] = useState<MaterialRow[]>([])
   const [paste, setPaste] = useState("")
   const [url, setUrl] = useState("")
   const [busy, setBusy] = useState(false)
@@ -223,27 +227,38 @@ export function AddMaterial({
    * from earlier adds in this visit stay, so one still being read keeps
    * holding back `Start learning`.
    *
+   * @param earlier - Rows to keep above the new ones; Try again passes the
+   *   rows without the failed one it replaces.
    * @returns Whether any body was accepted, so its input can be cleared.
    */
-  async function upload(items: UploadItem[]): Promise<boolean> {
-    const earlier = rows
-    const next: UploadRow[] = items.map(({ file }) => ({ name: file.name, state: "waiting" }))
+  async function upload(items: UploadItem[], earlier: MaterialRow[] = rows): Promise<boolean> {
+    const next: MaterialRow[] = items.map(({ file }) => ({ name: file.name, state: "waiting" }))
     setRows([...earlier, ...next])
     let unitId: Id<"units">
     try {
       unitId = await resolveUnit(items.map(({ file }) => file.name))
     } catch {
-      setError("A unit could not be created for this material. Try again.")
+      // Nothing was sent, so each body stays ready to be tried again from its row.
+      const detail = "A unit could not be created for this material."
+      setRows([
+        ...earlier,
+        ...items.map(
+          (item): MaterialRow => ({ name: item.file.name, state: "failed", detail, retryItem: item })
+        ),
+      ])
       return false
     }
     for (const [index, item] of items.entries()) {
       next[index] = { ...next[index], state: "uploading" }
       setRows([...earlier, ...next])
-      next[index] = await uploadToUnit(projectId, unitId, item).catch((uploadError: unknown) => ({
-        name: item.file.name,
-        state: "failed" as const,
-        detail: uploadError instanceof Error ? uploadError.message : "Upload failed",
-      }))
+      next[index] = await uploadToUnit(projectId, unitId, item).catch(
+        (uploadError: unknown): MaterialRow => ({
+          name: item.file.name,
+          state: "failed",
+          detail: uploadError instanceof Error ? uploadError.message : "Upload failed",
+          retryItem: item,
+        })
+      )
       setRows([...earlier, ...next])
     }
     const accepted = next.some((row) => row.state !== "failed")
@@ -251,6 +266,51 @@ export function AddMaterial({
     // A new unit left empty is removed once the dialog settles; see above.
     if (accepted) setDoneUnitId(unitId)
     return accepted
+  }
+
+  /**
+   * Reports whether a row (as stored, before its saved status is applied) can
+   * be tried again: an upload that failed before reaching Blitz, or a file
+   * that arrived but whose preparation failed. Unreadable file types and
+   * files deleted meanwhile cannot, since trying again would fail the same way.
+   */
+  function canRetry(row: MaterialRow): boolean {
+    if (row.retryItem) return true
+    return (
+      row.state === "reading" &&
+      !!row.sourceId &&
+      saved.get(row.sourceId)?.readiness === "failed"
+    )
+  }
+
+  /**
+   * Tries a failed row again. An upload that never reached Blitz is sent
+   * again, its row replaced by a fresh one at the end of the list, to the unit
+   * chosen now (the same new unit, unless it was removed for being empty). A
+   * file that arrived but could not be prepared is prepared again from its
+   * saved original, and its row follows the saved status as before.
+   */
+  function retryRow(index: number) {
+    const row = rows[index]
+    if (!row || !canRetry(row)) return
+    const item = row.retryItem
+    if (item) {
+      void run(async () => {
+        await upload([item], rows.filter((_, rowIndex) => rowIndex !== index))
+      })
+      return
+    }
+    const sourceId = row.sourceId
+    if (!sourceId) return
+    void run(async () => {
+      const response = await fetch("/api/sources/retry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, sourceId }),
+      })
+      if (!response.ok)
+        setError(await responseError(response, `${row.name} could not be prepared again. Try again.`))
+    })
   }
 
   /** Uploads chosen or dropped files. */
@@ -463,6 +523,18 @@ export function AddMaterial({
                 <span className="sr-only">
                   {row.state === "ready" ? "added" : row.state}
                 </span>
+                {rows[index] && canRetry(rows[index]) ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="-my-1 min-h-9 shrink-0 rounded-full px-4"
+                    aria-label={`Try again: ${row.name}`}
+                    disabled={busy}
+                    onClick={() => retryRow(index)}
+                  >
+                    Try again
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>
