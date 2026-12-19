@@ -74,6 +74,18 @@ Questions are mostly single choice, multiple answers or true/false, with fill-in
 
 Reading a question or skipping it never counts as knowing it.
 
+## Refresh
+
+**Refresh** goes back over a unit you've been taught, as flashcards made from your own lesson. Use it before an exam to see what still comes back. Choose **Refresh** in a unit's **⋯** menu on the project page, or **Refresh** on the **Every unit is taught** card once every unit is done.
+
+- The first card introduces the unit and its parts. A divider card starts each part and says what it's for.
+- Each card shows a term. Choose **Flip** (or tap the card) to see the idea, an example and a line from your lesson, then **Got it** to move on.
+- **Remind me** shows how your lesson explained the idea and marks it. Tap a citation in it to see the passage from your source, with **Open the source**. Cards for ideas you keep missing in practice say **Missed in practice**.
+- At the end, **Practise these** drills just the ideas you asked to be reminded of. If none have practice questions yet, it drills the whole unit.
+- On a computer, Space flips and then moves on, R reminds you, and the arrow keys go back and forward. On a phone, swipe left to flip or move on, and swipe right to go back.
+
+Cards are written the first time you open a unit's refresher, which takes a minute or two, and then kept. A unit you finish in Teach gets its cards straight away. If you're taught more of the unit later, **Write new cards** brings them up to date. A refresher isn't scored and doesn't change your progress.
+
 ## Review, Today and your streak
 
 The **Today** panel at the top of the Library shows your streak, today's XP, the lesson to continue, and **Review**: a feed of questions that are due, mixed from every project. The **All projects** picker narrows it to one project.

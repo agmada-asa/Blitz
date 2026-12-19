@@ -45,6 +45,7 @@ import {
   FileIcon,
   HeadphonesIcon,
   PlusIcon,
+  RefreshIcon,
   ZapIcon,
 } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
@@ -104,6 +105,11 @@ function unitStatus(unit: UnitRow): string {
   return `${sources} · Section ${teach.sectionIndex + 1} of ${teach.sectionCount}`
 }
 
+/** Whether part of a unit has been taught, so it has a lesson to refresh. */
+function hasLesson(unit: UnitRow): boolean {
+  return Boolean(unit.teach?.completed || unit.teach?.taughtSectionIds.length)
+}
+
 /**
  * Returns one bar segment per section of a unit's outline: taught sections are
  * full, the current one half, and the rest empty, as in the Teach header.
@@ -151,6 +157,11 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
   const next = nextUnit(units)
   const allDone = units.length > 0 && units.every((unit) => unit.teach?.completed)
   const teachHref = (unit: UnitRow) => `${base}/learn/${encodeURIComponent(String(unit.id))}`
+  const refreshHref = (unit: UnitRow) => `${base}/refresh/${encodeURIComponent(String(unit.id))}`
+  // The unit studied most recently, offered first for a refresher once all are taught.
+  const lastTaught = allDone
+    ? [...units].sort((a, b) => (b.teach?.updatedAt ?? 0) - (a.teach?.updatedAt ?? 0))[0]
+    : undefined
 
   /** Gathers sources imported before units existed into one unit. */
   async function groupUnsorted() {
@@ -263,10 +274,29 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
             </section>
           ) : allDone ? (
             <section className="mt-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-              <h2 className="font-heading text-xl font-semibold">Every unit is taught</h2>
-              <Button asChild className="min-h-11 rounded-full px-6">
-                <Link href={`${base}/practice`}>Practice</Link>
-              </Button>
+              <div className="min-w-0">
+                <h2 className="font-heading text-xl font-semibold">Every unit is taught</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Flick back through a unit as cards, then practise it.
+                </p>
+              </div>
+              <div className="flex min-w-0 flex-wrap gap-2">
+                {lastTaught ? (
+                  // A long unit title is cut short rather than pushing the button out of the card.
+                  <Button
+                    asChild
+                    className="min-h-11 max-w-full rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
+                  >
+                    <Link href={refreshHref(lastTaught)}>
+                      <RefreshIcon aria-hidden="true" />
+                      <span className="min-w-0 truncate">Refresh {lastTaught.title}</span>
+                    </Link>
+                  </Button>
+                ) : null}
+                <Button asChild variant="outline" className="min-h-11 rounded-full px-6">
+                  <Link href={`${base}/practice`}>Practice</Link>
+                </Button>
+              </div>
             </section>
           ) : !units.length && !data.unsortedSources.length && !data.referenceSources.length ? (
             <section className="mt-8 rounded-2xl border border-border bg-card p-6 text-center sm:p-10">
@@ -314,6 +344,7 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
                       .filter((other) => other.id !== unit.id)
                       .map((other) => ({ id: other.id, title: other.title }))}
                     onAddMaterial={() => setAdding({ unitId: unit.id })}
+                    refreshHref={hasLesson(unit) ? refreshHref(unit) : undefined}
                     findSourcesHref={`${base}/sources?unit=${encodeURIComponent(String(unit.id))}`}
                   />
                 ))}
@@ -392,6 +423,8 @@ type UnitListItemProps = {
   onAddMaterial: () => void
   /** Sources page with this unit picked for approved research. */
   findSourcesHref: string
+  /** The unit's refresher, once part of it has been taught. */
+  refreshHref?: string
 }
 
 /** Select value for leaving a removed unit's material outside every unit. */
@@ -404,6 +437,7 @@ function UnitListItem({
   state,
   href,
   findSourcesHref,
+  refreshHref,
   isFirst,
   isLast,
   otherUnits,
@@ -521,6 +555,11 @@ function UnitListItem({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {refreshHref ? (
+            <DropdownMenuItem asChild>
+              <Link href={refreshHref}>Refresh</Link>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={onAddMaterial}>Add material</DropdownMenuItem>
           {newFiles && !updating ? (
             <DropdownMenuItem
