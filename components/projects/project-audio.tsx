@@ -7,7 +7,7 @@
  * is not still being made can be deleted after a confirmation.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useQuery } from "convex/react"
 
@@ -132,6 +132,8 @@ export function ProjectAudio({
   )
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  /** Recordings deleted in this visit; IDs are never reused, so they stay hidden. */
+  const deletedIds = useRef(new Set<string>())
   const readySources = useMemo(
     () => sources.filter((source) => source.status === "ready"),
     [sources]
@@ -139,7 +141,11 @@ export function ProjectAudio({
   const selectedSourceId = sourceId || readySources[0]?.id || ""
   const apiUrl = `/api/projects/${encodeURIComponent(projectId)}/audio`
 
-  /** Fetches the current audio list and keeps generation status current. */
+  /**
+   * Fetches the current audio list and keeps generation status current. A
+   * list fetched before a delete finished can still name the deleted
+   * recording, so recordings deleted in this visit are left out.
+   */
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
       const response = await fetch(apiUrl, { signal, cache: "no-store" })
@@ -149,7 +155,9 @@ export function ProjectAudio({
       }
       if (!response.ok)
         throw new Error(payload.error || "Audio could not be loaded.")
-      setItems(payload.items ?? [])
+      setItems(
+        (payload.items ?? []).filter((item) => !deletedIds.current.has(item.id))
+      )
       setLoadError(null)
     },
     [apiUrl]
@@ -293,6 +301,7 @@ export function ProjectAudio({
           payload.error || "The recording could not be deleted. Try again."
         )
       }
+      deletedIds.current.add(target.id)
       setItems((current) => current.filter((entry) => entry.id !== target.id))
       try {
         window.localStorage.removeItem(
