@@ -485,6 +485,41 @@ export const retry = mutation({
   },
 })
 
+/**
+ * Permanently deletes one failed proposal, so a search that could not be
+ * prepared stops showing on the Sources page and in notifications. Only a
+ * failed proposal can be deleted: a queued or running one belongs to the
+ * worker, and a ready one may have imports the learner chose. Import rows are
+ * removed too, though a failed proposal is never applied and has none.
+ *
+ * @returns `deleted`, or `missing` when the proposal is already gone.
+ * @throws When the project is missing or the proposal has not failed.
+ */
+export const remove = mutation({
+  args: { projectId: v.id("projects"), requestId: v.string() },
+  handler: async (ctx, args) => {
+    if (!(await ctx.db.get(args.projectId)))
+      throw new Error("Project not found")
+    const proposal = await findProposal(
+      ctx,
+      args.projectId,
+      boundedText(args.requestId, "Request id", 200)
+    )
+    if (!proposal) return { status: "missing" as const }
+    if (proposal.status !== "failed")
+      throw new Error("Only a failed search can be deleted")
+    const imports = await ctx.db
+      .query("researchProposalImports")
+      .withIndex("by_proposal_sourceIndex", (q) =>
+        q.eq("proposalId", proposal._id)
+      )
+      .collect()
+    for (const row of imports) await ctx.db.delete(row._id)
+    await ctx.db.delete(proposal._id)
+    return { status: "deleted" as const }
+  },
+})
+
 /** Returns one selected source import in a client-safe progress shape. */
 function importForClient(importRow: Doc<"researchProposalImports">) {
   return {

@@ -590,6 +590,48 @@ export function ResearchPanel({
     }
   }
 
+  /**
+   * Deletes the failed proposal being shown and clears it from the panel,
+   * keeping the request text so the learner can edit it and search again. A
+   * new search with the same text then gets a fresh request rather than the
+   * deleted one. Failure leaves the proposal and says why.
+   */
+  async function deleteProposal() {
+    const snapshot = proposal
+    const activeRequestId = snapshot?.requestId
+    if (!activeRequestId || requestPending) return
+    const actionProjectGeneration = projectGeneration.current
+    setRequestPending(true)
+    setRequestError("")
+    try {
+      const response = await fetch("/api/research/proposals/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, requestId: activeRequestId }),
+      })
+      if (!response.ok)
+        throw new Error(
+          await readResearchError(response, "Could not delete this search.")
+        )
+      if (projectGeneration.current !== actionProjectGeneration) return
+      if (snapshot.request) requestIdsByText.current.delete(snapshot.request)
+      // Clearing the request ID stops the poll, and the newer generation
+      // drops any poll response already on its way.
+      pollGeneration.current += 1
+      setRequestId(undefined)
+      setImports([])
+      showProposal(undefined)
+    } catch (error) {
+      if (projectGeneration.current === actionProjectGeneration)
+        setRequestError(
+          error instanceof Error ? error.message : "Could not delete this search."
+        )
+    } finally {
+      if (projectGeneration.current === actionProjectGeneration)
+        setRequestPending(false)
+    }
+  }
+
   /** Applies only explicitly selected sources from the captured ready proposal. */
   async function importSelected() {
     const snapshot = proposal
@@ -819,19 +861,30 @@ export function ResearchPanel({
       ) : null}
 
       {proposal?.status === "failed" ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3">
-          <p className="text-sm text-destructive">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3">
+          <p className="min-w-0 flex-1 basis-48 text-sm text-destructive">
             {proposal.error || "Research could not be prepared."}
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void retryProposal()}
-            disabled={requestPending}
-            className="min-h-10 shrink-0 rounded-full px-4"
-          >
-            Try again
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void retryProposal()}
+              disabled={requestPending}
+              className="min-h-10 rounded-full px-4"
+            >
+              Try again
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void deleteProposal()}
+              disabled={requestPending}
+              className="min-h-10 rounded-full px-4 text-muted-foreground"
+            >
+              Delete
+            </Button>
+          </div>
         </div>
       ) : null}
 
