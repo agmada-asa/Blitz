@@ -166,15 +166,82 @@ function lessonBlocks(markdown: string): string[] {
 }
 
 /**
- * Reads the taught lesson out of a Teach session's messages.
+ * Picks the tutor replies that make up the taught lesson, grouped by section.
  *
- * Messages are first arranged the way the Teach screen shows them, so a
- * section taught again in place stands in for its earlier version. A reply
- * that opens a section with a ```section marker starts that section; replies
- * without a marker (answers to the learner's questions, extra examples) belong
- * to the section being taught. The outline and pre-check reply, the unit recap
- * after the ```section done marker, and replies still being written are left
- * out.
+ * A reply still being written is left out before anything else, and so is a
+ * redo that stopped part way, so a section being taught again keeps its
+ * earlier version until the new one is complete. A first reply that stopped
+ * part way stays, since it is all the learner was taught there. The rest are
+ * arranged the way the Teach screen shows them, so a section taught again in
+ * place stands in for its earlier version.
+ *
+ * A reply that opens a section with a ```section marker starts that section;
+ * replies without a marker (answers to the learner's questions, extra
+ * examples) belong to the section being taught. A section opened again later,
+ * as a lesson update does for a changed section, starts over, since Teach
+ * marks the earlier version superseded. The outline and pre-check reply and
+ * the unit recap after the ```section done marker are left out.
+ *
+ * @param outline The unit's Teach outline; sections it doesn't name are skipped.
+ * @param messages The session's messages, oldest first.
+ * @returns Each taught section's replies in teaching order.
+ */
+export function taughtReplies<M extends TeachArrangedMessage>(
+  outline: TeachOutline,
+  messages: readonly M[]
+): Map<string, M[]> {
+  const known = new Set(outline.sections.map((section) => section.id))
+  const finished = messages.filter(
+    (message) =>
+      message.role !== "assistant" ||
+      (message.status !== "running" && !(message.status === "failed" && message.replacesMessageId))
+  )
+  const bySection = new Map<string, M[]>()
+  let current: string | null = null
+  for (const { show } of arrangeTeachReplacements(finished)) {
+    if (!show || show.role !== "assistant") continue
+    const marker = parseTeachSectionMarker(show.content)
+    if (marker?.kind === "done") {
+      current = null
+      continue
+    }
+    if (marker?.kind === "section") {
+      current = known.has(marker.id) ? marker.id : null
+      if (current) bySection.set(current, [])
+    } else if (parseTeachOutline(show.content) || isTeachPrecheck(show.content)) continue
+    if (current) bySection.get(current)?.push(show)
+  }
+  return bySection
+}
+
+/**
+ * Names the lesson a deck is written from: a short hash of the replies
+ * `taughtReplies` picks, in outline order. A deck saved with one key is out of
+ * date once the lesson's key changes, whether a section was added, taught
+ * again, or updated, even when the new reply keeps an older creation time.
+ *
+ * @param outline The unit's Teach outline.
+ * @param messages The session's messages, oldest first.
+ * @returns A hash that changes whenever the set or order of lesson replies does.
+ */
+export function refreshLessonKey(outline: TeachOutline, messages: readonly TeachArrangedMessage[]): string {
+  const replies = taughtReplies(outline, messages)
+  const ids = outline.sections.flatMap((section) => [
+    section.id,
+    ...(replies.get(section.id) ?? []).map((reply) => reply.id),
+  ])
+  // FNV-1a over the joined IDs: short to store, and only compared for equality.
+  let hash = 0x811c9dc5
+  for (const character of ids.join("\n")) {
+    hash ^= character.codePointAt(0) ?? 0
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `${ids.length}:${(hash >>> 0).toString(36)}`
+}
+
+/**
+ * Reads the taught lesson out of a Teach session's messages, as
+ * `taughtReplies` picks it, splitting each reply into numbered blocks.
  *
  * @param outline The unit's Teach outline, whose order the sections keep.
  * @param messages The session's messages, oldest first.
@@ -184,28 +251,19 @@ export function readTaughtLesson(
   outline: TeachOutline,
   messages: readonly RefreshLessonMessage[]
 ): RefreshLesson {
-  const known = new Set(outline.sections.map((section) => section.id))
   const bySection = new Map<string, Array<{ messageId: string; markdown: string }>>()
   const citations: Record<string, ChatCitation[]> = {}
-  let current: string | null = null
   let lessonAt = 0
-  for (const { show } of arrangeTeachReplacements(messages)) {
-    if (!show || show.role !== "assistant" || show.status === "running") continue
-    const marker = parseTeachSectionMarker(show.content)
-    if (marker?.kind === "done") {
-      current = null
-      continue
+  for (const [sectionId, replies] of taughtReplies(outline, messages)) {
+    const list: Array<{ messageId: string; markdown: string }> = []
+    for (const reply of replies) {
+      const blocks = lessonBlocks(reply.content)
+      if (!blocks.length) continue
+      for (const markdown of blocks) list.push({ messageId: reply.id, markdown })
+      citations[reply.id] = reply.citations
+      lessonAt = Math.max(lessonAt, reply.createdAt)
     }
-    if (marker?.kind === "section") current = known.has(marker.id) ? marker.id : null
-    else if (parseTeachOutline(show.content) || isTeachPrecheck(show.content)) continue
-    if (!current) continue
-    const blocks = lessonBlocks(show.content)
-    if (!blocks.length) continue
-    const list = bySection.get(current) ?? []
-    for (const markdown of blocks) list.push({ messageId: show.id, markdown })
-    bySection.set(current, list)
-    citations[show.id] = show.citations
-    lessonAt = Math.max(lessonAt, show.createdAt)
+    bySection.set(sectionId, list)
   }
 
   // Number blocks in teaching order, stopping once the prompt budget is spent.
@@ -251,13 +309,30 @@ export function withoutCitationLabels(markdown: string, citations: readonly Chat
 
 /**
  * Reduces lesson Markdown to plain words for comparing a quoted line with the
- * lesson: links keep only their text, emphasis and code marks go, typographic
- * quotes and dashes become plain ones, and case and spacing are ignored.
+ * lesson: links keep only their text, code keeps its characters without its
+ * backticks, emphasis marks go, typographic quotes and dashes become plain
+ * ones, and case and spacing are ignored.
+ *
+ * A `*`, `_` or `~` between two letters or digits is kept, as Markdown shows it
+ * there (`time*cycles`, `snake_case`), so a quote cannot drop it and still match.
  */
 export function plainLessonText(markdown: string): string {
   return markdown
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_`~]+/g, "")
+    .split(/(`+)([\s\S]*?)\1/)
+    .map((part, index) => {
+      // split() yields prose, then a backtick run and the code it wraps, in turn.
+      if (index % 3 === 1) return ""
+      if (index % 3 === 2) return part
+      return part
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/[*_~]+/g, (marks, offset: number, text: string) =>
+          /[\p{L}\p{N}]/u.test(text[offset - 1] ?? "") && /[\p{L}\p{N}]/u.test(text[offset + marks.length] ?? "")
+            ? marks
+            : ""
+        )
+        .replace(/`+/g, "")
+    })
+    .join("")
     .replace(/[\u2018\u2019\u2032]/g, "'")
     .replace(/[\u201C\u201D\u2033]/g, '"')
     .replace(/[\u2013\u2014]/g, "-")
@@ -362,7 +437,9 @@ function text(value: unknown, max: number): string | undefined {
  * The passage runs from the first cited paragraph to the last, so a formula or
  * example between two cited paragraphs is not skipped, and takes one more
  * block when the last one ends in a colon, since that block finishes its
- * sentence. Only the citations the passage links to are kept.
+ * sentence. When that run is longer than the passage cap, only the cited
+ * blocks (and the colon's block) are used. Only the citations the passage
+ * links to are kept.
  * @returns The passage and its citations, or undefined when no cited paragraph is usable.
  */
 function cardPassage(
@@ -376,13 +453,21 @@ function cardPassage(
   if (!messageId) return undefined
   const reply = section.paragraphs.filter((paragraph) => paragraph.messageId === messageId)
   const cited = reply.flatMap((paragraph, index) => (wanted.has(paragraph.number) ? [index] : []))
-  const first = cited[0]
-  let last = cited[Math.min(cited.length, MAX_CARD_PARAGRAPHS) - 1]
-  if (/:\s*$/.test(reply[last].markdown) && last + 1 < reply.length) last += 1
+  const chosen = cited.slice(0, MAX_CARD_PARAGRAPHS)
+  const last = chosen[chosen.length - 1]
+  // A block ending in a colon is finished by the one after it.
+  const ending = /:\s*$/.test(reply[last].markdown) && last + 1 < reply.length ? [last + 1] : []
+  const range = reply.slice(chosen[0], last + 1 + ending.length)
+  // The blocks between cited ones only fill gaps; when they would push the
+  // passage past its cap, the cited blocks are used on their own instead.
+  const blocks =
+    range.reduce((total, paragraph) => total + paragraph.markdown.length, 0) <= MAX_PASSAGE_CHARACTERS
+      ? range
+      : [...chosen, ...ending].map((index) => reply[index])
   // Whole paragraphs only, so a cut never breaks a code block or diagram; the first always fits.
   const parts: string[] = []
   let length = 0
-  for (const paragraph of reply.slice(first, last + 1)) {
+  for (const paragraph of blocks) {
     if (parts.length && length + paragraph.markdown.length > MAX_PASSAGE_CHARACTERS) break
     parts.push(paragraph.markdown)
     length += paragraph.markdown.length

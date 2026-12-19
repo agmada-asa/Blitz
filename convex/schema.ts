@@ -304,8 +304,10 @@ export default defineSchema({
     finishedAt: v.optional(v.number()),
     /** Teach session the deck was written from. */
     chatId: v.optional(v.id("workspaceChats")),
-    /** When the newest lesson reply used was written; a later section reply makes the deck out of date. */
+    /** When the newest lesson reply used was written. */
     lessonAt: v.optional(v.number()),
+    /** `refreshLessonKey` of the lesson used; the deck is out of date once the lesson's key differs. */
+    lessonKey: v.optional(v.string()),
     deck: v.optional(refreshDeckFields),
   })
     .index("by_unit_startedAt", ["unitId", "startedAt"])

@@ -5,8 +5,8 @@
  * A run is started here, written in the background by
  * `lib/server/refresh-deck.ts` and saved back here; the Refresh screen follows
  * the unit's newest run and shows its latest ready deck. A deck is marked out
- * of date once a section is taught (or taught again) after it was written, so
- * the learner can ask for new cards. Rules for the deck itself live in
+ * of date once the lesson it was written from changes (a section taught,
+ * taught again or updated), so the learner can ask for new cards. Rules for the deck itself live in
  * `lib/refresh.ts`.
  */
 
@@ -17,8 +17,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { isPracticeQuestion } from "./practice"
 import { refreshDeckFields } from "./refreshFields"
 import { conceptStrength } from "../lib/drill"
-import { MAX_REFRESH_CARDS, refreshConceptKey } from "../lib/refresh"
-import { parseTeachSectionMarker } from "../lib/teach"
+import { MAX_REFRESH_CARDS, refreshConceptKey, refreshLessonKey } from "../lib/refresh"
 
 /** A run older than this is treated as abandoned, matching the provider turn's ten-minute cap. */
 const REFRESH_LEASE_MS = 10 * 60 * 1000
@@ -42,13 +41,27 @@ function hasTaughtLesson(chat: Doc<"workspaceChats"> | null): boolean {
   return Boolean(chat.teachTaughtSectionIds?.length) || (chat.teachSectionIndex ?? 0) >= total
 }
 
-/** Loads a Teach session's messages, oldest first. */
-async function chatMessages(ctx: Pick<QueryCtx, "db">, chatId: Id<"workspaceChats">) {
-  return ctx.db
+/**
+ * Loads a Teach session's messages, oldest first, in the shape the lesson
+ * reader in `lib/refresh.ts` takes.
+ */
+async function lessonMessages(ctx: Pick<QueryCtx, "db">, chatId: Id<"workspaceChats">) {
+  const messages = await ctx.db
     .query("workspaceChatMessages")
     .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chatId))
     .order("asc")
     .collect()
+  return messages.map((message) => ({
+    id: String(message._id),
+    role: message.role,
+    status: message.status,
+    content: message.content,
+    clientMessageId: message.clientMessageId ?? null,
+    replacesMessageId: message.replacesMessageId ? String(message.replacesMessageId) : null,
+    redoSectionId: message.redoSectionId ?? null,
+    createdAt: message.createdAt,
+    citations: message.citations ?? [],
+  }))
 }
 
 /**
@@ -65,23 +78,12 @@ export const lessonContext = query({
     const project = await ctx.db.get(unit.projectId)
     const chat = await latestTeachChat(ctx, unitId)
     if (!project || !chat?.teachOutline || !hasTaughtLesson(chat)) return null
-    const messages = await chatMessages(ctx, chat._id)
     return {
       moduleTitle: project.title,
       unitTitle: unit.title,
       chatId: chat._id,
       outline: chat.teachOutline,
-      messages: messages.map((message) => ({
-        id: String(message._id),
-        role: message.role,
-        status: message.status,
-        content: message.content,
-        clientMessageId: message.clientMessageId ?? null,
-        replacesMessageId: message.replacesMessageId ? String(message.replacesMessageId) : null,
-        redoSectionId: message.redoSectionId ?? null,
-        createdAt: message.createdAt,
-        citations: message.citations ?? [],
-      })),
+      messages: await lessonMessages(ctx, chat._id),
     }
   },
 })
@@ -142,9 +144,11 @@ export const save = mutation({
     deckId: v.id("refreshDecks"),
     chatId: v.id("workspaceChats"),
     lessonAt: v.number(),
+    /** `refreshLessonKey` of the lesson the deck was written from. */
+    lessonKey: v.string(),
     deck: refreshDeckFields,
   },
-  handler: async (ctx, { deckId, chatId, lessonAt, deck }) => {
+  handler: async (ctx, { deckId, chatId, lessonAt, lessonKey, deck }) => {
     const run = await ctx.db.get(deckId)
     if (!run || run.status !== "running") throw new Error("Refresher run is not active")
     if (!deck.cards.length || deck.cards.length > MAX_REFRESH_CARDS)
@@ -155,6 +159,7 @@ export const save = mutation({
       status: "ready",
       chatId,
       lessonAt,
+      lessonKey,
       deck,
       finishedAt: Date.now(),
     })
@@ -191,34 +196,29 @@ export const forUnit = query({
     const project = await ctx.db.get(unit.projectId)
     if (!project) return null
     const chat = await latestTeachChat(ctx, unitId)
-    const runs = await ctx.db
+    const newest = await ctx.db
       .query("refreshDecks")
       .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
       .order("desc")
-      .take(5)
-    const newest = runs[0]
-    const ready = runs.find((run) => run.status === "ready" && run.deck)
+      .first()
+    // Looked up on its own, so any number of failed or running attempts since
+    // never hide the deck the learner already has.
+    const ready = await ctx.db
+      .query("refreshDecks")
+      .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
+      .order("desc")
+      .filter((q) => q.eq(q.field("status"), "ready"))
+      .first()
 
-    // A deck is out of date once a section reply newer than its lesson exists,
-    // or once the unit has a different Teach session.
+    // A deck is out of date once the lesson it was written from has changed
+    // (a section added, taught again or updated), or the unit has a different
+    // Teach session.
     let outdated = false
-    if (ready && chat) {
-      if (ready.chatId !== chat._id) outdated = true
-      else {
-        const later = await ctx.db
-          .query("workspaceChatMessages")
-          .withIndex("by_chat_createdAt", (q) =>
-            q.eq("chatId", chat._id).gt("createdAt", ready.lessonAt ?? 0)
-          )
-          .collect()
-        outdated = later.some(
-          (message) =>
-            message.role === "assistant" &&
-            message.status === "completed" &&
-            parseTeachSectionMarker(message.content)?.kind === "section"
-        )
-      }
-    }
+    if (ready && chat)
+      outdated =
+        ready.chatId !== chat._id ||
+        (chat.teachOutline !== undefined &&
+          ready.lessonKey !== refreshLessonKey(chat.teachOutline, await lessonMessages(ctx, chat._id)))
 
     // Practice concepts in this unit, keyed by name so cards can find theirs.
     const items = (

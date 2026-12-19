@@ -15,6 +15,7 @@ import {
   plainLessonText,
   readTaughtLesson,
   refreshDeckSchema,
+  refreshLessonKey,
   withoutCitationLabels,
   type RefreshLessonMessage,
 } from "../lib/refresh.ts"
@@ -135,6 +136,63 @@ test("ignores a reply still being written", () => {
   messages.push(message("a7", "assistant", "```section\ns3\n```\n\nPipelines overlap", { status: "running" }))
   const lesson = readTaughtLesson(outline, messages)
   assert.ok(!lesson.sections.some((section) => section.id === "s3"))
+})
+
+/** Appends a request to teach section s1 again and the tutor's redo, with the given status. */
+function withRedo(status: "running" | "completed" | "failed"): RefreshLessonMessage[] {
+  return [
+    ...lessonMessages(),
+    message("u8", "user", "Teach it again", { clientMessageId: "redo-s1" }),
+    message("a8", "assistant", "```section\ns1\n```\n\nA clearer take on task time.", {
+      status,
+      replacesMessageId: "a1",
+      redoSectionId: "s1",
+      clientMessageId: "redo-s1",
+    }),
+  ]
+}
+
+test("keeps a section's earlier teaching until a redo of it finishes", () => {
+  const original = readTaughtLesson(outline, lessonMessages()).sections[0]
+  for (const status of ["running", "failed"] as const) {
+    const section = readTaughtLesson(outline, withRedo(status)).sections[0]
+    assert.equal(section.id, "s1", `a ${status} redo leaves the section in the lesson`)
+    assert.deepEqual(
+      section.paragraphs.map((paragraph) => paragraph.markdown),
+      original.paragraphs.map((paragraph) => paragraph.markdown),
+      `a ${status} redo leaves the original in place`
+    )
+  }
+  const redone = readTaughtLesson(outline, withRedo("completed")).sections[0]
+  assert.match(redone.paragraphs[0].markdown, /clearer take/, "a finished redo takes the section's place")
+})
+
+test("starts a section over when a lesson update teaches it again", () => {
+  const messages = [
+    ...lessonMessages().slice(0, 6),
+    message("u9", "user", "Next"),
+    message("a9", "assistant", "```section\ns1\n```\n\nUpdated: task time also counts stall cycles."),
+  ]
+  const s1 = readTaughtLesson(outline, messages).sections.find((section) => section.id === "s1")!
+  assert.deepEqual(
+    s1.paragraphs.map((paragraph) => paragraph.markdown),
+    ["Updated: task time also counts stall cycles."],
+    "the superseded explanation and its follow-ups are left out"
+  )
+})
+
+test("changes the lesson key only when the lesson a deck reads changes", () => {
+  const key = refreshLessonKey(outline, lessonMessages())
+  assert.equal(refreshLessonKey(outline, lessonMessages()), key, "the same lesson gives the same key")
+  assert.equal(refreshLessonKey(outline, withRedo("running")), key, "a redo being written changes nothing yet")
+  assert.equal(refreshLessonKey(outline, withRedo("failed")), key, "a stopped redo changes nothing")
+  assert.notEqual(
+    refreshLessonKey(outline, withRedo("completed")),
+    key,
+    "a finished redo changes the key, whatever its creation time"
+  )
+  const afterRecap = [...lessonMessages(), message("a9", "assistant", "Another answer after the recap.")]
+  assert.equal(refreshLessonKey(outline, afterRecap), key, "replies after the recap are not lesson")
 })
 
 test("puts numbered lesson paragraphs and concept names in the prompt, without citation targets", () => {
@@ -287,6 +345,25 @@ test("fills a passage between its cited paragraphs and finishes a sentence endin
   assert.equal(last, "Shorter cycles can need more of them.")
 })
 
+test("uses only the cited paragraphs when the run between them is too long", () => {
+  const long = (word: string) => `${word} `.repeat(660).trim()
+  const messages = [
+    message("u1", "user", "Start"),
+    message(
+      "a1",
+      "assistant",
+      `\`\`\`section\ns1\n\`\`\`\n\nTask time is cycles times period.\n\n${long("alpha")}\n\n${long("beta")}\n\nSo a shorter period can need more cycles.`
+    ),
+  ]
+  const lesson = readTaughtLesson(outline, messages)
+  const { deck } = parseRefreshDeck(JSON.stringify({ cards: [card({ paragraphs: [1, 4] })] }), lesson)
+  assert.equal(
+    deck.cards[0].passage,
+    "Task time is cycles times period.\n\nSo a shorter period can need more cycles.",
+    "both cited paragraphs survive; the long ones between them are left out"
+  )
+})
+
 test("keeps a quoted lesson line only when the lesson says it", () => {
   const lesson = readTaughtLesson(outline, lessonMessages())
   const { deck } = parseRefreshDeck(
@@ -347,4 +424,6 @@ test("compares lesson text without links, emphasis, case or typographic marks", 
     plainLessonText("**Setup** time — the input’s [Page 2](citation:x) `D`\n  value"),
     "setup time - the input's page 2 d value"
   )
+  assert.equal(plainLessonText("Use `time*cycles` or time*cycles in snake_case"), "use time*cycles or time*cycles in snake_case")
+  assert.notEqual(plainLessonText("`time*cycles`"), plainLessonText("timecycles"), "an operator cannot be dropped")
 })
