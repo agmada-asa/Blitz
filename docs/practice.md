@@ -47,7 +47,8 @@ generated ones.
 ## Drills and Relearn
 
 `/projects/[projectId]/practice/drill` asks ten questions, optionally for one
-unit (`?unit=`). `practice.drill` orders them with `selectDrillQuestions`
+unit (`?unit=`), only weak topics (`?focus=weak`), or only chosen concepts
+(`?concepts=<id>,<id>`, at most 30, as [Refresh](refresh.md) links to). `practice.drill` orders them with `selectDrillQuestions`
 (`lib/drill.ts`): questions answered wrongly first, then concepts due for
 review, then unanswered questions on weak concepts, then the rest, avoiding the
 same concept twice in a row. The deck is fetched once per drill so answering

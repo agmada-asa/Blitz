@@ -598,13 +598,18 @@ const drillArgs = {
   now: v.number(),
   /** `weak` keeps only questions on concepts that are not sticking, for the Weak topics drill. */
   focus: v.optional(v.literal("weak")),
+  /**
+   * Keeps only questions on these concepts, for drilling the ideas a learner
+   * asked to be reminded of in a refresher. At most 30; an empty list means no limit.
+   */
+  conceptIds: v.optional(v.array(v.id("concepts"))),
 }
 
 /**
  * Picks a drill's questions in order: questions answered wrongly first, then
  * concepts due for review, then unanswered questions on weak concepts, then
  * the rest (`selectDrillQuestions`). With `focus: "weak"`, only questions on
- * weak concepts are considered.
+ * weak concepts are considered; with `conceptIds`, only questions on those.
  * @returns Each question's item, its unit title, and its last outcome.
  */
 async function drillQuestions(
@@ -615,8 +620,18 @@ async function drillQuestions(
     limit,
     now,
     focus,
-  }: { projectId: Id<"projects">; unitId?: Id<"units">; limit?: number; now: number; focus?: "weak" }
+    conceptIds,
+  }: {
+    projectId: Id<"projects">
+    unitId?: Id<"units">
+    limit?: number
+    now: number
+    focus?: "weak"
+    conceptIds?: Id<"concepts">[]
+  }
 ) {
+  if (conceptIds && conceptIds.length > 30) throw new Error("Too many concepts")
+  const onlyConcepts = conceptIds?.length ? new Set(conceptIds.map(String)) : null
   const units = await ctx.db
     .query("units")
     .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
@@ -636,6 +651,7 @@ async function drillQuestions(
   const reviews = await reviewsByConcept(ctx, projectId)
   const candidates: DrillCandidate[] = []
   for (const item of items) {
+    if (onlyConcepts && !onlyConcepts.has(String(item.conceptId))) continue
     const review = reviews.get(String(item.conceptId))
     const strength = conceptStrength(historyOf(review))
     if (focus === "weak" && strength !== "weak") continue

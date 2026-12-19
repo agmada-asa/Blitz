@@ -78,17 +78,20 @@ async function submitAnswer(
 }
 
 /**
- * Renders a drill for a project, optionally limited to one unit or, with
- * `focus: "weak"`, to questions on weak topics.
+ * Renders a drill for a project, optionally limited to one unit, with
+ * `focus: "weak"` to questions on weak topics, or with `conceptIds` to
+ * questions on those concepts.
  */
 export function DrillSession({
   projectId,
   unitId,
   focus,
+  conceptIds,
 }: {
   projectId: string
   unitId?: string
   focus?: "weak"
+  conceptIds?: string[]
 }) {
   const convex = useConvex()
   const [deck, setDeck] = useState<DrillQuestion[] | null>(null)
@@ -103,16 +106,20 @@ export function DrillSession({
   const [run, setRun] = useState(0)
   const nextRef = useRef<HTMLButtonElement>(null)
   const base = `/projects/${encodeURIComponent(projectId)}`
+  // A stable key, so a new array with the same concepts doesn't refetch the deck.
+  const conceptKey = conceptIds?.join(",") ?? ""
 
   // Fetches a fresh deck at the start of each round.
   useEffect(() => {
     let active = true
     const now = Date.now()
+    const concepts = conceptKey ? (conceptKey.split(",") as Id<"concepts">[]) : []
     Promise.all([
       convex.query(api.practice.drill, {
         projectId: projectId as Id<"projects">,
         ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
         ...(focus ? { focus } : {}),
+        ...(concepts.length ? { conceptIds: concepts } : {}),
         limit: DRILL_LENGTH,
         now,
       }),
@@ -136,7 +143,7 @@ export function DrillSession({
     return () => {
       active = false
     }
-  }, [convex, projectId, unitId, focus, round])
+  }, [convex, projectId, unitId, focus, conceptKey, round])
 
   const current = deck?.[index]
   const answered = current ? results[current.itemId] : undefined
@@ -215,12 +222,18 @@ export function DrillSession({
       ) : !deck.length ? (
         <section className="mt-10">
           <h1 className="font-heading text-2xl font-semibold">
-            {focus === "weak" ? "No weak topics to drill" : "No questions yet"}
+            {focus === "weak"
+              ? "No weak topics to drill"
+              : conceptKey
+                ? "No questions on these ideas yet"
+                : "No questions yet"}
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {focus === "weak"
               ? "Nothing you've drilled is slipping right now. Go to Practice to drill everything or relearn a topic."
-              : "Generate questions for a unit on the Practice screen, then come back to drill."}
+              : conceptKey
+                ? "Write more questions for this unit on the Practice screen, then come back to drill them."
+                : "Generate questions for a unit on the Practice screen, then come back to drill."}
           </p>
           <Button asChild className="mt-5 min-h-11 rounded-full">
             <Link href={`${base}/practice`}>Go to Practice</Link>
