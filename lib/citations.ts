@@ -437,8 +437,8 @@ export function resolveCitation(
  * Text is kept by default, and always when it holds a code span. It counts
  * as a label only when the whole text, ignoring Markdown emphasis, case, and
  * one pair of wrapping brackets, is the citation's own label, or a source
- * name (full filename or its stem), or a locator, or a source name, a
- * separator, and a locator. A locator is the citation's label, a page or
+ * name (full filename or its stem), or a locator, or a source name and a
+ * locator joined by a separator in either order. A locator is the citation's label, a page or
  * slide number or range (in English, German, French, or Spanish wording), a
  * bare number, or a timestamp.
  *
@@ -472,7 +472,10 @@ export function citationLinkProse(
   ].join("|")
   const labelForm = new RegExp(
     String.raw`^(?:(?:see|cf\.?)\s+)?` +
-      String.raw`(?:${source}(?:(?:\s*[,:–—-]\s*|\s+)(?:${namedLocator}))?|${namedLocator}|\d+)$`,
+      String.raw`(?:${source}(?:(?:\s*[,:–—-]\s*|\s+)(?:${namedLocator}))?` +
+      // The same two parts the other way round: `Page 4, slides.pdf` or `p. 4 of slides.pdf`.
+      String.raw`|(?:${namedLocator})(?:\s*[,:–—-]\s*|\s+(?:(?:of|in|from)\s+)?)${source}` +
+      String.raw`|${namedLocator}|\d+)$`,
     "u"
   )
   return labelForm.test(normalized) ? undefined : prose

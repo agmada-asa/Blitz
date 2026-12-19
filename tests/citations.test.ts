@@ -303,6 +303,8 @@ test("citation links keep prose but not location labels", () => {
     "pp. 25–26",
     "2 - Developing a React app.pdf, Page 25",
     "2 - Developing a React app, p.25",
+    "Page 25, 2 - Developing a React app.pdf",
+    "p. 25 of 2 - Developing a React app",
     "(Page 25)",
     "25",
   ])
@@ -328,6 +330,7 @@ test("citation links never strip prose that happens to share a filename or label
   assert.equal(citationLinkProse("$O(n)$", short), "$O(n)$")
   assert.equal(citationLinkProse("栈", short), "栈")
   assert.equal(citationLinkProse("x", short), "x")
+  assert.equal(citationLinkProse("Page 2 of a.pdf and more", short), "Page 2 of a.pdf and more")
   const heading = { filename: "routing.md", label: "Routing and state" }
   assert.equal(
     citationLinkProse("routing.md, Routing and state", heading),
