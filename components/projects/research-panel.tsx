@@ -302,6 +302,11 @@ export function ResearchPanel({
   const [now, setNow] = useState(() => Date.now())
   const recentGeneration = useRef(0)
   const pollGeneration = useRef(0)
+  // Bumped to restart the proposal poll, dropping any response already on its way.
+  const [pollRestart, setPollRestart] = useState(0)
+  // The request ID of the proposal on screen, so a poll can tell a deleted one
+  // from a new request whose row does not exist yet.
+  const shownRequestId = useRef<string | undefined>(undefined)
   const importGeneration = useRef(0)
   const projectGeneration = useRef(0)
   const selectedRequestId = useRef<string | undefined>(undefined)
@@ -325,6 +330,7 @@ export function ResearchPanel({
   /** Stores a proposal and selects sources that have not already started importing. */
   const showProposal = useCallback((next: ProposalSnapshot | undefined) => {
     setProposal(next)
+    shownRequestId.current = next?.requestId
     setRequestError("")
     if (!next) {
       selectedRequestId.current = undefined
@@ -339,6 +345,25 @@ export function ResearchPanel({
       )
     }
   }, [])
+
+  /**
+   * Clears a deleted proposal from the panel and forgets its request ID, so
+   * searching again with the same text starts a fresh request. The request
+   * text in the box is kept.
+   */
+  const forgetProposal = useCallback(
+    (deletedRequestId: string) => {
+      for (const [text, id] of requestIdsByText.current)
+        if (id === deletedRequestId) requestIdsByText.current.delete(text)
+      // Clearing the request ID stops the poll, and the newer generation
+      // drops any poll response already on its way.
+      pollGeneration.current += 1
+      setRequestId(undefined)
+      setImports([])
+      showProposal(undefined)
+    },
+    [showProposal]
+  )
 
   /** Sends one durable acknowledgement for work that continues off tab. */
   function notifyBackgroundWork(
@@ -425,6 +450,11 @@ export function ResearchPanel({
         const next = (await response.json()) as ProposalSnapshot | null
         if (pollGeneration.current !== generation) return
         if (next && next.requestId === activeRequestId) showProposal(next)
+        // A proposal already on screen that is now gone was deleted, for
+        // example in another tab. A new request has no row yet, so its
+        // empty answer is ignored.
+        else if (!next && shownRequestId.current === activeRequestId)
+          forgetProposal(activeRequestId)
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return
         if (pollGeneration.current === generation)
@@ -439,7 +469,7 @@ export function ResearchPanel({
       controller.abort()
       window.clearInterval(interval)
     }
-  }, [projectId, requestId, showProposal])
+  }, [forgetProposal, pollRestart, projectId, requestId, showProposal])
 
   /** Polls per-source import state while the current proposal is visible. */
   useEffect(() => {
@@ -553,7 +583,11 @@ export function ResearchPanel({
     }
   }
 
-  /** Requeues a failed proposal through its explicit retry endpoint. */
+  /**
+   * Requeues a failed proposal through its explicit retry endpoint, then
+   * restarts the poll so a response sent before the retry can't bring the
+   * failed state (and its Delete) back.
+   */
   async function retryProposal() {
     const snapshot = proposal
     const activeRequestId = snapshot?.requestId
@@ -579,6 +613,7 @@ export function ResearchPanel({
       setProposal((current) =>
         current ? { ...current, status: "queued", error: undefined } : current
       )
+      setPollRestart((count) => count + 1)
     } catch (error) {
       if (projectGeneration.current === actionProjectGeneration)
         setRequestError(
@@ -614,13 +649,7 @@ export function ResearchPanel({
           await readResearchError(response, "Could not delete this search.")
         )
       if (projectGeneration.current !== actionProjectGeneration) return
-      if (snapshot.request) requestIdsByText.current.delete(snapshot.request)
-      // Clearing the request ID stops the poll, and the newer generation
-      // drops any poll response already on its way.
-      pollGeneration.current += 1
-      setRequestId(undefined)
-      setImports([])
-      showProposal(undefined)
+      forgetProposal(activeRequestId)
     } catch (error) {
       if (projectGeneration.current === actionProjectGeneration)
         setRequestError(
