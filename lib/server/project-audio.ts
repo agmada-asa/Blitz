@@ -173,25 +173,43 @@ function workerIsAlive(pid: number): boolean {
   }
 }
 
-/** Marks interrupted local work as failed after its owning process exits. */
-async function recoverInterrupted(
-  manifest: AudioManifest
-): Promise<AudioManifest> {
+/** Error shown for a job whose worker process went away before it finished. */
+const INTERRUPTED_ERROR =
+  "Generation stopped when Blitz closed. Try again to record it."
+
+/**
+ * Returns the job as failed when its owning process has exited or it has run
+ * for over a day, without saving anything. Listing uses this view so a poll
+ * never writes: a write landing after a delete would recreate the folder.
+ */
+function interruptedView(manifest: AudioManifest): AudioManifest {
   if (
     (manifest.status === "queued" || manifest.status === "generating") &&
     !activeJobs.has(manifest.id) &&
     (!workerIsAlive(manifest.workerPid) ||
       Date.now() - manifest.updatedAt > 24 * 60 * 60 * 1000)
-  ) {
-    manifest.status = "failed"
-    manifest.error =
-      "Generation stopped when Blitz closed. Try again to record it."
-    await writeManifest(manifest)
-  }
+  )
+    return { ...manifest, status: "failed", error: INTERRUPTED_ERROR }
   return manifest
 }
 
-/** Lists local recordings newest first without returning source text. */
+/**
+ * Saves the failed state of interrupted work. Call it only while holding the
+ * project lock, so the write cannot race a retry or delete of the same job.
+ */
+async function recoverInterrupted(
+  manifest: AudioManifest
+): Promise<AudioManifest> {
+  const view = interruptedView(manifest)
+  if (view !== manifest) await writeManifest(view)
+  return view
+}
+
+/**
+ * Lists local recordings newest first without returning source text. It only
+ * reads: interrupted jobs are reported as failed but saved as failed only by
+ * a later retry or delete, which hold the project lock.
+ */
 export async function listProjectAudio(
   projectId: string
 ): Promise<ProjectAudioItem[]> {
@@ -208,7 +226,7 @@ export async function listProjectAudio(
     AUDIO_ID_PATTERN.test(entry)
   )) {
     const manifest = await readManifest(projectId, audioId)
-    if (manifest) items.push(publicItem(await recoverInterrupted(manifest)))
+    if (manifest) items.push(publicItem(interruptedView(manifest)))
   }
   return items.sort((a, b) => b.createdAt - a.createdAt)
 }
