@@ -40,7 +40,7 @@ Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain tex
 
 **Find sources** (on a project's Sources page, or in a unit's menu) asks Blitz to search the web for material on a topic. You review the links and choose **Import selected**. Sources that aren't in a unit yet can be sent to one with **Group into a unit**.
 
-A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed or deleted from the Sources page. A file marked **Needs attention** has **Try again** in the list and on its own page, and its page also has **Delete**. A web source that failed to import, or a search that failed, has **Try again** too.
+A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed or deleted from the Sources page. A file marked **Needs attention** has **Try again** in the list and on its own page, and its page also has **Delete**. A web source that failed to import, or a search that failed, has **Try again** too, and a failed search also has **Delete**.
 
 A file can belong to more than one unit, such as a formula sheet that several weeks use. On the Sources page, open the file's menu and choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. A shared file is listed under each of its units, with **Also in** naming the others. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
@@ -56,7 +56,7 @@ Open a unit, or choose **Start learning** on a project, to start a live lesson.
 - **Next section** moves on. On the last section it reads **Finish unit**, then offers **Practice this unit**.
 - To ask about something, select the text and choose **Ask Blitz**, use the Blitz mark in the margin, or the **Ask Blitz** button in the header. Questions open a side chat and don't move the lesson on.
 - The **Unit options** menu has **Read replies aloud**, **Finish for now**, and **Start this unit over**.
-- If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept.
+- If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept. If an update fails, **Dismiss** clears the message (in the lesson, or **Dismiss error** in the unit's menu); the lesson stays as it was.
 
 Each section earns 25 XP, and finishing a unit earns 50.
 
