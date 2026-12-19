@@ -84,7 +84,7 @@ const audioProcessState = globalThis as typeof globalThis & {
 }
 /** Active work in this local Next process; Kokoro serializes each speech chunk. */
 const activeJobs = (audioProcessState.__blitzAudioJobs ??= new Map())
-/** Prevents two near-simultaneous requests from starting jobs for one project. */
+/** Projects with a start, retry or delete in progress, so near-simultaneous requests cannot collide. */
 const startingProjects = (audioProcessState.__blitzAudioStarts ??= new Set())
 /** Audio key names are random UUIDs, never client-provided paths. */
 const AUDIO_ID_PATTERN =
@@ -173,25 +173,43 @@ function workerIsAlive(pid: number): boolean {
   }
 }
 
-/** Marks interrupted local work as failed after its owning process exits. */
-async function recoverInterrupted(
-  manifest: AudioManifest
-): Promise<AudioManifest> {
+/** Error shown for a job whose worker process went away before it finished. */
+const INTERRUPTED_ERROR =
+  "Generation stopped when Blitz closed. Try again to record it."
+
+/**
+ * Returns the job as failed when its owning process has exited or it has run
+ * for over a day, without saving anything. Listing uses this view so a poll
+ * never writes: a write landing after a delete would recreate the folder.
+ */
+function interruptedView(manifest: AudioManifest): AudioManifest {
   if (
     (manifest.status === "queued" || manifest.status === "generating") &&
     !activeJobs.has(manifest.id) &&
     (!workerIsAlive(manifest.workerPid) ||
       Date.now() - manifest.updatedAt > 24 * 60 * 60 * 1000)
-  ) {
-    manifest.status = "failed"
-    manifest.error =
-      "Generation stopped when Blitz closed. Create the audio again."
-    await writeManifest(manifest)
-  }
+  )
+    return { ...manifest, status: "failed", error: INTERRUPTED_ERROR }
   return manifest
 }
 
-/** Lists local recordings newest first without returning source text. */
+/**
+ * Saves the failed state of interrupted work. Call it only while holding the
+ * project lock, so the write cannot race a retry or delete of the same job.
+ */
+async function recoverInterrupted(
+  manifest: AudioManifest
+): Promise<AudioManifest> {
+  const view = interruptedView(manifest)
+  if (view !== manifest) await writeManifest(view)
+  return view
+}
+
+/**
+ * Lists local recordings newest first without returning source text. It only
+ * reads: interrupted jobs are reported as failed but saved as failed only by
+ * a later retry or delete, which hold the project lock.
+ */
 export async function listProjectAudio(
   projectId: string
 ): Promise<ProjectAudioItem[]> {
@@ -208,7 +226,7 @@ export async function listProjectAudio(
     AUDIO_ID_PATTERN.test(entry)
   )) {
     const manifest = await readManifest(projectId, audioId)
-    if (manifest) items.push(publicItem(await recoverInterrupted(manifest)))
+    if (manifest) items.push(publicItem(interruptedView(manifest)))
   }
   return items.sort((a, b) => b.createdAt - a.createdAt)
 }
@@ -621,6 +639,58 @@ async function runProjectAudio(
   }
 }
 
+/** Reports whether a recording is still waiting or being generated. */
+function isUnfinished(item: { status: ProjectAudioItem["status"] }): boolean {
+  return item.status === "queued" || item.status === "generating"
+}
+
+/**
+ * Runs `work` while no other start, retry or delete for the project can begin,
+ * so two near-simultaneous requests cannot both start a job or delete a
+ * recording that is being restarted.
+ *
+ * @throws When another request for this project's audio is still in progress.
+ */
+async function withProjectAudioLock<T>(
+  projectId: string,
+  work: () => Promise<T>
+): Promise<T> {
+  if (startingProjects.has(projectId))
+    throw new Error("Wait for the current project audio to start")
+  startingProjects.add(projectId)
+  try {
+    return await work()
+  } finally {
+    startingProjects.delete(projectId)
+  }
+}
+
+/** Throws when the project already has a recording queued or generating. */
+async function assertNoUnfinishedAudio(projectId: string): Promise<void> {
+  const existing = await listProjectAudio(projectId)
+  if (existing.some(isUnfinished))
+    throw new Error("Wait for the current project audio to finish")
+}
+
+/** Starts a saved queued job in the background and tracks it until it settles. */
+function startProjectAudioJob(
+  manifest: AudioManifest,
+  client: ConvexHttpClient,
+  projectTitle: string
+): void {
+  const job = runProjectAudio(
+    manifest,
+    client,
+    manifest.projectId as Id<"projects">,
+    projectTitle
+  )
+  activeJobs.set(manifest.id, job)
+  void job.then(
+    () => activeJobs.delete(manifest.id),
+    () => activeJobs.delete(manifest.id)
+  )
+}
+
 /** Validates the selected source and starts one local job without holding the HTTP request open. */
 export async function createProjectAudio(
   projectId: string,
@@ -628,17 +698,8 @@ export async function createProjectAudio(
   client: ConvexHttpClient,
   input: CreateProjectAudioInput
 ): Promise<ProjectAudioItem> {
-  if (startingProjects.has(projectId))
-    throw new Error("Wait for the current project audio to start")
-  startingProjects.add(projectId)
-  try {
-    const existing = await listProjectAudio(projectId)
-    if (
-      existing.some(
-        (item) => item.status === "queued" || item.status === "generating"
-      )
-    )
-      throw new Error("Wait for the current project audio to finish")
+  return withProjectAudioLock(projectId, async () => {
+    await assertNoUnfinishedAudio(projectId)
     let sourceFilename: string | undefined
     let unitTitle: string | undefined
     if (input.kind === "podcast" && input.unitId) {
@@ -687,19 +748,77 @@ export async function createProjectAudio(
       ...(input.focus ? { focus: input.focus } : {}),
     }
     await writeManifest(manifest)
-    const job = runProjectAudio(
-      manifest,
-      client,
-      projectId as Id<"projects">,
-      projectTitle
-    )
-    activeJobs.set(id, job)
-    void job.then(
-      () => activeJobs.delete(id),
-      () => activeJobs.delete(id)
-    )
+    startProjectAudioJob(manifest, client, projectTitle)
     return publicItem(manifest)
-  } finally {
-    startingProjects.delete(projectId)
-  }
+  })
+}
+
+/**
+ * Starts a failed recording again from the same request (source, unit, length
+ * and focus), in place, so it keeps its place in the list. It uses the voices
+ * saved now, in case the learner changed them to fix the failure, and discards
+ * any half-recorded sections from the failed run.
+ *
+ * @returns The queued recording, or null when it no longer exists.
+ * @throws When the recording has not failed or another recording is running.
+ */
+export async function retryProjectAudio(
+  projectId: string,
+  projectTitle: string,
+  client: ConvexHttpClient,
+  audioId: string
+): Promise<ProjectAudioItem | null> {
+  return withProjectAudioLock(projectId, async () => {
+    const saved = await readManifest(projectId, audioId)
+    if (!saved) return null
+    const manifest = await recoverInterrupted(saved)
+    if (manifest.status !== "failed")
+      throw new Error("Only a failed recording can be tried again")
+    await assertNoUnfinishedAudio(projectId)
+    const settings = await client.query(api.audioSettings.get, {})
+    await fs.rm(
+      await resolveProjectFile(projectId, `Audio/${audioId}/parts`),
+      { recursive: true, force: true }
+    )
+    // Clear the failed run's progress; undefined fields are left out of the saved JSON.
+    Object.assign(manifest, {
+      status: "queued",
+      error: undefined,
+      stage: undefined,
+      completedChunks: undefined,
+      totalChunks: undefined,
+      audioUrl: undefined,
+      durationMinutes: manifest.requestedMinutes,
+      workerPid: process.pid,
+      voiceIds: validateKokoroVoiceIds(settings?.voiceIds ?? ["af_heart"]),
+    } satisfies Partial<AudioManifest>)
+    await writeManifest(manifest)
+    startProjectAudioJob(manifest, client, projectTitle)
+    return publicItem(manifest)
+  })
+}
+
+/**
+ * Permanently removes one recording's folder: its audio, transcript, script
+ * and job details. A recording that is still being made cannot be deleted,
+ * because its job would keep writing into the folder.
+ *
+ * @returns False when the recording no longer exists.
+ * @throws When the recording is still queued or generating.
+ */
+export async function deleteProjectAudio(
+  projectId: string,
+  audioId: string
+): Promise<boolean> {
+  return withProjectAudioLock(projectId, async () => {
+    const saved = await readManifest(projectId, audioId)
+    if (!saved) return false
+    if (isUnfinished(await recoverInterrupted(saved)))
+      throw new Error("Wait for this recording to finish before deleting it")
+    await fs.rm(await resolveProjectFile(projectId, `Audio/${audioId}`), {
+      recursive: true,
+      force: true,
+    })
+    return true
+  })
 }

@@ -227,7 +227,7 @@ test("sources written from text keep their preparation status", async () => {
     rows.map((row) => row.state),
     [
       { readiness: "ready" },
-      { readiness: "failed", error: "Preparation stopped before it finished. Retry to resume." },
+      { readiness: "failed", error: "Preparation stopped before it finished. Try again to resume." },
       { readiness: "pending", progress: 25 },
       { readiness: "unsupported" },
       { readiness: "ready" },

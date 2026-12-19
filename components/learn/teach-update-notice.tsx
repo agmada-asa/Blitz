@@ -3,8 +3,8 @@
 /**
  * Tells the learner, at the top of a lesson, that files have arrived since it
  * was planned, and offers to update it. Also shows the update running and why
- * one failed. It sits in the header, not the lesson's bottom bar, which stays a
- * single action that moves the lesson along.
+ * one failed, with Dismiss to clear that error. It sits in the header, not the
+ * lesson's bottom bar, which stays a single action that moves the lesson along.
  */
 
 import { Button } from "@/components/ui/button"
@@ -26,6 +26,10 @@ type TeachUpdateNoticeProps = {
   /** The request to start an update is on its way. */
   starting: boolean
   onUpdate: () => void
+  /** Clears the error; shown only while there is one. */
+  onDismiss: () => void
+  /** The request to clear the error is on its way. */
+  dismissing: boolean
   className?: string
 }
 
@@ -46,6 +50,8 @@ export function TeachUpdateNotice({
   blocked,
   starting,
   onUpdate,
+  onDismiss,
+  dismissing,
   className,
 }: TeachUpdateNoticeProps) {
   if (running)
@@ -77,6 +83,18 @@ export function TeachUpdateNotice({
           className="min-h-9 shrink-0 rounded-full px-4"
         >
           {error ? "Try again" : "Update lesson"}
+        </Button>
+      ) : null}
+      {error ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={dismissing || starting}
+          onClick={onDismiss}
+          className="min-h-9 shrink-0 rounded-full px-4 text-muted-foreground"
+        >
+          {dismissing ? "Dismissing…" : "Dismiss"}
         </Button>
       ) : null}
     </div>

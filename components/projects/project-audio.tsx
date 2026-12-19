@@ -3,10 +3,11 @@
 /**
  * Manages project audiobook and podcast creation, status, and playback on the Listen page:
  * a header with the one Create recording action, then the recordings, or an empty state once
- * loading finishes with none.
+ * loading finishes with none. A failed recording can be tried again, and any recording that
+ * is not still being made can be deleted after a confirmation.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useQuery } from "convex/react"
 
@@ -15,6 +16,8 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -31,6 +34,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { ArrowLeftIcon, HeadphonesIcon, PlusIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { listeningProgressKey } from "@/lib/client/listening-progress"
 import type { ProjectAudioItem } from "@/lib/project-audio-types"
 import { sourceDisplayName } from "@/lib/source-display"
 import { cn } from "@/lib/utils"
@@ -115,6 +119,21 @@ export function ProjectAudio({
   const [submitting, setSubmitting] = useState<"audiobook" | "podcast" | null>(
     null
   )
+  /** The failed recording whose Try again request is in flight. */
+  const [retryingId, setRetryingId] = useState<string | null>(null)
+  /** A Try again failure, shown on the card it belongs to. */
+  const [retryError, setRetryError] = useState<{
+    id: string
+    message: string
+  } | null>(null)
+  /** The recording awaiting delete confirmation; null keeps the dialog closed. */
+  const [deleteTarget, setDeleteTarget] = useState<ProjectAudioItem | null>(
+    null
+  )
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  /** Recordings deleted in this visit; IDs are never reused, so they stay hidden. */
+  const deletedIds = useRef(new Set<string>())
   const readySources = useMemo(
     () => sources.filter((source) => source.status === "ready"),
     [sources]
@@ -122,7 +141,11 @@ export function ProjectAudio({
   const selectedSourceId = sourceId || readySources[0]?.id || ""
   const apiUrl = `/api/projects/${encodeURIComponent(projectId)}/audio`
 
-  /** Fetches the current audio list and keeps generation status current. */
+  /**
+   * Fetches the current audio list and keeps generation status current. A
+   * list fetched before a delete finished can still name the deleted
+   * recording, so recordings deleted in this visit are left out.
+   */
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
       const response = await fetch(apiUrl, { signal, cache: "no-store" })
@@ -132,7 +155,9 @@ export function ProjectAudio({
       }
       if (!response.ok)
         throw new Error(payload.error || "Audio could not be loaded.")
-      setItems(payload.items ?? [])
+      setItems(
+        (payload.items ?? []).filter((item) => !deletedIds.current.has(item.id))
+      )
       setLoadError(null)
     },
     [apiUrl]
@@ -217,6 +242,86 @@ export function ProjectAudio({
     }
   }
 
+  /**
+   * Starts a failed recording again with its original choices and swaps the
+   * queued copy into the list, which then polls its progress. A refusal (such
+   * as another recording still running) stays on that recording's card.
+   */
+  async function retryAudio(item: ProjectAudioItem): Promise<void> {
+    setRetryingId(item.id)
+    setRetryError(null)
+    try {
+      const response = await fetch(
+        `${apiUrl}/${encodeURIComponent(item.id)}/retry`,
+        { method: "POST" }
+      )
+      const payload = (await response.json()) as {
+        item?: ProjectAudioItem
+        error?: string
+      }
+      if (!response.ok || !payload.item)
+        throw new Error(payload.error || "The recording could not start again.")
+      const restarted = payload.item
+      setItems((current) =>
+        current.map((entry) => (entry.id === restarted.id ? restarted : entry))
+      )
+    } catch (cause) {
+      setRetryError({
+        id: item.id,
+        message:
+          cause instanceof Error
+            ? cause.message
+            : "The recording could not start again.",
+      })
+    } finally {
+      setRetryingId(null)
+    }
+  }
+
+  /**
+   * Permanently deletes the recording being confirmed, drops it from the list
+   * and forgets its saved playback position in this browser. A recording that
+   * is already gone counts as deleted; any other failure stays in the dialog.
+   */
+  async function confirmDelete(): Promise<void> {
+    if (!deleteTarget || deleting) return
+    const target = deleteTarget
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const response = await fetch(
+        `${apiUrl}/${encodeURIComponent(target.id)}`,
+        { method: "DELETE" }
+      )
+      if (!response.ok && response.status !== 404) {
+        const payload = (await response.json().catch(() => ({}))) as {
+          error?: string
+        }
+        throw new Error(
+          payload.error || "The recording could not be deleted. Try again."
+        )
+      }
+      deletedIds.current.add(target.id)
+      setItems((current) => current.filter((entry) => entry.id !== target.id))
+      try {
+        window.localStorage.removeItem(
+          listeningProgressKey(projectId, target.id)
+        )
+      } catch {
+        // Storage can be unavailable; a stale position for a deleted recording is harmless.
+      }
+      setDeleteTarget(null)
+    } catch (cause) {
+      setDeleteError(
+        cause instanceof Error
+          ? cause.message
+          : "The recording could not be deleted. Try again."
+      )
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   return (
     <PageContainer className="space-y-6">
       <header className="space-y-3">
@@ -242,7 +347,7 @@ export function ProjectAudio({
           </div>
           <Button
             type="button"
-            className="min-h-10"
+            className="min-h-10 rounded-full px-4"
             onClick={() => {
               setCreateError(null)
               setCreateOpen(true)
@@ -314,22 +419,68 @@ export function ProjectAudio({
                   </p>
                 ) : null}
               </div>
+              {retryError?.id === item.id ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {retryError.message}
+                </p>
+              ) : null}
               {item.status === "completed" && item.audioUrl ? (
                 <div className="flex flex-col gap-2">
-                  <Button asChild variant="outline" className="min-h-10 w-full">
+                  <Button asChild variant="outline" className="min-h-10 w-full rounded-full px-4">
                     <Link
                       href={`/projects/${encodeURIComponent(projectId)}/listen/${encodeURIComponent(item.id)}`}
                     >
                       Listen
                     </Link>
                   </Button>
-                  <a
-                    className="min-h-9 content-center text-center text-sm font-medium text-brand underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-                    href={`${item.audioUrl}?download=1`}
-                    download
+                  <div className="flex items-center justify-between gap-2">
+                    <a
+                      className="min-h-10 content-center px-1 text-sm font-medium text-brand underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                      href={`${item.audioUrl}?download=1`}
+                      download
+                    >
+                      Download audio
+                    </a>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="min-h-10 rounded-full px-4 text-muted-foreground"
+                      aria-label={`Delete ${item.title}`}
+                      onClick={() => {
+                        setDeleteError(null)
+                        setDeleteTarget(item)
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+              {item.status === "failed" ? (
+                <div className="flex items-center gap-2">
+                  {/* Another recording in progress blocks a retry, as it blocks Create recording. */}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-10 flex-1 rounded-full px-4"
+                    disabled={retryingId !== null || hasActiveJobs}
+                    onClick={() => void retryAudio(item)}
                   >
-                    Download audio
-                  </a>
+                    {retryingId === item.id ? "Starting…" : "Try again"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="min-h-10 rounded-full px-4 text-muted-foreground"
+                    aria-label={`Delete ${item.title}`}
+                    disabled={retryingId === item.id}
+                    onClick={() => {
+                      setDeleteError(null)
+                      setDeleteTarget(item)
+                    }}
+                  >
+                    Delete
+                  </Button>
                 </div>
               ) : null}
             </article>
@@ -341,7 +492,7 @@ export function ProjectAudio({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              className="min-h-10 rounded-full px-4"
               onClick={() => {
                 setLoading(true)
                 void refresh()
@@ -410,7 +561,7 @@ export function ProjectAudio({
                   )}
                 </div>
                 <Button
-                  className="min-h-10 w-full"
+                  className="min-h-10 w-full rounded-full px-4"
                   disabled={
                     submitting !== null || hasActiveJobs || !selectedSourceId
                   }
@@ -484,7 +635,7 @@ export function ProjectAudio({
                   />
                 </div>
                 <Button
-                  className="min-h-10 w-full"
+                  className="min-h-10 w-full rounded-full px-4"
                   disabled={
                     submitting !== null || hasActiveJobs || !readySources.length
                   }
@@ -517,6 +668,52 @@ export function ProjectAudio({
               {createError}
             </p>
           ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteTarget(null)
+        }}
+      >
+        <DialogContent
+          aria-describedby="delete-recording-description"
+          showCloseButton={!deleting}
+        >
+          <DialogHeader>
+            <DialogTitle>Delete recording?</DialogTitle>
+            <DialogDescription id="delete-recording-description">
+              {deleteTarget?.status === "completed"
+                ? `This permanently deletes “${deleteTarget.title}” and its audio file. This cannot be undone.`
+                : `This permanently deletes “${deleteTarget?.title ?? "this recording"}”. This cannot be undone.`}
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 rounded-full px-5"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="min-h-11 rounded-full px-5"
+              disabled={deleting}
+              onClick={() => void confirmDelete()}
+            >
+              {deleting ? "Deleting…" : "Delete recording"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </PageContainer>

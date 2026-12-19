@@ -168,7 +168,7 @@ export type ResearchProposalStepResult =
 
 /** Returns a generic persisted failure that cannot leak model or source data. */
 function safeFailure(): string {
-  return "Research proposal could not be prepared. Retry to try again."
+  return "Research proposal could not be prepared. Try again."
 }
 
 /** Builds one bounded repair prompt after proposal JSON validation fails. */
