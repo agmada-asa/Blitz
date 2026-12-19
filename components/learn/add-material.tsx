@@ -296,11 +296,13 @@ export function AddMaterial({
 
   /**
    * Tries a failed row again. A failed upload is sent again, its row replaced
-   * by a fresh one at the end of the list, to the unit it first went to, even
-   * if another unit is chosen now: the server may have saved the file there
-   * before failing, and sending it elsewhere would share it into that unit.
-   * Only when that unit was a new one since removed for being empty (so
-   * nothing was saved in it) does it go to the unit chosen now. A file that
+   * by a fresh one at the end of the list. Once something has landed, the
+   * dialog is locked to that unit (its picker, readiness and Start learning
+   * all follow it), so the retry goes there too. Before that, it goes to the
+   * unit it first went to, even if another unit is chosen now: the server may
+   * have saved the file there before failing, and sending it elsewhere would
+   * share it into that unit. Only when that unit is gone (such as a new one
+   * removed for being empty) does it go to the unit chosen now. A file that
    * arrived but could not be prepared is prepared again from its saved
    * original, and its row follows the saved status as before.
    */
@@ -316,7 +318,7 @@ export function AddMaterial({
         await upload(
           [item],
           rows.filter((_, rowIndex) => rowIndex !== index),
-          unitStillThere ? unit : undefined
+          doneUnitId ?? (unitStillThere ? unit : undefined)
         )
       })
       return
