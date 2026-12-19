@@ -338,7 +338,7 @@ export function ProjectAudio({
           </div>
           <Button
             type="button"
-            className="min-h-10"
+            className="min-h-10 rounded-full px-4"
             onClick={() => {
               setCreateError(null)
               setCreateOpen(true)
@@ -417,7 +417,7 @@ export function ProjectAudio({
               ) : null}
               {item.status === "completed" && item.audioUrl ? (
                 <div className="flex flex-col gap-2">
-                  <Button asChild variant="outline" className="min-h-10 w-full">
+                  <Button asChild variant="outline" className="min-h-10 w-full rounded-full px-4">
                     <Link
                       href={`/projects/${encodeURIComponent(projectId)}/listen/${encodeURIComponent(item.id)}`}
                     >
@@ -435,7 +435,7 @@ export function ProjectAudio({
                     <Button
                       type="button"
                       variant="ghost"
-                      className="min-h-10 text-muted-foreground"
+                      className="min-h-10 rounded-full px-4 text-muted-foreground"
                       aria-label={`Delete ${item.title}`}
                       onClick={() => {
                         setDeleteError(null)
@@ -453,7 +453,7 @@ export function ProjectAudio({
                   <Button
                     type="button"
                     variant="outline"
-                    className="min-h-10 flex-1"
+                    className="min-h-10 flex-1 rounded-full px-4"
                     disabled={retryingId !== null || hasActiveJobs}
                     onClick={() => void retryAudio(item)}
                   >
@@ -462,7 +462,7 @@ export function ProjectAudio({
                   <Button
                     type="button"
                     variant="ghost"
-                    className="min-h-10 text-muted-foreground"
+                    className="min-h-10 rounded-full px-4 text-muted-foreground"
                     aria-label={`Delete ${item.title}`}
                     disabled={retryingId === item.id}
                     onClick={() => {
@@ -483,7 +483,7 @@ export function ProjectAudio({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              className="min-h-10 rounded-full px-4"
               onClick={() => {
                 setLoading(true)
                 void refresh()
@@ -552,7 +552,7 @@ export function ProjectAudio({
                   )}
                 </div>
                 <Button
-                  className="min-h-10 w-full"
+                  className="min-h-10 w-full rounded-full px-4"
                   disabled={
                     submitting !== null || hasActiveJobs || !selectedSourceId
                   }
@@ -626,7 +626,7 @@ export function ProjectAudio({
                   />
                 </div>
                 <Button
-                  className="min-h-10 w-full"
+                  className="min-h-10 w-full rounded-full px-4"
                   disabled={
                     submitting !== null || hasActiveJobs || !readySources.length
                   }
@@ -689,7 +689,7 @@ export function ProjectAudio({
             <Button
               type="button"
               variant="outline"
-              className="h-11"
+              className="min-h-11 rounded-full px-5"
               disabled={deleting}
               onClick={() => setDeleteTarget(null)}
             >
@@ -698,7 +698,7 @@ export function ProjectAudio({
             <Button
               type="button"
               variant="destructive"
-              className="h-11"
+              className="min-h-11 rounded-full px-5"
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >
