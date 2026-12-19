@@ -828,9 +828,9 @@ export function ResearchPanel({
             variant="outline"
             onClick={() => void retryProposal()}
             disabled={requestPending}
-            className="shrink-0"
+            className="min-h-10 shrink-0 rounded-full px-4"
           >
-            Retry
+            Try again
           </Button>
         </div>
       ) : null}
@@ -913,11 +913,11 @@ export function ResearchPanel({
                         variant="outline"
                         onClick={() => void retryFailedImport(sourceIndex)}
                         disabled={applyState.status === "pending"}
-                        className="h-11 shrink-0 px-2 text-xs"
+                        className="min-h-10 shrink-0 rounded-full px-4"
                       >
                         {retryingSourceIndex === sourceIndex
-                          ? "Retrying…"
-                          : "Retry"}
+                          ? "Starting…"
+                          : "Try again"}
                       </Button>
                     ) : null}
                   </div>

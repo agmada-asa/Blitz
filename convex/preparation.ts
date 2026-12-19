@@ -87,7 +87,7 @@ export async function sourceState(
     (job ? job.status === "queued" || job.status === "leased" : source.status === "processing")
   const error =
     job?.lastError ??
-    (stopped ? "Preparation stopped before it finished. Retry to resume." : source.error)
+    (stopped ? "Preparation stopped before it finished. Try again to resume." : source.error)
   return {
     readiness: failed ? "failed" : pending ? "pending" : source.unsupported ? "unsupported" : "ready",
     ...(failed && error ? { error } : {}),

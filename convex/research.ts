@@ -58,11 +58,11 @@ function importFailureMessage(category: ResearchImportFailureCategory): string {
     case "too-large":
       return "This source is too large to import."
     case "timeout":
-      return "The source request timed out. Retry later."
+      return "The source request timed out. Try again later."
     case "invalid-url":
       return "The approved source URL is invalid or no longer safe."
     case "download-failed":
-      return "The source could not be downloaded. Retry later."
+      return "The source could not be downloaded. Try again later."
   }
 }
 
@@ -449,7 +449,7 @@ export const fail = mutation({
       throw new Error("Research proposal lease is missing or expired")
     void args.error
     const safeError =
-      "Research proposal could not be prepared. Retry to try again."
+      "Research proposal could not be prepared. Try again."
     await ctx.db.patch(proposal._id, {
       status: "failed",
       workerId: undefined,
