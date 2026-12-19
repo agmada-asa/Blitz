@@ -468,13 +468,18 @@ function SourceRow({
           <span>{error || "This file could not be prepared for retrieval."}</span>
           {retryError ? <span className="basis-full text-xs">{retryError}</span> : null}
           {onRetryIngestion ? (
-            <Button variant="outline" size="sm" disabled={retrying} onClick={() => void retry()}>
+            <Button
+              variant="outline"
+              className="min-h-9 rounded-full px-4"
+              disabled={retrying}
+              onClick={() => void retry()}
+            >
               {retrying ? (
                 <LoadingIcon className="animate-spin motion-reduce:animate-none" size={14} />
               ) : (
                 <RotateLeftIcon size={14} />
               )}
-              {retrying ? "Retrying…" : "Retry"}
+              {retrying ? "Starting…" : "Try again"}
             </Button>
           ) : null}
         </div>
