@@ -167,6 +167,37 @@ test("keeps a section's earlier teaching until a redo of it finishes", () => {
   assert.match(redone.paragraphs[0].markdown, /clearer take/, "a finished redo takes the section's place")
 })
 
+test("leaves out a redo that taught another section, as Teach does", () => {
+  const messages = [
+    ...lessonMessages(),
+    message("u8", "user", "Teach it again", { clientMessageId: "redo-s1" }),
+    message("a8", "assistant", "```section\ns2\n```\n\nOff course: synchronisers again.", {
+      replacesMessageId: "a1",
+      redoSectionId: "s1",
+      clientMessageId: "redo-s1",
+    }),
+  ]
+  const lesson = readTaughtLesson(outline, messages)
+  const s2 = lesson.sections.find((section) => section.id === "s2")!
+  assert.match(s2.paragraphs[0].markdown, /hang between 0 and 1/, "the real s2 teaching stays")
+  assert.ok(!JSON.stringify(lesson).includes("Off course"))
+  assert.equal(refreshLessonKey(outline, messages), refreshLessonKey(outline, lessonMessages()))
+})
+
+test("keeps a stopped redo whose original was rewound away", () => {
+  const messages = withRedo("failed").filter((entry) => entry.id !== "a1")
+  const s1 = readTaughtLesson(outline, messages).sections.find((section) => section.id === "s1")!
+  assert.match(s1.paragraphs[0].markdown, /clearer take/, "with nothing to fall back on, the partial redo is the lesson")
+})
+
+test("changes the lesson key when a stopped reply is continued", () => {
+  const messages = lessonMessages()
+  const continued = messages.map((entry) =>
+    entry.id === "a4" ? { ...entry, content: `${entry.content} It settles to one value eventually.` } : entry
+  )
+  assert.notEqual(refreshLessonKey(outline, continued), refreshLessonKey(outline, messages))
+})
+
 test("starts a section over when a lesson update teaches it again", () => {
   const messages = [
     ...lessonMessages().slice(0, 6),
@@ -362,6 +393,18 @@ test("uses only the cited paragraphs when the run between them is too long", () 
     "Task time is cycles times period.\n\nSo a shorter period can need more cycles.",
     "both cited paragraphs survive; the long ones between them are left out"
   )
+  const pair = [
+    message("u1", "user", "Start"),
+    message("a1", "assistant", `\`\`\`section\ns1\n\`\`\`\n\n${long("gamma")}\n\n${long("delta")}`),
+  ]
+  const { deck: big } = parseRefreshDeck(
+    JSON.stringify({ cards: [card({ paragraphs: [1, 2] })] }),
+    readTaughtLesson(outline, pair)
+  )
+  assert.ok(
+    big.cards[0].passage.includes("gamma") && big.cards[0].passage.includes("delta"),
+    "cited blocks are kept even when together they pass the cap"
+  )
 })
 
 test("keeps a quoted lesson line only when the lesson says it", () => {
@@ -426,4 +469,5 @@ test("compares lesson text without links, emphasis, case or typographic marks", 
   )
   assert.equal(plainLessonText("Use `time*cycles` or time*cycles in snake_case"), "use time*cycles or time*cycles in snake_case")
   assert.notEqual(plainLessonText("`time*cycles`"), plainLessonText("timecycles"), "an operator cannot be dropped")
+  assert.equal(plainLessonText("``x```y``"), "x```y", "a longer backtick run inside a code span is code")
 })

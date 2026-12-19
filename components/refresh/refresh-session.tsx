@@ -48,24 +48,20 @@ async function startDeck(unitId: string): Promise<string | null> {
  * @param unitId Unit to refresh, from the route; an ID that is not a unit shows "not found".
  */
 export function RefreshSession({ projectId, unitId }: { projectId: string; unitId: string }) {
+  // The clock stays out of the query: a changed argument would make Convex
+  // return undefined for a moment, unmounting the player mid-deck.
+  const data = useQuery(api.refresh.forUnit, { unitId: unitId as Id<"units"> })
   const now = useMinuteClock()
-  const fresh = useQuery(api.refresh.forUnit, {
-    unitId: unitId as Id<"units">,
-    now,
-  })
-  // The clock changes the query each minute, and Convex returns undefined until
-  // the new answer arrives. Keeping this unit's last answer stops that from
-  // unmounting the player and sending the learner back to the first card.
-  const [kept, setKept] = useState({ unitId, value: fresh })
-  if (fresh !== undefined && (fresh !== kept.value || unitId !== kept.unitId)) setKept({ unitId, value: fresh })
-  const data = fresh ?? (kept.unitId === unitId ? kept.value : undefined)
   const [startError, setStartError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   /** The unit a deck was last written for on arrival, so each unit starts one at most once. */
   const autoStarted = useRef<string | null>(null)
   const base = `/projects/${encodeURIComponent(projectId)}`
 
-  const running = data?.run?.status === "running"
+  // A run still marked running past its lease stopped without finishing; it
+  // is shown as failed so the learner can try again.
+  const stale = data?.run?.status === "running" && now >= data.run.staleAt
+  const running = data?.run?.status === "running" && !stale
 
   /** Starts a new run and records any error for the screen. */
   async function write() {
@@ -132,7 +128,11 @@ export function RefreshSession({ projectId, unitId }: { projectId: string; unitI
       </PageContainer>
     )
 
-  const failed = data.run?.status === "failed" ? data.run.error : null
+  const failed = stale
+    ? "Writing the cards stopped before finishing."
+    : data.run?.status === "failed"
+      ? data.run.error
+      : null
   const error = startError ?? failed
 
   if (!data.deck)

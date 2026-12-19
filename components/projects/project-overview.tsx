@@ -105,9 +105,12 @@ function unitStatus(unit: UnitRow): string {
   return `${sources} · Section ${teach.sectionIndex + 1} of ${teach.sectionCount}`
 }
 
-/** Whether part of a unit has been taught, so it has a lesson to refresh. */
+/**
+ * Whether at least one section of a unit has been taught, so it has a lesson
+ * to refresh. A unit finished with every section skipped has none.
+ */
 function hasLesson(unit: UnitRow): boolean {
-  return Boolean(unit.teach?.completed || unit.teach?.taughtSectionIds.length)
+  return Boolean(unit.teach?.taughtSectionIds.length)
 }
 
 /**
@@ -160,7 +163,7 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
   const refreshHref = (unit: UnitRow) => `${base}/refresh/${encodeURIComponent(String(unit.id))}`
   // The unit studied most recently, offered first for a refresher once all are taught.
   const lastTaught = allDone
-    ? [...units].sort((a, b) => (b.teach?.updatedAt ?? 0) - (a.teach?.updatedAt ?? 0))[0]
+    ? units.filter(hasLesson).sort((a, b) => (b.teach?.updatedAt ?? 0) - (a.teach?.updatedAt ?? 0))[0]
     : undefined
 
   /** Gathers sources imported before units existed into one unit. */

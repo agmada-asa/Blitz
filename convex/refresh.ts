@@ -33,12 +33,11 @@ async function latestTeachChat(ctx: Pick<QueryCtx, "db">, unitId: Id<"units">) {
 
 /**
  * Whether a Teach session has taught anything a deck could replay: at least one
- * section taught, or the whole unit finished.
+ * section taught. A unit finished with every section skipped by the pre-check
+ * has nothing to replay, so it doesn't count.
  */
 function hasTaughtLesson(chat: Doc<"workspaceChats"> | null): boolean {
-  const total = chat?.teachOutline?.sections.length ?? 0
-  if (!chat || !total) return false
-  return Boolean(chat.teachTaughtSectionIds?.length) || (chat.teachSectionIndex ?? 0) >= total
+  return Boolean(chat?.teachOutline?.sections.length && chat.teachTaughtSectionIds?.length)
 }
 
 /**
@@ -171,13 +170,24 @@ export const save = mutation({
   },
 })
 
-/** Marks a run failed with a learner-facing reason; a finished run is left alone. */
+/**
+ * Marks a run failed with a learner-facing reason; a finished run is left
+ * alone. Older failed runs of the unit are deleted, since only the newest
+ * failure is ever shown, so repeated failures don't pile up.
+ */
 export const fail = mutation({
   args: { deckId: v.id("refreshDecks"), error: v.string() },
   handler: async (ctx, { deckId, error }) => {
     const run = await ctx.db.get(deckId)
     if (!run || run.status !== "running") return
     await ctx.db.patch(deckId, { status: "failed", error: error.slice(0, 300), finishedAt: Date.now() })
+    const older = await ctx.db
+      .query("refreshDecks")
+      .withIndex("by_unit_status_startedAt", (q) =>
+        q.eq("unitId", run.unitId).eq("status", "failed").lt("startedAt", run.startedAt)
+      )
+      .collect()
+    for (const row of older) await ctx.db.delete(row._id)
   },
 })
 
@@ -186,11 +196,15 @@ export const fail = mutation({
  * whether the lesson has moved on since, the newest run's state, the unit's
  * practice concepts (to mark cards missed in practice and link "Practise
  * these" to a drill), and the next unit with a lesson to refresh.
+ *
+ * It takes no clock, so it only reruns when this data changes: the screen
+ * compares a running run's `staleAt` with its own clock to spot one that
+ * stopped without finishing.
  * @returns Null when the unit is gone.
  */
 export const forUnit = query({
-  args: { unitId: v.id("units"), now: v.number() },
-  handler: async (ctx, { unitId, now }) => {
+  args: { unitId: v.id("units") },
+  handler: async (ctx, { unitId }) => {
     const unit = await ctx.db.get(unitId)
     if (!unit) return null
     const project = await ctx.db.get(unit.projectId)
@@ -205,9 +219,8 @@ export const forUnit = query({
     // never hide the deck the learner already has.
     const ready = await ctx.db
       .query("refreshDecks")
-      .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
+      .withIndex("by_unit_status_startedAt", (q) => q.eq("unitId", unitId).eq("status", "ready"))
       .order("desc")
-      .filter((q) => q.eq(q.field("status"), "ready"))
       .first()
 
     // A deck is out of date once the lesson it was written from has changed
@@ -265,7 +278,6 @@ export const forUnit = query({
       break
     }
 
-    const expired = newest?.status === "running" && newest.startedAt <= now - REFRESH_LEASE_MS
     return {
       projectId: unit.projectId,
       projectTitle: project.title,
@@ -275,10 +287,11 @@ export const forUnit = query({
       outdated,
       run: newest
         ? {
-            // A run past its lease will never finish; show it as failed so the learner can retry.
-            status: expired ? ("failed" as const) : newest.status,
-            error: expired ? "Writing the cards stopped before finishing." : (newest.error ?? null),
+            status: newest.status,
+            error: newest.error ?? null,
             startedAt: newest.startedAt,
+            // A running run still going at this time never will; the screen then shows it as failed.
+            staleAt: newest.startedAt + REFRESH_LEASE_MS,
           }
         : null,
       concepts,

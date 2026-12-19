@@ -48,7 +48,11 @@ export const REFRESH_LESSON_BUDGET = 160_000
 /** Longest single paragraph placed in the prompt and kept for "Remind me". */
 const MAX_PARAGRAPH_CHARACTERS = 4_000
 
-/** Longest passage "Remind me" shows for one card. */
+/**
+ * Longest "Remind me" passage built with the blocks around a card's cited
+ * ones. The cited blocks themselves are always kept, so a passage can reach
+ * `MAX_CARD_PARAGRAPHS` × `MAX_PARAGRAPH_CHARACTERS`.
+ */
 const MAX_PASSAGE_CHARACTERS = 6_000
 
 /** Most lesson paragraphs one card may point at. */
@@ -169,11 +173,14 @@ function lessonBlocks(markdown: string): string[] {
  * Picks the tutor replies that make up the taught lesson, grouped by section.
  *
  * A reply still being written is left out before anything else, and so is a
- * redo that stopped part way, so a section being taught again keeps its
- * earlier version until the new one is complete. A first reply that stopped
- * part way stays, since it is all the learner was taught there. The rest are
- * arranged the way the Teach screen shows them, so a section taught again in
- * place stands in for its earlier version.
+ * redo that stopped part way while its original is still there, so a section
+ * being taught again keeps its earlier version until the new one is complete.
+ * A reply that stopped part way with nothing to fall back on (a first
+ * explanation, or a redo whose original was rewound away) stays, since it is
+ * all the learner was taught there. The rest are arranged the way the Teach
+ * screen shows them, so a section taught again in place stands in for its
+ * earlier version, and a redo that didn't take its original's place (it
+ * taught another section) is left out, as Teach leaves it uncounted.
  *
  * A reply that opens a section with a ```section marker starts that section;
  * replies without a marker (answers to the learner's questions, extra
@@ -191,15 +198,21 @@ export function taughtReplies<M extends TeachArrangedMessage>(
   messages: readonly M[]
 ): Map<string, M[]> {
   const known = new Set(outline.sections.map((section) => section.id))
+  const ids = new Set(messages.map((message) => message.id))
+  /** A redo whose original is still in the lesson, so it only counts once it takes that place. */
+  const pendingRedo = (message: M) => Boolean(message.replacesMessageId && ids.has(message.replacesMessageId))
   const finished = messages.filter(
     (message) =>
       message.role !== "assistant" ||
-      (message.status !== "running" && !(message.status === "failed" && message.replacesMessageId))
+      (message.status !== "running" && !(message.status === "failed" && pendingRedo(message)))
   )
   const bySection = new Map<string, M[]>()
   let current: string | null = null
-  for (const { show } of arrangeTeachReplacements(finished)) {
+  for (const { message, show } of arrangeTeachReplacements(finished)) {
     if (!show || show.role !== "assistant") continue
+    // A redo left in its own place didn't take the original's (it taught
+    // another section, or never reached its marker), as Teach treats it.
+    if (show === message && pendingRedo(show)) continue
     const marker = parseTeachSectionMarker(show.content)
     if (marker?.kind === "done") {
       current = null
@@ -216,9 +229,10 @@ export function taughtReplies<M extends TeachArrangedMessage>(
 
 /**
  * Names the lesson a deck is written from: a short hash of the replies
- * `taughtReplies` picks, in outline order. A deck saved with one key is out of
- * date once the lesson's key changes, whether a section was added, taught
- * again, or updated, even when the new reply keeps an older creation time.
+ * `taughtReplies` picks, with their lengths, in outline order. A deck saved
+ * with one key is out of date once the lesson's key changes, whether a section
+ * was added, taught again, updated or continued, even when the new reply
+ * keeps an older creation time.
  *
  * @param outline The unit's Teach outline.
  * @param messages The session's messages, oldest first.
@@ -226,9 +240,11 @@ export function taughtReplies<M extends TeachArrangedMessage>(
  */
 export function refreshLessonKey(outline: TeachOutline, messages: readonly TeachArrangedMessage[]): string {
   const replies = taughtReplies(outline, messages)
+  // Each reply's length too: a stopped reply that is continued keeps its ID
+  // but grows, and the deck should then offer new cards.
   const ids = outline.sections.flatMap((section) => [
     section.id,
-    ...(replies.get(section.id) ?? []).map((reply) => reply.id),
+    ...(replies.get(section.id) ?? []).map((reply) => `${reply.id}:${reply.content.length}`),
   ])
   // FNV-1a over the joined IDs: short to store, and only compared for equality.
   let hash = 0x811c9dc5
@@ -318,7 +334,8 @@ export function withoutCitationLabels(markdown: string, citations: readonly Chat
  */
 export function plainLessonText(markdown: string): string {
   return markdown
-    .split(/(`+)([\s\S]*?)\1/)
+    // A code span closes on a backtick run of exactly its opening length.
+    .split(/(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/)
     .map((part, index) => {
       // split() yields prose, then a backtick run and the code it wraps, in turn.
       if (index % 3 === 1) return ""
@@ -437,9 +454,10 @@ function text(value: unknown, max: number): string | undefined {
  * The passage runs from the first cited paragraph to the last, so a formula or
  * example between two cited paragraphs is not skipped, and takes one more
  * block when the last one ends in a colon, since that block finishes its
- * sentence. When that run is longer than the passage cap, only the cited
- * blocks (and the colon's block) are used. Only the citations the passage
- * links to are kept.
+ * sentence. Cited blocks are always kept whole, so a card never loses its
+ * evidence; when the run is longer than the passage cap, only the cited blocks
+ * (and the colon's block, if it fits) are used. Only the citations the
+ * passage links to are kept.
  * @returns The passage and its citations, or undefined when no cited paragraph is usable.
  */
 function cardPassage(
@@ -457,22 +475,21 @@ function cardPassage(
   const last = chosen[chosen.length - 1]
   // A block ending in a colon is finished by the one after it.
   const ending = /:\s*$/.test(reply[last].markdown) && last + 1 < reply.length ? [last + 1] : []
+  const size = (blocks: readonly LessonParagraph[]) =>
+    blocks.reduce((total, paragraph) => total + paragraph.markdown.length, 0)
   const range = reply.slice(chosen[0], last + 1 + ending.length)
-  // The blocks between cited ones only fill gaps; when they would push the
-  // passage past its cap, the cited blocks are used on their own instead.
+  // The cited blocks are always kept whole, as the card's evidence; the cap
+  // only limits what is added around them. When the blocks between them would
+  // pass it, the cited blocks stand alone, with the colon's block if it fits.
+  const citedBlocks = chosen.map((index) => reply[index])
+  const withEnding = [...citedBlocks, ...ending.map((index) => reply[index])]
   const blocks =
-    range.reduce((total, paragraph) => total + paragraph.markdown.length, 0) <= MAX_PASSAGE_CHARACTERS
+    size(range) <= MAX_PASSAGE_CHARACTERS
       ? range
-      : [...chosen, ...ending].map((index) => reply[index])
-  // Whole paragraphs only, so a cut never breaks a code block or diagram; the first always fits.
-  const parts: string[] = []
-  let length = 0
-  for (const paragraph of blocks) {
-    if (parts.length && length + paragraph.markdown.length > MAX_PASSAGE_CHARACTERS) break
-    parts.push(paragraph.markdown)
-    length += paragraph.markdown.length
-  }
-  const passage = parts.join("\n\n")
+      : size(withEnding) <= MAX_PASSAGE_CHARACTERS
+        ? withEnding
+        : citedBlocks
+  const passage = blocks.map((paragraph) => paragraph.markdown).join("\n\n")
   const linked = new Set([...passage.matchAll(/\]\(citation:([A-Za-z0-9_-]+)\)/g)].map((match) => match[1]))
   return {
     passage,

@@ -311,6 +311,7 @@ export default defineSchema({
     deck: v.optional(refreshDeckFields),
   })
     .index("by_unit_startedAt", ["unitId", "startedAt"])
+    .index("by_unit_status_startedAt", ["unitId", "status", "startedAt"])
     .index("by_project", ["projectId"]),
 
   /**
