@@ -5,7 +5,7 @@ Settings stores one provider, model and reasoning level for each of three tasks.
 | Setting | Used by |
 | --- | --- |
 | **Research** (`research*`) | Find sources planning, podcast and audiobook scripts |
-| **Practice questions** (`cardGeneration*`) | Question banks, past paper reading, mock exams and marking |
+| **Practice questions** (`cardGeneration*`) | Question banks, refresher decks, past paper reading, mock exams and marking |
 | **Teaching and chat** (`reply*`) | Teach, chat, lesson updates, compaction and prewarming |
 
 A chat can override the reply choice for itself from its own model picker (see [workspace chat](workspace-chat.md#providers-and-limits)). Chat titles always use the cheapest available model with the lowest reasoning: on Codex, from the live catalogue, or from `CODEX_MODEL_OPTIONS` if it can't be read.

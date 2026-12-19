@@ -25,6 +25,8 @@ import type * as progress from "../progress.js";
 import type * as projectAgents from "../projectAgents.js";
 import type * as projects from "../projects.js";
 import type * as quizFields from "../quizFields.js";
+import type * as refresh from "../refresh.js";
+import type * as refreshFields from "../refreshFields.js";
 import type * as research from "../research.js";
 import type * as reviewFields from "../reviewFields.js";
 import type * as settings from "../settings.js";
@@ -64,6 +66,8 @@ declare const fullApi: ApiFromModules<{
   projectAgents: typeof projectAgents;
   projects: typeof projects;
   quizFields: typeof quizFields;
+  refresh: typeof refresh;
+  refreshFields: typeof refreshFields;
   research: typeof research;
   reviewFields: typeof reviewFields;
   settings: typeof settings;
