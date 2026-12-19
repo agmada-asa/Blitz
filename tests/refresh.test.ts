@@ -228,7 +228,7 @@ test("changes the lesson key only when the lesson a deck reads changes", () => {
 
 test("puts numbered lesson paragraphs and concept names in the prompt, without citation targets", () => {
   const lesson = readTaughtLesson(outline, lessonMessages())
-  const prompt = buildRefreshPrompt({ moduleTitle: "COMP22111", unitTitle: "Week 8", lesson })
+  const prompt = buildRefreshPrompt({ moduleTitle: "Processor design", unitTitle: "Week 8", lesson })
   assert.match(prompt, /SECTION s1: Clock timing/)
   assert.match(prompt, /Concepts: Task time; Setup and hold time/)
   assert.match(prompt, /\[P1\] ## Task time/)
