@@ -34,13 +34,13 @@ A **project** is one course or module. Inside it, material is grouped into **uni
 
 1. In the Library, choose **New project**, name it, and choose **Create project**.
 2. Open the project and use **Add material**. Pick the unit to add to (or a new one), then add **Files**, **Paste** notes, or a **Link** to a public page.
-3. If a file is still being read, you can add more material while you wait. **Start learning** appears once processing finishes and the unit has material to teach. A whole textbook saved as a reference doesn't count toward that unit.
+3. If a file is still being read, you can add more material while you wait. **Start learning** appears once processing finishes and the unit has material to teach. A whole textbook saved as a reference doesn't count toward that unit. If a file fails to upload or can't be prepared, choose **Try again** on its row.
 
 Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain text, `.vtt` and `.srt` subtitles, HTML, CSV, JSON and code files. Page, slide and timestamp markers are kept, so lessons can cite them. Scanned PDFs have no text to read; run OCR on them elsewhere first. A whole textbook (up to 3,000 PDF pages) can be added and becomes a reference the tutor searches.
 
 **Find sources** (on a project's Sources page, or in a unit's menu) asks Blitz to search the web for material on a topic. You review the links and choose **Import selected**. Sources that aren't in a unit yet can be sent to one with **Group into a unit**.
 
-A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed or deleted from the Sources page.
+A unit's menu also has **Rename unit** and **Move its material to**. Sources can be renamed or deleted from the Sources page. A file marked **Needs attention** has **Try again** in the list and on its own page, and its page also has **Delete**. A web source that failed to import, or a search that failed, has **Try again** too.
 
 A file can belong to more than one unit, such as a formula sheet that several weeks use. On the Sources page, open the file's menu and choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. A shared file is listed under each of its units, with **Also in** naming the others. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
