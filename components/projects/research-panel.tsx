@@ -302,6 +302,11 @@ export function ResearchPanel({
   const [now, setNow] = useState(() => Date.now())
   const recentGeneration = useRef(0)
   const pollGeneration = useRef(0)
+  // Bumped to restart the proposal poll, dropping any response already on its way.
+  const [pollRestart, setPollRestart] = useState(0)
+  // The request ID of the proposal on screen, so a poll can tell a deleted one
+  // from a new request whose row does not exist yet.
+  const shownRequestId = useRef<string | undefined>(undefined)
   const importGeneration = useRef(0)
   const projectGeneration = useRef(0)
   const selectedRequestId = useRef<string | undefined>(undefined)
@@ -325,6 +330,7 @@ export function ResearchPanel({
   /** Stores a proposal and selects sources that have not already started importing. */
   const showProposal = useCallback((next: ProposalSnapshot | undefined) => {
     setProposal(next)
+    shownRequestId.current = next?.requestId
     setRequestError("")
     if (!next) {
       selectedRequestId.current = undefined
@@ -339,6 +345,25 @@ export function ResearchPanel({
       )
     }
   }, [])
+
+  /**
+   * Clears a deleted proposal from the panel and forgets its request ID, so
+   * searching again with the same text starts a fresh request. The request
+   * text in the box is kept.
+   */
+  const forgetProposal = useCallback(
+    (deletedRequestId: string) => {
+      for (const [text, id] of requestIdsByText.current)
+        if (id === deletedRequestId) requestIdsByText.current.delete(text)
+      // Clearing the request ID stops the poll, and the newer generation
+      // drops any poll response already on its way.
+      pollGeneration.current += 1
+      setRequestId(undefined)
+      setImports([])
+      showProposal(undefined)
+    },
+    [showProposal]
+  )
 
   /** Sends one durable acknowledgement for work that continues off tab. */
   function notifyBackgroundWork(
@@ -425,6 +450,11 @@ export function ResearchPanel({
         const next = (await response.json()) as ProposalSnapshot | null
         if (pollGeneration.current !== generation) return
         if (next && next.requestId === activeRequestId) showProposal(next)
+        // A proposal already on screen that is now gone was deleted, for
+        // example in another tab. A new request has no row yet, so its
+        // empty answer is ignored.
+        else if (!next && shownRequestId.current === activeRequestId)
+          forgetProposal(activeRequestId)
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return
         if (pollGeneration.current === generation)
@@ -439,7 +469,7 @@ export function ResearchPanel({
       controller.abort()
       window.clearInterval(interval)
     }
-  }, [projectId, requestId, showProposal])
+  }, [forgetProposal, pollRestart, projectId, requestId, showProposal])
 
   /** Polls per-source import state while the current proposal is visible. */
   useEffect(() => {
@@ -553,7 +583,11 @@ export function ResearchPanel({
     }
   }
 
-  /** Requeues a failed proposal through its explicit retry endpoint. */
+  /**
+   * Requeues a failed proposal through its explicit retry endpoint, then
+   * restarts the poll so a response sent before the retry can't bring the
+   * failed state (and its Delete) back.
+   */
   async function retryProposal() {
     const snapshot = proposal
     const activeRequestId = snapshot?.requestId
@@ -579,10 +613,47 @@ export function ResearchPanel({
       setProposal((current) =>
         current ? { ...current, status: "queued", error: undefined } : current
       )
+      setPollRestart((count) => count + 1)
     } catch (error) {
       if (projectGeneration.current === actionProjectGeneration)
         setRequestError(
           error instanceof Error ? error.message : "Could not retry research."
+        )
+    } finally {
+      if (projectGeneration.current === actionProjectGeneration)
+        setRequestPending(false)
+    }
+  }
+
+  /**
+   * Deletes the failed proposal being shown and clears it from the panel,
+   * keeping the request text so the learner can edit it and search again. A
+   * new search with the same text then gets a fresh request rather than the
+   * deleted one. Failure leaves the proposal and says why.
+   */
+  async function deleteProposal() {
+    const snapshot = proposal
+    const activeRequestId = snapshot?.requestId
+    if (!activeRequestId || requestPending) return
+    const actionProjectGeneration = projectGeneration.current
+    setRequestPending(true)
+    setRequestError("")
+    try {
+      const response = await fetch("/api/research/proposals/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, requestId: activeRequestId }),
+      })
+      if (!response.ok)
+        throw new Error(
+          await readResearchError(response, "Could not delete this search.")
+        )
+      if (projectGeneration.current !== actionProjectGeneration) return
+      forgetProposal(activeRequestId)
+    } catch (error) {
+      if (projectGeneration.current === actionProjectGeneration)
+        setRequestError(
+          error instanceof Error ? error.message : "Could not delete this search."
         )
     } finally {
       if (projectGeneration.current === actionProjectGeneration)
@@ -819,19 +890,30 @@ export function ResearchPanel({
       ) : null}
 
       {proposal?.status === "failed" ? (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3">
-          <p className="text-sm text-destructive">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3">
+          <p className="min-w-0 flex-1 basis-48 text-sm text-destructive">
             {proposal.error || "Research could not be prepared."}
           </p>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void retryProposal()}
-            disabled={requestPending}
-            className="shrink-0"
-          >
-            Retry
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void retryProposal()}
+              disabled={requestPending}
+              className="min-h-10 rounded-full px-4"
+            >
+              Try again
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void deleteProposal()}
+              disabled={requestPending}
+              className="min-h-10 rounded-full px-4 text-muted-foreground"
+            >
+              Delete
+            </Button>
+          </div>
         </div>
       ) : null}
 
@@ -913,11 +995,11 @@ export function ResearchPanel({
                         variant="outline"
                         onClick={() => void retryFailedImport(sourceIndex)}
                         disabled={applyState.status === "pending"}
-                        className="h-11 shrink-0 px-2 text-xs"
+                        className="min-h-10 shrink-0 rounded-full px-4"
                       >
                         {retryingSourceIndex === sourceIndex
-                          ? "Retrying…"
-                          : "Retry"}
+                          ? "Starting…"
+                          : "Try again"}
                       </Button>
                     ) : null}
                   </div>

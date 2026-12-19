@@ -3,17 +3,27 @@
 /**
  * Renders original source content, summary, and extracted text as a full page.
  * PDFs, slides and Word documents are drawn as the original; Markdown and text
- * are formatted from the extracted text.
+ * are formatted from the extracted text. A file that could not be prepared can
+ * be tried again or deleted from here.
  */
 
 import dynamic from "next/dynamic"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
 import { PageContainer } from "@/components/page-container"
 import { formatSize, READINESS_BADGE } from "@/components/projects/source-list"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { PdfReader } from "@/components/ui/pdf-reader"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Markdown } from "@/components/ui/markdown"
@@ -73,8 +83,12 @@ export function ProjectSourceDetail({
     projectId: projectIdValue,
     sourceIds: [sourceIdValue],
   })
+  const router = useRouter()
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState("")
   const [desktopAvailable, setDesktopAvailable] = useState(false)
   const [workspaceDirectory, setWorkspaceDirectory] = useState("")
 
@@ -124,9 +138,48 @@ export function ProjectSourceDetail({
     }
   }
 
+  /**
+   * Deletes the file through the same route as the Sources list, which also
+   * removes the stored original, then returns to the Sources list. A file
+   * already gone counts as deleted; any other refusal (such as a file that
+   * belongs to an exam paper) stays in the open dialog.
+   */
+  async function deleteSource(): Promise<void> {
+    if (deleting) return
+    setDeleting(true)
+    setDeleteError("")
+    try {
+      const response = await fetch("/api/sources/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId, sourceId }),
+      })
+      if (!response.ok && response.status !== 404) {
+        const body = (await response.json().catch(() => ({}))) as {
+          error?: string
+        }
+        throw new Error(body.error || "The file could not be deleted. Try again.")
+      }
+      router.push(`/projects/${encodeURIComponent(projectId)}/sources`)
+    } catch (error) {
+      setDeleteError(
+        error instanceof Error
+          ? error.message
+          : "The file could not be deleted. Try again."
+      )
+      setDeleting(false)
+    }
+  }
+
   if (project === undefined || source === undefined)
     return <SourceDetailLoading />
-  if (!project || !source) return <SourceDetailNotFound projectId={projectId} />
+  // Once deleted, the source query empties before the route changes; keep loading, not "not found".
+  if (!project || !source)
+    return deleting ? (
+      <SourceDetailLoading />
+    ) : (
+      <SourceDetailNotFound projectId={projectId} />
+    )
 
   // Until the state loads no badge shows, as for a ready file.
   const state = states?.[0]
@@ -232,24 +285,78 @@ export function ProjectSourceDetail({
           <p role="alert" className="text-sm">
             {retryError || state?.error || "This file could not be prepared."}
           </p>
-          <Button
-            className="mt-3"
-            size="sm"
-            disabled={retrying}
-            onClick={() => void retrySource()}
-          >
-            {retrying ? (
-              <LoadingIcon
-                className="mr-2 animate-spin motion-reduce:animate-none"
-                size={15}
-              />
-            ) : (
-              <RotateLeftIcon className="mr-2" size={15} />
-            )}
-            Try again
-          </Button>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button
+              className="min-h-10 rounded-full px-4"
+              disabled={retrying || deleting}
+              onClick={() => void retrySource()}
+            >
+              {retrying ? (
+                <LoadingIcon
+                  className="animate-spin motion-reduce:animate-none"
+                  size={15}
+                />
+              ) : (
+                <RotateLeftIcon size={15} />
+              )}
+              Try again
+            </Button>
+            <Button
+              variant="ghost"
+              className="min-h-10 rounded-full px-4 text-muted-foreground"
+              disabled={retrying || deleting}
+              onClick={() => {
+                setDeleteError("")
+                setDeleteOpen(true)
+              }}
+            >
+              Delete
+            </Button>
+          </div>
         </div>
       ) : null}
+      <Dialog
+        open={deleteOpen}
+        onOpenChange={(open) => {
+          if (!open && !deleting) setDeleteOpen(false)
+        }}
+      >
+        <DialogContent showCloseButton={!deleting}>
+          <DialogHeader>
+            <DialogTitle>Delete {name}?</DialogTitle>
+            <DialogDescription>
+              This deletes the file from Blitz and from the module&apos;s folder
+              on this computer. Questions made only from it leave your drills.
+              Your answers and XP still count.
+            </DialogDescription>
+          </DialogHeader>
+          {deleteError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {deleteError}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 rounded-full px-5"
+              disabled={deleting}
+              onClick={() => setDeleteOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              className="min-h-11 rounded-full px-5"
+              disabled={deleting}
+              onClick={() => void deleteSource()}
+            >
+              {deleting ? "Deleting…" : "Delete file"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {source.unsupported ? (
         <p className="mb-4 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
           The original is saved. Ask an agent to work with this file.

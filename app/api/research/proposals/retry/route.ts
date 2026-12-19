@@ -4,6 +4,7 @@ import { serverConvexClient } from "@/lib/server/convex"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
+import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
@@ -15,8 +16,16 @@ function requiredId(value: unknown, label: string): string {
   return value.trim()
 }
 
-/** Requeues the existing proposal without creating another request. */
+/**
+ * Requeues the existing proposal without creating another request. Requests
+ * from another site's page are refused with 403.
+ */
 export async function POST(request: Request): Promise<Response> {
+  if (!isTrustedBlitzOrigin(request))
+    return Response.json(
+      { error: "Research request is not allowed" },
+      { status: 403 }
+    )
   try {
     const body = await readLearningJson(request)
     if (!body || typeof body !== "object")
