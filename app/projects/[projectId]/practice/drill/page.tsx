@@ -11,11 +11,13 @@ const MAX_LINKED_CONCEPTS = 30
 
 /**
  * Reads a comma-separated list of concept IDs, dropping anything that is not
- * an ID so a hand-edited link cannot reach the query with junk.
+ * an ID so a hand-edited link cannot reach the query with junk. A link that
+ * repeats `concepts=` arrives as an array, and its lists are joined.
  */
-function conceptIdsFrom(value: string | undefined): string[] | undefined {
-  const ids = (value ?? "")
-    .split(",")
+function conceptIdsFrom(value: string | string[] | undefined): string[] | undefined {
+  const ids = [value ?? ""]
+    .flat()
+    .flatMap((list) => list.split(","))
     .map((id) => id.trim())
     .filter((id) => /^[A-Za-z0-9]{1,64}$/.test(id))
     .slice(0, MAX_LINKED_CONCEPTS)
@@ -28,7 +30,7 @@ export default async function DrillPage({
   searchParams,
 }: {
   params: Promise<{ projectId: string }>
-  searchParams: Promise<{ unit?: string; focus?: string; concepts?: string }>
+  searchParams: Promise<{ unit?: string; focus?: string; concepts?: string | string[] }>
 }) {
   const [{ projectId }, query] = await Promise.all([params, searchParams])
   return (
