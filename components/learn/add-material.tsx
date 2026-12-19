@@ -15,7 +15,7 @@
 
 import { useMutation, useQueries } from "convex/react"
 import { useRouter } from "next/navigation"
-import { useEffect, useRef, useState, type DragEvent } from "react"
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -127,9 +127,13 @@ export function AddMaterial({
   const cleanupTried = useRef("")
   // Rows still being read follow their saved status until it settles, in
   // reads small enough to stay within Convex's read limit.
-  const reads = statusReads(rows, MAX_STATUS_SOURCES)
-  const results = useQueries(
-    Object.fromEntries(
+  // `useQueries` resubscribes, setting state during render, whenever its
+  // argument changes identity, so the queries are rebuilt only when the
+  // reads themselves change. A fresh object on every render loops forever.
+  const readsKey = JSON.stringify(statusReads(rows, MAX_STATUS_SOURCES))
+  const { reads, queries } = useMemo(() => {
+    const reads = JSON.parse(readsKey) as Record<string, string[]>
+    const queries = Object.fromEntries(
       Object.entries(reads).map(([key, sourceIds]) => [
         key,
         {
@@ -142,7 +146,9 @@ export function AddMaterial({
         },
       ])
     )
-  )
+    return { reads, queries }
+  }, [readsKey, projectId, doneUnitId])
+  const results = useQueries(queries)
   const saved = savedStates(reads, results)
   const shownRows = rows.map((row) =>
     withSavedState(row, row.sourceId ? saved.get(row.sourceId) : undefined)
