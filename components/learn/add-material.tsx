@@ -62,8 +62,12 @@ const ACCEPT =
 /** One body to add: a chosen file, pasted notes, or a fetched link's text. */
 type UploadItem = { file: File; sourceUrl?: string }
 
-/** A progress row; one whose upload failed before reaching Blitz keeps what it sent, for Try again. */
-type MaterialRow = UploadRow & { retryItem?: UploadItem }
+/**
+ * A progress row. One whose upload failed keeps what it sent and the unit it
+ * was sent to, for Try again: the server may already have saved the file
+ * there before failing to prepare it.
+ */
+type MaterialRow = UploadRow & { retryItem?: UploadItem; retryUnitId?: Id<"units"> }
 
 /** Props for the dialog. */
 type AddMaterialProps = {
@@ -229,14 +233,20 @@ export function AddMaterial({
    *
    * @param earlier - Rows to keep above the new ones; Try again passes the
    *   rows without the failed one it replaces.
+   * @param toUnit - Sends to this unit instead of the one chosen now; Try
+   *   again passes the unit the failed upload went to.
    * @returns Whether any body was accepted, so its input can be cleared.
    */
-  async function upload(items: UploadItem[], earlier: MaterialRow[] = rows): Promise<boolean> {
+  async function upload(
+    items: UploadItem[],
+    earlier: MaterialRow[] = rows,
+    toUnit?: Id<"units">
+  ): Promise<boolean> {
     const next: MaterialRow[] = items.map(({ file }) => ({ name: file.name, state: "waiting" }))
     setRows([...earlier, ...next])
     let unitId: Id<"units">
     try {
-      unitId = await resolveUnit(items.map(({ file }) => file.name))
+      unitId = toUnit ?? (await resolveUnit(items.map(({ file }) => file.name)))
     } catch {
       // Nothing was sent, so each body stays ready to be tried again from its row.
       const detail = "A unit could not be created for this material."
@@ -257,6 +267,7 @@ export function AddMaterial({
           state: "failed",
           detail: uploadError instanceof Error ? uploadError.message : "Upload failed",
           retryItem: item,
+          retryUnitId: unitId,
         })
       )
       setRows([...earlier, ...next])
@@ -284,32 +295,47 @@ export function AddMaterial({
   }
 
   /**
-   * Tries a failed row again. An upload that never reached Blitz is sent
-   * again, its row replaced by a fresh one at the end of the list, to the unit
-   * chosen now (the same new unit, unless it was removed for being empty). A
-   * file that arrived but could not be prepared is prepared again from its
-   * saved original, and its row follows the saved status as before.
+   * Tries a failed row again. A failed upload is sent again, its row replaced
+   * by a fresh one at the end of the list, to the unit it first went to, even
+   * if another unit is chosen now: the server may have saved the file there
+   * before failing, and sending it elsewhere would share it into that unit.
+   * Only when that unit was a new one since removed for being empty (so
+   * nothing was saved in it) does it go to the unit chosen now. A file that
+   * arrived but could not be prepared is prepared again from its saved
+   * original, and its row follows the saved status as before.
    */
   function retryRow(index: number) {
     const row = rows[index]
     if (!row || !canRetry(row)) return
     const item = row.retryItem
     if (item) {
+      const unit = row.retryUnitId
+      const unitStillThere =
+        unit && (unit === createdUnitId || units.some((option) => option.id === unit))
       void run(async () => {
-        await upload([item], rows.filter((_, rowIndex) => rowIndex !== index))
+        await upload(
+          [item],
+          rows.filter((_, rowIndex) => rowIndex !== index),
+          unitStillThere ? unit : undefined
+        )
       })
       return
     }
     const sourceId = row.sourceId
     if (!sourceId) return
+    const failure = `${row.name} could not be prepared again. Try again.`
     void run(async () => {
-      const response = await fetch("/api/sources/retry", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectId, sourceId }),
-      })
-      if (!response.ok)
-        setError(await responseError(response, `${row.name} could not be prepared again. Try again.`))
+      try {
+        const response = await fetch("/api/sources/retry", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ projectId, sourceId }),
+        })
+        if (!response.ok) setError(await responseError(response, failure))
+      } catch {
+        // The request never reached Blitz, for example after a dropped connection.
+        setError(failure)
+      }
     })
   }
 
