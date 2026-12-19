@@ -18,6 +18,7 @@ import {
 } from "../../teach.ts"
 import type { CardChatResult } from "../card-chat.ts"
 import { startFirstQuestionBank } from "../question-bank.ts"
+import { startFirstRefreshDeck } from "../refresh-deck.ts"
 import type { WorkspaceChatHistoryMessage } from "../workspace-chat.ts"
 import { finishTurnContext } from "./functions.ts"
 
@@ -164,6 +165,14 @@ export async function finishTeachTurn(
   if (knownOutline)
     void startFirstQuestionBank(teach.unitId).catch((error: unknown) => {
       console.error("First question bank could not start", {
+        message: error instanceof Error ? error.message : "Unknown error",
+      })
+    })
+  // Once the unit is finished, its refresher deck is written so it is ready for
+  // revision; a no-op when the unit already has one.
+  if (marker?.kind === "done")
+    void startFirstRefreshDeck(teach.unitId).catch((error: unknown) => {
+      console.error("First refresher deck could not start", {
         message: error instanceof Error ? error.message : "Unknown error",
       })
     })

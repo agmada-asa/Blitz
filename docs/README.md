@@ -36,6 +36,7 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 ## Practice
 
 - [Practice, the feed and progress](practice.md): question banks, drills, Review, XP and streaks
+- [Refresh](refresh.md): flashcards replaying a taught unit, and how they are written from the lesson
 - [Study and test sessions](study-sessions.md)
 - [Written practice](written-practice.md)
 - [Exam mode](exam-mode.md): past papers, mock exams and marking

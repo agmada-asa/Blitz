@@ -4,6 +4,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
+import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
   contextCompactionFields,
@@ -286,6 +287,31 @@ export default defineSchema({
   })
     .index("by_unit_startedAt", ["unitId", "startedAt"])
     .index("by_startedAt", ["startedAt"])
+    .index("by_project", ["projectId"]),
+
+  /**
+   * One run that writes a unit's refresher deck from its Teach lesson, and the
+   * deck once it is ready. A unit keeps its newest decks; the latest ready one
+   * is shown. While `running`, `startedAt` acts as the run's lease.
+   */
+  refreshDecks: defineTable({
+    projectId: v.id("projects"),
+    unitId: v.id("units"),
+    status: v.union(v.literal("running"), v.literal("ready"), v.literal("failed")),
+    /** Learner-facing reason a run failed. */
+    error: v.optional(v.string()),
+    startedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    /** Teach session the deck was written from. */
+    chatId: v.optional(v.id("workspaceChats")),
+    /** When the newest lesson reply used was written. */
+    lessonAt: v.optional(v.number()),
+    /** `refreshLessonKey` of the lesson used; the deck is out of date once the lesson's key differs. */
+    lessonKey: v.optional(v.string()),
+    deck: v.optional(refreshDeckFields),
+  })
+    .index("by_unit_startedAt", ["unitId", "startedAt"])
+    .index("by_unit_status_startedAt", ["unitId", "status", "startedAt"])
     .index("by_project", ["projectId"]),
 
   /**

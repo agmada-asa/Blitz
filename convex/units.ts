@@ -596,6 +596,12 @@ export const remove = mutation({
       .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
       .collect()
     for (const run of runs) await ctx.db.delete(run._id)
+    // Refresher decks are written from this unit's lesson, which goes with it.
+    const decks = await ctx.db
+      .query("refreshDecks")
+      .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
+      .collect()
+    for (const deck of decks) await ctx.db.delete(deck._id)
     const chats = await ctx.db
       .query("workspaceChats")
       .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unitId))
