@@ -438,9 +438,10 @@ function UnitListItem({
    */
   async function dismissFailure() {
     setUpdateError(null)
-    if (lessonUpdate?.run?.status !== "failed") return
+    const run = lessonUpdate?.run
+    if (run?.status !== "failed") return
     try {
-      await dismissUpdate({ unitId: unit.id })
+      await dismissUpdate({ unitId: unit.id, startedAt: run.startedAt })
     } catch {
       setUpdateError("This message could not be dismissed. Try again.")
     }

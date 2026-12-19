@@ -321,16 +321,17 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
    */
   const dismissUpdateError = useCallback(async () => {
     setUpdateStartError(null)
-    if (lessonUpdate?.run?.status !== "failed") return
+    const run = lessonUpdate?.run
+    if (run?.status !== "failed") return
     setDismissingUpdate(true)
     try {
-      await dismissTeachUpdate({ unitId: unit.id })
+      await dismissTeachUpdate({ unitId: unit.id, startedAt: run.startedAt })
     } catch {
       setUpdateStartError("This message could not be dismissed. Try again.")
     } finally {
       setDismissingUpdate(false)
     }
-  }, [dismissTeachUpdate, lessonUpdate?.run?.status, unit.id])
+  }, [dismissTeachUpdate, lessonUpdate?.run, unit.id])
 
   // Starts the reply provider while the session opens, so the first reply
   // comes sooner. The server prewarms only a session with no thread yet.
