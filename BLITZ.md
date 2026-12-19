@@ -102,7 +102,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 
 ## Listen
 
-A project's **Listen** tab turns material into audio: **Create audiobook** narrates it, and **Create podcast** writes a conversation between two hosts (15 to 90 minutes). In the listening room you can ask Blitz about the passage you're hearing. Audio is made on your computer on macOS and Linux; choose voices in **Settings › Audio**.
+A project's **Listen** tab turns material into audio: **Create audiobook** narrates it, and **Create podcast** writes a conversation between two hosts (15 to 90 minutes). In the listening room you can ask Blitz about the passage you're hearing. If a recording fails, **Try again** records it again with the same choices; **Delete** removes a failed or finished recording for good. Audio is made on your computer on macOS and Linux; choose voices in **Settings › Audio**.
 
 ## Voice
 
