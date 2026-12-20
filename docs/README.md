@@ -4,7 +4,7 @@ How Blitz works, for anyone changing it. Start with [architecture](architecture.
 
 ## Public site
 
-The [VitePress site](../site/index.md) has its own theme in `site/.vitepress/theme`, with the app's Instrument Sans font and logo. Run `npm ci` and `npm run dev` from `site/` to preview it at `/Blitz/`. Run `npm run build` there to check the static output.
+The [VitePress site](../site/index.md) has its own theme in `site/.vitepress/theme`, with the app's Instrument Sans font and logo. Run `npm ci` and `npm run dev` from `site/` to preview it. Run `npm run build` there to check the static output. It's published at [blitz.allenasa.com](https://blitz.allenasa.com), a custom domain set in the repository's Pages settings, whose DNS is a CNAME to `agmada-asa.github.io`.
 
 To publish, set **Settings › Pages › Source** to **GitHub Actions**, then run the **GitHub Pages** workflow on `main`.
 
