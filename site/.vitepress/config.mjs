@@ -1,4 +1,7 @@
-/** Configures the public landing site at the repository's GitHub Pages path. */
+/**
+ * Configures the public landing site, published by GitHub Pages at the root of
+ * its custom domain, blitz.allenasa.com.
+ */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
@@ -10,7 +13,7 @@ const logo = `data:image/svg+xml,${encodeURIComponent(appIcon)}`;
 export default defineConfig({
   title: "Blitz",
   description: "Turn your course material into live lessons, practice questions and mock exams.",
-  base: "/Blitz/",
+  base: "/",
   appearance: true,
   vite: {
     // Keep the site independent of the app's Tailwind and PostCSS setup.
