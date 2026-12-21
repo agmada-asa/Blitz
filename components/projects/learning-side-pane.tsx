@@ -15,12 +15,8 @@ import {
   type SourceSelection,
 } from "@/components/chat/source-pane"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { CancelIcon } from "@/components/ui/icon"
+import { SidePanel } from "@/components/ui/side-panel"
 import {
   Tabs,
   TabsContent,
@@ -42,11 +38,18 @@ export type LearningChatCard = {
   title: string
   /** Comma separated source names used to ground the chat context. */
   sourceLabel: string
-  /** Unsent message the new chat's composer starts with, for the learner to edit or send. */
+  /**
+   * Unsent message the composer starts with, for the learner to edit or send. One that arrives
+   * later, as after another wrong answer, fills the composer only when it is empty.
+   */
   prompt?: string
   /** Chat already started about this card, reopened instead of starting another. */
   chatId?: Id<"workspaceChats">
-  /** The card's chat was saved, so the page can pass it back as `chatId`. */
+  /** The card's first message is on its way from a pane since closed, so another can't start a second chat. */
+  starting?: boolean
+  /** The card's first message was sent, then either saved a chat or failed. */
+  onChatStarting?: (starting: boolean) => void
+  /** A message reached the card's chat; the first one saves it, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
 }
 
@@ -75,7 +78,7 @@ type LearningSidePaneProps = {
   onTabChange: (tab: LearningSidePaneTab) => void
   /** Closes the selected tab while keeping other open tabs available. */
   onCloseTab: () => void
-  /** Closes every tab when the mobile dialog is dismissed. */
+  /** Closes every tab when the full-screen panel on a narrow window is dismissed. */
   onClose: () => void
   /** Opens chat citations in the Source tab. */
   onOpenSource: (selection: SourceSelection) => void
@@ -171,12 +174,15 @@ export function LearningSidePane({
             key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
             // A saved chat already holds its card, and a card always starts a new chat.
             initialCard={chatCard?.chatId ? undefined : chatCard}
-            initialPrompt={chatCard?.chatId ? undefined : chatCard?.prompt}
+            initialPrompt={chatCard?.prompt}
             initialPassage={chatPassage}
             initialChatId={chatCard ? chatCard.chatId : lessonChatId}
             lesson={chatLesson}
+            cardChatStarting={chatCard?.starting}
+            onCardChatStarting={chatCard?.onChatStarting}
             onCardChatStarted={chatCard?.onChatStarted}
             embedded
+            showing={chatOnly || activeTab === "chat"}
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}
           />
@@ -185,35 +191,14 @@ export function LearningSidePane({
     </Tabs>
   )
 
-  if (!desktop)
-    return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) onClose()
-        }}
-      >
-        <DialogContent
-          showCloseButton={false}
-          aria-describedby={undefined}
-          className="inset-0 flex h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none"
-        >
-          <DialogTitle className="sr-only">Learning tools</DialogTitle>
-          {tabs}
-        </DialogContent>
-      </Dialog>
-    )
-
+  // One panel for both layouts, so a chat keeps its draft and reply when the window crosses 1024px.
   return (
-    <aside
-      aria-label="Learning side panel"
-      className="flex h-full min-h-0 min-w-0 flex-col border-l bg-background"
-      onKeyDown={(event) => {
-        // A menu or dialog inside the panel closes itself first.
-        if (event.key === "Escape" && !event.defaultPrevented) onCloseTab()
-      }}
+    <SidePanel
+      modal={!desktop}
+      label={desktop ? "Learning side panel" : "Learning tools"}
+      onEscape={desktop ? onCloseTab : onClose}
     >
       {tabs}
-    </aside>
+    </SidePanel>
   )
 }

@@ -33,10 +33,11 @@ export function ConnectionNotice() {
 
   if (!visible) return null
   return (
+    // Below dialogs and a full-screen side panel (z-50), whose close button it would cover.
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-4 top-4 z-50 mx-auto flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-full border border-border bg-popover px-4 py-2 text-sm text-popover-foreground shadow-lg"
+      className="fixed inset-x-4 top-4 z-[45] mx-auto flex w-fit max-w-[calc(100vw-2rem)] items-center gap-2.5 rounded-full border border-border bg-popover px-4 py-2 text-sm text-popover-foreground shadow-lg"
     >
       <span
         aria-hidden

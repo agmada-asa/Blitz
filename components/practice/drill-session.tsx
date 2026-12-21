@@ -61,6 +61,13 @@ type OpenQuestion = {
 /** Result of one answered question, with the answer so Ask Blitz can explain it. */
 type DrillResult = { correct: boolean; answer: string[] }
 
+/** The chat a missed question started. */
+type QuestionChat = {
+  id: Id<"workspaceChats">
+  /** The result its latest message was sent under; a newer wrong answer hasn't been asked about. */
+  asked?: DrillResult
+}
+
 /**
  * Posts an answer to the shared learning endpoint, which scores it and
  * updates the concept's review state.
@@ -136,7 +143,9 @@ export function DrillSession({
   const [source, setSource] = useState<SourceSelection>()
   const [paneTab, setPaneTab] = useState<LearningSidePaneTab>("chat")
   /** Chats started this round by question, so asking again reopens the same one. */
-  const [askChats, setAskChats] = useState<Record<string, Id<"workspaceChats">>>({})
+  const [askChats, setAskChats] = useState<Record<string, QuestionChat>>({})
+  /** Questions whose first message is on its way, so a reopened pane can't start a second chat. */
+  const [startingChats, setStartingChats] = useState<Record<string, boolean>>({})
   /** The button that opened the pane, which takes focus back when it closes. */
   const askTriggerRef = useRef<HTMLButtonElement | null>(null)
   const paneWidth = usePaneWidth(SIDE_PANE_WIDTH_KEY)
@@ -226,19 +235,41 @@ export function DrillSession({
   }
 
   /**
-   * Remembers the chat a question started. When the pane was closed and opened
-   * again before the chat was saved, it is showing a fresh draft, so it starts
-   * over on the saved chat rather than letting the question be sent twice.
+   * Remembers the chat a question started, and the answer its latest message
+   * was sent under. When the pane was closed and opened again before the chat
+   * was saved, it is showing a fresh draft, so it starts over on the saved chat.
    */
-  function rememberChat(from: OpenQuestion, chatId: Id<"workspaceChats">): void {
-    setAskChats((previous) => ({ ...previous, [from.question.itemId]: chatId }))
+  function rememberChat(
+    from: OpenQuestion,
+    chatId: Id<"workspaceChats">,
+    asked: DrillResult | undefined
+  ): void {
+    setAskChats((previous) => ({
+      ...previous,
+      [from.question.itemId]: { id: chatId, asked },
+    }))
     paneCount.current += 1
     const pane = paneCount.current
     setAsking((open) =>
       open?.question.itemId === from.question.itemId
-        ? { ...open, saved: true, pane: open.pane === from.pane ? open.pane : pane }
+        ? {
+            ...open,
+            saved: true,
+            pane: open.saved || open.pane === from.pane ? open.pane : pane,
+          }
         : open
     )
+  }
+
+  /**
+   * Drafts the message about a missed question's latest answer.
+   * @returns Nothing once its chat has been asked about that answer, or it was right.
+   */
+  function promptFor(question: DrillQuestion): string | undefined {
+    const result = results[question.itemId]
+    if (!result || result.correct) return undefined
+    if (askChats[question.itemId]?.asked === result) return undefined
+    return missedQuestionPrompt(question.quiz, result.answer)
   }
 
   /** Closes the whole side pane; its chat stays saved and carries on replying. */
@@ -471,12 +502,16 @@ export function DrillSession({
               projectId: projectId as Id<"projects">,
               title: asking.question.quiz.concept,
               sourceLabel: asking.question.unitTitle,
-              prompt: missedQuestionPrompt(
-                asking.question.quiz,
-                results[asking.question.itemId]?.answer ?? []
-              ),
-              chatId: askChats[asking.question.itemId],
-              onChatStarted: (chatId) => rememberChat(asking, chatId),
+              prompt: promptFor(asking.question),
+              chatId: askChats[asking.question.itemId]?.id,
+              starting: startingChats[asking.question.itemId],
+              onChatStarting: (starting) =>
+                setStartingChats((previous) => ({
+                  ...previous,
+                  [asking.question.itemId]: starting,
+                })),
+              onChatStarted: (chatId) =>
+                rememberChat(asking, chatId, results[asking.question.itemId]),
             }}
             activeTab={paneTab}
             onTabChange={setPaneTab}

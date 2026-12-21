@@ -72,9 +72,10 @@ export function BackgroundNotices({ children }: { children: ReactNode }) {
   return (
     <BackgroundNoticeContext.Provider value={notify}>
       {children}
+      {/* Below dialogs and a full-screen side panel (z-50), so a notice never covers what they show. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-4 bottom-24 z-50 flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[min(24rem,calc(100vw-3rem))]"
+        className="pointer-events-none fixed inset-x-4 bottom-24 z-[45] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[min(24rem,calc(100vw-3rem))]"
       >
         {notices.map((notice) => (
           <div
