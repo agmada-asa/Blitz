@@ -22,6 +22,13 @@ Repository-wide guidance for AI coding agents working on Blitz. Keep this file c
 - Treat documentation as part of the implementation, not optional cleanup. Code is not complete until a reader can understand its role and behavior without reconstructing intent from implementation details.
 - `BLITZ.md` is the learner-facing guide: shown at `/guide`, read by chat agents and the MCP server, and summarised by the first-run walkthrough (`components/walkthrough.tsx`). When a change alters what learners see or do (a screen, label, setting or flow), update `BLITZ.md`, and the walkthrough steps if they mention it, in the same change.
 
+## Teach is sacred
+
+- A Teach lesson holds course content and nothing else, so a learner can come back and reread it. Don't add anything that posts a question, a practice answer or any other interaction into it, or that sends learners there to ask something.
+- Whenever learners interact with content or ask about it (a missed question, a quoted passage, a card, a recording), open a chat beside it in a side pane or a similar component, so they keep their place. Reuse `LearningSidePane` (`components/projects/learning-side-pane.tsx`).
+- Give that chat the content they are looking at as its context, and any relevant prompt, such as the answer they gave. `components/practice/drill-session.tsx` is the example to copy.
+- Some older screens still send Relearn requests into the lesson (`relearnLink`). Don't add more of them.
+
 ## Code writing
 
 - Use TypeScript and React idiomatically. Keep types explicit at boundaries and let local implementation details infer naturally.
