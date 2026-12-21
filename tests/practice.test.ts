@@ -199,6 +199,14 @@ test("missed question prompts quote the learner's answer and the right one", () 
     ),
     `I answered "4". The right answer is "3". ${ask}`
   )
+  // Output split over lines must not read the same as output on one line.
+  assert.equal(
+    missedQuestionPrompt(
+      quiz({ type: "code-output", options: [], correctOptionIds: [], acceptedAnswers: [["1\n2"]] }),
+      ["1 2"]
+    ),
+    `I answered "1 2". The right answer is "1\n2". ${ask}`
+  )
   // Without a recorded answer it still says what is being asked.
   assert.match(missedQuestionPrompt(quiz({}), []), /^I got this question wrong\. The right answer is/)
   assert.ok(missedQuestionPrompt(quiz({}), ["x".repeat(900)]).length < 450)

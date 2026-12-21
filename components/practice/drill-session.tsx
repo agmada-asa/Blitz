@@ -49,6 +49,15 @@ const SIDE_PANE_MIN_WIDTH = 384
 /** Room the question keeps beside the pane, matching the grid's `calc(100%-30rem)`. */
 const QUESTION_MIN_WIDTH = 480
 
+/** The missed question the side pane is about. */
+type OpenQuestion = {
+  question: DrillQuestion
+  /** Which opening of the pane this is; a new number starts the pane afresh. */
+  pane: number
+  /** Whether its chat has been saved, so there is more here than an unsent draft. */
+  saved: boolean
+}
+
 /** Result of one answered question, with the answer so Ask Blitz can explain it. */
 type DrillResult = { correct: boolean; answer: string[] }
 
@@ -121,7 +130,9 @@ export function DrillSession({
   const [run, setRun] = useState(0)
   const nextRef = useRef<HTMLButtonElement>(null)
   // The missed question open in the side pane, and a source opened from its chat.
-  const [asking, setAsking] = useState<DrillQuestion | null>(null)
+  const [asking, setAsking] = useState<OpenQuestion | null>(null)
+  /** Counts panes opened, so each opening has its own number. */
+  const paneCount = useRef(0)
   const [source, setSource] = useState<SourceSelection>()
   const [paneTab, setPaneTab] = useState<LearningSidePaneTab>("chat")
   /** Chats started this round by question, so asking again reopens the same one. */
@@ -184,6 +195,8 @@ export function DrillSession({
         [current.itemId]: { ...result, answer: selectedOptionIds },
       }))
       setRun((value) => (result.correct ? value + 1 : 0))
+      // After Try again, an unsent question would still quote the earlier answer.
+      setAsking((open) => (open?.saved ? open : null))
       // Move focus to Next so keyboard learners can continue with Enter.
       window.requestAnimationFrame(() => nextRef.current?.focus())
       return result
@@ -201,9 +214,31 @@ export function DrillSession({
   /** Opens the side pane on a missed question, from the button that was pressed. */
   function askAbout(question: DrillQuestion, trigger: HTMLButtonElement): void {
     askTriggerRef.current = trigger
-    if (asking?.itemId !== question.itemId) setSource(undefined)
-    setAsking(question)
     setPaneTab("chat")
+    if (asking?.question.itemId === question.itemId) return
+    setSource(undefined)
+    paneCount.current += 1
+    setAsking({
+      question,
+      pane: paneCount.current,
+      saved: Boolean(askChats[question.itemId]),
+    })
+  }
+
+  /**
+   * Remembers the chat a question started. When the pane was closed and opened
+   * again before the chat was saved, it is showing a fresh draft, so it starts
+   * over on the saved chat rather than letting the question be sent twice.
+   */
+  function rememberChat(from: OpenQuestion, chatId: Id<"workspaceChats">): void {
+    setAskChats((previous) => ({ ...previous, [from.question.itemId]: chatId }))
+    paneCount.current += 1
+    const pane = paneCount.current
+    setAsking((open) =>
+      open?.question.itemId === from.question.itemId
+        ? { ...open, saved: true, pane: open.pane === from.pane ? open.pane : pane }
+        : open
+    )
   }
 
   /** Closes the whole side pane; its chat stays saved and carries on replying. */
@@ -428,17 +463,20 @@ export function DrillSession({
             className="hidden lg:block"
           />
           <LearningSidePane
+            key={asking.pane}
             sourceSelection={source}
             chatOpen
             chatCard={{
-              id: asking.itemId,
+              id: asking.question.itemId,
               projectId: projectId as Id<"projects">,
-              title: asking.quiz.concept,
-              sourceLabel: asking.unitTitle,
-              prompt: missedQuestionPrompt(asking.quiz, results[asking.itemId]?.answer ?? []),
-              chatId: askChats[asking.itemId],
-              onChatStarted: (chatId) =>
-                setAskChats((previous) => ({ ...previous, [asking.itemId]: chatId })),
+              title: asking.question.quiz.concept,
+              sourceLabel: asking.question.unitTitle,
+              prompt: missedQuestionPrompt(
+                asking.question.quiz,
+                results[asking.question.itemId]?.answer ?? []
+              ),
+              chatId: askChats[asking.question.itemId],
+              onChatStarted: (chatId) => rememberChat(asking, chatId),
             }}
             activeTab={paneTab}
             onTabChange={setPaneTab}

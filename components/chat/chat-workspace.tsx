@@ -196,8 +196,8 @@ type ChatWorkspaceProps = {
   onOpenSource?: (selection: SourceSelection) => void
   /** The lesson this chat sits beside, when it is a Teach screen's side chat. */
   lesson?: ChatLessonContext
-  /** A new chat was saved, so the owning panel can reopen it later; a lesson has its own callback. */
-  onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** A new chat with a card attached was saved, so the owning panel can reopen it later. */
+  onCardChatStarted?: (chatId: Id<"workspaceChats">) => void
   /** Puts a close button on the title row, when the owning panel has no header of its own. */
   onClose?: () => void
 }
@@ -385,7 +385,7 @@ export function ChatWorkspace({
   embedded = false,
   onOpenSource,
   lesson,
-  onChatStarted,
+  onCardChatStarted,
   onClose,
 }: ChatWorkspaceProps) {
   const projects = useQuery(api.projects.listProjects)
@@ -1427,7 +1427,8 @@ export function ChatWorkspace({
             resolvedChatId = event.chatId
             if (!targetChatId) {
               lesson?.onChatStarted(event.chatId)
-              onChatStarted?.(event.chatId)
+              // A chat started from the pane's own New chat isn't about the card.
+              if (cardAttachment) onCardChatStarted?.(event.chatId)
             }
             // Follow a new chat only if the learner has not moved on to another one.
             const following = isVisible()

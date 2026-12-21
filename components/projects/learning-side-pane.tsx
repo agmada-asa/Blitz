@@ -175,7 +175,7 @@ export function LearningSidePane({
             initialPassage={chatPassage}
             initialChatId={chatCard ? chatCard.chatId : lessonChatId}
             lesson={chatLesson}
-            onChatStarted={chatCard?.onChatStarted}
+            onCardChatStarted={chatCard?.onChatStarted}
             embedded
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}

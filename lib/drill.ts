@@ -133,7 +133,8 @@ export function answersToStrong(history: ConceptHistory): number {
 const MAX_QUOTED_ANSWER_CHARACTERS = 300
 
 /**
- * Writes an answer to a question as one line of text.
+ * Writes an answer to a question as one line of text, except code output,
+ * which keeps its own lines.
  * @param quiz The question answered.
  * @param answer Option ids for choice, ordering and matching questions, or the
  * typed text for blanks and code output.
@@ -150,7 +151,8 @@ function answerText(quiz: QuizBlock, answer: readonly string[]): string {
         : quiz.type === "matching"
           ? answer.map((id, pair) => `${quiz.prompts?.[pair] ?? pair + 1}: ${optionText(id)}`).join("; ")
           : answer.map(optionText).join("; ")
-  const line = text.replace(/\s+/g, " ").trim()
+  // Line breaks are part of a program's output, and can be why an answer was wrong.
+  const line = quiz.type === "code-output" ? text.trim() : text.replace(/\s+/g, " ").trim()
   return line.length > MAX_QUOTED_ANSWER_CHARACTERS
     ? `${line.slice(0, MAX_QUOTED_ANSWER_CHARACTERS - 1)}…`
     : line
