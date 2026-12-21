@@ -31,6 +31,8 @@ New Codex chats also get two Blitz tools (`lib/server/agent-request.ts`): one as
 
 While a reply streams, the send button and the reply offer **Pause** (`POST /api/chat/pause`). Pausing keeps what was written as an interrupted reply. Typing notes while it streams and sending them pauses the turn and carries on with that guidance. A paused reply docks the composer with `Add notes before continuing, or press Play to resume`; **Play** resumes as is, and notes steer the continuation. **Continue response** on the reply does the same, or **Retry response** if nothing arrived. A continuation can't add attachments.
 
+Pressing Enter while a reply streams queues the message, and it is sent once that reply finishes. Queued messages belong to their chat rather than to the open view (`lib/client/queued-chat-messages.ts`), so one queued in a reopened side pane, or after a reload while the reply still runs, goes too. After a reply that failed or was paused, it stays queued. A queued message isn't saved, so a reload drops it.
+
 ## Branching and editing
 
 Editing a user message branches the chat just before it and sends the edit there; the original stays as it was. Branching from a reply copies the transcript and attachments up to that reply into a new chat. On Codex and Claude Code the branch forks the original thread at that reply (`forkSource`), so it keeps everything the original had read; branches share the original's folder because Claude Code keeps sessions per folder. A Claude Code chat with a working project, every OpenCode and Antigravity chat, and any fork that fails replay the saved transcript into a new session instead.
