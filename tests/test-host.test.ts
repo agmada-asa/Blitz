@@ -75,6 +75,7 @@ test("refuses settings for a cloud or self-hosted database", async (context) => 
 test("drops inherited settings that point at another Blitz", () => {
   const paths = hostPaths("/work/Blitz-change", "/hosts")
   const environment = hostEnvironment(paths, slotPorts(4), {
+    NODE_ENV: "test",
     PATH: "/bin",
     BLITZ_PORT: "3007",
     BLITZ_CONVEX_URL: "http://127.0.0.1:3212",
