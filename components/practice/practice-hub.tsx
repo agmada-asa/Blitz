@@ -25,6 +25,7 @@ import { AddIcon, ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, LoadingIcon, Ref
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "@/convex/_generated/api"
+import { useLastResult } from "@/hooks/use-last-result"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import type { Id } from "@/convex/_generated/dataModel"
 import { topicContext, topicPrompt } from "@/lib/ask-blitz"
@@ -76,8 +77,9 @@ export function PracticeHub({ projectId }: { projectId: string }) {
   const convexProjectId = projectId as Id<"projects">
   const project = useQuery(api.projects.getProject, { projectId: convexProjectId })
   const now = useMinuteClock()
-  const data = useQuery(api.practice.overview, { projectId: convexProjectId, now })
-  const readiness = useQuery(api.progress.readiness, { projectId: convexProjectId, now })
+  // Both load again every minute, so the last results stay up and the page keeps its place.
+  const data = useLastResult(useQuery(api.practice.overview, { projectId: convexProjectId, now }), projectId)
+  const readiness = useLastResult(useQuery(api.progress.readiness, { projectId: convexProjectId, now }), projectId)
   const papers = useQuery(api.exam.listPapers, { projectId: convexProjectId })
   const base = `/projects/${encodeURIComponent(projectId)}`
   // Held above the tabs, so switching tabs keeps the pane and the chats already started.
