@@ -12,6 +12,7 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 
 - [Architecture](architecture.md): processes, the background worker, code layout and data model
 - [Local server and updates](local-server.md): the background server, releases and how an update works
+- [Test host](test-host.md): an isolated Blitz with sample data, for testing a change and taking screenshots
 - [Local desktop host](local-desktop-host.md): the desktop app, ports, project folders and project agents
 - [Providers through agent-engines](agent-engines.md): how Codex, Claude Code, OpenCode and Antigravity are run
 - [Provider text turns](provider-turns.md): one model turn, working folders and streamed replies
