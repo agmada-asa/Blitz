@@ -126,24 +126,18 @@ export function ExamSession({
 
   if (session.review)
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        {back}
-        <div className="mt-6">
-          <ExamResults
-            projectId={projectId}
-            title={paper.title}
-            review={session.review}
-            practiceHref={practiceHref}
-            onTakeAgain={() => void start()}
-            startingAgain={starting}
-          />
-          {startError ? (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {startError}
-            </p>
-          ) : null}
-        </div>
-      </main>
+      <ExamResults
+        // Another attempt's questions are different subjects, so its chats start afresh.
+        key={session.review.id}
+        projectId={projectId}
+        title={paper.title}
+        review={session.review}
+        practiceHref={practiceHref}
+        back={back}
+        onTakeAgain={() => void start()}
+        startingAgain={starting}
+        startError={startError}
+      />
     )
 
   if (session.active && session.questions.length)

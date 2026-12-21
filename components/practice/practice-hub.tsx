@@ -6,7 +6,8 @@
  * timed tests and written answers beside it. Below it, three tabs keep only
  * one list on screen at a time: Exams (past papers and mock exams), Weak
  * topics (concepts that aren't sticking, merged across units) and Units (each
- * unit's question bank and concepts).
+ * unit's question bank and concepts). Ask Blitz on a weak topic opens a chat
+ * about it beside the page, leaving the unit's Teach lesson alone.
  */
 
 import Link from "next/link"
@@ -16,6 +17,7 @@ import { useState } from "react"
 
 import { PageContainer } from "@/components/page-container"
 import { ExamPrep } from "@/components/practice/exam-prep"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { Button } from "@/components/ui/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
@@ -25,10 +27,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "@/convex/_generated/api"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import type { Id } from "@/convex/_generated/dataModel"
+import { topicContext, topicPrompt } from "@/lib/ask-blitz"
 import { mergeWeakTopics, type ConceptStrength, type WeakTopic as WeakTopicOf } from "@/lib/drill"
 import { DEFAULT_BANK_BATCH } from "@/lib/practice"
-import { armRelearn } from "@/lib/client/relearn"
-import { relearnMessage } from "@/lib/teach"
 import { cn } from "@/lib/utils"
 
 /** Practice data for one project. */
@@ -67,23 +68,6 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
-/**
- * Builds props for a Relearn link: the Teach URL carrying the request, and a
- * click handler that arms it so the Teach screen will send it.
- */
-export function relearnLink(
-  projectId: string,
-  unitId: string,
-  concept: string,
-  question?: string
-): { href: string; onClick: () => void } {
-  const message = relearnMessage(concept, question)
-  return {
-    href: `/projects/${encodeURIComponent(projectId)}/learn/${encodeURIComponent(unitId)}?ask=${encodeURIComponent(message)}`,
-    onClick: () => armRelearn(message),
-  }
-}
-
 /** A weak topic in this project, merged across units by `mergeWeakTopics`. */
 type WeakTopic = WeakTopicOf<Id<"units">>
 
@@ -96,6 +80,33 @@ export function PracticeHub({ projectId }: { projectId: string }) {
   const readiness = useQuery(api.progress.readiness, { projectId: convexProjectId, now })
   const papers = useQuery(api.exam.listPapers, { projectId: convexProjectId })
   const base = `/projects/${encodeURIComponent(projectId)}`
+  // Held above the tabs, so switching tabs keeps the pane and the chats already started.
+  const ask = useAskBlitz()
+
+  /** Opens a chat about a weak topic beside the page, from the button that was pressed. */
+  function askAbout(topic: WeakTopic, trigger: HTMLElement): void {
+    const about = {
+      title: topic.title,
+      projectTitle: project?.title ?? "",
+      unitTitles: topic.units.map((unit) => unit.title),
+      score: topic.answers ? `${topic.right} of ${plural(topic.answers, "answer")} right` : "not answered yet",
+    }
+    const key = `topic:${topic.title.trim().toLowerCase()}`
+    ask.ask(
+      {
+        key,
+        passage: {
+          id: key,
+          projectId: convexProjectId,
+          projectTitle: about.projectTitle,
+          title: `Topic: ${topic.title}`,
+          text: topicContext(about),
+          prompt: topicPrompt(about),
+        },
+      },
+      trigger
+    )
+  }
 
   if (project === null)
     return (
@@ -109,7 +120,7 @@ export function PracticeHub({ projectId }: { projectId: string }) {
 
   const weakTopics = data ? mergeWeakTopics(data.weakConcepts) : []
 
-  return (
+  const page = (
     <PageContainer className="text-foreground">
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2 min-h-9">
         <Link href={base}>
@@ -126,7 +137,9 @@ export function PracticeHub({ projectId }: { projectId: string }) {
         </div>
       ) : (
         <>
-          <Summary data={data} readiness={readiness} weakCount={weakTopics.length} base={base} />
+          <div className="@container mt-6">
+            <Summary data={data} readiness={readiness} weakCount={weakTopics.length} base={base} />
+          </div>
 
           <Tabs defaultValue="exams" className="mt-10 gap-4">
             <TabsList className="h-10 w-full sm:w-fit">
@@ -144,7 +157,7 @@ export function PracticeHub({ projectId }: { projectId: string }) {
               <ExamPrep projectId={projectId} />
             </TabsContent>
             <TabsContent value="weak">
-              <WeakTopics topics={weakTopics} projectId={projectId} base={base} />
+              <WeakTopics topics={weakTopics} base={base} onAsk={askAbout} />
             </TabsContent>
             <TabsContent value="units">
               <UnitBanks units={data.units} base={base} />
@@ -154,6 +167,8 @@ export function PracticeHub({ projectId }: { projectId: string }) {
       )}
     </PageContainer>
   )
+
+  return <AskBlitzLayout ask={ask}>{page}</AskBlitzLayout>
 }
 
 /** A quiet count after a tab label. */
@@ -196,7 +211,8 @@ function StrengthBar({
 /**
  * The summary card: readiness as the headline number with the strength bar
  * and key under it, the drill as the primary action, and the two other
- * practice modes as secondary buttons.
+ * practice modes as secondary buttons. It splits into two columns by the width
+ * of its container, not the window's, because Ask Blitz can take half the window.
  */
 function Summary({
   data,
@@ -223,7 +239,7 @@ function Summary({
   return (
     <section
       aria-label="Readiness and drill"
-      className="mt-6 grid gap-6 rounded-2xl border border-border bg-card p-5 sm:p-6 md:grid-cols-[1fr_auto] md:items-center md:gap-10"
+      className="grid gap-6 rounded-2xl border border-border bg-card p-5 sm:p-6 @xl:grid-cols-[1fr_auto] @xl:items-center @xl:gap-10"
     >
       <div className="min-w-0">
         <p className="text-sm text-muted-foreground">Exam readiness</p>
@@ -263,7 +279,7 @@ function Summary({
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-2 md:w-64">
+      <div className="flex flex-col gap-2 @xl:w-64">
         <Button
           asChild={totalQuestions > 0}
           disabled={!totalQuestions}
@@ -295,11 +311,20 @@ function Summary({
 
 /**
  * The Weak topics tab: concepts that aren't sticking, one row each with its
- * units, how many answers were right, and Relearn. One button drills every
+ * units, how many answers were right, and Ask Blitz. One button drills every
  * topic that has practice questions; topics only exam papers cover can be
- * relearned but not drilled, so the button counts and appears only for the rest.
+ * asked about but not drilled, so the button counts and appears only for the rest.
+ * @param onAsk Opens a chat about a topic, from the button that was pressed.
  */
-function WeakTopics({ topics, projectId, base }: { topics: WeakTopic[]; projectId: string; base: string }) {
+function WeakTopics({
+  topics,
+  base,
+  onAsk,
+}: {
+  topics: WeakTopic[]
+  base: string
+  onAsk: (topic: WeakTopic, trigger: HTMLElement) => void
+}) {
   const drillable = topics.filter((topic) => topic.drillable).length
   if (!topics.length)
     return (
@@ -308,7 +333,7 @@ function WeakTopics({ topics, projectId, base }: { topics: WeakTopic[]; projectI
       </p>
     )
   return (
-    <section aria-label="Weak topics">
+    <section aria-label="Weak topics" className="@container">
       <div className="mb-3 flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <p className="text-sm text-muted-foreground">Missed last time, or under 60% after two tries.</p>
         {drillable ? (
@@ -327,7 +352,7 @@ function WeakTopics({ topics, projectId, base }: { topics: WeakTopic[]; projectI
               </p>
             </div>
             {topic.answers ? (
-              <span className="hidden w-24 shrink-0 items-center gap-2 sm:flex">
+              <span className="hidden w-24 shrink-0 items-center gap-2 @lg:flex">
                 <span aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
                   <span
                     className="block h-full rounded-full bg-brand/60"
@@ -340,8 +365,13 @@ function WeakTopics({ topics, projectId, base }: { topics: WeakTopic[]; projectI
                 </span>
               </span>
             ) : null}
-            <Button asChild variant="outline" className="min-h-10 w-24 shrink-0 rounded-full">
-              <Link {...relearnLink(projectId, topic.units[0].id, topic.title)}>Relearn</Link>
+            <Button
+              variant="outline"
+              className="min-h-10 shrink-0 rounded-full px-4"
+              aria-label={`Ask Blitz about ${topic.title}`}
+              onClick={(event) => onAsk(topic, event.currentTarget)}
+            >
+              Ask Blitz
             </Button>
           </li>
         ))}
