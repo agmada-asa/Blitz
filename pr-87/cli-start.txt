@@ -1,0 +1,20 @@
+Starting the test host…
+Test host: http://localhost:3400
+Convex:    http://127.0.0.1:3600
+Log:       ~/.blitz/test-hosts/Blitz-test-host-eb125cba/host.log
+
+  library   http://localhost:3400/
+  module    http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0
+  lesson    http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/learn/nh77nfj25gvfgrmdj0kmay9phn8mh3pe
+  untaught  http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/learn/nh7dh42mq6rmxkcm0ygskxdp358mgv8t
+  practice  http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/practice
+  drill     http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/practice/drill
+  exam      http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/practice/exam/k5765yk70750ya6p5r2bc9btg98mg93s
+  results   http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/practice/exam/k5765yk70750ya6p5r2bc9btg98mg93s?attempt=k17dv9qb1gr4zr7htzybzknm1x8mgv5z
+  sources   http://localhost:3400/projects/ks7121y356kmr9psqtrbwz85r98mhtx0/sources
+  review    http://localhost:3400/review
+  chat      http://localhost:3400/chat?chatId=nx7fc8a0vgm84wtqmzfkkaq48h8mhkns
+  settings  http://localhost:3400/settings
+
+The study data is made up, so screenshots can be published. The AI providers are your real ones:
+opening untaught or sending a message uses your plan, and Settings shows and can disconnect your accounts.
