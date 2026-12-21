@@ -92,11 +92,17 @@ gives the answer away.
   question was answered since the chat's last message, the composer starts with a
   new unsent message about the latest answer. While the first message is still
   being sent, a reopened pane waits for it rather than starting a second chat.
-  Leaving the page forgets which chats it started; they stay in **Chat**.
+  Leaving the page forgets which chats it started, and so does drilling again;
+  they stay in **Chat**.
 - Moving to another question or card closes the pane, and so does answering one
-  while the drafted message is untouched, because it no longer fits. A chat
-  already sent carries on replying after its pane closes, and words typed but
-  not sent are there again when the learner asks about the same thing.
+  while the drafted message is untouched, because it no longer fits. In a chat
+  already sent, the next drafted message takes an untouched one's place instead.
+  The chat carries on replying after its pane closes, and words typed but not
+  sent, before or after the first message, are there again when the learner asks
+  about the same thing.
+- A drafted message stays with its subject: it doesn't follow the learner into
+  another chat opened from the pane's history. A first message spoken with
+  **Talk** takes the attached content with it, as a typed one does.
 - Keys pressed in the pane never answer or move past the question beside it
   (`hooks/use-quiz-shortcuts.ts`).
 

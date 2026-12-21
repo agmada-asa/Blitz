@@ -52,6 +52,8 @@ type OpenSubject = {
   subject: AskSubject
   /** Which opening of the pane this is; a new number starts the pane afresh. */
   pane: number
+  /** Which round of questions it was opened in; `forgetChats` starts another. */
+  round: number
   /** Whether its chat has been saved. */
   saved: boolean
   /** Whether something was typed or sent, so there is more here than a drafted message. */
@@ -98,6 +100,8 @@ export function useAskBlitz() {
   const sending = useRef(new Map<string, string>())
   /** Counts panes opened, so each opening has its own number. */
   const paneCount = useRef(0)
+  /** Counts rounds, so a message from an earlier one can't link its chat to this one's questions. */
+  const roundCount = useRef(0)
   /** The button that opened the pane, which takes focus back when it closes. */
   const triggerRef = useRef<HTMLElement | null>(null)
 
@@ -118,6 +122,7 @@ export function useAskBlitz() {
       setOpen({
         subject,
         pane: paneCount.current,
+        round: roundCount.current,
         saved,
         used: Boolean(saved || starting[key] || draft),
         draft,
@@ -131,6 +136,7 @@ export function useAskBlitz() {
    * failed. A typed message that failed is kept, even when its pane is closed.
    */
   const rememberStarting = useCallback((from: OpenSubject, isStarting: boolean): void => {
+    if (from.round !== roundCount.current) return
     const { key } = from.subject
     setStarting((previous) => ({ ...previous, [key]: isStarting }))
     const text = (isStarting ? drafts : sending).current.get(key)
@@ -151,11 +157,10 @@ export function useAskBlitz() {
    * saved chat, with anything typed there since.
    */
   const rememberChat = useCallback((from: OpenSubject, chatId: Id<"workspaceChats">): void => {
+    if (from.round !== roundCount.current) return
     const { key } = from.subject
     setChats((previous) => ({ ...previous, [key]: { id: chatId, asked: promptOf(from.subject) } }))
     sending.current.delete(key)
-    // A follow-up sent in a saved chat used up whatever draft the pane opened with.
-    if (from.saved) drafts.current.delete(key)
     const draft = drafts.current.get(key)
     paneCount.current += 1
     const pane = paneCount.current
@@ -172,8 +177,9 @@ export function useAskBlitz() {
     )
   }, [])
 
-  /** Keeps what the learner typed, so closing the pane before it is sent never loses it. */
+  /** Keeps what the learner typed, so closing the pane before it is sent never loses it. Empty once it is sent. */
   const rememberDraft = useCallback((from: OpenSubject, text: string): void => {
+    if (from.round !== roundCount.current) return
     if (text.trim()) drafts.current.set(from.subject.key, text)
     else drafts.current.delete(from.subject.key)
     setOpen((current) => (current?.pane === from.pane && !current.used ? { ...current, used: true } : current))
@@ -199,19 +205,23 @@ export function useAskBlitz() {
   }, [close, source, tab])
 
   /**
-   * Replaces the open subject's drafted message once it no longer fits, such as
-   * after another answer. An untouched pane closes; one in use stays, and the
-   * new message fills its composer only when that is empty.
+   * Replaces a subject's drafted message once it no longer fits, such as after
+   * another answer. An untouched pane closes; one in use stays, and the new
+   * message takes the old one's place unless the learner typed there. Nothing
+   * happens when the pane has moved on to another subject by then.
+   * @param key The subject that was answered.
    * @param prompt The new message, or nothing when there is none to offer.
    */
-  const redraft = useCallback((prompt?: string): void => {
-    setOpen((current) =>
-      current?.used ? { ...current, subject: withPrompt(current.subject, prompt) } : null
-    )
+  const redraft = useCallback((key: string, prompt?: string): void => {
+    setOpen((current) => {
+      if (current?.subject.key !== key) return current
+      return current.used ? { ...current, subject: withPrompt(current.subject, prompt) } : null
+    })
   }, [])
 
-  /** Forgets the chats and drafts so far, so the same subjects start new ones. */
+  /** Starts another round: forgets the chats and drafts so far, so the same subjects start new ones. */
   const forgetChats = useCallback((): void => {
+    roundCount.current += 1
     drafts.current.clear()
     sending.current.clear()
     setChats({})

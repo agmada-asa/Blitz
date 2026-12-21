@@ -641,7 +641,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
             card={card}
             context={[projectTitles.get(card.projectId), card.sourceLabel].filter(Boolean).join(" · ")}
             onAsk={askAboutCard}
-            onProgress={() => ask.redraft()}
+            onProgress={() => ask.redraft(card.id)}
             onNext={nextCard}
             onAnswer={answerCard}
             onReveal={revealCard}

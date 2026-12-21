@@ -165,7 +165,10 @@ export function DrillSession({
       }))
       setRun((value) => (result.correct ? value + 1 : 0))
       // After Try again, an unsent question would still quote the earlier answer.
-      redraft(result.correct ? undefined : missedQuestionPrompt(current.quiz, selectedOptionIds))
+      redraft(
+        current.itemId,
+        result.correct ? undefined : missedQuestionPrompt(current.quiz, selectedOptionIds)
+      )
       // Move focus to Next so keyboard learners can continue with Enter.
       window.requestAnimationFrame(() => nextRef.current?.focus())
       return result
