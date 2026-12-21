@@ -1619,6 +1619,9 @@ export function ChatWorkspace({
         const paused = controller.signal.aborted || reply.pausedByUser
         // Talking over a reply pauses it; the turn itself was still taken.
         if (paused && started) completed = true
+        // The connection can drop while the server carries on, so the saved chat decides about a follow-up.
+        if (started && !paused && resolvedChatId && resolvedChatId === activeChatIdRef.current)
+          releaseQueued(resolvedChatId, false)
         // A failure in another chat is saved on its message; do not show it here.
         const visible = isVisible()
         if (!paused && visible)
