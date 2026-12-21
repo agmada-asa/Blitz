@@ -156,6 +156,36 @@ test("the first prompt on the new provider says who stopped and where", () => {
   assert.match(handoffPrompt("Continue.", "Codex", " "), /before it could answer/)
 })
 
+test("a second change of provider keeps the conversation from before the first", () => {
+  /** A chat prompt as Blitz sends it. */
+  const promptFor = (message: string): string =>
+    `${buildWorkspaceChatPrompt(
+      { clientMessageId: "client-1", message, projectIds: [], attachments: [] },
+      []
+    )}\n\nCITATION RULES: ${"y".repeat(20_000)}`
+  const first = fitTranscript({
+    provider: "codex",
+    threadId: "thread",
+    turns: [turn("1", promptFor("What is a heap?"), "A heap is a tree.")],
+  })
+  // Claude Code and the ACP agents record the seed as text before the prompt.
+  const recorded = `<earlier-conversation>\n${renderTranscript(first)}\n</earlier-conversation>\n\n${handoffPrompt(promptFor("And a max-heap?"), "Codex", "")}`
+  const second = fitTranscript({
+    provider: "claude",
+    threadId: "thread-2",
+    turns: [turn("1", recorded, "Its root is largest.")],
+  })
+  const text = renderTranscript(second)
+  for (const kept of [
+    "What is a heap?",
+    "A heap is a tree.",
+    "And a max-heap?",
+    "Its root is largest.",
+  ])
+    assert.ok(text.includes(kept), kept)
+  assert.doesNotMatch(text, /You are Blitz|CITATION RULES/)
+})
+
 test("a seed keeps the learner's message and its context, not Blitz's instructions", () => {
   const request = {
     clientMessageId: "client-1",

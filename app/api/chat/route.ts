@@ -59,7 +59,7 @@ import {
 import { registerChatRun } from "@/lib/server/chat-run-registry"
 import {
   buildWorkspaceChatPrompt,
-  chatRetrievalQuestion,
+  chatSearches,
   combineWorkspaceChatContinuation,
   overflowContinuationMessage,
   parseWorkspaceChatRequest,
@@ -69,6 +69,7 @@ import {
   chatWorkspaceDirectory,
   resolveSubmittedAttachments,
   stageWorkspaceAttachments,
+  type NativeImages,
 } from "@/lib/server/chat-turn/attachments"
 import {
   createActivityLog,
@@ -229,19 +230,15 @@ export async function POST(request: Request): Promise<Response> {
           }
         )
         // "What does this mean?" has no topic words, so quoted text counts too.
-        // Nor does "Give me a hint", so an attached card's question goes first.
+        // Nor does "Give me a hint", so an attached card's question counts as well.
         const card = input.card
           ? await client.query(getCardContext, input.card)
           : undefined
-        let retrievalQuestion = chatRetrievalQuestion(
-          input.message,
-          input.annotations,
-          card
-        )
+        let searches = chatSearches(input.message, input.annotations, card)
         const projects = input.projectIds.length
           ? await client.query(getProjectContext, {
               projectIds: input.projectIds,
-              question: retrievalQuestion || undefined,
+              question: searches[0],
             })
           : []
         const persistedAttachments: PersistedAttachment[] = [
@@ -322,25 +319,29 @@ export async function POST(request: Request): Promise<Response> {
           turn.resentMessage === undefined
             ? input
             : { ...input, message: turn.resentMessage }
-        // A continued reply is searched as it first was: by the request it
-        // answers and the chat's card, not by the instruction to continue.
+        // A continued reply is searched as it first was, by the request it
+        // answers, not by the instruction to continue.
         let replayCard = card
+        const earlierRequests = turn.replayContext.messages.filter(
+          (item) => item.role === "user"
+        )
         const continuedRequest =
           turn.resentMessage ??
-          (input.continuationOf
-            ? turn.replayContext.messages.findLast((item) => item.role === "user")
-                ?.content
-            : undefined)
+          (input.continuationOf ? earlierRequests.at(-1)?.content : undefined)
         if (continuedRequest !== undefined) {
           if (!replayCard && turn.replayContext.card)
             // A card deleted since is left out rather than failing the turn.
             replayCard = await client
               .query(getCardContext, turn.replayContext.card)
               .catch(() => undefined)
-          retrievalQuestion = chatRetrievalQuestion(
+          // Only a chat's first message carries its card; the replay leaves
+          // out a request that is being sent again.
+          const first =
+            earlierRequests.length === (turn.resentMessage === undefined ? 1 : 0)
+          searches = chatSearches(
             continuedRequest,
             undefined,
-            replayCard
+            first ? replayCard : undefined
           )
         }
         // A redo resends the request its replaced reply answered.
@@ -487,34 +488,30 @@ export async function POST(request: Request): Promise<Response> {
             history: turn.replayContext.messages,
             ...(precheck ? (planning ? { precheck } : { precheckContext: precheck }) : {}),
           })
-        /** Builds this turn's prompt with everything the chat attached earlier, for a new session. */
-        const promptWithContext = async (options?: {
-          dialogue?: boolean
-        }): Promise<string> => {
-          // A new session has not seen earlier turns' images.
-          await appendReplayImages(
+        /** Adds the images earlier turns attached, which a new session has not seen. */
+        const addEarlierImages = (images: NativeImages): Promise<void> =>
+          appendReplayImages(
             client,
             turn.replayContext.attachments,
             {
               ...(ownerProjectId ? { ownerProjectId } : {}),
               ...(input.chatId ? { chatId: input.chatId } : {}),
             },
-            native
+            images
           )
-          return replayedChatPrompt(
-            client,
-            turnInput,
-            turn.replayContext,
-            projects,
-            replayCard,
-            options
-          )
-        }
         let replayPrompt: Promise<string> | undefined
         /** Rebuilds prior dialogue and attachments only when thread continuity is uncertain. */
         const promptWithReplay = (): Promise<string> => {
           if (teach) return Promise.resolve(teachPrompt(true))
-          replayPrompt ??= promptWithContext()
+          replayPrompt ??= addEarlierImages(native).then(() =>
+            replayedChatPrompt(
+              client,
+              turnInput,
+              turn.replayContext,
+              projects,
+              replayCard
+            )
+          )
           return replayPrompt
         }
         const features = providerThreadFeatures(selection.providerId)
@@ -629,7 +626,7 @@ export async function POST(request: Request): Promise<Response> {
             projects.push(
               ...(await client.query(getProjectContext, {
                 projectIds: [projectId],
-                question: retrievalQuestion || undefined,
+                question: searches[0],
               }))
             )
           } catch {
@@ -660,11 +657,29 @@ export async function POST(request: Request): Promise<Response> {
           turn.redo && !replay && features.rewind
             ? turn.redo.beforeTurnId
             : undefined
+        // Images carried to a new provider are extra: one that can't be read,
+        // or a model that takes none, must not stop the chat from moving.
+        const handoffImages: NativeImages = {
+          ...native,
+          images: [...native.images],
+          documentIds: new Set(native.documentIds),
+        }
+        if (handoffSeed)
+          await addEarlierImages(handoffImages).catch(() =>
+            console.warn("Workspace chat could not carry over an earlier image")
+          )
         // The seed shortens long messages, which can cut the card or passage
         // the chat is about, so a handoff attaches the chat's context again.
         const initialPrompt = handoffSeed
           ? handoffPrompt(
-              await promptWithContext({ dialogue: false }),
+              await replayedChatPrompt(
+                client,
+                turnInput,
+                turn.replayContext,
+                projects,
+                replayCard,
+                { dialogue: false }
+              ),
               providerLabel(turn.providerHandoff!.fromProviderId),
               turn.replyPrefix
             )
@@ -679,22 +694,24 @@ export async function POST(request: Request): Promise<Response> {
               ownerProjectId,
               ...input.projectIds,
               ...turn.replayContext.projectIds,
-              card?.projectId,
+              replayCard?.projectId,
             ].filter((id): id is Id<"projects"> => Boolean(id))
           ),
         ].slice(0, 3)
         const retrieved = await Promise.all(
-          (teach ? [] : citationProjectIds).map((projectId) =>
-            client.query(api.chatCitations.projectPassages, {
-              projectId,
-              question: retrievalQuestion,
-            })
+          (teach ? [] : citationProjectIds).flatMap((projectId) =>
+            searches.map((question) =>
+              client.query(api.chatCitations.projectPassages, {
+                projectId,
+                question,
+              })
+            )
           )
         )
         const citations = await client.mutation(api.chatCitations.prepare, {
           chatId: turn.chatId,
           messageId: turn.assistantMessageId,
-          question: teach?.citationFocus || retrievalQuestion,
+          question: teach?.citationFocus || searches.join(" "),
           chunkIds: teach
             ? teach.citationChunkIds
             : [
@@ -712,7 +729,8 @@ export async function POST(request: Request): Promise<Response> {
             return await runTurn(
               `${initialPrompt}\n\n${citationContext}`,
               resetContext ? undefined : (turn.providerSessionId ?? undefined),
-              native.images,
+              // A replay adds earlier images to `native` itself.
+              handoffSeed ? handoffImages.images : native.images,
               {
                 ...(forkSource ? { fork: forkSource } : {}),
                 ...(compactFirst
@@ -733,6 +751,21 @@ export async function POST(request: Request): Promise<Response> {
                 reason: error instanceof CardChatError ? error.reason : "unknown",
               })
               return runTurn(`${await promptWithReplay()}\n\n${citationContext}`)
+            }
+            if (
+              handoffSeed &&
+              handoffImages.images.length > native.images.length &&
+              !attempt.accepted &&
+              !turnSignal.aborted &&
+              !(error instanceof CardChatError && error.reason === "usage-limit")
+            ) {
+              console.warn("Workspace chat is moving provider without its earlier images")
+              return runTurn(
+                `${initialPrompt}\n\n${citationContext}`,
+                undefined,
+                native.images,
+                { seed: handoffSeed }
+              )
             }
             if (
               !turn.providerSessionId ||

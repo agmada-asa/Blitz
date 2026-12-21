@@ -31,6 +31,9 @@ export const MAX_HANDOFF_CHARACTERS = 120_000
 /** Longest single message kept whole; Blitz prompts embed source excerpts. */
 const MAX_HANDOFF_MESSAGE = 12_000
 
+/** Most text kept of a conversation from before an earlier change of provider. */
+const MAX_HANDOFF_EARLIER = 40_000
+
 /** How long reading the old session may take before Blitz replays instead. */
 const HANDOFF_READ_TIMEOUT_MS = 30_000
 
@@ -52,7 +55,9 @@ function shorten(text: string, limit: number): string {
 /**
  * Shortens one of the learner's turns. Their message sits in the middle of a
  * Blitz prompt, between thousands of characters of instructions and citations,
- * so those go first and only the attached context is cut to fit.
+ * so those go first and only the attached context is cut to fit. A chat that
+ * changed provider before can hold its older conversation here as well, which
+ * has room of its own.
  */
 function fitLearnerMessage(text: string): string {
   const parts = workspaceChatPromptParts(text)
@@ -60,7 +65,11 @@ function fitLearnerMessage(text: string): string {
   const message = shorten(parts.message, MAX_HANDOFF_MESSAGE)
   const room = MAX_HANDOFF_MESSAGE - message.length
   const context = room > 100 ? shorten(parts.context, room) : ""
-  return [context ? `Attached context:\n${context}` : "", message]
+  return [
+    shorten(parts.earlier, MAX_HANDOFF_EARLIER),
+    context ? `Attached context:\n${context}` : "",
+    message,
+  ]
     .filter(Boolean)
     .join("\n\n")
 }

@@ -1001,9 +1001,91 @@ test("another provider taking over a chat gets the card, passage and request it 
   assert.match(request.prompt, /USER MESSAGE BEGIN\nI answered "B if A"/)
   // The seed already holds the dialogue.
   assert.doesNotMatch(request.prompt, /Earlier question\./)
-  const [{ question }] = calls("chatCitations:prepare")
-  assert.match(String(question), /^Event preconditions The rule is equivalent/)
-  assert.doesNotMatch(String(question), /Continue/)
+  // A later follow-up is searched as it was sent: without the first message's
+  // card, and never by the instruction to continue.
+  assert.deepEqual(
+    calls("chatCitations:projectPassages").map((call) => call.question),
+    ["I answered \"B if A\". Explain why."]
+  )
+})
+
+test("continuing a chat's first message searches for its card's question again", async () => {
+  harness.handlers["chatContext:getCard"] = () => CARD
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      replyPrefix: "Because",
+      replayContext: {
+        messages: [{ role: "user", content: "Explain why.", status: "completed" }],
+        card: { projectId: "project-1", itemId: "item-1" },
+        projectIds: [],
+        attachments: [],
+      },
+    })
+  harness.attempts = [replies(" it negates both.")]
+
+  await post(message({ message: undefined, continuationOf: REPLY }))
+
+  assert.deepEqual(
+    calls("chatCitations:projectPassages").map((call) => call.question),
+    ["Explain why.", `${CARD.title} ${CARD.question}`]
+  )
+})
+
+test("an earlier image the new provider can't take, or Blitz can't read, doesn't stop a handoff", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const image = {
+    kind: "file",
+    label: "diagram.png",
+    text: "Diagram of a cache hierarchy",
+    documentId: "doc-1",
+    mimeType: "image/png",
+  }
+  harness.handlers["chatCitations:getDocument"] = () => ({
+    _id: "doc-1",
+    filename: "diagram.png",
+    mimeType: "image/png",
+    sizeBytes: 4,
+    ownerToken: token,
+    relativeKey: "uploads/diagram.png",
+  })
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      providerId: "claude-code",
+      resentMessage: "What does it show?",
+      shouldReplayContext: true,
+      providerHandoff: { fromProviderId: "codex", fromSessionId: "thread-old" },
+      replayContext: { messages: [], projectIds: [], attachments: [image] },
+    })
+  harness.handoffSeed = { provider: "codex", threadId: "thread-old", turns: [] }
+  const { CardChatError } = await import("../lib/server/card-chat.ts")
+
+  // The file can be copied for the agent, but its image data can't be loaded.
+  const stored = join(directory, "carried-diagram.png")
+  await writeFile(stored, new Uint8Array([137, 80, 78, 71]))
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/diagram.png`, stored)
+  harness.attempts = [replies("A cache.")]
+  const unread = await post(message({ message: undefined, continuationOf: REPLY }))
+  assert.equal(unread.events.at(-1)?.type, "complete")
+  assert.equal(harness.requests[0].attachments, undefined)
+
+  // The model takes no images.
+  harness.files.set(
+    `${chatStorageId(token)}/uploads/diagram.png`,
+    new Uint8Array([137, 80, 78, 71])
+  )
+  harness.requests.length = 0
+  harness.attempts = [
+    failsBeforeStart(new CardChatError("turn-failed", "No image input")),
+    replies("A cache."),
+  ]
+  const refused = await post(message({ message: undefined, continuationOf: REPLY }))
+  assert.equal(refused.events.at(-1)?.type, "complete")
+  assert.deepEqual(
+    harness.requests.map((request) => request.attachments?.length ?? 0),
+    [1, 0]
+  )
+  assert.deepEqual(harness.requests[1].seed, harness.handoffSeed)
 })
 
 test("a drafted message that names no topic is searched by its card's question", async () => {
@@ -1021,6 +1103,8 @@ test("a drafted message that names no topic is searched by its card's question",
   )
 
   assert.match(harness.requests[0].prompt, /Question: The rule is equivalent to which statement\?/)
-  const [{ question }] = calls("chatCitations:projectPassages")
-  assert.equal(question, `${CARD.title} ${CARD.question} ${hint}`)
+  assert.deepEqual(
+    calls("chatCitations:projectPassages").map((call) => call.question),
+    [hint, `${CARD.title} ${CARD.question}`]
+  )
 })
