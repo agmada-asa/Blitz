@@ -212,6 +212,8 @@ type ChatWorkspaceProps = {
   onCardChatStarting?: (starting: boolean) => void
   /** A message reached the card's or passage's chat, saving it if it was new, so the owning panel can reopen it later. */
   onCardChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The chat on screen was deleted, here or elsewhere, so the owning panel can stop reopening it. */
+  onChatDeleted?: (chatId: Id<"workspaceChats">) => void
   /** The learner typed about the card or passage, so the owning panel can keep their words; empty once they are sent. */
   onDraftEdited?: (text: string) => void
   /** Puts a close button on the title row, when the owning panel has no header of its own. */
@@ -283,6 +285,8 @@ export type ChatPassage = {
   onChatStarting?: (starting: boolean) => void
   /** A message reached the passage's chat; the first one saves it, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The chat on screen was deleted, so the page stops passing it back as `chatId`. */
+  onChatDeleted?: (chatId: Id<"workspaceChats">) => void
   /** The learner changed the unsent message, which the page can pass back as `prompt`. */
   onDraftEdited?: (text: string) => void
 }
@@ -422,6 +426,7 @@ export function ChatWorkspace({
   cardChatStarting = false,
   onCardChatStarting,
   onCardChatStarted,
+  onChatDeleted,
   onDraftEdited,
   onClose,
 }: ChatWorkspaceProps) {
@@ -507,6 +512,11 @@ export function ChatWorkspace({
     api.workspaceChats.get,
     activeChatId ? { chatId: activeChatId } : "skip"
   )
+  const deletedChatId = activeChat === null ? activeChatId : undefined
+  // Covers a chat deleted in another tab or on the Chat page too, when this panel reopens it.
+  useEffect(() => {
+    if (deletedChatId) onChatDeleted?.(deletedChatId)
+  }, [deletedChatId, onChatDeleted])
   // Units a chat quiz can be saved to, and the quizzes already saved.
   const quizTargets = useQuery(
     api.practice.chatQuizTargets,
@@ -588,7 +598,11 @@ export function ChatWorkspace({
     activeChatId,
     manuallyMarkedUnreadRef,
     onError: setError,
-    onActiveChatDeleted: () => showView(undefined),
+    onActiveChatDeleted: () => {
+      showView(undefined)
+      // Clearing the view can beat the deleted chat's query, so say it here as well.
+      if (activeChatId) onChatDeleted?.(activeChatId)
+    },
   })
   const cachedAgentAutonomy = useCachedAgentAutonomy()
   const [agentAutonomy, setAgentAutonomy] = useState<
@@ -645,17 +659,10 @@ export function ChatWorkspace({
   const persistedAttachments = activeChat?.attachments ?? []
   // The project the chat belongs to goes without a chip; only cards and other attached projects get one.
   const homeProjectId = activeChat?.projectId ?? newChatProjectId
-  const contextualAttachments = [
-    ...attachments.filter(
-      (attachment) =>
-        attachment.kind === "card" || attachment.kind === "project"
-    ),
-    ...persistedAttachments.filter(
-      (attachment) =>
-        attachment.kind === "card" || attachment.kind === "project"
-    ),
-  ].filter(
+  /** Cards and projects the chat already holds, named under its title. */
+  const contextualAttachments = persistedAttachments.filter(
     (attachment, index, all) =>
+      (attachment.kind === "card" || attachment.kind === "project") &&
       !(attachment.kind === "project" && attachment.projectId === homeProjectId) &&
       all.findIndex(
         (candidate) =>
@@ -677,12 +684,17 @@ export function ChatWorkspace({
   const hasOrphanPersistedAttachments =
     persistedAttachments.length > 0 &&
     !messages.some((m) => m.role === "user")
-  const composerAttachments = [
-    ...(hasOrphanPersistedAttachments ? persistedAttachments : []),
-    ...attachments,
-  ].filter(
+  /** Saved files and links with no message to sit on, shown above the composer. */
+  const orphanAttachments = hasOrphanPersistedAttachments
+    ? persistedAttachments.filter(
+        (attachment) =>
+          attachment.kind !== "card" && attachment.kind !== "project"
+      )
+    : []
+  /** Everything the next message takes with it, a card included, shown above the composer. */
+  const unsentAttachments = attachments.filter(
     (attachment) =>
-      attachment.kind !== "card" && attachment.kind !== "project"
+      !(attachment.kind === "project" && attachment.projectId === homeProjectId)
   )
   const latestMessage = messages[messages.length - 1]
   const continuableMessage =
@@ -2228,8 +2240,8 @@ export function ChatWorkspace({
               </Button>
             ) : null}
           </div>
-          {/* The row only appears when there are context chips to show; the chat's own project adds nothing. */}
-          {contextualAttachments.length ? (
+          {/* The row only appears when there is something in it; the chat's own project adds nothing. */}
+          {contextualAttachments.length || (contextualCard && !embedded) ? (
             <div
               className={cn(
                 "flex min-h-9 items-center justify-between gap-2 px-1 pb-2",
@@ -2245,21 +2257,13 @@ export function ChatWorkspace({
               ) : null}
               {contextualAttachments.length ? (
                 <ul aria-label="Chat context" className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  {contextualAttachments.map((attachment) => {
-                    const isDraft = attachments.some(
-                      (item) => item.id === attachment.id
-                    )
-                    return (
-                      <AttachmentChip
-                        key={`${attachment.kind}:${attachment.itemId ?? attachment.projectId}`}
-                        kind={attachment.kind}
-                        label={attachment.label}
-                        onRemove={isDraft ? () => {
-                          setAttachments((current) => current.filter((item) => item.id !== attachment.id))
-                        } : undefined}
-                      />
-                    )
-                  })}
+                  {contextualAttachments.map((attachment) => (
+                    <AttachmentChip
+                      key={`${attachment.kind}:${attachment.itemId ?? attachment.projectId}`}
+                      kind={attachment.kind}
+                      label={attachment.label}
+                    />
+                  ))}
                 </ul>
               ) : null}
             </div>
@@ -2746,46 +2750,33 @@ export function ChatWorkspace({
               )}
             </Button>
           ) : null}
-          {composerAttachments.length ||
+          {orphanAttachments.length ||
+          unsentAttachments.length ||
           draftAnnotations.length ? (
             <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 px-1">
               <ul
                 aria-label="Attached context"
                 className="flex min-w-0 flex-wrap items-center gap-1.5"
               >
-                {hasOrphanPersistedAttachments
-                  ? persistedAttachments
-                      .filter(
-                        (attachment) =>
-                          attachment.kind !== "card" &&
-                          attachment.kind !== "project"
-                      )
-                      .map((attachment) => (
-                      <AttachmentChip
-                        key={attachment.id}
-                        kind={attachment.kind}
-                        label={attachment.label}
-                        previewUrl={
-                          attachment.documentId &&
-                          attachment.mimeType?.startsWith("image/")
-                            ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
-                            : undefined
-                        }
-                        href={
-                          attachment.documentId
-                            ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
-                            : attachment.url ?? undefined
-                        }
-                      />
-                    ))
-                  : null}
-                {attachments
-                  .filter(
-                    (attachment) =>
-                      attachment.kind !== "card" &&
-                      attachment.kind !== "project"
-                  )
-                  .map((attachment) => (
+                {orphanAttachments.map((attachment) => (
+                  <AttachmentChip
+                    key={attachment.id}
+                    kind={attachment.kind}
+                    label={attachment.label}
+                    previewUrl={
+                      attachment.documentId &&
+                      attachment.mimeType?.startsWith("image/")
+                        ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
+                        : undefined
+                    }
+                    href={
+                      attachment.documentId
+                        ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
+                        : attachment.url ?? undefined
+                    }
+                  />
+                ))}
+                {unsentAttachments.map((attachment) => (
                   <AttachmentChip
                     key={attachment.id}
                     kind={attachment.kind}

@@ -51,6 +51,8 @@ export type LearningChatCard = {
   onChatStarting?: (starting: boolean) => void
   /** A message reached the card's chat; the first one saves it, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The chat on screen was deleted, so the page stops passing it back as `chatId`. */
+  onChatDeleted?: (chatId: Id<"workspaceChats">) => void
   /** The learner changed the unsent message, which the page can pass back as `prompt`; empty once it is sent. */
   onDraftEdited?: (text: string) => void
 }
@@ -185,6 +187,7 @@ export function LearningSidePane({
             cardChatStarting={subject?.starting}
             onCardChatStarting={subject?.onChatStarting}
             onCardChatStarted={subject?.onChatStarted}
+            onChatDeleted={subject?.onChatDeleted}
             onDraftEdited={subject?.onDraftEdited}
             embedded
             showing={chatOnly || activeTab === "chat"}

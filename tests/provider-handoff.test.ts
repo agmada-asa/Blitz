@@ -19,6 +19,7 @@ import {
   handoffPrompt,
   readHandoffTranscript,
 } from "../lib/server/provider-handoff.ts"
+import { buildWorkspaceChatPrompt } from "../lib/server/workspace-chat.ts"
 
 /** Builds one exported turn with a question, reasoning, a tool call and an answer. */
 function turn(id: string, question: string, answer = "Answer"): HistoryTurn {
@@ -153,4 +154,59 @@ test("the first prompt on the new provider says who stopped and where", () => {
   assert.match(partial, /<stopped_reply>\nthe occasional copy costs\n<\/stopped_reply>/)
   assert.ok(partial.endsWith("\n\nContinue."))
   assert.match(handoffPrompt("Continue.", "Codex", " "), /before it could answer/)
+})
+
+test("a second change of provider keeps the conversation from before the first", () => {
+  /** A chat prompt as Blitz sends it. */
+  const promptFor = (message: string): string =>
+    `${buildWorkspaceChatPrompt(
+      { clientMessageId: "client-1", message, projectIds: [], attachments: [] },
+      []
+    )}\n\nCITATION RULES: ${"y".repeat(20_000)}`
+  const first = fitTranscript({
+    provider: "codex",
+    threadId: "thread",
+    turns: [turn("1", promptFor("What is a heap?"), "A heap is a tree.")],
+  })
+  // Claude Code and the ACP agents record the seed as text before the prompt.
+  const recorded = `<earlier-conversation>\n${renderTranscript(first)}\n</earlier-conversation>\n\n${handoffPrompt(promptFor("And a max-heap?"), "Codex", "")}`
+  const second = fitTranscript({
+    provider: "claude",
+    threadId: "thread-2",
+    turns: [turn("1", recorded, "Its root is largest.")],
+  })
+  const text = renderTranscript(second)
+  for (const kept of [
+    "What is a heap?",
+    "A heap is a tree.",
+    "And a max-heap?",
+    "Its root is largest.",
+  ])
+    assert.ok(text.includes(kept), kept)
+  assert.doesNotMatch(text, /You are Blitz|CITATION RULES/)
+})
+
+test("a seed keeps the learner's message and its context, not Blitz's instructions", () => {
+  const request = {
+    clientMessageId: "client-1",
+    message: "I answered \"D\". Explain why.",
+    projectIds: [],
+    attachments: [],
+  }
+  const card = {
+    id: "item-1",
+    projectId: "project-1",
+    title: "Contraposition",
+    body: "Swap the sides and negate both.",
+    question: "Which statement is equivalent?",
+    sourceLabel: "logic.pdf",
+    source: { filename: "logic.pdf", kind: "pdf" as const, extractedText: "x".repeat(24_000) },
+  }
+  const prompt = `${buildWorkspaceChatPrompt(request, [], card as never)}\n\nCITATION RULES: ${"y".repeat(20_000)}`
+  const seed = fitTranscript({ provider: "codex", threadId: "thread", turns: [turn("1", prompt)] })
+  const sent = seed.turns[0]!.entries[0]!
+  assert.ok(sent.kind === "message" && sent.text.length <= 12_100)
+  assert.match(sent.text, /Question: Which statement is equivalent\?/)
+  assert.ok(sent.text.endsWith(request.message))
+  assert.doesNotMatch(sent.text, /You are Blitz|CITATION RULES/)
 })
