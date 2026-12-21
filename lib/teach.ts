@@ -130,19 +130,6 @@ export function teachJumpMessage(index: number, section: TeachSection): string {
   return `Teach section ${index + 1}: ${section.title}`
 }
 
-/**
- * Builds the message that sends a learner back to Teach after missing a
- * practice question, so the tutor re-teaches that concept differently.
- * @param concept The concept the question tested.
- * @param question The missed question, when there is one.
- */
-export function relearnMessage(concept: string, question?: string): string {
-  const missed = question?.trim()
-    ? ` I just got this practice question wrong: "${question.trim().replace(/\s+/g, " ").slice(0, 600)}".`
-    : ""
-  return `I'm not getting "${concept.trim().slice(0, 120)}".${missed} Re-teach it from a different angle with a fresh example, then check me with a new question.`
-}
-
 /** Collects every fenced code token, including those nested in lists or quotes. */
 function fencedBlocks(markdown: string): Array<{ lang: string; text: string }> {
   const found: Array<{ lang: string; text: string }> = []
