@@ -25,6 +25,7 @@ import { processStartTime } from "./process-groups.mjs"
 import {
   assertSafeCheckout,
   claimPorts,
+  DIST_DIR,
   ensureDependencies,
   forgetDeletedCheckouts,
   hostEnvironment,
@@ -212,6 +213,9 @@ async function supervise() {
   const ports = await claimPorts(checkout)
   const environment = hostEnvironment(paths, ports)
   for (const folder of [paths.data, paths.workspace]) await mkdir(folder, { recursive: true })
+  // A development build kept from an earlier start can go stale and make a page
+  // reload for ever. Compiling again costs about a second.
+  await rm(join(checkout, DIST_DIR), { recursive: true, force: true })
   // The marker gets its pages once the database is filled. Without them an
   // earlier start failed part way, so its database is made again.
   const marker = (await readJson(paths.marker)) ?? {}

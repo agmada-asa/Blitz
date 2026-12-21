@@ -97,6 +97,22 @@ export async function openTestHost({ size = "mac", theme = "dark", out = ".", re
     if (response.status() >= 500) errors.push(`${response.status()} from ${new URL(response.url()).pathname}`)
   })
 
+  let loads = 0
+  page.on("domcontentloaded", () => {
+    loads += 1
+  })
+  /** Runs a step, and says so plainly if it failed because the page never stops reloading. */
+  const unlessReloading = async (step) => {
+    const before = loads
+    try {
+      return await step()
+    } catch (error) {
+      if (loads - before <= 3) throw error
+      const { pathname } = new URL(page.url())
+      throw new Error(`${pathname} keeps reloading. If your change doesn't cause it, stop the host and start it again.`)
+    }
+  }
+
   /** Waits until loading placeholders are gone and fonts and animations have finished. */
   const settle = async () => {
     await page
@@ -111,17 +127,19 @@ export async function openTestHost({ size = "mac", theme = "dark", out = ".", re
     page,
     pages: state.pages,
     errors,
-    go: async (target) => {
-      // Development mode compiles a page on its first visit.
-      await page.goto(samplePath(target, state.pages), { timeout: 90_000 })
-      await settle()
-    },
-    settle,
-    shot: async (name) => {
-      const path = join(directory, `${name}-${size}.png`)
-      await page.screenshot({ path })
-      return path
-    },
+    go: (target) =>
+      unlessReloading(async () => {
+        // Development mode compiles a page on its first visit.
+        await page.goto(samplePath(target, state.pages), { timeout: 90_000 })
+        await settle()
+      }),
+    settle: () => unlessReloading(settle),
+    shot: (name) =>
+      unlessReloading(async () => {
+        const path = join(directory, `${name}-${size}.png`)
+        await page.screenshot({ path })
+        return path
+      }),
     close: async () => {
       const video = record ? page.video() : undefined
       await context.close()

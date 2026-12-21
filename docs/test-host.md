@@ -61,6 +61,6 @@ console.log(await host.close(), host.errors)
 - The database is in the worktree's `.convex`, marked by `.convex/test-host.json`. Uploads, chat folders, state and `host.log` are in `~/.blitz/test-hosts/<worktree>/`.
 - Ports are 3400–3499 for the app, 3500–3599 for voice and 3600–3799 for Convex. A worktree keeps the same ones each time.
 - Settings such as `BLITZ_CONVEX_URL` and `BLITZ_PORT` are not inherited from your shell.
-- Next builds into `.next-test-host`, so `npm run build` in the same worktree doesn't disturb a running host.
+- Next builds into `.next-test-host`, so `npm run build` in the same worktree doesn't disturb a running host. Each start begins with a clean one.
 
 `scripts/test-host.mjs` has the commands and runs the services, with the supervisor `npm run dev` uses. `scripts/test-host/checkout.mjs` has the safety checks, ports and dependencies.
