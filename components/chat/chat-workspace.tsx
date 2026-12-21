@@ -427,7 +427,7 @@ export function ChatWorkspace({
   const composerId = useId()
   /** Whether this view is still mounted; its replies can outlive it. */
   const mountedRef = useRef(false)
-  /** The last reply the learner paused here, which never releases a follow-up. */
+  /** The last reply the learner paused here, which holds a follow-up queued before it stops. */
   const pausedReplyRef = useRef<string | undefined>(undefined)
   const [dismissedContinuationId, setDismissedContinuationId] = useState<string>()
   const [showScrollToBottom, setShowScrollToBottom] = useState(false)
@@ -1156,6 +1156,7 @@ export function ChatWorkspace({
           activeChatIdRef.current,
           viewRef.current
         ),
+        heldAfter: pausedReplyRef.current,
       })
     )
 
@@ -1272,6 +1273,41 @@ export function ChatWorkspace({
 
 
   /**
+   * Sends a chat's follow-up once the reply streamed here has ended. It is
+   * handed to the saved chat's watcher instead when only the saved chat can
+   * tell that the reply finished, or when this view was closed and an open one
+   * can send it with its own settings and somewhere to show a failure.
+   *
+   * @param chatId - Chat the reply belongs to.
+   * @param finished - Whether the server said the reply finished.
+   */
+  const releaseQueued = (
+    chatId: Id<"workspaceChats">,
+    finished: boolean
+  ): void => {
+    const waiting = queuedMessages.get(chatId)
+    if (!waiting || waiting.heldAfter) return
+    if (!finished || (!mountedRef.current && openChats.has(chatId))) {
+      queuedMessages.put(chatId, { ...waiting, watched: true })
+      return
+    }
+    // The finished reply leaves the in-flight list first. Until then the follow-up stays queued, so
+    // a message the learner sends in the gap goes first and the follow-up waits for its reply.
+    setTimeout(() => {
+      if (replyForView(inFlightRepliesRef.current, chatId, viewRef.current)) return
+      const queued = queuedMessages.take(chatId)
+      if (!queued) return
+      void sendMessage({
+        chatId,
+        message: queued.message,
+        attachments: queued.attachments,
+        annotations: queued.annotations,
+        fromQueue: true,
+      })
+    }, 50)
+  }
+
+  /**
    * Sends a standard, edited, or continuation turn and lets Convex drive the transcript.
    * @returns Whether the turn was taken: its reply finished, or started and was then paused.
    */
@@ -1357,11 +1393,20 @@ export function ChatWorkspace({
     }
     inFlightRepliesRef.current = [...inFlightRepliesRef.current, reply]
     setInFlightReplies(inFlightRepliesRef.current)
+    // A new turn, or continuing the paused one, releases a follow-up the pause held.
+    pausedReplyRef.current = undefined
+    if (targetChatId) {
+      const held = queuedMessages.get(targetChatId)
+      if (held?.heldAfter)
+        queuedMessages.put(targetChatId, { ...held, heldAfter: undefined })
+    }
     /** Whether the learner is still looking at the chat this reply belongs to. */
     const isVisible = (): boolean =>
       replyForView([reply], activeChatIdRef.current, viewRef.current) === reply
     let started = false
     let completed = false
+    /** Whether the server said the reply finished, rather than the stream just ending. */
+    let finished = false
     let resolvedChatId: Id<"workspaceChats"> | undefined = targetChatId
 
     const run = async (): Promise<boolean> => {
@@ -1448,6 +1493,7 @@ export function ChatWorkspace({
           throw new Error(result?.error || "Blitz could not start that reply.")
         }
         await readChatEvents(response.body, (event) => {
+          if (event.type === "complete") finished = true
           if (event.type === "error") {
             if (reply.pausedByUser || controller.signal.aborted) return
             throw new Error(event.message)
@@ -1510,27 +1556,8 @@ export function ChatWorkspace({
         if (isVisible()) setDismissedContinuationId(undefined)
 
         // A queued message belongs to the visible chat, so send it only there.
-        // When this view was closed, one that is open sends the follow-ups
-        // written in it, with its own settings and somewhere to show a failure.
-        if (
-          resolvedChatId &&
-          resolvedChatId === activeChatIdRef.current &&
-          (mountedRef.current ||
-            !queuedMessages.get(resolvedChatId)?.watched ||
-            !openChats.has(resolvedChatId))
-        ) {
-          const queued = queuedMessages.take(resolvedChatId)
-          if (queued)
-            setTimeout(() => {
-              void sendMessage({
-                chatId: resolvedChatId,
-                message: queued.message,
-                attachments: queued.attachments,
-                annotations: queued.annotations,
-                fromQueue: true,
-              })
-            }, 50)
-        }
+        if (resolvedChatId && resolvedChatId === activeChatIdRef.current)
+          releaseQueued(resolvedChatId, finished)
       } catch (sendError) {
         const paused = controller.signal.aborted || reply.pausedByUser
         // Talking over a reply pauses it; the turn itself was still taken.
@@ -1648,6 +1675,13 @@ export function ChatWorkspace({
       )
     if (!activeChatId || !runningMessage) return
     pausedReplyRef.current = runningMessage.id
+    // Kept with the follow-up, so it still holds when the pane is reopened.
+    const waiting = queuedMessages.get(activeChatId)
+    if (waiting)
+      queuedMessages.put(activeChatId, {
+        ...waiting,
+        heldAfter: runningMessage.id,
+      })
     const reply = replyForView(inFlightRepliesRef.current, activeChatId, view)
     if (reply) {
       reply.pausedByUser = true
@@ -1742,7 +1776,7 @@ export function ChatWorkspace({
   // effects above goes first, and the follow-up waits for its reply.
   useEffect(() => {
     if (!activeChatId || isRunning) return
-    if (!canSendWatched(queuedMessage, activeChat, pausedReplyRef.current)) return
+    if (!canSendWatched(queuedMessage, activeChat)) return
     if (replyForView(inFlightRepliesRef.current, activeChatId, viewRef.current)) return
     const queued = queuedMessages.take(activeChatId)
     if (!queued) return

@@ -88,6 +88,10 @@ describe("Queued follow-ups", () => {
     assert.deepEqual(combined.annotations, [{ id: "note-1" }])
     assert.equal(combined.watched, true)
     assert.equal(combineQueued(undefined, first), first)
+    assert.equal(
+      combineQueued(followUp("one", { heldAfter: "a1" }), followUp("two")).heldAfter,
+      "a1"
+    )
   })
 })
 
@@ -106,9 +110,10 @@ describe("Sending a follow-up from a view that isn't streaming the reply", () =>
 
   it("holds after a reply that failed, was paused or was interrupted", () => {
     assert.equal(canSendWatched(watched, chatWith("failed", "failed")), false)
-    // Paused here, though the reply finished before the pause reached it.
-    assert.equal(canSendWatched(watched, chatWith("idle", "completed"), "a1"), false)
-    assert.equal(canSendWatched(watched, chatWith("idle", "completed"), "a0"), true)
+    // Paused, though the reply finished before the pause reached it.
+    const finished = chatWith("idle", "completed")
+    assert.equal(canSendWatched({ ...watched, heldAfter: "a1" }, finished), false)
+    assert.equal(canSendWatched({ ...watched, heldAfter: "a0" }, finished), true)
   })
 
   it("holds while the chat is loading, missing or without a reply", () => {

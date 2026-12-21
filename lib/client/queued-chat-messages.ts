@@ -20,6 +20,11 @@ export type QueuedMessage<Item extends { id: string }, Note extends { id: string
    * streaming the reply sends it.
    */
   watched?: boolean
+  /**
+   * The reply the learner pressed Pause on while this waited. It holds the
+   * follow-up even when it finished before the pause reached it, in any view.
+   */
+  heldAfter?: string
 }
 
 /** Follow-ups by key, with React-friendly subscription. */
@@ -101,6 +106,9 @@ export function combineQueued<
       ...added(waiting.annotations, next.annotations),
     ],
     ...(waiting.watched || next.watched ? { watched: true } : {}),
+    ...(next.heldAfter || waiting.heldAfter
+      ? { heldAfter: next.heldAfter ?? waiting.heldAfter }
+      : {}),
   }
 }
 
@@ -111,19 +119,16 @@ export function combineQueued<
  *
  * @param queued - The follow-up waiting for this chat.
  * @param chat - The saved chat, or null or undefined when missing or loading.
- * @param stoppedReplyId - A reply the learner pressed Pause on here. It holds
- *   the follow-up even when the reply finished before the pause reached it.
  */
 export function canSendWatched(
-  queued: { watched?: boolean } | undefined,
+  queued: Pick<QueuedMessage<never, never>, "watched" | "heldAfter"> | undefined,
   chat:
     | {
         status: string
         messages: readonly { id: string; role: string; status: string }[]
       }
     | null
-    | undefined,
-  stoppedReplyId?: string
+    | undefined
 ): boolean {
   const latest = chat?.messages.at(-1)
   return Boolean(
@@ -131,6 +136,6 @@ export function canSendWatched(
       chat?.status !== "running" &&
       latest?.role === "assistant" &&
       latest.status === "completed" &&
-      latest.id !== stoppedReplyId
+      latest.id !== queued.heldAfter
   )
 }
