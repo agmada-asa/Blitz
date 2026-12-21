@@ -1,7 +1,8 @@
 /**
  * Starts Blitz the way the README says (`npm run dev`) from a fresh clone, then
  * checks it end to end: the launcher reports ready, a project can be created
- * and read back through local Convex, and its page is served. CI runs this on
+ * and read back through local Convex, its page is served, and the test host's
+ * sample module (`scripts/test-host/sample-module.mjs`) can be made. CI runs this on
  * Windows and Linux, where Blitz is not used day to day, so a change that breaks
  * starting there fails a check instead of a friend's first try.
  *
@@ -13,6 +14,7 @@ import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { blitzHome, homePaths } from "../electron/release-manager.mjs"
+import { seedSampleModule } from "./test-host/sample-module.mjs"
 
 const READY_TIMEOUT_MS = 10 * 60_000
 const checkout = fileURLToPath(new URL("..", import.meta.url))
@@ -57,6 +59,12 @@ try {
   const page = await fetch(`http://127.0.0.1:${port}/projects/${projectId}`)
   if (!page.ok) throw new Error(`The project page answered ${page.status}.`)
   console.log(`\n[smoke] Blitz started, saved project ${projectId} and served its page.`)
+  // The test host's module uses most of the app's mutations, so a change to
+  // one that breaks the sample is caught here and not by the next person testing.
+  const pages = await seedSampleModule(convexUrl)
+  const lesson = await fetch(`http://127.0.0.1:${port}${pages.lesson}`)
+  if (!lesson.ok) throw new Error(`The sample lesson answered ${lesson.status}.`)
+  console.log("[smoke] The test host's sample module can still be made.")
   exitCode = 0
 } catch (error) {
   console.error(`\n[smoke] ${error instanceof Error ? error.message : error}`)
