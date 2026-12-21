@@ -44,7 +44,7 @@ same question, and `practice.chatQuizTargets` tells the chat which quizzes are
 already saved. Saved questions are drilled and shown in the feed like
 generated ones.
 
-## Drills and Relearn
+## Drills, Ask Blitz and Relearn
 
 `/projects/[projectId]/practice/drill` asks ten questions, optionally for one
 unit (`?unit=`), only weak topics (`?focus=weak`), or only chosen concepts
@@ -56,14 +56,23 @@ does not reshuffle it. Answers go to `POST /api/learning/answer`.
 
 A finished drill shows the session summary (`components/progress/session-summary.tsx`):
 XP earned, accuracy, and time; each concept answered with its current strength;
-today's goal and streak; then the missed questions with Relearn.
+today's goal and streak; then the missed questions with Ask Blitz.
 `progress.sessionSummary` counts answers and Teach milestones from the drill's
 start, limited to the module and, when set, the unit.
 
 `conceptStrength` classifies a concept as new, weak, learning, or strong from
-its review history. A wrong answer offers **Relearn**, which opens the unit's
-Teach screen with `?ask=` holding `relearnMessage(concept, question)`; the Teach
-screen sends it once and removes it from the URL.
+its review history.
+
+A wrong answer in a drill offers **Ask Blitz**, which opens a chat in the side
+pane (`LearningSidePane`) and leaves the drill and the unit's lesson where they
+were. The question is attached as the chat's card, and the composer starts with
+an unsent `missedQuestionPrompt` (`lib/drill.ts`) giving the learner's answer and
+the right one. Moving to the next question closes the pane. Asking about the same
+question again in that drill, there or from the end screen, reopens its chat.
+
+**Relearn**, on a weak topic and in exam results, opens the unit's Teach screen
+with `?ask=` holding `relearnMessage(concept, question)`; the Teach screen sends
+it once and removes it from the URL.
 
 ## Exam prep
 

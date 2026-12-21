@@ -68,7 +68,8 @@ Each project's **Practice** tab has a question bank built from its units.
 - **Timed test** gives results at the end, not after each question. If a project's questions are spread thinly and it has found fewer than 20 "so far", **Keep looking** finds more before you start. The questions don't change once the test starts.
 - When a **Questions** session (feedback after each answer) ends and the project has more questions further on, **Keep going** starts a new round with them.
 - **Written answers** asks you to explain a concept in your own words. **Save draft** keeps your answer, and **Compare answer** shows it beside a **Source guide** from your material. It isn't scored.
-- **Relearn** on a weak topic or a wrong answer teaches that concept again.
+- **Ask Blitz** on a question you got wrong in a drill opens a chat beside it, with the question attached and a message ready to send or change. Your drill and your lesson stay where they were, and the chat is kept in **Chat**.
+- **Relearn** on a weak topic teaches that concept again.
 
 Questions are mostly single choice, multiple answers or true/false, with fill-in-the-blank, ordering, matching and code output where they fit. **Ask in chat** on any question opens Chat with that question and its source attached.
 

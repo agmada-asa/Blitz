@@ -3,7 +3,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { conceptStrength, mergeWeakTopics, selectDrillQuestions, type DrillCandidate } from "../lib/drill.ts"
+import {
+  conceptStrength,
+  mergeWeakTopics,
+  missedQuestionPrompt,
+  selectDrillQuestions,
+  type DrillCandidate,
+} from "../lib/drill.ts"
+import type { QuizBlock } from "../lib/interactive-blocks.ts"
 import {
   buildQuestionBankPrompt,
   extractJsonObject,
@@ -142,6 +149,59 @@ test("parses a fenced reply, drops invalid and duplicate questions, and renumber
 test("rejects replies without a questions list", () => {
   assert.throws(() => parseQuestionBank("No JSON here"), /no JSON object/)
   assert.throws(() => parseQuestionBank('{"items": []}'), /no questions list/)
+})
+
+test("missed question prompts quote the learner's answer and the right one", () => {
+  const options = [
+    { id: "a", text: "Stack" },
+    { id: "b", text: "Priority\n  queue" },
+    { id: "c", text: "Hash map" },
+  ]
+  /** Builds a quiz of one type with its answer key. */
+  const quiz = (overrides: Partial<QuizBlock>): QuizBlock => ({
+    kind: "quiz",
+    id: "q",
+    concept: "Heaps",
+    type: "single-choice",
+    question: "Which one?",
+    options,
+    correctOptionIds: ["b"],
+    explanation: "",
+    ...overrides,
+  })
+  const ask = "Explain why, and how I could have worked it out."
+  assert.equal(
+    missedQuestionPrompt(quiz({}), ["a"]),
+    `I answered "Stack". The right answer is "Priority queue". ${ask}`
+  )
+  assert.equal(
+    missedQuestionPrompt(quiz({ type: "ordering", correctOptionIds: ["c", "a"] }), ["a", "c"]),
+    `I answered "Stack → Hash map". The right answer is "Hash map → Stack". ${ask}`
+  )
+  assert.equal(
+    missedQuestionPrompt(
+      quiz({ type: "matching", prompts: ["LIFO", "Lookup"], correctOptionIds: ["a", "c"] }),
+      ["c", "a"]
+    ),
+    `I answered "LIFO: Hash map; Lookup: Stack". The right answer is "LIFO: Stack; Lookup: Hash map". ${ask}`
+  )
+  assert.equal(
+    missedQuestionPrompt(
+      quiz({ type: "cloze", options: [], correctOptionIds: [], acceptedAnswers: [["log n", "lg n"], ["n"]] }),
+      ["n", "1"]
+    ),
+    `I answered "n; 1". The right answer is "log n; n". ${ask}`
+  )
+  assert.equal(
+    missedQuestionPrompt(
+      quiz({ type: "code-output", options: [], correctOptionIds: [], acceptedAnswers: [["3", "3.0"]] }),
+      ["4"]
+    ),
+    `I answered "4". The right answer is "3". ${ask}`
+  )
+  // Without a recorded answer it still says what is being asked.
+  assert.match(missedQuestionPrompt(quiz({}), []), /^I got this question wrong\. The right answer is/)
+  assert.ok(missedQuestionPrompt(quiz({}), ["x".repeat(900)]).length < 450)
 })
 
 test("relearn messages name the concept and the missed question", () => {
