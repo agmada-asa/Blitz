@@ -130,7 +130,7 @@ export function DrillSession({
   const askTriggerRef = useRef<HTMLButtonElement | null>(null)
   const paneWidth = usePaneWidth(SIDE_PANE_WIDTH_KEY)
   const layoutRef = useRef<HTMLDivElement>(null)
-  const base =`/projects/${encodeURIComponent(projectId)}`
+  const base = `/projects/${encodeURIComponent(projectId)}`
   // A stable key, so a new array with the same concepts doesn't refetch the deck.
   const conceptKey = conceptIds?.join(",") ?? ""
 
@@ -401,7 +401,8 @@ export function DrillSession({
     <div
       ref={layoutRef}
       className={cn(
-        "grid min-w-0 grid-cols-1 lg:h-svh lg:overflow-hidden",
+        // The row can't outgrow the screen, or a long reply would scroll the drill's header away.
+        "grid min-w-0 grid-cols-1 lg:h-svh lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
         // The pane's column follows a dragged width, but never leaves the
         // question less than 30rem, even after the window shrinks.
         asking &&
