@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { type TestContext } from "node:test"
@@ -20,6 +20,7 @@ import {
   hostPaths,
   slotPorts,
 } from "../scripts/test-host/checkout.mjs"
+import { takeLock } from "../scripts/test-host/lock.mjs"
 import { samplePath } from "../scripts/test-host/sample-module.mjs"
 
 /** Makes a temporary folder with a main checkout and a worktree in it, removed after the test. */
@@ -121,13 +122,40 @@ test("forgets a deleted worktree, but not one that exists or still runs", async 
     await claimPorts(checkout, home, allFree)
     await mkdir(hostPaths(checkout, home).data, { recursive: true })
   }
-  await forgetDeletedCheckouts(() => true, home)
+  await forgetDeletedCheckouts(async () => false, home)
   assert.ok(existsSync(hostPaths(gone, home).root))
-  await forgetDeletedCheckouts(() => false, home)
+  /** The hosts whose leftover services were stopped before anything was deleted. */
+  const cleared: string[] = []
+  await forgetDeletedCheckouts(async (paths) => {
+    assert.ok(existsSync(paths.root))
+    cleared.push(paths.root)
+    return true
+  }, home)
+  assert.deepEqual(cleared, [hostPaths(gone, home).root])
   assert.ok(!existsSync(hostPaths(gone, home).root))
   assert.ok(existsSync(hostPaths(worktree, home).root))
   assert.equal(await readFile(join(home, "ports", "0"), "utf8"), worktree)
   assert.ok(!existsSync(join(home, "ports", "1")))
+})
+
+test("lets one command at a time hold a lock, and replaces a dead one", { skip: process.platform === "win32" }, async (context) => {
+  const { home } = await checkouts(context)
+  const path = join(home, "host.lock")
+  /** Takes the lock many times at once and returns what the winners got. */
+  const race = async () => (await Promise.all(Array.from({ length: 12 }, () => takeLock(path)))).filter((release) => release !== undefined)
+  const first = await race()
+  assert.equal(first.length, 1)
+  assert.equal(await takeLock(path), undefined)
+  await first[0]()
+  // This process's ID with another start time is a process that has since died.
+  await writeFile(path, JSON.stringify({ pid: process.pid, startedAt: "Thu Jan  1 00:00:00 1970", id: "dead" }))
+  const second = await race()
+  assert.equal(second.length, 1)
+  // Releasing an old lock again leaves the new holder's alone.
+  await first[0]()
+  assert.ok(existsSync(path))
+  await second[0]()
+  assert.deepEqual(await readdir(home), [])
 })
 
 test("compares installed packages with the lockfile", () => {
@@ -147,7 +175,12 @@ test("clones dependencies from a checkout with the same versions", { skip: proce
   await writeFile(join(main, "node_modules", "a", "index.js"), "a")
   await lock(join(main, "node_modules", ".package-lock.json"), "1.0.0")
   await lock(join(worktree, "package-lock.json"), "1.0.0")
+  // Left by a clone that was cut short.
+  const partial = join(worktree, ".next-test-host", "node_modules.partial")
+  await mkdir(join(partial, "stale"), { recursive: true })
   await ensureDependencies(worktree, [join(main, "missing"), main], () => undefined)
+  assert.ok(!existsSync(partial))
+  assert.ok(!existsSync(join(worktree, "node_modules", "stale")))
   assert.equal(await readFile(join(worktree, "node_modules", "a", "index.js"), "utf8"), "a")
   // Merging a branch that changes packages leaves the clone out of date.
   await lock(join(worktree, "package-lock.json"), "2.0.0")

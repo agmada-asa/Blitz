@@ -10,7 +10,7 @@
  */
 
 import { spawn, execFileSync } from "node:child_process"
-import { readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { blitzHome, homePaths } from "../electron/release-manager.mjs"
@@ -26,6 +26,10 @@ const port = Number(process.env.BLITZ_PORT ?? "3007")
 const devLog = join(homePaths(blitzHome()).logs, "dev.log")
 /** Where this run's output starts in `devLog`, which earlier runs share. */
 const devLogStart = fileSize(devLog)
+
+// The projects made here stay in the checkout's database, which may be someone's own.
+if (!process.env.CI && existsSync(join(checkout, ".convex")))
+  throw new Error("This checkout already has a database, and the smoke test adds sample projects to it. Run it from a new clone or worktree.")
 
 const child = spawn(process.execPath, ["scripts/dev-lan.mjs", "--dev"], {
   cwd: checkout,

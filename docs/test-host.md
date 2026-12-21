@@ -14,14 +14,14 @@ You don't need `npm ci` first. `start` clones dependencies from your installed B
 
 | Command | What it does |
 | --- | --- |
-| `start` | Starts the host, or reuses it. `--production` serves a production build, `--lan` lets a phone on the same network open it, and `--hours` changes when it stops by itself |
+| `start` | Starts the host, or reuses it. `--production` serves a production build, `--lan` lets a phone on the same Wi-Fi open it and prints the address, and `--hours` changes when it stops by itself |
 | `shot <page…> --out <folder>` | Saves a screenshot of each page at Mac and phone size. `--prefix before` names them, `--size` and `--theme light` narrow or change them |
 | `status` | Prints the address and pages |
 | `stop` | Stops it and keeps its data |
 | `reset` | Stops it and deletes its data, so the next `start` makes the sample again |
 | `list` | Shows every running host |
 
-A host stops by itself 3 hours after it was last started, reused or photographed with `shot`, and soon after its worktree is deleted.
+A host stops by itself 3 hours after it was last started, reused or photographed with `shot`, and soon after its worktree is deleted. If one is killed, the next `start`, `stop` or `reset` ends what it left running.
 
 ## The sample module
 

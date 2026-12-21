@@ -10,10 +10,10 @@
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { homedir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { promisify } from "node:util"
 
 const run = promisify(execFile)
@@ -53,6 +53,10 @@ export function hostPaths(checkout, home = testHostsHome()) {
   const root = join(home, `${basename(checkout).replace(/[^A-Za-z0-9._-]+/g, "-")}-${hash}`)
   return {
     root,
+    /** Held while `start` or `reset` works. The locks sit beside `root`, which `reset` deletes. */
+    startLock: `${root}.start.lock`,
+    /** Held by the supervisor for as long as it runs. */
+    lock: `${root}.lock`,
     /** What is running: process, addresses and sample pages. */
     state: join(root, "state.json"),
     /** When the host stops by itself, moved on by each use. */
@@ -191,18 +195,20 @@ export async function claimPorts(checkout, home = testHostsHome(), isFree = isPo
 
 /**
  * Forgets hosts whose checkout has been deleted: their ports, logs and test files.
- * @param {(root: string) => boolean} isRunning Whether the host with this state folder still runs.
+ * @param {(paths: ReturnType<typeof hostPaths>) => Promise<boolean>} clearLeftovers Stops
+ *   services a killed host left running. Returns false when the host itself still
+ *   runs, and it is then kept.
  * @param {string} [home] The folder from `testHostsHome`.
  */
-export async function forgetDeletedCheckouts(isRunning, home = testHostsHome()) {
+export async function forgetDeletedCheckouts(clearLeftovers, home = testHostsHome()) {
   const claims = join(home, "ports")
   for (const slot of await readdir(claims).catch(() => [])) {
     const checkout = await readFile(join(claims, slot), "utf8").catch(() => "")
     if (!checkout || existsSync(checkout)) continue
-    const { root } = hostPaths(checkout, home)
-    if (isRunning(root)) continue
-    await rm(root, { recursive: true, force: true })
-    await rm(join(claims, slot), { force: true })
+    const paths = hostPaths(checkout, home)
+    if (!(await clearLeftovers(paths))) continue
+    await rm(paths.root, { recursive: true, force: true })
+    for (const file of [paths.startLock, paths.lock, join(claims, slot)]) await rm(file, { force: true })
   }
 }
 
@@ -252,6 +258,9 @@ export async function ensureDependencies(checkout, donors, log) {
     if (dependenciesMatch(wanted, await installedIn(checkout))) return
     throw new Error("The installed packages don't match package-lock.json. Run npm ci, then start again.")
   }
+  // Cloned under another name, then renamed: npm's own record is copied part way
+  // through, so a clone that was cut short would otherwise look complete.
+  const partial = join(checkout, DIST_DIR, "node_modules.partial")
   const cloneFlags = process.platform === "darwin" ? ["-cR"] : process.platform === "linux" ? ["-R", "--reflink=auto"] : undefined
   if (cloneFlags)
     for (const donor of donors) {
@@ -259,11 +268,14 @@ export async function ensureDependencies(checkout, donors, log) {
       if (donor === checkout || !existsSync(source) || !dependenciesMatch(wanted, await installedIn(donor))) continue
       log(`Cloning dependencies from ${donor}…`)
       try {
-        await run("cp", [...cloneFlags, realpathSync(source), target])
+        await rm(partial, { recursive: true, force: true })
+        await mkdir(dirname(partial), { recursive: true })
+        await run("cp", [...cloneFlags, realpathSync(source), partial])
+        await rename(partial, target)
         return
       } catch {
         // Such as a donor on another volume; install normally instead.
-        await rm(target, { recursive: true, force: true })
+        await rm(partial, { recursive: true, force: true })
       }
     }
   log("Installing dependencies…")

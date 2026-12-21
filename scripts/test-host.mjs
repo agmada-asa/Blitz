@@ -12,6 +12,7 @@
  */
 
 import { spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { closeSync, existsSync, openSync, readFileSync, statSync } from "node:fs"
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -20,6 +21,7 @@ import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { ServiceManager } from "../electron/service-manager.mjs"
 import { tailLog } from "./dev-console.mjs"
+import { findLanAddress } from "./lan-address.mjs"
 import { mainCheckout } from "./main-checkout.mjs"
 import { processStartTime } from "./process-groups.mjs"
 import {
@@ -32,6 +34,7 @@ import {
   hostPaths,
   testHostsHome,
 } from "./test-host/checkout.mjs"
+import { takeLock } from "./test-host/lock.mjs"
 import { seedSampleModule } from "./test-host/sample-module.mjs"
 
 const USAGE = `Usage: npm run test:host -- <command>
@@ -46,6 +49,9 @@ const USAGE = `Usage: npm run test:host -- <command>
 
 /** How long starting may take, including a first \`npm ci\` and production build. */
 const START_TIMEOUT_MS = 15 * 60_000
+
+/** How long a host runs after its last use, unless `--hours` says otherwise. */
+const DEFAULT_HOURS = 3
 
 /** How often the supervisor checks whether it should stop. */
 const LEASE_CHECK_MS = 30_000
@@ -63,7 +69,7 @@ const { values: options, positionals } = parseArgs({
   options: {
     production: { type: "boolean", default: false },
     lan: { type: "boolean", default: false },
-    hours: { type: "string", default: "3" },
+    hours: { type: "string" },
     out: { type: "string" },
     prefix: { type: "string" },
     size: { type: "string" },
@@ -101,8 +107,10 @@ async function readJson(path) {
 /** Writes a JSON file in one step, so a reader never sees half of it. */
 async function writeJson(path, value) {
   await mkdir(dirname(path), { recursive: true })
-  await writeFile(`${path}.tmp`, JSON.stringify(value, null, 2))
-  await rename(`${path}.tmp`, path)
+  // A name of its own, because two commands can write the same file at once.
+  const temporary = `${path}.${randomUUID()}.tmp`
+  await writeFile(temporary, JSON.stringify(value, null, 2))
+  await rename(temporary, path)
 }
 
 /** Returns whether the supervisor recorded in a host's state is still the same live process. */
@@ -116,31 +124,103 @@ async function runningState(path = paths.state) {
   return isAlive(state) ? state : undefined
 }
 
-/** Keeps the host running for another `--hours` from now. */
+/**
+ * Keeps the host running for a while from now. Without `--hours` this never
+ * brings the end forward, so a plain `shot` can't cut a longer stay short.
+ */
 async function renewLease() {
-  const hours = Number(options.hours)
+  const hours = Number(options.hours ?? DEFAULT_HOURS)
   if (!(hours > 0 && hours <= 24)) throw new Error("--hours must be more than 0 and at most 24.")
-  await writeJson(paths.lease, { until: Date.now() + hours * 60 * 60_000 })
+  const until = Date.now() + hours * 60 * 60_000
+  const current = options.hours ? undefined : await readJson(paths.lease)
+  await writeJson(paths.lease, { until: Math.max(until, current?.until ?? 0) })
+}
+
+/**
+ * Waits for the lock that lets one command at a time prepare this worktree's host.
+ * @returns {Promise<() => Promise<void>>} Releases the lock.
+ * @throws When another command holds it for too long.
+ */
+async function waitForStartLock() {
+  const deadline = Date.now() + START_TIMEOUT_MS
+  for (let waited = false; Date.now() < deadline; waited = true) {
+    const release = await takeLock(paths.startLock)
+    if (release) return release
+    if (!waited) console.log("Another command is starting this worktree's host, so waiting for it…")
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 300))
+  }
+  throw new Error("Another command has been starting this worktree's host for too long.")
+}
+
+/**
+ * Stops services that a killed host left running.
+ * @param {ReturnType<typeof hostPaths>} host The host's paths.
+ * @returns {Promise<boolean>} False when the host itself still runs, and nothing was stopped.
+ */
+async function clearLeftovers(host) {
+  const release = await takeLock(host.lock)
+  if (!release) return false
+  try {
+    await new ServiceManager({ cwd: checkout, pidFile: host.pids }).reapOrphans()
+    return true
+  } finally {
+    await release()
+  }
 }
 
 /** Starts the host in the background and waits until its pages work, or reuses a running one. */
 async function start() {
   if (process.platform === "win32") throw new Error("The test host runs on macOS and Linux only.")
   assertSafeCheckout(checkout, mainCheckout(checkout))
-  await forgetDeletedCheckouts((root) => isAlive(readStateSync(root)))
-  const running = await runningState()
-  if (running?.ready) {
-    if (running.production !== options.production || running.lan !== options.lan)
-      throw new Error("The host is already running with other options. Stop it first: npm run test:host -- stop")
-    await renewLease()
-    console.log("Already running, so it was reused.\n")
-    return printHost(running)
+  const release = await waitForStartLock()
+  try {
+    await forgetDeletedCheckouts(clearLeftovers)
+    if (!(await reuse())) await launch()
+  } finally {
+    await release()
   }
-  if (running) throw new Error(`The host is still starting. Its log is ${paths.log}`)
+}
 
+/**
+ * Reuses this worktree's host when it is running and still works. One that
+ * doesn't is stopped, so a new one can start.
+ * @returns {Promise<boolean>} Whether there was a host to reuse.
+ * @throws When it runs with other options.
+ */
+async function reuse() {
+  let running = await runningState()
+  // The marker goes with the worktree, so a new worktree in the same place has none.
+  if (running && !existsSync(paths.marker)) {
+    console.log("This worktree was made again since its host started, so the host is starting again.")
+    await stop()
+    return false
+  }
+  // An earlier `start` was interrupted, but its host carries on starting.
+  if (running && !running.ready) running = await waitUntilReady(async () => !(await runningState()))
+  if (!running) return false
+  if (running.production !== options.production || running.lan !== options.lan)
+    throw new Error("The host is already running with other options. Stop it first: npm run test:host -- stop")
+  const answers = await fetch(`${running.url}/api/health`, { signal: AbortSignal.timeout(15_000) }).then(
+    (response) => response.ok,
+    () => false
+  )
+  if (!answers) {
+    console.log("The running host doesn't answer, so it is starting again.")
+    await stop()
+    return false
+  }
+  await renewLease()
+  console.log("Already running, so it was reused.\n")
+  printHost(running)
+  return true
+}
+
+/** Starts a new host in the background and waits until its pages work. */
+async function launch() {
   // The installed release usually has the newest packages, then the main checkout.
   const release = join(process.env.BLITZ_HOME?.trim() || join(homedir(), ".blitz"), "current")
   await ensureDependencies(checkout, [release, mainCheckout(checkout)], console.log)
+  await rm(paths.lease, { force: true })
   await renewLease()
   console.log(options.production ? "Building and starting the test host…" : "Starting the test host…")
   await rm(paths.state, { force: true })
@@ -165,32 +245,35 @@ async function start() {
   child.once("exit", () => {
     exited = true
   })
-
-  const deadline = Date.now() + START_TIMEOUT_MS
-  while (!exited && Date.now() < deadline) {
-    const state = await runningState()
-    if (state?.ready) return printHost(state)
-    await new Promise((resolvePromise) => setTimeout(resolvePromise, 300))
-  }
-  if (!exited) child.kill("SIGTERM")
-  throw new Error(
-    `The test host ${exited ? "stopped while starting" : "took too long to start"}. The end of ${paths.log}:\n\n${tailLog(paths.log, 0).join("\n")}`
-  )
+  printHost(await waitUntilReady(async () => exited))
 }
 
-/** Reads a host's state without waiting, for `forgetDeletedCheckouts`. */
-function readStateSync(root) {
-  try {
-    return JSON.parse(readFileSync(join(root, "state.json"), "utf8"))
-  } catch {
-    return undefined
+/**
+ * Waits until the starting host is ready.
+ * @param {() => Promise<boolean>} hasStopped Whether its supervisor has ended.
+ * @returns {Promise<Record<string, any>>} Its state.
+ * @throws With the end of the log when it stops or takes too long.
+ */
+async function waitUntilReady(hasStopped) {
+  const deadline = Date.now() + START_TIMEOUT_MS
+  let stopped = false
+  while (!stopped && Date.now() < deadline) {
+    const state = await runningState()
+    if (state?.ready) return state
+    stopped = await hasStopped()
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 300))
   }
+  if (!stopped) await stop()
+  throw new Error(
+    `The test host ${stopped ? "stopped while starting" : "took too long to start"}. The end of ${paths.log}:\n\n${tailLog(paths.log, 0).join("\n")}`
+  )
 }
 
 /** Prints where a host is and the sample pages it has. */
 function printHost(state) {
   const width = Math.max(...Object.keys(state.pages).map((name) => name.length))
   console.log(`Test host: ${state.url}${state.production ? " (production build)" : ""}`)
+  if (state.lan) console.log(state.lanUrl ? `On a phone on the same Wi-Fi: ${state.lanUrl}` : "This computer isn't on a network a phone could use.")
   console.log(`Convex:    ${state.convexUrl}`)
   console.log(`Log:       ${paths.log}\n`)
   for (const [name, path] of Object.entries(state.pages)) console.log(`  ${name.padEnd(width)}  ${state.url}${path}`)
@@ -206,12 +289,17 @@ async function supervise() {
   // Checked again here because this deletes an unfinished database below, and
   // nothing but this check stands between that and a learner's own.
   assertSafeCheckout(checkout, mainCheckout(checkout))
+  const releaseLock = await takeLock(paths.lock)
+  if (!releaseLock) throw new Error("This worktree's test host is already running.")
   // Imported here because it needs installed packages, which `start` may have to add first.
   const { buildCheckout, CHECKOUT_DIST_DIR } = await import("../electron/release-manager.mjs")
   // Services left by a killed host still hold its ports and database.
   await new ServiceManager({ cwd: checkout, pidFile: paths.pids }).reapOrphans()
   const ports = await claimPorts(checkout)
   const environment = hostEnvironment(paths, ports)
+  // Next's development server only answers pages opened at addresses it was given.
+  const lanAddress = options.lan ? await findLanAddress() : undefined
+  if (lanAddress) environment.BLITZ_LAN_ADDRESS = lanAddress
   for (const folder of [paths.data, paths.workspace]) await mkdir(folder, { recursive: true })
   // A development build kept from an earlier start can go stale and make a page
   // reload for ever. Compiling again costs about a second.
@@ -230,6 +318,7 @@ async function supervise() {
     convexUrl: `http://127.0.0.1:${ports.convex}`,
     production: options.production,
     lan: options.lan,
+    ...(lanAddress ? { lanUrl: `http://${lanAddress}:${ports.web}` } : {}),
     ready: false,
   }
   await writeJson(paths.state, state)
@@ -257,6 +346,7 @@ async function supervise() {
     console.log(`[test-host] Stopping: ${reason}`)
     await services.stop()
     if (existsSync(paths.root)) await rm(paths.state, { force: true })
+    await releaseLock()
     process.exit(exitCode)
   }
   process.on("SIGTERM", () => void shutDown("asked to stop"))
@@ -291,7 +381,7 @@ async function supervise() {
   }
 
   setInterval(async () => {
-    if (!existsSync(checkout)) return shutDown("its worktree was deleted")
+    if (!existsSync(paths.marker)) return shutDown("its worktree or database was deleted")
     const lease = await readJson(paths.lease)
     if (!lease || lease.until < Date.now()) return shutDown("it has gone unused")
   }, LEASE_CHECK_MS)
@@ -352,12 +442,17 @@ async function status() {
 }
 
 /**
- * Stops this worktree's host and waits for its services to end.
- * @returns {Promise<boolean>} Whether it was running.
+ * Stops this worktree's host, or what a killed one left running, and waits for
+ * its services to end.
+ * @returns {Promise<boolean>} Whether anything was running.
  */
 async function stop() {
   const state = await runningState()
-  if (!state) return false
+  if (!state) {
+    const leftovers = Object.keys((await readJson(paths.pids)) ?? {}).length > 0
+    if (!(await clearLeftovers(paths))) throw new Error("The host is just starting or stopping. Try again in a moment.")
+    return leftovers
+  }
   process.kill(state.pid, "SIGTERM")
   const deadline = Date.now() + 30_000
   while (isAlive(state)) {
@@ -371,15 +466,22 @@ async function stop() {
 async function reset() {
   // Also proves that .convex is a test host's own before deleting it.
   assertSafeCheckout(checkout, mainCheckout(checkout))
+  // Stopped first so a start in progress gives up, then again in case it had finished.
   await stop()
-  await rm(join(checkout, ".convex"), { recursive: true, force: true })
-  await rm(paths.root, { recursive: true, force: true })
+  const release = await waitForStartLock()
+  try {
+    await stop()
+    await rm(join(checkout, ".convex"), { recursive: true, force: true })
+    await rm(paths.root, { recursive: true, force: true })
+  } finally {
+    await release()
+  }
   console.log("Deleted this worktree's test data. The next start makes it again.")
 }
 
 /** Prints every running test host, whichever worktree it belongs to. */
 async function list() {
-  await forgetDeletedCheckouts((root) => isAlive(readStateSync(root)))
+  await forgetDeletedCheckouts(clearLeftovers)
   const home = testHostsHome()
   let found = false
   for (const entry of await readdir(home).catch(() => [])) {
