@@ -27,6 +27,7 @@ import { processStartTime } from "./process-groups.mjs"
 import {
   assertSafeCheckout,
   claimPorts,
+  clearRemovedCheckout,
   DIST_DIR,
   ensureDependencies,
   forgetDeletedCheckouts,
@@ -346,6 +347,7 @@ async function supervise() {
     console.log(`[test-host] Stopping: ${reason}`)
     await services.stop()
     if (existsSync(paths.root)) await rm(paths.state, { force: true })
+    await clearRemovedCheckout(checkout)
     await releaseLock()
     process.exit(exitCode)
   }

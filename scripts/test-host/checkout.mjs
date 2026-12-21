@@ -10,7 +10,7 @@
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs"
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
@@ -194,6 +194,20 @@ export async function claimPorts(checkout, home = testHostsHome(), isFree = isPo
 }
 
 /**
+ * Clears up after a worktree that was removed while its host ran. Git leaves the
+ * folder behind when Next is still writing its build there. Only that build is
+ * deleted, and then the folder if nothing else is in it.
+ * @param {string} checkout The checkout's absolute path.
+ * @returns {Promise<boolean>} Whether the worktree has been removed.
+ */
+export async function clearRemovedCheckout(checkout) {
+  if (existsSync(join(checkout, ".git"))) return false
+  await rm(join(checkout, DIST_DIR), { recursive: true, force: true })
+  await rmdir(checkout).catch(() => undefined)
+  return true
+}
+
+/**
  * Forgets hosts whose checkout has been deleted: their ports, logs and test files.
  * @param {(paths: ReturnType<typeof hostPaths>) => Promise<boolean>} clearLeftovers Stops
  *   services a killed host left running. Returns false when the host itself still
@@ -204,9 +218,10 @@ export async function forgetDeletedCheckouts(clearLeftovers, home = testHostsHom
   const claims = join(home, "ports")
   for (const slot of await readdir(claims).catch(() => [])) {
     const checkout = await readFile(join(claims, slot), "utf8").catch(() => "")
-    if (!checkout || existsSync(checkout)) continue
+    if (!checkout || existsSync(join(checkout, ".git"))) continue
     const paths = hostPaths(checkout, home)
     if (!(await clearLeftovers(paths))) continue
+    await clearRemovedCheckout(checkout)
     await rm(paths.root, { recursive: true, force: true })
     for (const file of [paths.startLock, paths.lock, join(claims, slot)]) await rm(file, { force: true })
   }

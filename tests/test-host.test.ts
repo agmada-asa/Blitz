@@ -13,6 +13,7 @@ import test, { type TestContext } from "node:test"
 import {
   assertSafeCheckout,
   claimPorts,
+  clearRemovedCheckout,
   dependenciesMatch,
   ensureDependencies,
   forgetDeletedCheckouts,
@@ -31,6 +32,7 @@ async function checkouts(context: TestContext) {
   const worktree = join(root, "Blitz-change")
   await mkdir(join(main, ".convex"), { recursive: true })
   await mkdir(worktree)
+  await writeFile(join(worktree, ".git"), "gitdir: elsewhere\n")
   return { root, main, worktree, home: join(root, "hosts") }
 }
 
@@ -136,6 +138,20 @@ test("forgets a deleted worktree, but not one that exists or still runs", async 
   assert.ok(existsSync(hostPaths(worktree, home).root))
   assert.equal(await readFile(join(home, "ports", "0"), "utf8"), worktree)
   assert.ok(!existsSync(join(home, "ports", "1")))
+})
+
+test("clears up only its own build after a removed worktree", async (context) => {
+  const { worktree } = await checkouts(context)
+  await mkdir(join(worktree, ".next-test-host", "dev"), { recursive: true })
+  assert.equal(await clearRemovedCheckout(worktree), false)
+  assert.ok(existsSync(join(worktree, ".next-test-host")))
+  await rm(join(worktree, ".git"))
+  await writeFile(join(worktree, "notes.txt"), "mine")
+  assert.equal(await clearRemovedCheckout(worktree), true)
+  assert.deepEqual(await readdir(worktree), ["notes.txt"])
+  await rm(join(worktree, "notes.txt"))
+  await clearRemovedCheckout(worktree)
+  assert.ok(!existsSync(worktree))
 })
 
 test("lets one command at a time hold a lock, and replaces a dead one", { skip: process.platform === "win32" }, async (context) => {

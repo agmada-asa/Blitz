@@ -21,7 +21,7 @@ You don't need `npm ci` first. `start` clones dependencies from your installed B
 | `reset` | Stops it and deletes its data, so the next `start` makes the sample again |
 | `list` | Shows every running host |
 
-A host stops by itself 3 hours after it was last started, reused or photographed with `shot`, and soon after its worktree is deleted. If one is killed, the next `start`, `stop` or `reset` ends what it left running.
+A host stops by itself 3 hours after it was last started, reused or photographed with `shot`, and within a minute of its worktree being removed. Run `stop` first if you want to use the same folder again straight away. If one is killed, the next `start`, `stop` or `reset` ends what it left running.
 
 ## The sample module
 
