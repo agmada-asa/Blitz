@@ -45,7 +45,13 @@ export type AskSubject = { key: string } & (
 )
 
 /** The parts of a card or passage the pane fills in itself. */
-type PaneProps = "chatId" | "starting" | "onChatStarting" | "onChatStarted" | "onDraftEdited"
+type PaneProps =
+  | "chatId"
+  | "starting"
+  | "onChatStarting"
+  | "onChatStarted"
+  | "onChatDeleted"
+  | "onDraftEdited"
 
 /** The subject the pane is showing. */
 type OpenSubject = {
@@ -177,6 +183,33 @@ export function useAskBlitz() {
     )
   }, [])
 
+  /**
+   * Forgets a subject's chat once it has been deleted, and starts the pane over
+   * on a new one with the subject attached and its message drafted again.
+   * Deleting some other chat opened in the pane changes nothing.
+   */
+  const forgetDeletedChat = useCallback(
+    (chatId: Id<"workspaceChats">): void => {
+      const key = Object.keys(chats).find((candidate) => chats[candidate].id === chatId)
+      if (key === undefined) return
+      setChats((previous) => {
+        if (previous[key]?.id !== chatId) return previous
+        const rest = { ...previous }
+        delete rest[key]
+        return rest
+      })
+      const draft = drafts.current.get(key)
+      paneCount.current += 1
+      const pane = paneCount.current
+      setOpen((current) =>
+        current?.subject.key === key
+          ? { ...current, pane, saved: false, used: Boolean(draft), draft }
+          : current
+      )
+    },
+    [chats]
+  )
+
   /** Keeps what the learner typed, so closing the pane before it is sent never loses it. Empty once it is sent. */
   const rememberDraft = useCallback((from: OpenSubject, text: string): void => {
     if (from.round !== roundCount.current) return
@@ -244,6 +277,7 @@ export function useAskBlitz() {
     ask,
     rememberStarting,
     rememberChat,
+    forgetDeletedChat,
     rememberDraft,
     dismiss,
     close,
@@ -284,6 +318,7 @@ export function AskBlitzLayout({
         prompt: open.draft ?? (drafted === started?.asked ? undefined : drafted),
         onChatStarting: (starting: boolean) => ask.rememberStarting(open, starting),
         onChatStarted: (chatId: Id<"workspaceChats">) => ask.rememberChat(open, chatId),
+        onChatDeleted: ask.forgetDeletedChat,
         onDraftEdited: (text: string) => ask.rememberDraft(open, text),
       }
     : undefined
