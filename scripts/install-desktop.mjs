@@ -32,7 +32,8 @@ import { isServerInstalled } from "../electron/background-server.mjs"
 import { blitzHome, readServerConfig } from "../electron/release-manager.mjs"
 import { desktopExecQuote, packIco } from "./desktop-files.mjs"
 import { buildIcns, FLAT_ICON, renderIcon } from "./desktop-icons.mjs"
-import { ensureLocalDatabase, mainCheckout, setUpHome } from "./install-home.mjs"
+import { ensureLocalDatabase, setUpHome } from "./install-home.mjs"
+import { mainCheckout } from "./main-checkout.mjs"
 
 /** Display name, bundle name and executable name. */
 const APP_NAME = "Blitz"

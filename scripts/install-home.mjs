@@ -16,7 +16,7 @@
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
-import { dirname, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { shortCommit } from "../electron/auto-update.mjs"
 import {
   currentRelease,
@@ -26,20 +26,6 @@ import {
   runCommand,
 } from "../electron/release-manager.mjs"
 import { resolveLocalConvexPorts } from "../electron/service-manager.mjs"
-
-/**
- * Returns the main checkout of the repository `checkout` belongs to, even
- * when `checkout` is a linked worktree. Its `.env.local` and `.convex` hold
- * the database every release uses.
- * @param {string} checkout Any working tree of the repository.
- */
-export function mainCheckout(checkout) {
-  const common = execFileSync("git", ["rev-parse", "--git-common-dir"], {
-    cwd: checkout,
-    encoding: "utf8",
-  }).trim()
-  return dirname(resolve(checkout, common))
-}
 
 /**
  * Turns an SSH GitHub remote into HTTPS, which a public repository can be

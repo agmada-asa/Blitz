@@ -29,7 +29,8 @@ import {
   uninstallService,
 } from "../electron/background-server.mjs"
 import { blitzHome, homePaths, readServerConfig } from "../electron/release-manager.mjs"
-import { ensureLocalDatabase, mainCheckout, setUpHome } from "./install-home.mjs"
+import { ensureLocalDatabase, setUpHome } from "./install-home.mjs"
+import { mainCheckout } from "./main-checkout.mjs"
 
 const checkout = fileURLToPath(new URL("..", import.meta.url))
 const home = blitzHome()
