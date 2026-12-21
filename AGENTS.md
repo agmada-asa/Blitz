@@ -96,6 +96,7 @@ Repository-wide guidance for AI coding agents working on Blitz. Keep this file c
 
 - Run the narrowest relevant checks first, then broaden in proportion to risk.
 - For code changes, run `npm run typecheck`, `npm run lint`, and `npm run build` when practical.
+- To run the app, use `npm run test:host -- start` from a worktree. It takes seconds and gives you an isolated Blitz with a sample module, on its own ports. Don't build a host by hand or copy the learner's database. `npm run test:host -- shot` and `scripts/test-host/browser.mjs` save screenshots and recordings for the pull request. See `docs/test-host.md`.
 - For UI or copy changes, inspect the rendered page at narrow mobile and desktop widths. Verify text wrapping, action visibility, keyboard focus, contrast, link destinations, and reduced-motion behavior affected by the change.
 - For Convex changes, regenerate the Convex client types when required and verify the affected query, mutation, and loading or error state.
 - Test the behavior changed, not only whether the project compiles.
@@ -104,7 +105,7 @@ Repository-wide guidance for AI coding agents working on Blitz. Keep this file c
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
