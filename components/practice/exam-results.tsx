@@ -84,7 +84,7 @@ export function ExamResults({
   startingAgain,
   startError,
 }: {
-  projectId: string
+  projectId: Id<"projects">
   title: string
   review: Review
   practiceHref: string
@@ -130,7 +130,7 @@ export function ExamResults({
         key,
         passage: {
           id: key,
-          projectId: projectId as Id<"projects">,
+          projectId,
           projectTitle: review.projectTitle,
           title: `Topic: ${row.concept}`,
           text: topicContext(topic),
@@ -155,7 +155,7 @@ export function ExamResults({
             key,
             card: {
               id: item.itemId,
-              projectId: projectId as Id<"projects">,
+              projectId,
               title: item.concept,
               sourceLabel: title,
               prompt,
@@ -165,7 +165,7 @@ export function ExamResults({
             key,
             passage: {
               id: key,
-              projectId: projectId as Id<"projects">,
+              projectId,
               projectTitle: review.projectTitle,
               title: `Question ${item.number}: ${item.concept}`,
               text: examQuestionContext(item),

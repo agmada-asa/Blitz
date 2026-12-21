@@ -129,7 +129,8 @@ export function ExamSession({
       <ExamResults
         // Another attempt's questions are different subjects, so its chats start afresh.
         key={session.review.id}
-        projectId={projectId}
+        // The paper's own project, which chats about it search, whatever the address says.
+        projectId={paper.projectId}
         title={paper.title}
         review={session.review}
         practiceHref={practiceHref}
