@@ -30,6 +30,7 @@ import Link from "next/link"
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -139,6 +140,13 @@ import {
   clipboardImageFiles,
   droppedFiles,
 } from "@/lib/client/chat-composer-input"
+import { openChats, sidePaneChats } from "@/lib/client/chat-presence"
+import {
+  canSendWatched,
+  combineQueued,
+  createMessageQueue,
+  type QueuedMessage,
+} from "@/lib/client/queued-chat-messages"
 import {
   agentRequestFromValue,
   readChatEvents,
@@ -187,16 +195,22 @@ type ChatWorkspaceProps = {
   initialCard?: ChatCard
   /** Selected transcript text attached to a fresh project chat. */
   initialPassage?: ChatPassage
-  /** Optional unsent prompt used when a card starts a focused chat. */
+  /** Unsent prompt about the card. A new one, while this is open, fills an empty composer. */
   initialPrompt?: string
   initialProject?: ChatAgentProject
   /** Removes the full-page history rail and fits chat inside another panel. */
   embedded?: boolean
+  /** Whether an embedded chat is on screen, rather than behind the panel's other tab. */
+  showing?: boolean
   /** Lets an owning panel open citations in its own source tab. */
   onOpenSource?: (selection: SourceSelection) => void
   /** The lesson this chat sits beside, when it is a Teach screen's side chat. */
   lesson?: ChatLessonContext
-  /** A new chat with its card or passage attached was saved, so the owning panel can reopen it later. */
+  /** Another view's first message about this card or passage is still starting its chat, so nothing is sent here. */
+  cardChatStarting?: boolean
+  /** The first message about a card or passage went out (`true`), then saved its chat or failed (`false`). */
+  onCardChatStarting?: (starting: boolean) => void
+  /** A message reached the card's or passage's chat, saving it if it was new, so the owning panel can reopen it later. */
   onCardChatStarted?: (chatId: Id<"workspaceChats">) => void
   /** The learner typed in a chat that isn't saved yet, so the owning panel can keep their words. */
   onNewDraftEdited?: (text: string) => void
@@ -263,7 +277,11 @@ export type ChatPassage = {
   prompt?: string
   /** Chat already started about this passage, reopened instead of starting another. */
   chatId?: Id<"workspaceChats">
-  /** The passage's chat was saved, so the page can pass it back as `chatId`. */
+  /** The passage's first message is on its way from a pane since closed, so another can't start a second chat. */
+  starting?: boolean
+  /** The passage's first message was sent, then either saved a chat or failed. */
+  onChatStarting?: (starting: boolean) => void
+  /** A message reached the passage's chat; the first one saves it, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
   /** The learner changed the unsent message, which the page can pass back as `prompt`. */
   onDraftEdited?: (text: string) => void
@@ -280,15 +298,15 @@ type SendMessageOptions = {
   steeringPrompt?: string
   attachments?: DraftAttachment[]
   annotations?: FloatingAnnotation[]
+  /** Sent from the queue, not the composer, whose text is left alone. */
+  fromQueue?: boolean
 }
 
 /** In-flight queued message waiting to send once the active response finishes. */
-type QueuedChatMessage = {
-  id: string
-  message: string
-  attachments: DraftAttachment[]
-  annotations: FloatingAnnotation[]
-}
+type QueuedChatMessage = QueuedMessage<DraftAttachment, FloatingAnnotation>
+
+/** Follow-ups waiting in every chat, shared so a reopened pane finds its own. */
+const queuedMessages = createMessageQueue<QueuedChatMessage>()
 
 /**
  * One reply this workspace is streaming. Replies are tracked per chat so the
@@ -398,8 +416,11 @@ export function ChatWorkspace({
   initialPrompt,
   initialProject,
   embedded = false,
+  showing = true,
   onOpenSource,
   lesson,
+  cardChatStarting = false,
+  onCardChatStarting,
   onCardChatStarted,
   onNewDraftEdited,
   onClose,
@@ -428,8 +449,12 @@ export function ChatWorkspace({
   const uploadingFilesRef = useRef(false)
   /** Whether the draft chat's project was chosen through the working project control. */
   const draftProjectFromWorkingRef = useRef(false)
-  const [queuedMessage, setQueuedMessage] = useState<QueuedChatMessage | undefined>(undefined)
-  const queuedMessageRef = useRef<QueuedChatMessage | undefined>(undefined)
+  /** Names this view's unsaved chats in the queue, which have no chat ID yet. */
+  const composerId = useId()
+  /** Whether this view is still mounted; its replies can outlive it. */
+  const mountedRef = useRef(false)
+  /** The last reply the learner paused here, which holds a follow-up queued before it stops. */
+  const pausedReplyRef = useRef<string | undefined>(undefined)
   const [dismissedContinuationId, setDismissedContinuationId] = useState<string>()
   const [showScrollToBottom, setShowScrollToBottom] = useState(false)
   const isMac = useSyncExternalStore(
@@ -452,6 +477,30 @@ export function ChatWorkspace({
   >(initialCard || initialPassage ? undefined : initialChatId)
   /** Visible chat, read by stream callbacks that outlive the render that started them. */
   const activeChatIdRef = useRef(activeChatId)
+  /** The follow-up waiting in the visible chat. */
+  const queuedMessage = useSyncExternalStore(
+    queuedMessages.subscribe,
+    () => queuedMessages.get(activeChatId ?? `${composerId}:${view}`),
+    () => undefined
+  )
+  // Lets notifications and a closed view's reply know this chat is open, and whether it can be seen.
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+  useEffect(
+    () => (activeChatId ? openChats.enter(activeChatId) : undefined),
+    [activeChatId]
+  )
+  useEffect(
+    () =>
+      activeChatId && embedded && showing
+        ? sidePaneChats.enter(activeChatId)
+        : undefined,
+    [activeChatId, embedded, showing]
+  )
   /** The chat a new chat's first message just created, so following it keeps voice on. */
   const createdChatIdRef = useRef<Id<"workspaceChats"> | undefined>(undefined)
   const activeChat = useQuery(
@@ -497,6 +546,14 @@ export function ChatWorkspace({
           : []
   )
   const [draft, setDraft] = useState(() => initialPrompt?.slice(0, 4_000) ?? "")
+  // A new prompt about the card, after another wrong answer, never replaces what the learner typed
+  // or lands in a different chat opened here.
+  const [offeredPrompt, setOfferedPrompt] = useState(initialPrompt)
+  if (initialPrompt !== offeredPrompt) {
+    setOfferedPrompt(initialPrompt)
+    if (initialPrompt && !draft.trim() && activeChatId === initialChatId)
+      setDraft(initialPrompt.slice(0, 4_000))
+  }
   const [draftAnnotations, setDraftAnnotations] = useState<
     FloatingAnnotation[]
   >([])
@@ -786,7 +843,10 @@ export function ChatWorkspace({
   // Only a reply streaming into the visible chat makes this composer busy.
   const sending = Boolean(replyForView(inFlightReplies, activeChatId, view))
   const isStreaming = sending || activeChat?.status === "running"
+  /** A pane closed since sent the card's question; its chat opens here once it is saved. */
+  const startingElsewhere = cardChatStarting && !activeChatId && !sending
   const isRunning =
+    startingElsewhere ||
     uploadingFiles ||
     sending ||
     activeChat?.status === "running" ||
@@ -981,6 +1041,10 @@ export function ChatWorkspace({
     )
   }
 
+  /** Names the visible chat in the queue, from refs so stream callbacks can use it. */
+  const queueKey = (): string =>
+    activeChatIdRef.current ?? `${composerId}:${viewRef.current}`
+
   /** Selects one saved chat and mirrors it in the address bar. */
   const selectChat = (
     chatId: Id<"workspaceChats">,
@@ -989,11 +1053,11 @@ export function ChatWorkspace({
     manuallyMarkedUnreadRef.current = undefined
     void setChatUnread({ chatId, unread: false }).catch(() => {})
     setSourceSelection(undefined)
+    // A new chat's follow-up goes with it when it is saved; leaving a chat drops its own.
+    if (preserveQueue) {
+      if (!activeChatIdRef.current) queuedMessages.move(queueKey(), chatId)
+    } else queuedMessages.take(queueKey())
     showView(chatId)
-    if (!preserveQueue) {
-      setQueuedMessage(undefined)
-      queuedMessageRef.current = undefined
-    }
     revokeDraftPreviews()
     setAttachments([])
     setDraftAnnotations([])
@@ -1024,9 +1088,8 @@ export function ChatWorkspace({
     // Uploads land in the visible draft, so wait for them before switching.
     if (uploadingFiles) return
     setSourceSelection(undefined)
+    queuedMessages.take(queueKey())
     showView(undefined)
-    setQueuedMessage(undefined)
-    queuedMessageRef.current = undefined
     revokeDraftPreviews()
     setAttachments([])
     setDraft("")
@@ -1053,9 +1116,8 @@ export function ChatWorkspace({
   /** Clears the composer and assigns the selected project to the pending chat. */
   const startNewChatForProject = (project: NewChatProject): void => {
     setSourceSelection(undefined)
+    queuedMessages.take(queueKey())
     showView(undefined)
-    setQueuedMessage(undefined)
-    queuedMessageRef.current = undefined
     setDismissedContinuationId(undefined)
     setAttachments([
       {
@@ -1127,33 +1189,23 @@ export function ChatWorkspace({
     if (!message && !hasAttachments && validAnnotations.length === 0) return
     if (lesson?.quote) lesson.onQuoteCleared()
 
-    setQueuedMessage((prev) => {
-      const combinedMessage = prev?.message
-        ? `${prev.message}\n\n${message}`
-        : message
-      const combinedAttachments = [
-        ...(prev?.attachments ?? []),
-        ...attachments.filter(
-          (attachment) =>
-            !(prev?.attachments ?? []).some((item) => item.id === attachment.id)
+    const key = queueKey()
+    queuedMessages.put(
+      key,
+      combineQueued(queuedMessages.get(key), {
+        id: crypto.randomUUID(),
+        message,
+        attachments,
+        annotations: validAnnotations,
+        // Nothing here ends when a reply streamed by another view does.
+        watched: !replyForView(
+          inFlightRepliesRef.current,
+          activeChatIdRef.current,
+          viewRef.current
         ),
-      ]
-      const combinedAnnotations = [
-        ...(prev?.annotations ?? []),
-        ...validAnnotations.filter(
-          (annotation) =>
-            !(prev?.annotations ?? []).some((item) => item.id === annotation.id)
-        ),
-      ]
-      const nextQueued: QueuedChatMessage = {
-        id: prev?.id ?? crypto.randomUUID(),
-        message: combinedMessage,
-        attachments: combinedAttachments,
-        annotations: combinedAnnotations,
-      }
-      queuedMessageRef.current = nextQueued
-      return nextQueued
-    })
+        heldAfter: pausedReplyRef.current,
+      })
+    )
 
     setDraft("")
     setAttachments([])
@@ -1163,8 +1215,7 @@ export function ChatWorkspace({
 
   /** Deletes the queued message before it is sent. */
   const deleteQueuedMessage = (): void => {
-    setQueuedMessage(undefined)
-    queuedMessageRef.current = undefined
+    queuedMessages.take(queueKey())
   }
 
   /** Creates a project and returns the metadata needed to start its first chat. */
@@ -1269,6 +1320,41 @@ export function ChatWorkspace({
 
 
   /**
+   * Sends a chat's follow-up once the reply streamed here has ended. It is
+   * handed to the saved chat's watcher instead when only the saved chat can
+   * tell that the reply finished, or when this view was closed and an open one
+   * can send it with its own settings and somewhere to show a failure.
+   *
+   * @param chatId - Chat the reply belongs to.
+   * @param finished - Whether the server said the reply finished.
+   */
+  const releaseQueued = (
+    chatId: Id<"workspaceChats">,
+    finished: boolean
+  ): void => {
+    const waiting = queuedMessages.get(chatId)
+    if (!waiting || waiting.heldAfter) return
+    if (!finished || (!mountedRef.current && openChats.has(chatId))) {
+      queuedMessages.put(chatId, { ...waiting, watched: true })
+      return
+    }
+    // The finished reply leaves the in-flight list first. Until then the follow-up stays queued, so
+    // a message the learner sends in the gap goes first and the follow-up waits for its reply.
+    setTimeout(() => {
+      if (replyForView(inFlightRepliesRef.current, chatId, viewRef.current)) return
+      const queued = queuedMessages.take(chatId)
+      if (!queued) return
+      void sendMessage({
+        chatId,
+        message: queued.message,
+        attachments: queued.attachments,
+        annotations: queued.annotations,
+        fromQueue: true,
+      })
+    }, 50)
+  }
+
+  /**
    * Sends a standard, edited, or continuation turn and lets Convex drive the transcript.
    * @returns Whether the turn was taken: its reply finished, or started and was then paused.
    */
@@ -1300,6 +1386,7 @@ export function ChatWorkspace({
         replyForView(inFlightRepliesRef.current, targetChatId, viewRef.current)) ||
       uploadingFiles ||
       savingReplySettings ||
+      (startingElsewhere && !targetChatId) ||
       (!options.chatId && !options.continuationOf && activeChat?.status === "running") ||
       (options.continuationOf && !targetChatId)
     )
@@ -1333,8 +1420,15 @@ export function ChatWorkspace({
       (attachment) =>
         attachment.kind === "card" && attachment.projectId && attachment.itemId
     )
+    /** Whether the message carries what the panel was opened about; one from the pane's own New chat doesn't. */
+    const aboutSubject = Boolean(
+      cardAttachment ||
+        (initialPassage &&
+          submittedAttachments.some((attachment) => attachment.id === initialPassage.id))
+    )
     if (!options.continuationOf) {
-      setDraft("")
+      // Text typed since the follow-up was queued is a message of its own.
+      if (!options.fromQueue) setDraft("")
       setAttachments([])
       setDraftAnnotations([])
       setExpandedAnnotationId(undefined)
@@ -1353,11 +1447,20 @@ export function ChatWorkspace({
     }
     inFlightRepliesRef.current = [...inFlightRepliesRef.current, reply]
     setInFlightReplies(inFlightRepliesRef.current)
+    // A new turn, or continuing the paused one, releases a follow-up the pause held.
+    pausedReplyRef.current = undefined
+    if (targetChatId) {
+      const held = queuedMessages.get(targetChatId)
+      if (held?.heldAfter)
+        queuedMessages.put(targetChatId, { ...held, heldAfter: undefined })
+    }
     /** Whether the learner is still looking at the chat this reply belongs to. */
     const isVisible = (): boolean =>
       replyForView([reply], activeChatIdRef.current, viewRef.current) === reply
     let started = false
     let completed = false
+    /** Whether the server said the reply finished, rather than the stream just ending. */
+    let finished = false
     let resolvedChatId: Id<"workspaceChats"> | undefined = targetChatId
 
     const run = async (): Promise<boolean> => {
@@ -1444,6 +1547,7 @@ export function ChatWorkspace({
           throw new Error(result?.error || "Blitz could not start that reply.")
         }
         await readChatEvents(response.body, (event) => {
+          if (event.type === "complete") finished = true
           if (event.type === "error") {
             if (reply.pausedByUser || controller.signal.aborted) return
             throw new Error(event.message)
@@ -1453,13 +1557,12 @@ export function ChatWorkspace({
             resolvedChatId = event.chatId
             if (!targetChatId) {
               lesson?.onChatStarted(event.chatId)
-              // A chat started from the pane's own New chat isn't about the card or passage.
-              if (
-                cardAttachment ||
-                submittedAttachments.some((item) => item.id === initialPassage?.id)
-              )
+              if (aboutSubject) {
                 onCardChatStarted?.(event.chatId)
-            }
+                onCardChatStarting?.(false)
+              }
+            } else if (targetChatId === initialChatId && !options.continuationOf)
+              onCardChatStarted?.(event.chatId)
             // Follow a new chat only if the learner has not moved on to another one.
             const following = isVisible()
             reply.chatId = event.chatId
@@ -1510,23 +1613,8 @@ export function ChatWorkspace({
         if (isVisible()) setDismissedContinuationId(undefined)
 
         // A queued message belongs to the visible chat, so send it only there.
-        if (
-          queuedMessageRef.current &&
-          resolvedChatId &&
-          resolvedChatId === activeChatIdRef.current
-        ) {
-          const queued = queuedMessageRef.current
-          setQueuedMessage(undefined)
-          queuedMessageRef.current = undefined
-          setTimeout(() => {
-            void sendMessage({
-              chatId: resolvedChatId,
-              message: queued.message,
-              attachments: queued.attachments,
-              annotations: queued.annotations,
-            })
-          }, 50)
-        }
+        if (resolvedChatId && resolvedChatId === activeChatIdRef.current)
+          releaseQueued(resolvedChatId, finished)
       } catch (sendError) {
         const paused = controller.signal.aborted || reply.pausedByUser
         // Talking over a reply pauses it; the turn itself was still taken.
@@ -1544,7 +1632,11 @@ export function ChatWorkspace({
         if (visible && !started && !options.continuationOf) {
           // A rejected first turn has not saved its context for a retry.
           setAttachments(submittedAttachments)
-          setDraft(rawMessage)
+          setDraft((current) =>
+            options.fromQueue && current.trim()
+              ? `${rawMessage}\n\n${current}`
+              : rawMessage
+          )
           setDraftAnnotations(submittedAnnotations)
         } else if (visible && !started && options.steeringPrompt) {
           setDraft(options.steeringPrompt)
@@ -1554,10 +1646,14 @@ export function ChatWorkspace({
           (item) => item !== reply
         )
         setInFlightReplies(inFlightRepliesRef.current)
+        if (startsCardChat && !started) onCardChatStarting?.(false)
       }
       return completed
     }
 
+    /** This message creates the card's or passage's chat, which no other view may do meanwhile. */
+    const startsCardChat = aboutSubject && !targetChatId
+    if (startsCardChat) onCardChatStarting?.(true)
     const sendPromise = run()
     reply.promise = sendPromise
     return await sendPromise
@@ -1639,6 +1735,14 @@ export function ChatWorkspace({
           message.role === "assistant" && message.status === "running"
       )
     if (!activeChatId || !runningMessage) return
+    pausedReplyRef.current = runningMessage.id
+    // Kept with the follow-up, so it still holds when the pane is reopened.
+    const waiting = queuedMessages.get(activeChatId)
+    if (waiting)
+      queuedMessages.put(activeChatId, {
+        ...waiting,
+        heldAfter: runningMessage.id,
+      })
     const reply = replyForView(inFlightRepliesRef.current, activeChatId, view)
     if (reply) {
       reply.pausedByUser = true
@@ -1727,6 +1831,24 @@ export function ChatWorkspace({
       onLessonAsked?.(id, false)
     })
   }, [lessonAsk, activeChatId, activeChat, isRunning, onLessonAsked])
+
+  // A follow-up queued behind a reply this view isn't streaming, after the pane was reopened or
+  // the page reloaded, goes once the saved chat shows that reply finished. A question sent by the
+  // effects above goes first, and the follow-up waits for its reply.
+  useEffect(() => {
+    if (!activeChatId || isRunning) return
+    if (!canSendWatched(queuedMessage, activeChat)) return
+    if (replyForView(inFlightRepliesRef.current, activeChatId, viewRef.current)) return
+    const queued = queuedMessages.take(activeChatId)
+    if (!queued) return
+    void sendRef.current({
+      chatId: activeChatId,
+      message: queued.message,
+      attachments: queued.attachments,
+      annotations: queued.annotations,
+      fromQueue: true,
+    })
+  }, [activeChatId, activeChat, isRunning, queuedMessage])
 
   /** Resolves a pending agent request for the current chat message. */
   const decideAgentRequest = async (
@@ -3028,6 +3150,11 @@ export function ChatWorkspace({
             {uploadingFiles ? (
               <p role="status" className="text-xs text-muted-foreground">
                 Saving and reading files…
+              </p>
+            ) : null}
+            {startingElsewhere ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Sending your question…
               </p>
             ) : null}
             {error ? (

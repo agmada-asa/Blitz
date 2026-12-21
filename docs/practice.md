@@ -88,14 +88,17 @@ search uses the first few words of the message, so each message names its topic
 early. Before a Review card is answered the message asks for a hint, so it never
 gives the answer away.
 
-- Asking about the same thing again on that page reopens its chat. Leaving the
-  page forgets which chats it started; they stay in **Chat**.
-- Moving to another question or card closes the pane, and so does answering a
-  Review card while the drafted message is untouched, because it no longer fits.
-  A chat already sent carries on replying after its pane closes, and words typed
-  but not sent are there again when the learner asks about the same thing.
+- Asking about the same thing again on that page reopens its chat. If the
+  question was answered since the chat's last message, the composer starts with a
+  new unsent message about the latest answer. While the first message is still
+  being sent, a reopened pane waits for it rather than starting a second chat.
+  Leaving the page forgets which chats it started; they stay in **Chat**.
+- Moving to another question or card closes the pane, and so does answering one
+  while the drafted message is untouched, because it no longer fits. A chat
+  already sent carries on replying after its pane closes, and words typed but
+  not sent are there again when the learner asks about the same thing.
 - Keys pressed in the pane never answer or move past the question beside it
-  (`data-quiz-region` in `hooks/use-quiz-shortcuts.ts`).
+  (`hooks/use-quiz-shortcuts.ts`).
 
 ## Exam prep
 

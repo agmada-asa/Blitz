@@ -22,3 +22,8 @@ Opening the page marks visible results as read. If the user enables browser
 alerts, Blitz announces newly completed or failed work while the app remains
 open. Clicking an alert opens the matching destination. The first load records
 existing results without announcing a backlog.
+
+A chat reply isn't announced while its chat is open on `/chat`, or showing in a
+side pane (`replyAnnouncement` in `lib/notifications.ts`). A side pane's reply
+still sends the browser alert when the page is hidden, and is announced as usual
+once the pane is closed, on its Source tab or showing another chat.

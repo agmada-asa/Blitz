@@ -3,7 +3,11 @@
 import assert from "node:assert/strict"
 import { describe, it, beforeEach } from "node:test"
 
-import { isNotificationInCurrentChat } from "../lib/notifications.ts"
+import { createChatPresence } from "../lib/client/chat-presence.ts"
+import {
+  isNotificationInCurrentChat,
+  replyAnnouncement,
+} from "../lib/notifications.ts"
 
 /** Browser storage key for individual read notification IDs. */
 const READ_IDS_KEY = "blitz-notifications-read-ids-v1"
@@ -258,5 +262,77 @@ describe("Chat notification targeting", () => {
       false
     )
     assert.equal(isNotificationInCurrentChat(href, "/notifications", ""), false)
+  })
+})
+
+describe("Announcing a reply beside a side pane", () => {
+  const chatA = "a".repeat(32)
+  const chatB = "b".repeat(32)
+  const href = `/chat?chatId=${chatA}`
+  const drill = {
+    pathname: "/projects/p1/practice/drill",
+    search: "",
+    pageHidden: false,
+  }
+
+  it("stays quiet for the chat a side pane is showing", () => {
+    const panes = createChatPresence()
+    panes.enter(chatA)
+    assert.deepEqual(
+      replyAnnouncement(href, { ...drill, inSidePane: panes.has }),
+      { inApp: false, browser: false }
+    )
+  })
+
+  it("still sends the browser alert when the page is hidden", () => {
+    const panes = createChatPresence()
+    panes.enter(chatA)
+    assert.deepEqual(
+      replyAnnouncement(href, {
+        ...drill,
+        inSidePane: panes.has,
+        pageHidden: true,
+      }),
+      { inApp: false, browser: true }
+    )
+  })
+
+  it("announces when the pane is closed or shows another chat", () => {
+    const both = { inApp: true, browser: true }
+    const panes = createChatPresence()
+    const close = panes.enter(chatA)
+    close()
+    assert.deepEqual(
+      replyAnnouncement(href, { ...drill, inSidePane: panes.has }),
+      both
+    )
+    panes.enter(chatB)
+    assert.deepEqual(
+      replyAnnouncement(href, { ...drill, inSidePane: panes.has }),
+      both
+    )
+  })
+
+  it("keeps the chat page quiet even while hidden, as before", () => {
+    assert.deepEqual(
+      replyAnnouncement(href, {
+        pathname: "/chat",
+        search: `?chatId=${chatA}`,
+        inSidePane: () => false,
+        pageHidden: true,
+      }),
+      { inApp: false, browser: false }
+    )
+  })
+
+  it("counts a chat as shown until its last view leaves", () => {
+    const panes = createChatPresence()
+    const first = panes.enter(chatA)
+    const second = panes.enter(chatA)
+    first()
+    first()
+    assert.equal(panes.has(chatA), true)
+    second()
+    assert.equal(panes.has(chatA), false)
   })
 })

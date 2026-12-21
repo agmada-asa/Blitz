@@ -109,7 +109,7 @@ export function DrillSession({
   const nextRef = useRef<HTMLButtonElement>(null)
   /** The missed question open in the side pane, and this round's chats. */
   const ask = useAskBlitz()
-  const { dismiss, dropDraft, forgetChats } = ask
+  const { dismiss, redraft, forgetChats } = ask
   const base = `/projects/${encodeURIComponent(projectId)}`
   // A stable key, so a new array with the same concepts doesn't refetch the deck.
   const conceptKey = conceptIds?.join(",") ?? ""
@@ -165,12 +165,12 @@ export function DrillSession({
       }))
       setRun((value) => (result.correct ? value + 1 : 0))
       // After Try again, an unsent question would still quote the earlier answer.
-      dropDraft()
+      redraft(result.correct ? undefined : missedQuestionPrompt(current.quiz, selectedOptionIds))
       // Move focus to Next so keyboard learners can continue with Enter.
       window.requestAnimationFrame(() => nextRef.current?.focus())
       return result
     },
-    [current, projectId, dropDraft]
+    [current, projectId, redraft]
   )
   const interactive = useMemo(
     () => ({ onQuizAnswer, acceptsConfidence: true }),

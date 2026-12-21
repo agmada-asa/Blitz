@@ -45,17 +45,38 @@ export type AskSubject = { key: string } & (
 )
 
 /** The parts of a card or passage the pane fills in itself. */
-type PaneProps = "chatId" | "onChatStarted" | "onDraftEdited"
+type PaneProps = "chatId" | "starting" | "onChatStarting" | "onChatStarted" | "onDraftEdited"
 
 /** The subject the pane is showing. */
 type OpenSubject = {
   subject: AskSubject
   /** Which opening of the pane this is; a new number starts the pane afresh. */
   pane: number
-  /** Whether its chat was saved or the learner typed in it, so there is more here than a drafted message. */
+  /** Whether its chat has been saved. */
+  saved: boolean
+  /** Whether something was typed or sent, so there is more here than a drafted message. */
   used: boolean
-  /** What the learner had typed about it before closing the pane, unsent. */
+  /** What the learner had typed about it before this opening, unsent. */
   draft?: string
+}
+
+/** The chat a subject started. */
+type SubjectChat = {
+  id: Id<"workspaceChats">
+  /** The drafted message in place when its latest message was sent; a different one hasn't been asked yet. */
+  asked?: string
+}
+
+/** Returns the message drafted about a subject. */
+function promptOf(subject: AskSubject): string | undefined {
+  return (subject.card ?? subject.passage)?.prompt
+}
+
+/** Copies a subject with another drafted message. */
+function withPrompt(subject: AskSubject, prompt: string | undefined): AskSubject {
+  return subject.card
+    ? { key: subject.key, card: { ...subject.card, prompt } }
+    : { key: subject.key, passage: { ...subject.passage, prompt } }
 }
 
 /** The pane's state and the ways a page opens and closes it. */
@@ -65,49 +86,88 @@ export type AskBlitz = ReturnType<typeof useAskBlitz>
 export function useAskBlitz() {
   const [open, setOpen] = useState<OpenSubject | null>(null)
   /** Chats started from this page by subject, so asking again reopens the same one. */
-  const [chats, setChats] = useState<Record<string, Id<"workspaceChats">>>({})
+  const [chats, setChats] = useState<Record<string, SubjectChat>>({})
+  /** Subjects whose first message is on its way, so a reopened pane can't start a second chat. */
+  const [starting, setStarting] = useState<Record<string, boolean>>({})
   /** A source opened from the chat, shown in the pane's other tab. */
   const [source, setSource] = useState<SourceSelection>()
   const [tab, setTab] = useState<LearningSidePaneTab>("chat")
-  /** What the learner typed about each subject and never sent, or that failed to send after the pane closed. */
+  /** What the learner typed about each subject and hasn't sent. */
   const drafts = useRef(new Map<string, string>())
+  /** Typed first messages on their way, which go back to `drafts` if they fail. */
+  const sending = useRef(new Map<string, string>())
   /** Counts panes opened, so each opening has its own number. */
   const paneCount = useRef(0)
   /** The button that opened the pane, which takes focus back when it closes. */
   const triggerRef = useRef<HTMLElement | null>(null)
 
-  /** Opens the pane on a subject, from the button that was pressed. */
+  /**
+   * Opens the pane on a subject, from the button that was pressed. When it is
+   * already open there, a message drafted since fills an empty composer.
+   */
   const ask = useCallback(
     (subject: AskSubject, trigger: HTMLElement): void => {
+      const { key } = subject
       triggerRef.current = trigger
       setTab("chat")
-      if (open?.subject.key === subject.key) return
+      if (open?.subject.key === key) return setOpen({ ...open, subject })
       setSource(undefined)
       paneCount.current += 1
-      const draft = drafts.current.get(subject.key)
+      const draft = drafts.current.get(key) ?? sending.current.get(key)
+      const saved = Boolean(chats[key])
       setOpen({
         subject,
         pane: paneCount.current,
-        used: Boolean(chats[subject.key] || draft),
+        saved,
+        used: Boolean(saved || starting[key] || draft),
         draft,
       })
     },
-    [open, chats]
+    [open, chats, starting]
   )
 
   /**
-   * Remembers the chat a subject started. When the pane was closed and opened
-   * again before the chat was saved, it is showing a fresh draft, so it starts
-   * over on the saved chat rather than letting the question be sent twice.
+   * Notes that a subject's first message went out, then that it saved a chat or
+   * failed. A typed message that failed is kept, even when its pane is closed.
+   */
+  const rememberStarting = useCallback((from: OpenSubject, isStarting: boolean): void => {
+    const { key } = from.subject
+    setStarting((previous) => ({ ...previous, [key]: isStarting }))
+    const text = (isStarting ? drafts : sending).current.get(key)
+    if (isStarting) {
+      if (text) sending.current.set(key, text)
+      drafts.current.delete(key)
+      setOpen((current) => (current?.pane === from.pane ? { ...current, used: true } : current))
+    } else {
+      if (text && !drafts.current.has(key)) drafts.current.set(key, text)
+      sending.current.delete(key)
+    }
+  }, [])
+
+  /**
+   * Remembers the chat a subject started, and the drafted message its latest
+   * message was sent under. When the pane was closed and opened again before
+   * the chat was saved, it is showing a fresh draft, so it starts over on the
+   * saved chat, with anything typed there since.
    */
   const rememberChat = useCallback((from: OpenSubject, chatId: Id<"workspaceChats">): void => {
-    setChats((previous) => ({ ...previous, [from.subject.key]: chatId }))
-    drafts.current.delete(from.subject.key)
+    const { key } = from.subject
+    setChats((previous) => ({ ...previous, [key]: { id: chatId, asked: promptOf(from.subject) } }))
+    sending.current.delete(key)
+    // A follow-up sent in a saved chat used up whatever draft the pane opened with.
+    if (from.saved) drafts.current.delete(key)
+    const draft = drafts.current.get(key)
     paneCount.current += 1
     const pane = paneCount.current
     setOpen((current) =>
-      current?.subject.key === from.subject.key
-        ? { ...current, used: true, pane: current.pane === from.pane ? current.pane : pane }
+      current?.subject.key === key
+        ? {
+            ...current,
+            saved: true,
+            used: true,
+            draft,
+            pane: current.saved || current.pane === from.pane ? current.pane : pane,
+          }
         : current
     )
   }, [])
@@ -138,15 +198,24 @@ export function useAskBlitz() {
     setTab("chat")
   }, [close, source, tab])
 
-  /** Closes the pane if its drafted message is untouched, for when that no longer fits. */
-  const dropDraft = useCallback((): void => {
-    setOpen((current) => (current?.used ? current : null))
+  /**
+   * Replaces the open subject's drafted message once it no longer fits, such as
+   * after another answer. An untouched pane closes; one in use stays, and the
+   * new message fills its composer only when that is empty.
+   * @param prompt The new message, or nothing when there is none to offer.
+   */
+  const redraft = useCallback((prompt?: string): void => {
+    setOpen((current) =>
+      current?.used ? { ...current, subject: withPrompt(current.subject, prompt) } : null
+    )
   }, [])
 
   /** Forgets the chats and drafts so far, so the same subjects start new ones. */
   const forgetChats = useCallback((): void => {
     drafts.current.clear()
+    sending.current.clear()
     setChats({})
+    setStarting({})
   }, [])
 
   /** Shows a source the chat cited in the pane's Source tab. */
@@ -158,16 +227,18 @@ export function useAskBlitz() {
   return {
     open,
     chats,
+    starting,
     source,
     tab,
     setTab,
     ask,
+    rememberStarting,
     rememberChat,
     rememberDraft,
     dismiss,
     close,
     closeTab,
-    dropDraft,
+    redraft,
     forgetChats,
     openSource,
   }
@@ -189,16 +260,21 @@ export function AskBlitzLayout({
   pageRef?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
-  const { open, chats } = ask
+  const { open } = ask
   const paneWidth = usePaneWidth(PANE_WIDTH_KEY)
   const layoutRef = useRef<HTMLDivElement>(null)
+  const started = open ? ask.chats[open.subject.key] : undefined
+  const drafted = open ? promptOf(open.subject) : undefined
   /** What reopens a subject's chat or unsent message, or remembers the one it starts. */
   const chat = open
     ? {
-        chatId: chats[open.subject.key],
+        chatId: started?.id,
+        starting: ask.starting[open.subject.key],
+        // A message the chat was already sent under isn't offered again.
+        prompt: open.draft ?? (drafted === started?.asked ? undefined : drafted),
+        onChatStarting: (starting: boolean) => ask.rememberStarting(open, starting),
         onChatStarted: (chatId: Id<"workspaceChats">) => ask.rememberChat(open, chatId),
         onDraftEdited: (text: string) => ask.rememberDraft(open, text),
-        ...(open.draft ? { prompt: open.draft } : {}),
       }
     : undefined
 

@@ -14,9 +14,9 @@
  * only takes Enter, and only when it supplies `onAdvance`. Two quizzes on one
  * page therefore never both react to a key.
  *
- * A side panel marks itself with `data-quiz-region`: while focus is inside it,
- * only quizzes in that panel get the keys, and while it is outside, none of
- * them do. Reading a chat reply can then never answer the question beside it.
+ * While focus is inside a side panel (`components/ui/side-panel.tsx`), a dialog
+ * or a menu, only quizzes in it get the keys, and while focus is outside, none
+ * of them do. Reading a chat reply can then never answer the question beside it.
  *
  * The hook drives the controls that already exist (`[data-quiz-option]`,
  * `[data-quiz-check]`) by clicking them, so answering stays in one code path.
@@ -71,12 +71,16 @@ function visibleHeight(element: HTMLElement): number {
   return Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0)
 }
 
+/** Parts of the screen whose keys never reach a quiz outside them. */
+const REGION_SELECTOR =
+  '[data-slot="side-panel"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+
 /**
- * Finds the side panel an element is in.
- * @returns The panel's element, or null when the element is part of the page itself.
+ * Finds the side panel, dialog or menu an element is in.
+ * @returns Its element, or null when the element is part of the page itself.
  */
 function regionOf(element: Element | null): Element | null {
-  return element?.closest("[data-quiz-region]") ?? null
+  return element?.closest(REGION_SELECTOR) ?? null
 }
 
 /**

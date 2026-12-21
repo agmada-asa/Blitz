@@ -18,7 +18,8 @@ import type { FunctionReturnType } from "convex/server"
 import { useBackgroundNotice } from "@/components/background-notices"
 import { api } from "@/convex/_generated/api"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
-import { isNotificationInCurrentChat } from "@/lib/notifications"
+import { sidePaneChats } from "@/lib/client/chat-presence"
+import { replyAnnouncement } from "@/lib/notifications"
 import { usePathname } from "next/navigation"
 
 /** Browser storage key for individual read notification IDs. */
@@ -229,18 +230,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       .sort((left, right) => left.updatedAt - right.updatedAt)
     const announced = allUnseen.slice(-5)
     for (const item of announced) {
-      if (
-        item.kind === "workspace-reply" &&
-        isNotificationInCurrentChat(
-          item.href,
-          pathname,
-          window.location.search
-        )
-      ) {
-        continue
-      }
-      notifyBackground(item.title, item.href, "Open", noticeKey(item))
-      announceInBrowser(item)
+      const announce =
+        item.kind === "workspace-reply"
+          ? replyAnnouncement(item.href, {
+              pathname,
+              search: window.location.search,
+              inSidePane: sidePaneChats.has,
+              pageHidden: document.visibilityState === "hidden",
+            })
+          : { inApp: true, browser: true }
+      if (announce.inApp)
+        notifyBackground(item.title, item.href, "Open", noticeKey(item))
+      if (announce.browser) announceInBrowser(item)
     }
     for (const item of [...snapshot.notifications, ...snapshot.chatNotifications])
       deliveredIds.current.add(item.id)
