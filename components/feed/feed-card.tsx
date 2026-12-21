@@ -3,7 +3,7 @@
 /**
  * Renders one server-backed Review card and owns its answer selection and feedback state. The card
  * sits in the same bordered frame and option rows as `QuizBlockView`, so Review questions look like
- * drill and Teach questions, with Next, Ask in chat and Skip below it. Number keys, letters, and
+ * drill and Teach questions, with Next, Ask Blitz and Skip below it. Number keys, letters, and
  * Enter answer the card or move on once it is answered (see `hooks/use-quiz-shortcuts.ts`).
  * About half the single-choice questions start as recall: the learner answers in their head, reveals
  * the answer, and grades themselves, or shows the options instead (see `lib/learning/recall.ts`).
@@ -18,6 +18,7 @@ import type {
   LearningAnswer,
   RecallReveal,
 } from "@/lib/learning/client-contracts"
+import { reviewCardPrompt, type ReviewCardProgress } from "@/lib/ask-blitz"
 import { startsAsRecall } from "@/lib/learning/recall"
 import { Button } from "@/components/ui/button"
 import { ArrowRightIcon, CancelIcon, ChatIcon, CheckCircleIcon } from "@/components/ui/icon"
@@ -47,7 +48,10 @@ type FeedCardProps = {
   card: FeedCard
   /** Where the card comes from, such as "SWE · Week 7 slides", shown above it. */
   context: string
-  onAsk: (card: FeedCard) => void
+  /** Opens a chat about the card with `prompt` ready to send, from the button that was pressed. */
+  onAsk: (card: FeedCard, prompt: string, trigger: HTMLElement) => void
+  /** The answer was checked, shown or graded, so a message drafted before that no longer fits. */
+  onProgress: () => void
   /** Moves on: Next once answered, Got it on a recap, or Skip before answering. */
   onNext: (card: FeedCard) => void
   onAnswer: (
@@ -73,6 +77,7 @@ export function FeedCardView({
   card,
   context,
   onAsk,
+  onProgress,
   onNext,
   onAnswer,
   onReveal,
@@ -137,6 +142,7 @@ export function FeedCardView({
         setFeedback(null)
       } else {
         setFeedback(result)
+        onProgress()
         vibrateForAnswer(result.isCorrect)
       }
     } catch {
@@ -154,6 +160,7 @@ export function FeedCardView({
     setError("")
     try {
       setRecall({ step: "revealed", reveal: await onReveal(card) })
+      onProgress()
     } catch {
       setRecall({ step: "thinking" })
       setError("Could not show the answer. Try again, or show the options.")
@@ -168,6 +175,7 @@ export function FeedCardView({
     try {
       await onRecall(card, knewIt)
       setRecall({ step: "graded", reveal: recall.reveal, knewIt })
+      onProgress()
       vibrateForAnswer(knewIt)
     } catch {
       setError("Could not save that. Try again.")
@@ -215,6 +223,23 @@ export function FeedCardView({
   function answerForOption(optionId: string): LearningAnswer {
     if (card.type === "true-false") return optionId === "true"
     return optionId
+  }
+
+  /** Returns how far the learner has got, which decides what Ask Blitz drafts. */
+  function progress(): ReviewCardProgress {
+    if (feedback) {
+      // The answer controls are locked once checked, so they still hold what was submitted.
+      const answer = shape
+        ? structuredValue
+        : isMultipleAnswer
+          ? selectedMany
+          : answerForOption(selected ?? "")
+      return { step: "answered", answer, correct: feedback.isCorrect, feedback: feedback.feedback }
+    }
+    if (recall?.step === "revealed") return { step: "recalled", answer: recall.reveal.answer }
+    if (recall?.step === "graded")
+      return { step: "recalled", answer: recall.reveal.answer, knewIt: recall.knewIt }
+    return { step: "open" }
   }
 
   /** Checks whether one option should be highlighted from server-owned feedback. */
@@ -543,10 +568,10 @@ export function FeedCardView({
         <Button
           type="button"
           variant="ghost"
-          onClick={() => onAsk(card)}
+          onClick={(event) => onAsk(card, reviewCardPrompt(card, progress()), event.currentTarget)}
           className="min-h-11 rounded-full px-4"
         >
-          <ChatIcon aria-hidden="true" /> Ask in chat
+          <ChatIcon aria-hidden="true" /> Ask Blitz
         </Button>
         {!handled && card.type !== "explain" ? (
           <Button
