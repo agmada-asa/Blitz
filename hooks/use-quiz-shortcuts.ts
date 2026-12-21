@@ -14,6 +14,10 @@
  * only takes Enter, and only when it supplies `onAdvance`. Two quizzes on one
  * page therefore never both react to a key.
  *
+ * A side panel marks itself with `data-quiz-region`: while focus is inside it,
+ * only quizzes in that panel get the keys, and while it is outside, none of
+ * them do. Reading a chat reply can then never answer the question beside it.
+ *
  * The hook drives the controls that already exist (`[data-quiz-option]`,
  * `[data-quiz-check]`) by clicking them, so answering stays in one code path.
  */
@@ -68,6 +72,14 @@ function visibleHeight(element: HTMLElement): number {
 }
 
 /**
+ * Finds the side panel an element is in.
+ * @returns The panel's element, or null when the element is part of the page itself.
+ */
+function regionOf(element: Element | null): Element | null {
+  return element?.closest("[data-quiz-region]") ?? null
+}
+
+/**
  * Picks the quiz that should receive a key press, following the scoping rules in
  * the file comment.
  * @returns The owning scope, or undefined when no quiz should react.
@@ -77,10 +89,12 @@ function findOwner(): ShortcutScope | undefined {
     document.activeElement?.closest<HTMLElement>("[data-quiz-scope]")
   if (focused) return [...scopes].find((scope) => scope.element === focused)
 
+  const region = regionOf(document.activeElement)
   let best: { scope: ShortcutScope; rank: number; height: number } | undefined
   for (const scope of scopes) {
     const { answerable, onAdvance } = scope.options.current
     if (!answerable && !onAdvance) continue
+    if (regionOf(scope.element) !== region) continue
     const height = visibleHeight(scope.element)
     if (height <= 0) continue
     // An answerable quiz outranks an answered one that only offers Enter to advance.
