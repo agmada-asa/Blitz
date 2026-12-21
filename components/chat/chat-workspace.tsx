@@ -1781,7 +1781,9 @@ export function ChatWorkspace({
     busy: isRunning,
     onInterrupt: pauseReply,
     onTurn: async (text, cut) => {
-      if (!(await sendMessage({ message: text, spoken: true, voiceNote: voiceCutNote(cut) })))
+      // The first spoken message starts the chat, so it takes the card or files attached here with it.
+      const context = activeChatId ? {} : { attachments }
+      if (!(await sendMessage({ ...context, message: text, spoken: true, voiceNote: voiceCutNote(cut) })))
         throw new Error("That didn't send. Say it again, or end voice to type it.")
     },
     reply: lastAssistant
