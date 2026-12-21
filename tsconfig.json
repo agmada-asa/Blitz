@@ -39,6 +39,8 @@
     ".next/dev/types/**/*.ts",
     ".next-desktop/types/**/*.ts",
     ".next-desktop/dev/types/**/*.ts",
+    ".next-test-host/types/**/*.ts",
+    ".next-test-host/dev/types/**/*.ts",
     ".next-build-check/types/**/*.ts",
     ".next-build-check/dev/types/**/*.ts"
   ],

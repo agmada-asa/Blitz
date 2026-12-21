@@ -1,0 +1,162 @@
+/**
+ * Verifies what keeps a test host away from real study data, and that hosts
+ * running at once don't share ports. Starting a host needs a database, so
+ * `scripts/smoke-start.mjs` checks the sample module in CI instead.
+ */
+
+import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import test, { type TestContext } from "node:test"
+import {
+  assertSafeCheckout,
+  claimPorts,
+  dependenciesMatch,
+  ensureDependencies,
+  forgetDeletedCheckouts,
+  hostEnvironment,
+  hostPaths,
+  slotPorts,
+} from "../scripts/test-host/checkout.mjs"
+import { samplePath } from "../scripts/test-host/sample-module.mjs"
+
+/** Makes a temporary folder with a main checkout and a worktree in it, removed after the test. */
+async function checkouts(context: TestContext) {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "blitz-test-host-")))
+  context.after(() => rm(root, { recursive: true, force: true }))
+  const main = join(root, "Blitz")
+  const worktree = join(root, "Blitz-change")
+  await mkdir(join(main, ".convex"), { recursive: true })
+  await mkdir(worktree)
+  return { root, main, worktree, home: join(root, "hosts") }
+}
+
+/** Treats every port as free. */
+const allFree = async () => true
+
+test("refuses the main checkout, also through a link to it", async (context) => {
+  const { root, main } = await checkouts(context)
+  assert.throws(() => assertSafeCheckout(main, main), /main checkout/)
+  await symlink(main, join(root, "link"))
+  assert.throws(() => assertSafeCheckout(join(root, "link"), main), /main checkout/)
+})
+
+test("accepts a new worktree and one a test host made", async (context) => {
+  const { main, worktree } = await checkouts(context)
+  assertSafeCheckout(worktree, main)
+  await mkdir(join(worktree, ".convex"))
+  await writeFile(hostPaths(worktree).marker, "{}")
+  await writeFile(join(worktree, ".env.local"), "CONVEX_DEPLOYMENT=anonymous:anonymous-Blitz # local\n")
+  assertSafeCheckout(worktree, main)
+})
+
+test("refuses a database it did not make, and links to another checkout's", async (context) => {
+  const { main, worktree } = await checkouts(context)
+  await mkdir(join(worktree, ".convex"))
+  assert.throws(() => assertSafeCheckout(worktree, main), /didn't make/)
+  await rm(join(worktree, ".convex"), { recursive: true })
+  await symlink(join(main, ".convex"), join(worktree, ".convex"))
+  assert.throws(() => assertSafeCheckout(worktree, main), /links to another checkout/)
+  await rm(join(worktree, ".convex"))
+  await symlink(join(main, ".env.local"), join(worktree, ".env.local"))
+  assert.throws(() => assertSafeCheckout(worktree, main), /links to another checkout/)
+})
+
+test("refuses settings for a cloud or self-hosted database", async (context) => {
+  const { main, worktree } = await checkouts(context)
+  for (const line of ["CONVEX_DEPLOYMENT=dev:happy-animal-1", 'CONVEX_DEPLOYMENT="prod:x"', "CONVEX_SELF_HOSTED_URL=http://10.0.0.1"]) {
+    await writeFile(join(worktree, ".env.local"), `${line}\n`)
+    assert.throws(() => assertSafeCheckout(worktree, main), /isn't a local test one/, line)
+  }
+})
+
+test("drops inherited settings that point at another Blitz", () => {
+  const paths = hostPaths("/work/Blitz-change", "/hosts")
+  const environment = hostEnvironment(paths, slotPorts(4), {
+    PATH: "/bin",
+    BLITZ_PORT: "3007",
+    BLITZ_CONVEX_URL: "http://127.0.0.1:3212",
+    NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:3212",
+    CONVEX_DEPLOYMENT: "prod:real",
+    BLITZ_DESKTOP_SKIP_CONVEX: "1",
+    BLITZ_DATA_DIR: "/real",
+    BLITZ_CODEX_COMMAND: "/opt/codex",
+  })
+  assert.equal(environment.PATH, "/bin")
+  assert.equal(environment.BLITZ_CODEX_COMMAND, "/opt/codex")
+  assert.equal(environment.BLITZ_DATA_DIR, paths.data)
+  assert.equal(environment.BLITZ_CONVEX_CLOUD_PORT, "3608")
+  for (const name of ["BLITZ_PORT", "BLITZ_CONVEX_URL", "NEXT_PUBLIC_CONVEX_URL", "CONVEX_DEPLOYMENT", "BLITZ_DESKTOP_SKIP_CONVEX"])
+    assert.equal(environment[name], undefined, name)
+})
+
+test("no two slots share a port", () => {
+  const ports = Array.from({ length: 100 }, (_, slot) => Object.values(slotPorts(slot))).flat()
+  assert.equal(new Set(ports).size, ports.length)
+})
+
+test("gives hosts starting together different ports, and each its own again", async (context) => {
+  const { home } = await checkouts(context)
+  const names = Array.from({ length: 8 }, (_, index) => `/work/${index}`)
+  const claimed = await Promise.all(names.map((name) => claimPorts(name, home, allFree)))
+  assert.equal(new Set(claimed.map((ports) => ports.web)).size, names.length)
+  assert.deepEqual(await claimPorts(names[3], home, allFree), claimed[3])
+})
+
+test("moves on from ports something else uses", async (context) => {
+  const { home } = await checkouts(context)
+  const first = slotPorts(0)
+  assert.deepEqual(await claimPorts("/work/a", home, async (port) => port !== first.convexSite), slotPorts(1))
+  // A held slot is given up once something else is on it.
+  assert.deepEqual(await claimPorts("/work/a", home, async (port) => port !== slotPorts(1).web), slotPorts(0))
+})
+
+test("forgets a deleted worktree, but not one that exists or still runs", async (context) => {
+  const { worktree, home } = await checkouts(context)
+  const gone = "/nowhere/Blitz-gone"
+  for (const checkout of [worktree, gone]) {
+    await claimPorts(checkout, home, allFree)
+    await mkdir(hostPaths(checkout, home).data, { recursive: true })
+  }
+  await forgetDeletedCheckouts(() => true, home)
+  assert.ok(existsSync(hostPaths(gone, home).root))
+  await forgetDeletedCheckouts(() => false, home)
+  assert.ok(!existsSync(hostPaths(gone, home).root))
+  assert.ok(existsSync(hostPaths(worktree, home).root))
+  assert.equal(await readFile(join(home, "ports", "0"), "utf8"), worktree)
+  assert.ok(!existsSync(join(home, "ports", "1")))
+})
+
+test("compares installed packages with the lockfile", () => {
+  const wanted = { "": {}, "node_modules/a": { version: "1.0.0" }, "node_modules/b": { version: "2.0.0", optional: true } }
+  assert.ok(dependenciesMatch(wanted, { "node_modules/a": { version: "1.0.0" } }))
+  assert.ok(!dependenciesMatch(wanted, { "node_modules/a": { version: "1.0.1" } }))
+  assert.ok(!dependenciesMatch(wanted, { "node_modules/b": { version: "2.0.0" } }))
+  assert.ok(!dependenciesMatch(wanted, undefined))
+})
+
+test("clones dependencies from a checkout with the same versions", { skip: process.platform === "win32" }, async (context) => {
+  const { main, worktree } = await checkouts(context)
+  /** Writes a lockfile that needs one package at `version`. */
+  const lock = (path: string, version: string) =>
+    writeFile(path, JSON.stringify({ packages: { "node_modules/a": { version } } }))
+  await mkdir(join(main, "node_modules", "a"), { recursive: true })
+  await writeFile(join(main, "node_modules", "a", "index.js"), "a")
+  await lock(join(main, "node_modules", ".package-lock.json"), "1.0.0")
+  await lock(join(worktree, "package-lock.json"), "1.0.0")
+  await ensureDependencies(worktree, [join(main, "missing"), main], () => undefined)
+  assert.equal(await readFile(join(worktree, "node_modules", "a", "index.js"), "utf8"), "a")
+  // Merging a branch that changes packages leaves the clone out of date.
+  await lock(join(worktree, "package-lock.json"), "2.0.0")
+  await assert.rejects(ensureDependencies(worktree, [main], () => undefined), /npm ci/)
+})
+
+test("finds sample pages by name or path", () => {
+  const pages = { module: "/projects/p1", results: "/exam?attempt=1" }
+  assert.equal(samplePath("module/listen", pages), "/projects/p1/listen")
+  assert.equal(samplePath("results", pages), "/exam?attempt=1")
+  assert.equal(samplePath("/review?x=1", pages), "/review?x=1")
+  assert.throws(() => samplePath("nope", pages), /one of: module, results/)
+})
