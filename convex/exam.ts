@@ -791,15 +791,31 @@ export const failPaper = mutation({
   },
 })
 
-/** Shapes a submitted attempt for review, with answer keys, feedback, and the concept breakdown. */
-function reviewShape(paper: Doc<"examPapers">, attempt: Doc<"examAttempts">, now: number) {
+/**
+ * Shapes a submitted attempt for review, with answer keys, feedback, and the
+ * concept breakdown. It also names the project and each question's unit and
+ * learning item, which Ask Blitz attaches to a chat about the results.
+ */
+async function reviewShape(
+  ctx: Pick<QueryCtx, "db">,
+  paper: Doc<"examPapers">,
+  attempt: Doc<"examAttempts">,
+  now: number
+) {
   const results: ExamQuestionResult[] = attempt.results ?? []
   const answers = new Map(attempt.answers.map((answer) => [answer.questionId, answer]))
   const resultById = new Map(results.map((result) => [result.questionId, result]))
   const questions = scorable(paper.questions)
   const grading = gradingStatus(attempt, now)
+  const unitTitles = new Map<string, string>()
+  for (const { unitId } of paper.questions) {
+    if (!unitId || unitTitles.has(unitId)) continue
+    const unit = await ctx.db.get(unitId)
+    if (unit) unitTitles.set(unitId, unit.title)
+  }
   return {
     id: attempt._id,
+    projectTitle: (await ctx.db.get(paper.projectId))?.title ?? "",
     submittedAt: attempt.submittedAt ?? attempt.updatedAt,
     autoSubmitted: Boolean(attempt.autoSubmitted),
     gradingStatus: grading.status,
@@ -819,7 +835,9 @@ function reviewShape(paper: Doc<"examPapers">, attempt: Doc<"examAttempts">, now
       markScheme: question.markScheme ?? [],
       answerSource: question.answerSource ?? null,
       concept: question.concept,
-      unitId: question.unitId ?? null,
+      unitTitle: (question.unitId && unitTitles.get(question.unitId)) ?? null,
+      /** The choice question's learning item; written questions have none. */
+      itemId: question.itemId ?? null,
       selectedOptionIds: answers.get(question.id)?.selectedOptionIds ?? [],
       text: answers.get(question.id)?.text ?? "",
       outcome: resultById.get(question.id)?.outcome ?? "unanswered",
@@ -883,7 +901,7 @@ export const paperSession = query({
         })),
       review:
         reviewed && reviewed.paperId === paperId && reviewed.status === "submitted"
-          ? reviewShape(paper, reviewed, now)
+          ? await reviewShape(ctx, paper, reviewed, now)
           : null,
     }
   },

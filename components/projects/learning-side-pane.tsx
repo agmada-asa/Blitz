@@ -40,7 +40,7 @@ export type LearningChatCard = {
   sourceLabel: string
   /**
    * Unsent message the composer starts with, for the learner to edit or send. One that arrives
-   * later, as after another wrong answer, fills the composer only when it is empty.
+   * later, as after another wrong answer, replaces it unless the learner typed something else.
    */
   prompt?: string
   /** Chat already started about this card, reopened instead of starting another. */
@@ -51,6 +51,8 @@ export type LearningChatCard = {
   onChatStarting?: (starting: boolean) => void
   /** A message reached the card's chat; the first one saves it, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The learner changed the unsent message, which the page can pass back as `prompt`; empty once it is sent. */
+  onDraftEdited?: (text: string) => void
 }
 
 /** Accepts either a learning path source reference or a chat citation. */
@@ -122,6 +124,8 @@ export function LearningSidePane({
   )
   // A lone chat has nothing to switch to, so its title row carries the close button.
   const chatOnly = chatOpen && !sourceSelection
+  /** What the chat is about, unless it is a lesson's side chat. */
+  const subject = chatCard ?? chatPassage
   const tabs = (
     <Tabs
       value={chatOnly ? "chat" : activeTab}
@@ -172,15 +176,16 @@ export function LearningSidePane({
         >
           <ChatWorkspace
             key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
-            // A saved chat already holds its card, and a card always starts a new chat.
-            initialCard={chatCard?.chatId ? undefined : chatCard}
-            initialPrompt={chatCard?.prompt}
-            initialPassage={chatPassage}
-            initialChatId={chatCard ? chatCard.chatId : lessonChatId}
+            // A saved chat already holds its card or passage, and either always starts a new chat.
+            initialCard={subject?.chatId ? undefined : chatCard}
+            initialPrompt={subject?.prompt}
+            initialPassage={subject?.chatId ? undefined : chatPassage}
+            initialChatId={subject ? subject.chatId : lessonChatId}
             lesson={chatLesson}
-            cardChatStarting={chatCard?.starting}
-            onCardChatStarting={chatCard?.onChatStarting}
-            onCardChatStarted={chatCard?.onChatStarted}
+            cardChatStarting={subject?.starting}
+            onCardChatStarting={subject?.onChatStarting}
+            onCardChatStarted={subject?.onChatStarted}
+            onDraftEdited={subject?.onDraftEdited}
             embedded
             showing={chatOnly || activeTab === "chat"}
             onOpenSource={onOpenSource}

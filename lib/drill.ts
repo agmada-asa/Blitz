@@ -132,15 +132,21 @@ export function answersToStrong(history: ConceptHistory): number {
 /** Most characters of one answer quoted in a missed-question prompt. */
 const MAX_QUOTED_ANSWER_CHARACTERS = 300
 
+/** The parts of a question needed to put an answer to it into words. */
+export type QuizAnswerKey = Pick<
+  QuizBlock,
+  "type" | "options" | "prompts" | "correctOptionIds" | "acceptedAnswers"
+>
+
 /**
  * Writes an answer to a question as one line of text, except code output,
- * which keeps its own lines.
+ * which keeps its own lines. Long answers are cut to 300 characters.
  * @param quiz The question answered.
  * @param answer Option ids for choice, ordering and matching questions, or the
  * typed text for blanks and code output.
  * @returns The answer in the learner's terms, or "" when nothing was answered.
  */
-function answerText(quiz: QuizBlock, answer: readonly string[]): string {
+export function quizAnswerText(quiz: QuizAnswerKey, answer: readonly string[]): string {
   /** The text of an option, or the value itself when it was typed. */
   const optionText = (id: string) => quiz.options.find((option) => option.id === id)?.text ?? id
   const text =
@@ -164,12 +170,17 @@ function answerText(quiz: QuizBlock, answer: readonly string[]): string {
  * card doesn't say: what the learner answered, and what was right.
  * @param quiz The missed question, with its answer key.
  * @param answer What the learner answered, as the quiz submitted it.
+ * @param noAnswer What to say when there is no answer to quote.
  * @returns An unsent message the learner can edit.
  */
-export function missedQuestionPrompt(quiz: QuizBlock, answer: readonly string[]): string {
-  const mine = answerText(quiz, answer)
+export function missedQuestionPrompt(
+  quiz: QuizAnswerKey,
+  answer: readonly string[],
+  noAnswer = "I got this question wrong."
+): string {
+  const mine = quizAnswerText(quiz, answer)
   // Blanks and outputs can accept several spellings; the first is the model answer.
-  const right = answerText(
+  const right = quizAnswerText(
     quiz,
     quiz.type === "cloze"
       ? (quiz.acceptedAnswers ?? []).map((accepted) => accepted[0] ?? "")
@@ -178,7 +189,7 @@ export function missedQuestionPrompt(quiz: QuizBlock, answer: readonly string[])
         : quiz.correctOptionIds
   )
   return [
-    mine ? `I answered "${mine}".` : "I got this question wrong.",
+    mine ? `I answered "${mine}".` : noAnswer,
     right ? `The right answer is "${right}".` : "",
     "Explain why, and how I could have worked it out.",
   ]
@@ -201,7 +212,7 @@ export type WeakConceptEntry<UnitId extends string = string> = {
 /** A weak topic merged across the units it appears in. */
 export type WeakTopic<UnitId extends string = string> = {
   title: string
-  /** Units the topic appears in, weakest first; the first is where Relearn goes. */
+  /** Units the topic appears in, weakest first; Ask Blitz names them in this order. */
   units: Array<{ id: UnitId; title: string }>
   right: number
   answers: number
@@ -212,7 +223,7 @@ export type WeakTopic<UnitId extends string = string> = {
 /**
  * Merges weak concepts that share a title (ignoring case and outer spaces)
  * across units into one topic, since the same idea taught in two units is one
- * thing to relearn. Right answers and answers add up; the unit where the
+ * thing to work on. Right answers and answers add up; the unit where the
  * concept is weakest comes first; a topic is drillable when any unit's concept
  * is. Topics are ordered by share of right answers, lowest first, then by
  * most answers.

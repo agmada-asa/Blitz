@@ -17,7 +17,6 @@ import {
   parseQuestionBank,
   repairJsonEscapes,
 } from "../lib/practice.ts"
-import { relearnMessage } from "../lib/teach.ts"
 
 const now = 1_000_000
 
@@ -212,13 +211,6 @@ test("missed question prompts quote the learner's answer and the right one", () 
   assert.ok(missedQuestionPrompt(quiz({}), ["x".repeat(900)]).length < 450)
 })
 
-test("relearn messages name the concept and the missed question", () => {
-  const message = relearnMessage("Total correctness", "An algorithm is   totally correct when…")
-  assert.match(message, /"Total correctness"/)
-  assert.match(message, /"An algorithm is totally correct when…"/)
-  assert.match(relearnMessage("Recursion"), /^I'm not getting "Recursion"\. Re-teach/)
-})
-
 test("repairs LaTeX backslashes that models leave unescaped in JSON", () => {
   // \( and \Theta are not JSON escapes; \theta and \frac look like tab and form feed.
   const raw = String.raw`{"a":"\(4n+3\\\) is \\(\Theta(n)\\)","b":"$\theta$ and $\frac{1}{2}$ and $\neq$","c":"line\nbreak \"quoted\" \\ \u00e9"}`
@@ -254,7 +246,7 @@ test("mergeWeakTopics merges a concept repeated across units and puts the weakes
   )
 })
 
-test("mergeWeakTopics sends Relearn to the unit where the topic is weakest", () => {
+test("mergeWeakTopics lists the unit where the topic is weakest first", () => {
   const [topic] = mergeWeakTopics([
     { title: "wc chunks", unitId: "u6", unitTitle: "Week 6", accuracy: 0.5, attempts: 2, drillable: true },
     { title: "wc chunks", unitId: "u5", unitTitle: "Week 5", accuracy: 0, attempts: 1, drillable: true },

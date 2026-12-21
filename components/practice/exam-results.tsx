@@ -3,21 +3,30 @@
 /**
  * Results of a submitted exam attempt: the score, the state of written
  * answer marking (with a retry when it failed), a per-concept breakdown with
- * the weakest concept first and a way to relearn each one, and every
- * question with the learner's answer, the correct or model answer, and
- * feedback.
+ * the weakest concept first, and every question with the learner's answer,
+ * the correct or model answer, and feedback. Topics and questions that lost
+ * marks can be asked about in a chat beside the results.
  */
 
 import Link from "next/link"
 import type { FunctionReturnType } from "convex/server"
 import { useState, type ReactNode } from "react"
 
-import { relearnLink } from "@/components/practice/practice-hub"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { Button } from "@/components/ui/button"
 import { CancelIcon, CheckCircleIcon, LoadingIcon } from "@/components/ui/icon"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
 import { Progress } from "@/components/ui/progress"
 import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
+import {
+  examQuestionContext,
+  examQuestionPrompt,
+  lostMarks,
+  topicContext,
+  topicPrompt,
+} from "@/lib/ask-blitz"
+import { sameConcept } from "@/lib/exam-scoring"
 import { cn } from "@/lib/utils"
 
 /** The full review of a submitted attempt. */
@@ -25,6 +34,9 @@ type Review = NonNullable<NonNullable<FunctionReturnType<typeof api.exam.paperSe
 
 /** One reviewed question. */
 type ReviewItem = Review["items"][number]
+
+/** One topic in the breakdown. */
+type TopicRow = Review["breakdown"][number]
 
 /** Formats marks, showing a half mark as .5. */
 function formatMarks(marks: number): string {
@@ -57,24 +69,31 @@ const toneClass = {
 } as const
 
 /**
- * Renders the results of one submitted attempt.
+ * Renders the results of one submitted attempt, with Ask Blitz beside them.
+ * @param back The link back to Practice shown above the results.
  * @param onTakeAgain Starts a new attempt at the same paper.
+ * @param startError Why a new attempt could not start; empty when nothing failed.
  */
 export function ExamResults({
   projectId,
   title,
   review,
   practiceHref,
+  back,
   onTakeAgain,
   startingAgain,
+  startError,
 }: {
-  projectId: string
+  projectId: Id<"projects">
   title: string
   review: Review
   practiceHref: string
+  back: ReactNode
   onTakeAgain: () => void
   startingAgain: boolean
+  startError: string
 }) {
+  const ask = useAskBlitz()
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
   const { totals } = review
@@ -94,7 +113,70 @@ export function ExamResults({
     if (!response?.ok) setRetryError("Marking could not be restarted. Try again.")
   }
 
-  return (
+  /** Opens a chat about a topic, with every question on it that lost marks attached. */
+  function askAboutTopic(row: TopicRow, trigger: HTMLElement): void {
+    const questions = review.items.filter((item) => sameConcept(item.concept, row.concept))
+    const topic = {
+      title: row.concept,
+      projectTitle: review.projectTitle,
+      unitTitles: [...new Set(questions.flatMap((item) => item.unitTitle ?? []))],
+      score: marksOf(row.awarded, row.available),
+      examTitle: title,
+      questions: questions.filter(lostMarks),
+    }
+    const key = `topic:${row.concept.toLowerCase()}`
+    ask.ask(
+      {
+        key,
+        passage: {
+          id: key,
+          projectId,
+          projectTitle: review.projectTitle,
+          title: `Topic: ${row.concept}`,
+          text: topicContext(topic),
+          prompt: topicPrompt(topic),
+        },
+      },
+      trigger
+    )
+  }
+
+  /**
+   * Opens a chat about one question. A choice question is attached as its
+   * learning item; a written one has none, so it is attached as text with the
+   * learner's answer and how it was marked.
+   */
+  function askAboutQuestion(item: ReviewItem, trigger: HTMLElement): void {
+    const key = `question:${item.id}`
+    const prompt = examQuestionPrompt(item)
+    ask.ask(
+      item.itemId
+        ? {
+            key,
+            card: {
+              id: item.itemId,
+              projectId,
+              title: item.concept,
+              sourceLabel: title,
+              prompt,
+            },
+          }
+        : {
+            key,
+            passage: {
+              id: key,
+              projectId,
+              projectTitle: review.projectTitle,
+              title: `Question ${item.number}: ${item.concept}`,
+              text: examQuestionContext(item),
+              prompt,
+            },
+          },
+      trigger
+    )
+  }
+
+  const results = (
     <>
       <section aria-labelledby="results-heading">
         <p className="text-sm text-muted-foreground">{title}</p>
@@ -200,9 +282,14 @@ export function ExamResults({
                     className="mt-2 h-1 max-w-xs [&_[data-slot=progress-indicator]]:bg-brand"
                   />
                 </div>
-                {row.unitId && row.percentage < 100 ? (
-                  <Button asChild variant="outline" className="min-h-10 shrink-0 rounded-full px-4">
-                    <Link {...relearnLink(projectId, row.unitId, row.concept)}>Relearn</Link>
+                {row.percentage < 100 ? (
+                  <Button
+                    variant="outline"
+                    className="min-h-10 shrink-0 rounded-full px-4"
+                    aria-label={`Ask Blitz about ${row.concept}`}
+                    onClick={(event) => askAboutTopic(row, event.currentTarget)}
+                  >
+                    Ask Blitz
                   </Button>
                 ) : null}
               </li>
@@ -218,12 +305,28 @@ export function ExamResults({
         <ol className="mt-3 space-y-6">
           {review.items.map((item) => (
             <li key={item.id}>
-              <ReviewedQuestion projectId={projectId} item={item} />
+              <ReviewedQuestion item={item} onAsk={askAboutQuestion} />
             </li>
           ))}
         </ol>
       </section>
     </>
+  )
+
+  return (
+    <AskBlitzLayout ask={ask}>
+      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+        {back}
+        <div className="mt-6">
+          {results}
+          {startError ? (
+            <p role="alert" className="mt-3 text-sm text-destructive">
+              {startError}
+            </p>
+          ) : null}
+        </div>
+      </main>
+    </AskBlitzLayout>
   )
 }
 
@@ -273,13 +376,18 @@ function ReviewSection({
   )
 }
 
-/** One question with the learner's answer, the correct or model answer, and feedback. */
-function ReviewedQuestion({ projectId, item }: { projectId: string; item: ReviewItem }) {
+/**
+ * One question with the learner's answer, the correct or model answer, and feedback.
+ * @param onAsk Opens a chat about the question, from the button that was pressed.
+ */
+function ReviewedQuestion({
+  item,
+  onAsk,
+}: {
+  item: ReviewItem
+  onAsk: (item: ReviewItem, trigger: HTMLElement) => void
+}) {
   const label = outcomeLabel(item)
-  const lostMarks =
-    item.outcome === "incorrect" ||
-    item.outcome === "unanswered" ||
-    (item.outcome === "marked" && (item.awardedMarks ?? 0) < item.marks)
 
   return (
     <article
@@ -403,9 +511,14 @@ function ReviewedQuestion({ projectId, item }: { projectId: string; item: Review
           against your notes.
         </p>
       ) : null}
-      {lostMarks && item.unitId ? (
-        <Button asChild variant="outline" className="mt-3 min-h-10 rounded-full px-4">
-          <Link {...relearnLink(projectId, item.unitId, item.concept, item.prompt)}>Relearn this</Link>
+      {lostMarks(item) ? (
+        <Button
+          variant="outline"
+          className="mt-3 min-h-10 rounded-full px-4"
+          aria-label={`Ask Blitz about question ${item.number}`}
+          onClick={(event) => onAsk(item, event.currentTarget)}
+        >
+          Ask Blitz
         </Button>
       ) : null}
     </article>

@@ -96,8 +96,8 @@ The tutor's rules live in `TEACH_RULES` in `lib/teach.ts`:
   chooses where the lesson goes next. The plan is saved on the chat (`teachSectionPlan`); the outline
   shows skipped sections as **Known** and skimmed ones as **Quick**, and a
   skipped section counts as covered in unit progress. Jumping to a skipped
-  section teaches it in full. A first message that is a question (such as
-  Relearn) skips the pre-check.
+  section teaches it in full. A first message that is a question skips the
+  pre-check.
 - Every turn that carries the unit material also lists concepts from the
   module's other units that the learner knows well or is still shaky on
   (from their answers), so the tutor builds on them instead of re-teaching.
@@ -106,8 +106,9 @@ The tutor's rules live in `TEACH_RULES` in `lib/teach.ts`:
 - Quick replies (`TEACH_QUICK_REPLIES`) have fixed meanings: next section,
   deeper, another example, and re-explain. Any other message is a question. The
   dock only sends `Next section` (labelled `Finish unit` on the last
-  section); the others stay for saved sessions, and for follow-up chips and
-  Relearn requests that still reach the lesson.
+  section); the others stay for saved sessions, and for follow-up chips that
+  still reach the lesson. Practice, exam results and Review never send anything
+  here: [Ask Blitz](practice.md#ask-blitz) opens a chat beside them instead.
 - Interactive blocks (quiz, steps, viz, followups) follow
   `INTERACTIVE_BLOCKS_PROMPT` in `lib/interactive-blocks.ts`. Malformed blocks
   fall back to visible code; outline and section markers are hidden everywhere.

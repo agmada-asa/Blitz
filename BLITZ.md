@@ -69,9 +69,9 @@ Each project's **Practice** tab has a question bank built from its units.
 - When a **Questions** session (feedback after each answer) ends and the project has more questions further on, **Keep going** starts a new round with them.
 - **Written answers** asks you to explain a concept in your own words. **Save draft** keeps your answer, and **Compare answer** shows it beside a **Source guide** from your material. It isn't scored.
 - **Ask Blitz** on a question you got wrong in a drill opens a chat beside it, with the question attached and a message ready to send or change. Your drill and your lesson stay where they were, and the chat is kept in **Chat**.
-- **Relearn** on a weak topic teaches that concept again.
+- **Ask Blitz** on a weak topic opens the same kind of chat beside the page, to have the topic explained a different way.
 
-Questions are mostly single choice, multiple answers or true/false, with fill-in-the-blank, ordering, matching and code output where they fit. **Ask in chat** on any question opens Chat with that question and its source attached.
+Questions are mostly single choice, multiple answers or true/false, with fill-in-the-blank, ordering, matching and code output where they fit.
 
 Reading a question or skipping it never counts as knowing it.
 
@@ -89,7 +89,7 @@ Cards are written the first time you open a unit's refresher, which takes a minu
 
 ## Review, Today and your streak
 
-The **Today** panel at the top of the Library shows your streak, today's XP, the lesson to continue, and **Review**: a feed of questions that are due, mixed from every project. The **All projects** picker narrows it to one project.
+The **Today** panel at the top of the Library shows your streak, today's XP, the lesson to continue, and **Review**: a feed of questions that are due, mixed from every project. The **All projects** picker narrows it to one project. **Ask Blitz** under a question opens a chat about it beside the feed: before you answer, the message asks for a hint, and afterwards for an explanation.
 
 XP: 10 for a correct answer, 4 for a wrong one, 25 per Teach section and 50 per unit. Reaching your daily goal (set in **Settings › Daily goal**) keeps your streak going. You earn a streak freeze every 7 days, up to two, which covers a missed day. The desktop app can remind you in the evening if you haven't met your goal.
 
@@ -99,13 +99,14 @@ Exam prep lives in a project's Practice tab.
 
 - Add a **Past paper** (with its mark scheme if you have one), or build a **Mock exam** from chosen units.
 - The timer counts down, answers save as you go, and the paper submits itself when time runs out.
-- Results show your score, a breakdown by concept with the weakest first, each with **Relearn**, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
+- Results show your score, a breakdown by topic with the weakest first, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
+- **Ask Blitz** on a topic or question that lost marks opens a chat about it beside your results, with your answer and how it was marked attached.
 
 ## Chat
 
 Chat is a conversation with your AI agent, using your material as evidence.
 
-- Attach context above the message box: up to three projects, public links, or files (images up to 5 MB). A question from **Ask in chat** is attached for you.
+- Attach context above the message box: up to three projects, public links, or files (images up to 5 MB). What you choose **Ask Blitz** on is attached for you.
 - Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
 - The model picker chooses the model, reasoning effort and access level, so you decide what the agent may do.
 - A working project lets the agent work in that project's folder, for example to write notes. **Plan first** has it propose a plan before it changes anything.

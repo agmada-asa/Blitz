@@ -27,7 +27,6 @@ Repository-wide guidance for AI coding agents working on Blitz. Keep this file c
 - A Teach lesson holds course content and nothing else, so a learner can come back and reread it. Don't add anything that posts a question, a practice answer or any other interaction into it, or that sends learners there to ask something.
 - Whenever learners interact with content or ask about it (a missed question, a quoted passage, a card, a recording), open a chat beside it in a side pane or a similar component, so they keep their place. Reuse `LearningSidePane` (`components/projects/learning-side-pane.tsx`).
 - Give that chat the content they are looking at as its context, and any relevant prompt, such as the answer they gave. `components/practice/drill-session.tsx` is the example to copy.
-- Some older screens still send Relearn requests into the lesson (`relearnLink`). Don't add more of them.
 
 ## Code writing
 

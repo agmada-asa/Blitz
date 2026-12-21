@@ -195,7 +195,7 @@ type ChatWorkspaceProps = {
   initialCard?: ChatCard
   /** Selected transcript text attached to a fresh project chat. */
   initialPassage?: ChatPassage
-  /** Unsent prompt about the card. A new one, while this is open, fills an empty composer. */
+  /** Unsent prompt about the card. A new one, while this is open, replaces it unless the learner typed something else. */
   initialPrompt?: string
   initialProject?: ChatAgentProject
   /** Removes the full-page history rail and fits chat inside another panel. */
@@ -206,12 +206,14 @@ type ChatWorkspaceProps = {
   onOpenSource?: (selection: SourceSelection) => void
   /** The lesson this chat sits beside, when it is a Teach screen's side chat. */
   lesson?: ChatLessonContext
-  /** Another view's first message about this card is still starting its chat, so nothing is sent here. */
+  /** Another view's first message about this card or passage is still starting its chat, so nothing is sent here. */
   cardChatStarting?: boolean
-  /** The first message about a card went out (`true`), then saved its chat or failed (`false`). */
+  /** The first message about a card or passage went out (`true`), then saved its chat or failed (`false`). */
   onCardChatStarting?: (starting: boolean) => void
-  /** A message reached the card's chat, saving it if it was new, so the owning panel can reopen it later. */
+  /** A message reached the card's or passage's chat, saving it if it was new, so the owning panel can reopen it later. */
   onCardChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The learner typed about the card or passage, so the owning panel can keep their words; empty once they are sent. */
+  onDraftEdited?: (text: string) => void
   /** Puts a close button on the title row, when the owning panel has no header of its own. */
   onClose?: () => void
 }
@@ -256,16 +258,33 @@ export type LessonVoice = {
   bar: ReactNode
 }
 
-/** Selected recording passages supplied as inline context, without the full project. */
+/**
+ * Text supplied as inline context: selected recording passages, or a topic or
+ * exam question that has no learning item to attach as a card.
+ */
 export type ChatPassage = {
   /** Stable selection identity used to reset the panel when passages change. */
   id: string
-  /** Project that owns the recording and the saved conversation. */
+  /** Project that owns the passage and the saved conversation. */
   projectId: Id<"projects">
-  /** Recording title and timestamps shown on the context attachment. */
+  /** Name shown on the context attachment, such as a recording's title and timestamps. */
   title: string
-  /** Reader-facing transcript text with timestamps; the composer retains up to 48,000 characters. */
+  /** The text itself; the composer retains up to 48,000 characters. */
   text: string
+  /** The project's title, which attaches the project too, so each question searches its material. */
+  projectTitle?: string
+  /** Unsent message the new chat's composer starts with, for the learner to edit or send. */
+  prompt?: string
+  /** Chat already started about this passage, reopened instead of starting another. */
+  chatId?: Id<"workspaceChats">
+  /** The passage's first message is on its way from a pane since closed, so another can't start a second chat. */
+  starting?: boolean
+  /** The passage's first message was sent, then either saved a chat or failed. */
+  onChatStarting?: (starting: boolean) => void
+  /** A message reached the passage's chat; the first one saves it, so the page can pass it back as `chatId`. */
+  onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The learner changed the unsent message, which the page can pass back as `prompt`. */
+  onDraftEdited?: (text: string) => void
 }
 
 /** Optional overrides for standard, edited, and continued chat submissions. */
@@ -403,6 +422,7 @@ export function ChatWorkspace({
   cardChatStarting = false,
   onCardChatStarting,
   onCardChatStarted,
+  onDraftEdited,
   onClose,
 }: ChatWorkspaceProps) {
   const projects = useQuery(api.projects.listProjects)
@@ -503,6 +523,16 @@ export function ChatWorkspace({
               label: initialPassage.title.slice(0, 255),
               text: initialPassage.text.slice(0, MAX_ATTACHMENT_TEXT),
             },
+            ...(initialPassage.projectTitle
+              ? [
+                  {
+                    id: `project:${initialPassage.projectId}`,
+                    kind: "project" as const,
+                    label: initialPassage.projectTitle,
+                    projectId: initialPassage.projectId,
+                  },
+                ]
+              : []),
           ]
         : initialProject
           ? [
@@ -516,13 +546,19 @@ export function ChatWorkspace({
           : []
   )
   const [draft, setDraft] = useState(() => initialPrompt?.slice(0, 4_000) ?? "")
-  // A new prompt about the card, after another wrong answer, never replaces what the learner typed
-  // or lands in a different chat opened here.
+  // A new prompt about the card, after another wrong answer, takes the place of the last one. It never
+  // replaces what the learner typed or lands in a different chat opened here.
   const [offeredPrompt, setOfferedPrompt] = useState(initialPrompt)
+  /** Whether the composer is empty or still holds the prompt it was given. */
+  const draftUntouched = !draft.trim() || draft === offeredPrompt?.slice(0, 4_000)
   if (initialPrompt !== offeredPrompt) {
     setOfferedPrompt(initialPrompt)
-    if (initialPrompt && !draft.trim() && activeChatId === initialChatId)
-      setDraft(initialPrompt.slice(0, 4_000))
+    if (draftUntouched && activeChatId === initialChatId)
+      setDraft(initialPrompt?.slice(0, 4_000) ?? "")
+  }
+  /** Tells the owning panel what is typed about its card or passage, unless another chat is showing. */
+  const keepDraft = (text: string): void => {
+    if (activeChatIdRef.current === initialChatId) onDraftEdited?.(text)
   }
   const [draftAnnotations, setDraftAnnotations] = useState<
     FloatingAnnotation[]
@@ -593,7 +629,9 @@ export function ChatWorkspace({
   const dictation = useDictation((text, final) => {
     dictationBase.current ??= draft.trim()
     const base = dictationBase.current
-    setDraft(base ? `${base} ${text}` : text)
+    const dictated = base ? `${base} ${text}` : text
+    setDraft(dictated)
+    keepDraft(dictated)
     if (final) dictationBase.current = null
   })
   useEffect(() => {
@@ -1051,6 +1089,15 @@ export function ChatWorkspace({
   }
 
   /**
+   * Opens a chat picked from the history. A prompt drafted about this panel's
+   * card or passage stays behind; text the learner typed comes along, as usual.
+   */
+  const openFromHistory = (chatId: Id<"workspaceChats">): void => {
+    if (chatId !== activeChatId && draftUntouched) setDraft("")
+    selectChat(chatId)
+  }
+
+  /**
    * Clears the active conversation and starts a new standalone chat. A reply
    * still generating in the previous chat keeps running there.
    */
@@ -1178,6 +1225,7 @@ export function ChatWorkspace({
     )
 
     setDraft("")
+    keepDraft("")
     setAttachments([])
     setDraftAnnotations([])
     setExpandedAnnotationId(undefined)
@@ -1390,15 +1438,28 @@ export function ChatWorkspace({
       (attachment) =>
         attachment.kind === "card" && attachment.projectId && attachment.itemId
     )
+    /** Whether the message carries what the panel was opened about; one from the pane's own New chat doesn't. */
+    const aboutSubject = Boolean(
+      cardAttachment ||
+        (initialPassage &&
+          submittedAttachments.some((attachment) => attachment.id === initialPassage.id))
+    )
+    /** This message creates the card's or passage's chat, which no other view may do meanwhile. */
+    const startsCardChat = aboutSubject && !targetChatId
     if (!options.continuationOf) {
       // Text typed since the follow-up was queued is a message of its own.
-      if (!options.fromQueue) setDraft("")
+      if (!options.fromQueue) {
+        setDraft("")
+        // The panel holds on to a first message itself until its chat is saved.
+        if (!startsCardChat) keepDraft("")
+      }
       setAttachments([])
       setDraftAnnotations([])
       setExpandedAnnotationId(undefined)
       if (composerTurn && lesson?.quote) lesson.onQuoteCleared()
     } else if (options.steeringPrompt) {
       setDraft("")
+      keepDraft("")
     }
     setError("")
     setStreamProviderEvents([])
@@ -1521,8 +1582,7 @@ export function ChatWorkspace({
             resolvedChatId = event.chatId
             if (!targetChatId) {
               lesson?.onChatStarted(event.chatId)
-              // A chat started from the pane's own New chat isn't about the card.
-              if (cardAttachment) {
+              if (aboutSubject) {
                 onCardChatStarted?.(event.chatId)
                 onCardChatStarting?.(false)
               }
@@ -1584,6 +1644,9 @@ export function ChatWorkspace({
         const paused = controller.signal.aborted || reply.pausedByUser
         // Talking over a reply pauses it; the turn itself was still taken.
         if (paused && started) completed = true
+        // The connection can drop while the server carries on, so the saved chat decides about a follow-up.
+        if (started && !paused && resolvedChatId && resolvedChatId === activeChatIdRef.current)
+          releaseQueued(resolvedChatId, false)
         // A failure in another chat is saved on its message; do not show it here.
         const visible = isVisible()
         if (!paused && visible)
@@ -1602,9 +1665,14 @@ export function ChatWorkspace({
               ? `${rawMessage}\n\n${current}`
               : rawMessage
           )
+          if (!startsCardChat) {
+            const typed = options.fromQueue ? composerRef.current?.value.trim() : ""
+            keepDraft(typed ? `${rawMessage}\n\n${typed}` : rawMessage)
+          }
           setDraftAnnotations(submittedAnnotations)
         } else if (visible && !started && options.steeringPrompt) {
           setDraft(options.steeringPrompt)
+          keepDraft(options.steeringPrompt)
         }
       } finally {
         inFlightRepliesRef.current = inFlightRepliesRef.current.filter(
@@ -1616,8 +1684,6 @@ export function ChatWorkspace({
       return completed
     }
 
-    /** This message creates the card's chat, which no other view may do meanwhile. */
-    const startsCardChat = Boolean(cardAttachment && !targetChatId)
     if (startsCardChat) onCardChatStarting?.(true)
     const sendPromise = run()
     reply.promise = sendPromise
@@ -1743,7 +1809,9 @@ export function ChatWorkspace({
     busy: isRunning,
     onInterrupt: pauseReply,
     onTurn: async (text, cut) => {
-      if (!(await sendMessage({ message: text, spoken: true, voiceNote: voiceCutNote(cut) })))
+      // The first spoken message starts the chat, so it takes the card or files attached here with it.
+      const context = activeChatId ? {} : { attachments }
+      if (!(await sendMessage({ ...context, message: text, spoken: true, voiceNote: voiceCutNote(cut) })))
         throw new Error("That didn't send. Say it again, or end voice to type it.")
     },
     reply: lastAssistant
@@ -1890,6 +1958,7 @@ export function ChatWorkspace({
     const steeringNotes = draft.trim()
     if (!steeringNotes) return
     setDraft("")
+    keepDraft("")
     const reply = replyForView(inFlightRepliesRef.current, activeChatId, view)
     if (reply) reply.pausedByUser = true
     setMessageActionId(runningMessage.id)
@@ -1917,6 +1986,7 @@ export function ChatWorkspace({
       })
     } catch (hotSteerError: unknown) {
       setDraft(steeringNotes)
+      keepDraft(steeringNotes)
       setError(
         messageForError(
           hotSteerError,
@@ -1982,7 +2052,7 @@ export function ChatWorkspace({
     <ChatHistory
       chats={chats}
       activeChatId={activeChatId}
-      onSelect={selectChat}
+      onSelect={openFromHistory}
       onNew={startNewChat}
       onNewInProject={startNewChatForProject}
       onRename={chatManagement.openRename}
@@ -2881,7 +2951,10 @@ export function ChatWorkspace({
                       : "Ask Blitz…"
               }
               className="max-h-40 min-h-16 resize-none border-0 bg-transparent px-3 py-2 shadow-none focus-visible:ring-0"
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                keepDraft(event.target.value)
+              }}
               onPaste={handleComposerPaste}
               onKeyDown={handleComposerKeyDown}
             />
@@ -3174,7 +3247,7 @@ export function ChatWorkspace({
         archivedChats={archivedChats}
         onOpenChange={setArchivedDialogOpen}
         onSelect={(id) => {
-          selectChat(id)
+          openFromHistory(id)
           setArchivedDialogOpen(false)
         }}
         onUnarchive={(id) => chatManagement.toggleArchived(id, false)}

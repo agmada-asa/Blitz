@@ -1,7 +1,7 @@
 # Exam mode
 
 Exam mode lets a learner sit past papers and mock exams against the clock,
-have them marked, and go straight from a weak concept to relearning it. It
+have them marked, and ask about whatever lost marks beside the results. It
 lives in the **Exam prep** section of the Practice screen and at
 `/projects/[projectId]/practice/exam/[paperId]`.
 
@@ -49,10 +49,11 @@ lives in the **Exam prep** section of the Practice screen and at
    provider turn. If marking fails, the results show the choice-question marks
    and `POST /api/practice/exam/grade` retries it.
 7. **Results.** `?attempt=<id>` shows the score, the marking state, a
-   per-concept breakdown sorted weakest first (`conceptBreakdown`) with a
-   Relearn link to the concept's unit when one matched, and every question
-   with the learner's answer, the correct or model answer, the mark scheme,
-   and feedback.
+   per-concept breakdown sorted weakest first (`conceptBreakdown`), and every
+   question with the learner's answer, the correct or model answer, the mark
+   scheme, and feedback. Each concept and question that lost marks has **Ask
+   Blitz**, which opens a chat about it beside the results (see
+   [Ask Blitz](practice.md#ask-blitz)).
 
 ## Editing and deleting
 

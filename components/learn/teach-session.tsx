@@ -29,7 +29,6 @@ import Link from "next/link"
 import { TalkButton, useVoiceSession, VoiceBar, VoiceError, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
 import type { LessonVoice } from "@/components/chat/chat-workspace"
 import { spokenReplyText } from "@/components/learn/teach-voice"
-import { usePathname, useRouter } from "next/navigation"
 import { useMutation, useQuery } from "convex/react"
 import { BlitzLogo } from "@/components/blitz-logo"
 import { ProviderHandoffOffer } from "@/components/chat/provider-handoff-offer"
@@ -98,7 +97,6 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ChatCitation } from "@/lib/citations"
 import type { LessonPassage } from "@/lib/client/lesson-passage-dom"
-import { consumeRelearn } from "@/lib/client/relearn"
 import { restartSitting, sittingStart } from "@/lib/client/teach-sitting"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
 import { sourceDisplayName } from "@/lib/source-display"
@@ -160,15 +158,8 @@ function reveal(
 /**
  * Loads a unit and renders its Teach session, or a not-found state.
  * @param unitId The unit to teach.
- * @param ask A message to send once the session is ready, such as a Relearn request from Practice.
  */
-export function TeachSession({
-  unitId,
-  ask,
-}: {
-  unitId: string
-  ask?: string
-}) {
+export function TeachSession({ unitId }: { unitId: string }) {
   const unit = useQuery(api.units.get, { unitId: unitId as Id<"units"> })
   if (unit === undefined)
     return (
@@ -191,7 +182,7 @@ export function TeachSession({
         </Button>
       </main>
     )
-  return <LoadedTeachSession unit={unit} ask={ask} />
+  return <LoadedTeachSession unit={unit} />
 }
 
 /** Unit data returned by `units.get`. */
@@ -203,10 +194,8 @@ type LoadedUnit = NonNullable<FunctionReturnType<typeof api.units.get>>
  */
 type VoiceAsk = NonNullable<LessonVoice["ask"]> & { before?: string[] }
 
-/** Runs the session for a loaded unit, sending `ask` once when it is provided. */
-function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
-  const router = useRouter()
-  const pathname = usePathname()
+/** Runs the session for a loaded unit. */
+function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const startTeach = useMutation(api.units.startTeach)
   const restartTeach = useMutation(api.units.restartTeach)
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
@@ -262,7 +251,6 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
   const revealNextReplyRef = useRef(false)
   const restoredRef = useRef(false)
   const abortRef = useRef<AbortController | undefined>(undefined)
-  const askSentRef = useRef(false)
   const prewarmedRef = useRef<string | undefined>(undefined)
   const [compactRequested, setCompactRequested] = useState(false)
   const [compactError, setCompactError] = useState("")
@@ -492,36 +480,16 @@ function LoadedTeachSession({ unit, ask }: { unit: LoadedUnit; ask?: string }) {
     [activeChatId, sending, chat?.status]
   )
 
-  // Sends a Relearn request from Practice once, then drops it from the URL so
-  // a reload does not send it again. Only requests armed by Blitz's own
-  // Relearn links are sent; any other `?ask=` is ignored.
-  useEffect(() => {
-    if (
-      !ask?.trim() ||
-      askSentRef.current ||
-      !chat ||
-      chat.status === "running"
-    )
-      return
-    askSentRef.current = true
-    router.replace(pathname, { scroll: false })
-    if (!consumeRelearn(ask)) return
-    autoStartedRef.current = chat.id
-    const message = ask.trim().slice(0, 4_000)
-    // Send after this effect so the request's state updates are not synchronous here.
-    queueMicrotask(() => void send(message))
-  }, [ask, chat, send, router, pathname])
-
   // Starts teaching as soon as a new session opens; the learner chose this unit.
   useEffect(() => {
-    if (ask?.trim() && !askSentRef.current) return
     if (!chat || chat.status !== "idle" || chat.messages.length) return
     // Never teach from a title alone: wait until the unit has readable material.
     if (!unit.sources.some((source) => source.hasText)) return
     if (autoStartedRef.current === chat.id) return
     autoStartedRef.current = chat.id
+    // Send after this effect so the request's state updates are not synchronous here.
     queueMicrotask(() => void send(TEACH_QUICK_REPLIES.start))
-  }, [ask, chat, send, unit.sources])
+  }, [chat, send, unit.sources])
 
   // The planning reply only plans; Blitz then starts on the first section the
   // plan keeps. The server reads the plan from that reply if it isn't saved

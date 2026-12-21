@@ -11,22 +11,26 @@
  * target is reached, the next Next shows the session summary in the page,
  * and Keep going carries on with the feed. Cards load in pages and the next
  * page is fetched as the learner nears the end of the loaded cards.
+ *
+ * Ask Blitz opens a chat about the card beside the feed. It closes when the
+ * learner moves to another card, so it is never about a card they can't see.
  */
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { useQuery } from "convex/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { FeedCardView } from "@/components/feed/feed-card"
 import { SessionSummary } from "@/components/progress/session-summary"
 import { TodayXpChip } from "@/components/progress/today-panel"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { Button } from "@/components/ui/button"
 import { ArrowLeftIcon } from "@/components/ui/icon"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import type {
   AnswerRequest,
@@ -101,7 +105,9 @@ async function requestFeedPage(
 
 /** Renders the Review screen at `/review`. */
 export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
-  const router = useRouter()
+  const ask = useAskBlitz()
+  /** The feed's scrolling column on a computer. */
+  const pageRef = useRef<HTMLDivElement>(null)
   // Answer attempts, recall grades and answered cards are tracked per card
   // key, so a card that comes back in a later round is a new attempt, while
   // a retry of the same answer to the same card reuses its event ID. They are
@@ -170,17 +176,28 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     [run, sessionAnswered, target, summaryShown]
   )
 
-  /** Opens a fresh workspace chat with the selected card queued as context. */
-  const openCardChat = useCallback(
-    (card: FeedCard): void => {
-      const params = new URLSearchParams({
-        cardProjectId: card.projectId,
-        cardId: card.id,
-      })
-      router.push(`/chat?${params.toString()}`)
-    },
-    [router]
-  )
+  /** Opens a chat about a card beside the feed, keyed by item so a card that comes back finds it again. */
+  function askAboutCard(card: FeedCard, prompt: string, trigger: HTMLElement): void {
+    ask.ask(
+      {
+        key: card.id,
+        card: {
+          id: card.id as Id<"learningItems">,
+          projectId: card.projectId as Id<"projects">,
+          title: card.title,
+          sourceLabel: card.sourceLabel,
+          prompt,
+        },
+      },
+      trigger
+    )
+  }
+
+  /** Returns to the top of the feed, which scrolls in its own column on a computer and with the page elsewhere. */
+  function scrollToTop(): void {
+    pageRef.current?.scrollTo({ top: 0, behavior: "auto" })
+    window.scrollTo({ top: 0, behavior: "auto" })
+  }
 
   /** Loads the first bounded set of pages, skipping empty eligible pages. */
   useEffect(() => {
@@ -444,7 +461,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
    * the index rests on `loadedEnd`, which shows the caught-up state.
    */
   function showCard(index: number) {
-    window.scrollTo({ top: 0, behavior: "auto" })
+    scrollToTop()
     if (index < loadedEnd) {
       setActiveIndex(index)
       return
@@ -459,14 +476,15 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   /**
    * Moves past a card: records a skip when it wasn't answered, shows the
    * session summary when the target was just reached, and otherwise shows the
-   * next card.
+   * next card. The Ask Blitz pane closes with the card it is about.
    */
   function nextCard(card: FeedCard) {
+    ask.dismiss()
     if (!answeredCards.current.has(feedCardKey(card))) void recordSkip(card)
     if (summaryDue) {
       setSummaryDue(false)
       setShowingSummary(true)
-      window.scrollTo({ top: 0, behavior: "auto" })
+      scrollToTop()
       return
     }
     showCard(activeIndex + 1)
@@ -485,6 +503,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
 
   /** Applies a filter and returns to the beginning of the feed. */
   function changeFilter(next: FeedFilter) {
+    ask.dismiss()
     forgetCards()
     requestGeneration.current += 1
     feedRequest.current?.abort()
@@ -514,7 +533,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const projectTitles = new Map((data?.projects ?? []).map((project) => [project.id, project.title]))
   const answeredShown = target !== null ? Math.min(sessionAnswered, target) : 0
 
-  return (
+  const page = (
     <main className="mx-auto flex min-h-[calc(100svh-84px)] w-full max-w-2xl flex-col px-4 py-6 text-foreground sm:px-6 sm:py-10 md:min-h-svh">
       {/* Review is opened from the Library's Today panel, so back returns there. */}
       <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2 min-h-9 self-start">
@@ -621,7 +640,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
             key={card.key ?? card.id}
             card={card}
             context={[projectTitles.get(card.projectId), card.sourceLabel].filter(Boolean).join(" · ")}
-            onAsk={openCardChat}
+            onAsk={askAboutCard}
+            onProgress={() => ask.redraft(card.id)}
             onNext={nextCard}
             onAnswer={answerCard}
             onReveal={revealCard}
@@ -657,6 +677,12 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         )}
       </div>
     </main>
+  )
+
+  return (
+    <AskBlitzLayout ask={ask} pageRef={pageRef}>
+      {page}
+    </AskBlitzLayout>
   )
 }
 

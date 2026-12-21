@@ -15,6 +15,7 @@ import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useLastResult } from "@/hooks/use-last-result"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { COMBO_START, streakMessage } from "@/lib/progress"
 import { cn } from "@/lib/utils"
@@ -31,7 +32,7 @@ type SessionSummaryProps = {
   eyebrow: string
   /** Heading; defaults to the score, or the sections taught when nothing was answered. */
   title?: string
-  /** Extra content after the concept list, such as missed questions to relearn. */
+  /** Extra content after the concept list, such as missed questions to ask about. */
   children?: ReactNode
   /** Next actions, shown last. */
   actions?: ReactNode
@@ -106,13 +107,15 @@ export function SessionSummary({
   celebrate = false,
 }: SessionSummaryProps) {
   const now = useMinuteClock()
-  const summary = useQuery(api.progress.sessionSummary, {
+  const latest = useQuery(api.progress.sessionSummary, {
     ...(projectId ? { projectId: projectId as Id<"projects"> } : {}),
     ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
     since,
     tzOffsetMinutes: new Date().getTimezoneOffset(),
     now,
   })
+  // It loads again every minute, so the last summary stays up, with the buttons a chat was opened from.
+  const summary = useLastResult(latest, `${projectId ?? ""}:${unitId ?? ""}:${since}`)
   const Heading = headingLevel
   // Sections inside the summary sit one level below its heading.
   const Subheading = headingLevel === "h1" ? "h2" : "h3"
