@@ -96,8 +96,11 @@ class MemoryDb {
   }
 }
 
-/** Loads extensionless Convex imports with Node's repository-standard resolver. */
-async function handlers(): Promise<Record<string, Handler>> {
+/**
+ * Loads one Convex file's handlers, resolving its extensionless imports with
+ * Node's repository-standard resolver.
+ */
+async function handlers(file = "workspaceChats"): Promise<Record<string, Handler>> {
   type ResolveContext = { conditions: string[]; parentURL?: string }
   type ResolveResult = { url: string; format?: string }
   const { registerHooks } = (await import("node:module")) as unknown as {
@@ -127,7 +130,7 @@ async function handlers(): Promise<Record<string, Handler>> {
     },
   })
   try {
-    const chats = (await import("../convex/workspaceChats.ts")) as unknown as Record<
+    const chats = (await import(`../convex/${file}.ts`)) as unknown as Record<
       string,
       { _handler: Handler }
     >
@@ -721,4 +724,22 @@ test("prewarm accepts only a new Teach session and reads at most three messages"
   db.rowsRead = 0
   assert.equal(await target(long), null)
   assert.equal(db.rowsRead, 3)
+})
+
+test("a card without a source can still be asked about", async () => {
+  const api = await handlers("chatContext")
+  const db = new MemoryDb()
+  const projectId = db.seed("projects", { title: "Algorithms" })
+  const quiz = { projectId, title: "Heaps", body: "The root is smallest.", question: "Where is the smallest item?" }
+  const itemId = db.seed("learningItems", { ...quiz, sourceIds: [] })
+  const card = (id: string) => api.getCard!({ db }, { projectId, itemId: id }) as Promise<Record<string, unknown>>
+
+  const bare = await card(itemId)
+  assert.equal(bare.question, quiz.question)
+  assert.equal(bare.sourceLabel, "No source")
+  assert.equal("source" in bare, false)
+
+  // A source from another project is still refused.
+  const other = db.seed("sources", { projectId: "projects_x", filename: "b.md", kind: "markdown", extractedText: "" })
+  await assert.rejects(card(db.seed("learningItems", { ...quiz, sourceIds: [other] })), /not available/)
 })

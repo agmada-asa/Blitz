@@ -13,7 +13,11 @@ const MAX_CONTEXT_CHARACTERS = 48_000
 /** Maximum source characters returned for one card attachment. */
 const MAX_CARD_CONTEXT_CHARACTERS = 48_000
 
-/** Loads and validates the prepared source snapshot associated with one card. */
+/**
+ * Loads and validates one card with the prepared source snapshot it came from.
+ * A card has no source when its unit had none, as a quiz saved from a chat can,
+ * or when the source was deleted; it can still be asked about.
+ */
 async function requirePreparedCard(
   ctx: Pick<QueryCtx, "db">,
   projectId: Id<"projects">,
@@ -21,7 +25,7 @@ async function requirePreparedCard(
 ): Promise<{
   projectId: Id<"projects">
   item: Doc<"learningItems">
-  source: {
+  source?: {
     filename: string
     kind: "pdf" | "markdown" | "text" | "paste"
     extractedText: string
@@ -33,7 +37,8 @@ async function requirePreparedCard(
     throw new Error("Learning item does not belong to project")
   const sourceId = item.sourceReferences?.[0]?.sourceId ?? item.sourceIds[0]
   const source = sourceId ? await ctx.db.get(sourceId) : null
-  if (!source || source.projectId !== projectId)
+  if (!source) return { projectId, item }
+  if (source.projectId !== projectId)
     throw new Error("Card source is not available for chat")
   return {
     projectId,
@@ -124,8 +129,8 @@ export const getCard = query({
       ...(item.options === undefined
         ? {}
         : { options: (cardOptionsForDisplay(item) ?? []).map((option) => option.text) }),
-      sourceLabel: source.filename,
-      source,
+      sourceLabel: source?.filename ?? "No source",
+      ...(source ? { source } : {}),
     }
   },
 })
