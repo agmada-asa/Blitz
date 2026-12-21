@@ -1,8 +1,11 @@
 /**
  * Decides which practice questions come next and how strong each concept is,
- * so weak and forgotten material returns first. Dependency-free so Convex
- * queries and clients can share it.
+ * so weak and forgotten material returns first, and drafts the message sent
+ * with a missed question to Ask Blitz. Dependency-free so Convex queries and
+ * clients can share it.
  */
+
+import type { QuizBlock } from "./interactive-blocks.ts"
 
 /** Learner-facing strength of one concept, from its answer history. */
 export type ConceptStrength = "new" | "weak" | "learning" | "strong"
@@ -124,6 +127,63 @@ export function answersToStrong(history: ConceptHistory): number {
   // (correct + n) / (attempts + n) >= 0.8, which simplifies to n >= 4a - 5c.
   const streak = history.lastOutcome === "incorrect" ? 0 : history.consecutiveCorrect
   return Math.max(0, 3 - streak, 4 * history.attempts - 5 * history.correct)
+}
+
+/** Most characters of one answer quoted in a missed-question prompt. */
+const MAX_QUOTED_ANSWER_CHARACTERS = 300
+
+/**
+ * Writes an answer to a question as one line of text, except code output,
+ * which keeps its own lines.
+ * @param quiz The question answered.
+ * @param answer Option ids for choice, ordering and matching questions, or the
+ * typed text for blanks and code output.
+ * @returns The answer in the learner's terms, or "" when nothing was answered.
+ */
+function answerText(quiz: QuizBlock, answer: readonly string[]): string {
+  /** The text of an option, or the value itself when it was typed. */
+  const optionText = (id: string) => quiz.options.find((option) => option.id === id)?.text ?? id
+  const text =
+    quiz.type === "cloze" || quiz.type === "code-output"
+      ? answer.join("; ")
+      : quiz.type === "ordering"
+        ? answer.map(optionText).join(" → ")
+        : quiz.type === "matching"
+          ? answer.map((id, pair) => `${quiz.prompts?.[pair] ?? pair + 1}: ${optionText(id)}`).join("; ")
+          : answer.map(optionText).join("; ")
+  // Line breaks are part of a program's output, and can be why an answer was wrong.
+  const line = quiz.type === "code-output" ? text.trim() : text.replace(/\s+/g, " ").trim()
+  return line.length > MAX_QUOTED_ANSWER_CHARACTERS
+    ? `${line.slice(0, MAX_QUOTED_ANSWER_CHARACTERS - 1)}…`
+    : line
+}
+
+/**
+ * Drafts the message Ask Blitz starts with after a wrong answer. The question
+ * itself goes along as the chat's attached card, so this only adds what the
+ * card doesn't say: what the learner answered, and what was right.
+ * @param quiz The missed question, with its answer key.
+ * @param answer What the learner answered, as the quiz submitted it.
+ * @returns An unsent message the learner can edit.
+ */
+export function missedQuestionPrompt(quiz: QuizBlock, answer: readonly string[]): string {
+  const mine = answerText(quiz, answer)
+  // Blanks and outputs can accept several spellings; the first is the model answer.
+  const right = answerText(
+    quiz,
+    quiz.type === "cloze"
+      ? (quiz.acceptedAnswers ?? []).map((accepted) => accepted[0] ?? "")
+      : quiz.type === "code-output"
+        ? (quiz.acceptedAnswers?.[0] ?? []).slice(0, 1)
+        : quiz.correctOptionIds
+  )
+  return [
+    mine ? `I answered "${mine}".` : "I got this question wrong.",
+    right ? `The right answer is "${right}".` : "",
+    "Explain why, and how I could have worked it out.",
+  ]
+    .filter(Boolean)
+    .join(" ")
 }
 
 /** A weak concept in one unit, as the Practice overview reports it. */

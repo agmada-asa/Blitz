@@ -257,6 +257,15 @@ test("buildWorkspaceChatPrompt gives an attached card its source context", () =>
   assert.match(prompt, /Detailed explanation: Selective permeability/)
   assert.match(prompt, /selectively permeable/)
   assert.match(prompt, /primary evidence/)
+
+  // A quiz saved from a chat into a unit without material has no source.
+  const bare = buildWorkspaceChatPrompt(request, [], {
+    ...card,
+    sourceLabel: "No source",
+    source: undefined,
+  })
+  assert.match(bare, /CARD: Cell membrane/)
+  assert.doesNotMatch(bare, /CARD SOURCE CONTEXT:/)
 })
 
 test("new workspace chats do not require an owning project", () => {

@@ -42,6 +42,12 @@ export type LearningChatCard = {
   title: string
   /** Comma separated source names used to ground the chat context. */
   sourceLabel: string
+  /** Unsent message the new chat's composer starts with, for the learner to edit or send. */
+  prompt?: string
+  /** Chat already started about this card, reopened instead of starting another. */
+  chatId?: Id<"workspaceChats">
+  /** The card's chat was saved, so the page can pass it back as `chatId`. */
+  onChatStarted?: (chatId: Id<"workspaceChats">) => void
 }
 
 /** Accepts either a learning path source reference or a chat citation. */
@@ -163,10 +169,13 @@ export function LearningSidePane({
         >
           <ChatWorkspace
             key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
-            initialCard={chatCard}
+            // A saved chat already holds its card, and a card always starts a new chat.
+            initialCard={chatCard?.chatId ? undefined : chatCard}
+            initialPrompt={chatCard?.chatId ? undefined : chatCard?.prompt}
             initialPassage={chatPassage}
-            initialChatId={lessonChatId}
+            initialChatId={chatCard ? chatCard.chatId : lessonChatId}
             lesson={chatLesson}
+            onCardChatStarted={chatCard?.onChatStarted}
             embedded
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}

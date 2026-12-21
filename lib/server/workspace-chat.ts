@@ -118,8 +118,8 @@ export interface WorkspaceChatCardContext {
   options?: string[]
   /** Human-readable source label used by the card. */
   sourceLabel: string
-  /** Bounded source context selected for the card. */
-  source: {
+  /** Bounded source context selected for the card, when it has a source. */
+  source?: {
     filename: string
     kind: "pdf" | "markdown" | "text" | "paste"
     extractedText: string
@@ -574,9 +574,12 @@ export function buildWorkspaceChatPrompt(
           .filter(Boolean)
           .join("\n"),
         8_000
-      )}`,
-      `CARD SOURCE CONTEXT:\n${boundedText(card.source.extractedText, 24_000)}`
+      )}`
     )
+    if (card.source)
+      context.push(
+        `CARD SOURCE CONTEXT:\n${boundedText(card.source.extractedText, 24_000)}`
+      )
   }
   for (const project of projects) {
     context.push(`PROJECT: ${project.title}`)
