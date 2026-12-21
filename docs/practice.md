@@ -68,7 +68,10 @@ pane (`LearningSidePane`) and leaves the drill and the unit's lesson where they
 were. The question is attached as the chat's card, and the composer starts with
 an unsent `missedQuestionPrompt` (`lib/drill.ts`) giving the learner's answer and
 the right one. Moving to the next question closes the pane. Asking about the same
-question again in that drill, there or from the end screen, reopens its chat.
+question again in that drill, there or from the end screen, reopens its chat. If
+it was answered wrongly again since the chat's last message, the composer starts
+with a new unsent message about the latest answer. While the first message is
+still being sent, a reopened pane waits for it rather than starting a second chat.
 
 **Relearn**, on a weak topic and in exam results, opens the unit's Teach screen
 with `?ask=` holding `relearnMessage(concept, question)`; the Teach screen sends

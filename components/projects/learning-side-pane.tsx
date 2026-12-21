@@ -38,11 +38,18 @@ export type LearningChatCard = {
   title: string
   /** Comma separated source names used to ground the chat context. */
   sourceLabel: string
-  /** Unsent message the new chat's composer starts with, for the learner to edit or send. */
+  /**
+   * Unsent message the composer starts with, for the learner to edit or send. One that arrives
+   * later, as after another wrong answer, fills the composer only when it is empty.
+   */
   prompt?: string
   /** Chat already started about this card, reopened instead of starting another. */
   chatId?: Id<"workspaceChats">
-  /** The card's chat was saved, so the page can pass it back as `chatId`. */
+  /** The card's first message is on its way from a pane since closed, so another can't start a second chat. */
+  starting?: boolean
+  /** The card's first message was sent, then either saved a chat or failed. */
+  onChatStarting?: (starting: boolean) => void
+  /** A message reached the card's chat; the first one saves it, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
 }
 
@@ -167,10 +174,12 @@ export function LearningSidePane({
             key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
             // A saved chat already holds its card, and a card always starts a new chat.
             initialCard={chatCard?.chatId ? undefined : chatCard}
-            initialPrompt={chatCard?.chatId ? undefined : chatCard?.prompt}
+            initialPrompt={chatCard?.prompt}
             initialPassage={chatPassage}
             initialChatId={chatCard ? chatCard.chatId : lessonChatId}
             lesson={chatLesson}
+            cardChatStarting={chatCard?.starting}
+            onCardChatStarting={chatCard?.onChatStarting}
             onCardChatStarted={chatCard?.onChatStarted}
             embedded
             showing={chatOnly || activeTab === "chat"}

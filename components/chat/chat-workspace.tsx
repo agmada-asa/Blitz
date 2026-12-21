@@ -195,7 +195,7 @@ type ChatWorkspaceProps = {
   initialCard?: ChatCard
   /** Selected transcript text attached to a fresh project chat. */
   initialPassage?: ChatPassage
-  /** Optional unsent prompt used when a card starts a focused chat. */
+  /** Unsent prompt about the card. A new one, while this is open, fills an empty composer. */
   initialPrompt?: string
   initialProject?: ChatAgentProject
   /** Removes the full-page history rail and fits chat inside another panel. */
@@ -206,7 +206,11 @@ type ChatWorkspaceProps = {
   onOpenSource?: (selection: SourceSelection) => void
   /** The lesson this chat sits beside, when it is a Teach screen's side chat. */
   lesson?: ChatLessonContext
-  /** A new chat with a card attached was saved, so the owning panel can reopen it later. */
+  /** Another view's first message about this card is still starting its chat, so nothing is sent here. */
+  cardChatStarting?: boolean
+  /** The first message about a card went out (`true`), then saved its chat or failed (`false`). */
+  onCardChatStarting?: (starting: boolean) => void
+  /** A message reached the card's chat, saving it if it was new, so the owning panel can reopen it later. */
   onCardChatStarted?: (chatId: Id<"workspaceChats">) => void
   /** Puts a close button on the title row, when the owning panel has no header of its own. */
   onClose?: () => void
@@ -396,6 +400,8 @@ export function ChatWorkspace({
   showing = true,
   onOpenSource,
   lesson,
+  cardChatStarting = false,
+  onCardChatStarting,
   onCardChatStarted,
   onClose,
 }: ChatWorkspaceProps) {
@@ -510,6 +516,14 @@ export function ChatWorkspace({
           : []
   )
   const [draft, setDraft] = useState(() => initialPrompt?.slice(0, 4_000) ?? "")
+  // A new prompt about the card, after another wrong answer, never replaces what the learner typed
+  // or lands in a different chat opened here.
+  const [offeredPrompt, setOfferedPrompt] = useState(initialPrompt)
+  if (initialPrompt !== offeredPrompt) {
+    setOfferedPrompt(initialPrompt)
+    if (initialPrompt && !draft.trim() && activeChatId === initialChatId)
+      setDraft(initialPrompt.slice(0, 4_000))
+  }
   const [draftAnnotations, setDraftAnnotations] = useState<
     FloatingAnnotation[]
   >([])
@@ -799,7 +813,10 @@ export function ChatWorkspace({
   // Only a reply streaming into the visible chat makes this composer busy.
   const sending = Boolean(replyForView(inFlightReplies, activeChatId, view))
   const isStreaming = sending || activeChat?.status === "running"
+  /** A pane closed since sent the card's question; its chat opens here once it is saved. */
+  const startingElsewhere = cardChatStarting && !activeChatId && !sending
   const isRunning =
+    startingElsewhere ||
     uploadingFiles ||
     sending ||
     activeChat?.status === "running" ||
@@ -1339,6 +1356,7 @@ export function ChatWorkspace({
         replyForView(inFlightRepliesRef.current, targetChatId, viewRef.current)) ||
       uploadingFiles ||
       savingReplySettings ||
+      (startingElsewhere && !targetChatId) ||
       (!options.chatId && !options.continuationOf && activeChat?.status === "running") ||
       (options.continuationOf && !targetChatId)
     )
@@ -1504,8 +1522,12 @@ export function ChatWorkspace({
             if (!targetChatId) {
               lesson?.onChatStarted(event.chatId)
               // A chat started from the pane's own New chat isn't about the card.
-              if (cardAttachment) onCardChatStarted?.(event.chatId)
-            }
+              if (cardAttachment) {
+                onCardChatStarted?.(event.chatId)
+                onCardChatStarting?.(false)
+              }
+            } else if (targetChatId === initialChatId && !options.continuationOf)
+              onCardChatStarted?.(event.chatId)
             // Follow a new chat only if the learner has not moved on to another one.
             const following = isVisible()
             reply.chatId = event.chatId
@@ -1589,10 +1611,14 @@ export function ChatWorkspace({
           (item) => item !== reply
         )
         setInFlightReplies(inFlightRepliesRef.current)
+        if (startsCardChat && !started) onCardChatStarting?.(false)
       }
       return completed
     }
 
+    /** This message creates the card's chat, which no other view may do meanwhile. */
+    const startsCardChat = Boolean(cardAttachment && !targetChatId)
+    if (startsCardChat) onCardChatStarting?.(true)
     const sendPromise = run()
     reply.promise = sendPromise
     return await sendPromise
@@ -3086,6 +3112,11 @@ export function ChatWorkspace({
             {uploadingFiles ? (
               <p role="status" className="text-xs text-muted-foreground">
                 Saving and reading files…
+              </p>
+            ) : null}
+            {startingElsewhere ? (
+              <p role="status" className="text-xs text-muted-foreground">
+                Sending your question…
               </p>
             ) : null}
             {error ? (
