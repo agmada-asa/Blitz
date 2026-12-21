@@ -15,12 +15,8 @@ import {
   type SourceSelection,
 } from "@/components/chat/source-pane"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { CancelIcon } from "@/components/ui/icon"
+import { SidePanel } from "@/components/ui/side-panel"
 import {
   Tabs,
   TabsContent,
@@ -75,7 +71,7 @@ type LearningSidePaneProps = {
   onTabChange: (tab: LearningSidePaneTab) => void
   /** Closes the selected tab while keeping other open tabs available. */
   onCloseTab: () => void
-  /** Closes every tab when the mobile dialog is dismissed. */
+  /** Closes every tab when the full-screen panel on a narrow window is dismissed. */
   onClose: () => void
   /** Opens chat citations in the Source tab. */
   onOpenSource: (selection: SourceSelection) => void
@@ -177,6 +173,7 @@ export function LearningSidePane({
             lesson={chatLesson}
             onCardChatStarted={chatCard?.onChatStarted}
             embedded
+            showing={chatOnly || activeTab === "chat"}
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}
           />
@@ -185,35 +182,14 @@ export function LearningSidePane({
     </Tabs>
   )
 
-  if (!desktop)
-    return (
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) onClose()
-        }}
-      >
-        <DialogContent
-          showCloseButton={false}
-          aria-describedby={undefined}
-          className="inset-0 flex h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none"
-        >
-          <DialogTitle className="sr-only">Learning tools</DialogTitle>
-          {tabs}
-        </DialogContent>
-      </Dialog>
-    )
-
+  // One panel for both layouts, so a chat keeps its draft and reply when the window crosses 1024px.
   return (
-    <aside
-      aria-label="Learning side panel"
-      className="flex h-full min-h-0 min-w-0 flex-col border-l bg-background"
-      onKeyDown={(event) => {
-        // A menu or dialog inside the panel closes itself first.
-        if (event.key === "Escape" && !event.defaultPrevented) onCloseTab()
-      }}
+    <SidePanel
+      modal={!desktop}
+      label={desktop ? "Learning side panel" : "Learning tools"}
+      onEscape={desktop ? onCloseTab : onClose}
     >
       {tabs}
-    </aside>
+    </SidePanel>
   )
 }
