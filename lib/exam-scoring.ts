@@ -238,6 +238,16 @@ export type ConceptBreakdownRow = {
   percentage: number
 }
 
+/** Tidies a question's concept into the name its results row is shown under. */
+function conceptName(concept: string): string {
+  return concept.replace(/\s+/g, " ").trim() || "General"
+}
+
+/** Returns whether two concepts share a row in the results breakdown. */
+export function sameConcept(a: string, b: string): boolean {
+  return conceptName(a).toLowerCase() === conceptName(b).toLowerCase()
+}
+
 /**
  * Groups marked questions by concept and sorts the weakest first: lowest
  * percentage, then the most marks at stake, then by name. Questions still
@@ -252,7 +262,7 @@ export function conceptBreakdown(
   for (const question of questions) {
     const result = byQuestion.get(question.id)
     if (!result || result.awardedMarks === undefined) continue
-    const concept = question.concept.replace(/\s+/g, " ").trim() || "General"
+    const concept = conceptName(question.concept)
     const key = concept.toLowerCase()
     const row = rows.get(key) ?? {
       concept,
