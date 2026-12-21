@@ -38,7 +38,7 @@ This runs Blitz from your checkout and reloads as you edit. It opens in your bro
 ## What it does
 
 - **Teach**: each upload is filed into a unit (a week or a lecture). Opening a unit starts a live lesson with an outline, citations back to your sources, and quick checks along the way. See [Teach](docs/teach.md).
-- **Practice**: a question bank per unit, drills weighted towards weak concepts, and a single action to relearn a concept you keep missing.
+- **Practice**: a question bank per unit, drills weighted towards weak concepts, and Ask Blitz beside anything you keep missing.
 - **Exam mode**: import past papers, sit mock exams, and get written answers marked. See [exam mode](docs/exam-mode.md).
 - **Chat**: ask about your material with the attached sources as evidence, or ask about any question card.
 - **Today and Review**: the Library shows your streak, today's XP, the lesson to continue, and a link to Review, a scroll of questions on what's due.
@@ -57,7 +57,7 @@ Narrow Review to one project for a focused feed, Study with immediate feedback, 
 
 Choose `Study` then `Written answers` for a separate writing activity. Save a draft or compare your response with the prepared reference. Written activities resume where you left off and do not award an automatic score.
 
-Questions are mostly single choice, multiple answers, or true/false, with fill-in-the-blank, ordering, matching, and code output where they fit. Answers receive server-scored feedback. Reading and skipping never count as knowing a concept. `Ask in chat` attaches a card and its source section to your own question, and follow-ups reuse the conversation. Web replies stream as they arrive, with Markdown formatting and saved history after reconnecting.
+Questions are mostly single choice, multiple answers, or true/false, with fill-in-the-blank, ordering, matching, and code output where they fit. Answers receive server-scored feedback. Reading and skipping never count as knowing a concept. `Ask Blitz` opens a chat beside a question with the question and its source attached, and follow-ups reuse the conversation. Web replies stream as they arrive, with Markdown formatting and saved history after reconnecting.
 
 Imports accept text PDFs, PowerPoint `.pptx`, Word `.docx`, Markdown, plain text, `.vtt` and `.srt` subtitles, HTML, and code files. Public links can return PDF, PowerPoint, Markdown, text, or HTML. Source URLs and page, slide, and timestamp markers are retained. Scanned PDFs need OCR elsewhere. A whole textbook can be imported (up to 3,000 PDF pages or 20 million characters) and becomes a reference the tutor searches. See [adding material](docs/source-import.md).
 

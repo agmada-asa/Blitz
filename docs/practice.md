@@ -44,7 +44,7 @@ same question, and `practice.chatQuizTargets` tells the chat which quizzes are
 already saved. Saved questions are drilled and shown in the feed like
 generated ones.
 
-## Drills, Ask Blitz and Relearn
+## Drills
 
 `/projects/[projectId]/practice/drill` asks ten questions, optionally for one
 unit (`?unit=`), only weak topics (`?focus=weak`), or only chosen concepts
@@ -63,23 +63,46 @@ start, limited to the module and, when set, the unit.
 `conceptStrength` classifies a concept as new, weak, learning, or strong from
 its review history.
 
-A wrong answer in a drill offers **Ask Blitz**, which opens a chat in the side
-pane (`LearningSidePane`) and leaves the drill and the unit's lesson where they
-were. The question is attached as the chat's card, and the composer starts with
-an unsent `missedQuestionPrompt` (`lib/drill.ts`) giving the learner's answer and
-the right one. Moving to the next question closes the pane. Asking about the same
-question again in that drill, there or from the end screen, reopens its chat.
+## Ask Blitz
 
-**Relearn**, on a weak topic and in exam results, opens the unit's Teach screen
-with `?ask=` holding `relearnMessage(concept, question)`; the Teach screen sends
-it once and removes it from the URL.
+Drills, weak topics, exam results and the Review feed all offer **Ask Blitz**. It
+opens an ordinary chat in the side pane (`LearningSidePane`), with what the
+learner is looking at attached and an unsent message in the composer. The page
+stays where it was, and nothing is ever added to the unit's lesson.
+`useAskBlitz` and `AskBlitzLayout` (`components/projects/ask-blitz-pane.tsx`)
+hold the pane for all four.
+
+| Asked from | Attached | Message |
+| --- | --- | --- |
+| A drill question that was missed | The question, as the chat's card | `missedQuestionPrompt` (`lib/drill.ts`) |
+| A weak topic | The topic, its units and score as text, and the project | `topicPrompt` |
+| A topic in exam results | The same, with its questions that lost marks | `topicPrompt` |
+| An exam choice question that lost marks | The question, as the chat's card | `examQuestionPrompt` |
+| An exam written answer that lost marks | The question, answer, feedback and mark scheme as text, and the project | `examQuestionPrompt` |
+| A Review card | The card | `reviewCardPrompt` |
+
+The messages and texts other than the drill's are written by `lib/ask-blitz.ts`.
+A topic and a written exam question have no learning item, so they go as text;
+the project goes along so the chat searches its material and can cite it. That
+search uses the first few words of the message, so each message names its topic
+early. Before a Review card is answered the message asks for a hint, so it never
+gives the answer away.
+
+- Asking about the same thing again on that page reopens its chat. Leaving the
+  page forgets which chats it started; they stay in **Chat**.
+- Moving to another question or card closes the pane, and so does answering a
+  Review card while the drafted message is untouched, because it no longer fits.
+  A chat already sent carries on replying after its pane closes, and words typed
+  but not sent are there again when the learner asks about the same thing.
+- Keys pressed in the pane never answer or move past the question beside it
+  (`data-quiz-region` in `hooks/use-quiz-shortcuts.ts`).
 
 ## Exam prep
 
 The Practice screen's Exam prep section holds past papers and mock exams:
 upload a paper (with optional solutions) or write a mock from chosen units,
 then sit it against the clock and get it marked, with a per-concept breakdown
-that links back to Relearn. See `docs/exam-mode.md`.
+whose weak topics offer Ask Blitz. See `docs/exam-mode.md`.
 
 Choice questions on a paper are learning items with `origin: "exam"`. Their
 answers update concept review, so drills and the feed learn from exams, but
@@ -102,8 +125,8 @@ the next page as the learner nears the end. Explanation and recap cards show
 their body at once; a question's explanation stays hidden until
 `POST /api/learning/answer` returns the scored result. Multiple-answer cards
 submit with **Check answers**. **Skip** records a passive event
-(`POST /api/learning/event`) and moves on without counting as wrong. **Ask in
-chat** opens `/chat` with the card and its module attached. A picker narrows
+(`POST /api/learning/event`) and moves on without counting as wrong. **Ask
+Blitz** opens a chat about the card beside the feed. A picker narrows
 the feed to one module; there is no topic filter, and an older `/review` link
 with `topicId` opens its module's feed. A load follows at most three pages in
 a row that add no new cards before it waits for the learner to scroll again.
