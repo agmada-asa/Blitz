@@ -12,51 +12,29 @@
 import Link from "next/link"
 import { useConvex } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import type { SourceSelection } from "@/components/chat/source-pane"
 import { SessionSummary } from "@/components/progress/session-summary"
-import { LearningSidePane, type LearningSidePaneTab } from "@/components/projects/learning-side-pane"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { Button } from "@/components/ui/button"
 import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
 import { QuizBlockView } from "@/components/ui/interactive-blocks/quiz-block"
 import { ArrowLeftIcon, ArrowRightIcon } from "@/components/ui/icon"
 import { Progress } from "@/components/ui/progress"
-import { ResizeHandle } from "@/components/ui/resize-handle"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { usePaneWidth } from "@/hooks/use-pane-width"
 import { createClientMessageId } from "@/lib/client/teach-turn"
 import { missedQuestionPrompt } from "@/lib/drill"
 import type { QuizBlock } from "@/lib/interactive-blocks"
 import { COMBO_START, comboBonus } from "@/lib/progress"
-import { cn } from "@/lib/utils"
 
 /** One question in the drill deck. */
 type DrillQuestion = FunctionReturnType<typeof api.practice.drill>[number]
 
 /** Questions asked in one drill. */
 const DRILL_LENGTH = 10
-
-/** Where the side pane's dragged width is saved in this browser. */
-const SIDE_PANE_WIDTH_KEY = "blitz.drill.sidePaneWidth"
-
-/** The side pane's narrowest width in CSS pixels. */
-const SIDE_PANE_MIN_WIDTH = 384
-
-/** Room the question keeps beside the pane, matching the grid's `calc(100%-30rem)`. */
-const QUESTION_MIN_WIDTH = 480
-
-/** The missed question the side pane is about. */
-type OpenQuestion = {
-  question: DrillQuestion
-  /** Which opening of the pane this is; a new number starts the pane afresh. */
-  pane: number
-  /** Whether its chat has been saved, so there is more here than an unsent draft. */
-  saved: boolean
-}
 
 /** Result of one answered question, with the answer so Ask Blitz can explain it. */
 type DrillResult = { correct: boolean; answer: string[] }
@@ -129,18 +107,9 @@ export function DrillSession({
   // server is scoring, so a run carried in from Review keeps its bonus.
   const [run, setRun] = useState(0)
   const nextRef = useRef<HTMLButtonElement>(null)
-  // The missed question open in the side pane, and a source opened from its chat.
-  const [asking, setAsking] = useState<OpenQuestion | null>(null)
-  /** Counts panes opened, so each opening has its own number. */
-  const paneCount = useRef(0)
-  const [source, setSource] = useState<SourceSelection>()
-  const [paneTab, setPaneTab] = useState<LearningSidePaneTab>("chat")
-  /** Chats started this round by question, so asking again reopens the same one. */
-  const [askChats, setAskChats] = useState<Record<string, Id<"workspaceChats">>>({})
-  /** The button that opened the pane, which takes focus back when it closes. */
-  const askTriggerRef = useRef<HTMLButtonElement | null>(null)
-  const paneWidth = usePaneWidth(SIDE_PANE_WIDTH_KEY)
-  const layoutRef = useRef<HTMLDivElement>(null)
+  /** The missed question open in the side pane, and this round's chats. */
+  const ask = useAskBlitz()
+  const { dismiss, dropDraft, forgetChats } = ask
   const base = `/projects/${encodeURIComponent(projectId)}`
   // A stable key, so a new array with the same concepts doesn't refetch the deck.
   const conceptKey = conceptIds?.join(",") ?? ""
@@ -171,7 +140,7 @@ export function DrillSession({
         setStartedAt(Date.now())
         setIndex(0)
         setResults({})
-        setAskChats({})
+        forgetChats()
         setRun(today.run)
       })
       .catch(() => {
@@ -180,7 +149,7 @@ export function DrillSession({
     return () => {
       active = false
     }
-  }, [convex, projectId, unitId, focus, conceptKey, round])
+  }, [convex, projectId, unitId, focus, conceptKey, round, forgetChats])
 
   const current = deck?.[index]
   const answered = current ? results[current.itemId] : undefined
@@ -196,12 +165,12 @@ export function DrillSession({
       }))
       setRun((value) => (result.correct ? value + 1 : 0))
       // After Try again, an unsent question would still quote the earlier answer.
-      setAsking((open) => (open?.saved ? open : null))
+      dropDraft()
       // Move focus to Next so keyboard learners can continue with Enter.
       window.requestAnimationFrame(() => nextRef.current?.focus())
       return result
     },
-    [current, projectId]
+    [current, projectId, dropDraft]
   )
   const interactive = useMemo(
     () => ({ onQuizAnswer, acceptsConfidence: true }),
@@ -213,53 +182,24 @@ export function DrillSession({
 
   /** Opens the side pane on a missed question, from the button that was pressed. */
   function askAbout(question: DrillQuestion, trigger: HTMLButtonElement): void {
-    askTriggerRef.current = trigger
-    setPaneTab("chat")
-    if (asking?.question.itemId === question.itemId) return
-    setSource(undefined)
-    paneCount.current += 1
-    setAsking({
-      question,
-      pane: paneCount.current,
-      saved: Boolean(askChats[question.itemId]),
-    })
-  }
-
-  /**
-   * Remembers the chat a question started. When the pane was closed and opened
-   * again before the chat was saved, it is showing a fresh draft, so it starts
-   * over on the saved chat rather than letting the question be sent twice.
-   */
-  function rememberChat(from: OpenQuestion, chatId: Id<"workspaceChats">): void {
-    setAskChats((previous) => ({ ...previous, [from.question.itemId]: chatId }))
-    paneCount.current += 1
-    const pane = paneCount.current
-    setAsking((open) =>
-      open?.question.itemId === from.question.itemId
-        ? { ...open, saved: true, pane: open.pane === from.pane ? open.pane : pane }
-        : open
+    ask.ask(
+      {
+        key: question.itemId,
+        card: {
+          id: question.itemId,
+          projectId: projectId as Id<"projects">,
+          title: question.quiz.concept,
+          sourceLabel: question.unitTitle,
+          prompt: missedQuestionPrompt(question.quiz, results[question.itemId]?.answer ?? []),
+        },
+      },
+      trigger
     )
-  }
-
-  /** Closes the whole side pane; its chat stays saved and carries on replying. */
-  function closePane(): void {
-    setAsking(null)
-    setSource(undefined)
-    // The button is gone when the drill has moved on, and focus is then left alone.
-    window.requestAnimationFrame(() => askTriggerRef.current?.focus())
-  }
-
-  /** Closes the tab that is showing, going back to the chat from a source. */
-  function closePaneTab(): void {
-    if (!source || paneTab === "chat") return closePane()
-    setSource(undefined)
-    setPaneTab("chat")
   }
 
   /** Moves on, closing the pane so it never sits beside a different question. */
   function showNext(): void {
-    setAsking(null)
-    setSource(undefined)
+    dismiss()
     setIndex((value) => value + 1)
   }
 
@@ -324,7 +264,7 @@ export function DrillSession({
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {focus === "weak"
-              ? "Nothing you've drilled is slipping right now. Go to Practice to drill everything or relearn a topic."
+              ? "Nothing you've drilled is slipping right now. Go to Practice to drill everything."
               : conceptKey
                 ? "Write more questions for this unit on the Practice screen, then come back to drill them."
                 : "Generate questions for a unit on the Practice screen, then come back to drill."}
@@ -346,8 +286,7 @@ export function DrillSession({
               <>
                 <Button
                   onClick={() => {
-                    setAsking(null)
-                    setSource(undefined)
+                    dismiss()
                     setDeck(null)
                     setRound((value) => value + 1)
                   }}
@@ -432,63 +371,5 @@ export function DrillSession({
     </main>
   )
 
-  return (
-    <div
-      ref={layoutRef}
-      className={cn(
-        // The row can't outgrow the screen, or a long reply would scroll the drill's header away.
-        "grid min-w-0 grid-cols-1 lg:h-svh lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
-        // The pane's column follows a dragged width, but never leaves the
-        // question less than 30rem, even after the window shrinks.
-        asking &&
-          "lg:grid-cols-[minmax(0,1fr)_min(var(--side-pane-width,min(42vw,620px)),calc(100%-30rem))]"
-      )}
-      style={
-        paneWidth.width === null
-          ? undefined
-          : ({ "--side-pane-width": `${paneWidth.width}px` } as CSSProperties)
-      }
-    >
-      <div className="min-w-0 lg:h-full lg:overflow-y-auto">{drill}</div>
-      {asking ? (
-        <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
-          {/* Only the desktop pane resizes; on smaller screens it is a full-screen dialog. */}
-          <ResizeHandle
-            label="Resize side panel"
-            min={SIDE_PANE_MIN_WIDTH}
-            max={() => (layoutRef.current?.clientWidth ?? window.innerWidth) - QUESTION_MIN_WIDTH}
-            onResize={paneWidth.resize}
-            onResizeEnd={paneWidth.save}
-            onReset={paneWidth.reset}
-            className="hidden lg:block"
-          />
-          <LearningSidePane
-            key={asking.pane}
-            sourceSelection={source}
-            chatOpen
-            chatCard={{
-              id: asking.question.itemId,
-              projectId: projectId as Id<"projects">,
-              title: asking.question.quiz.concept,
-              sourceLabel: asking.question.unitTitle,
-              prompt: missedQuestionPrompt(
-                asking.question.quiz,
-                results[asking.question.itemId]?.answer ?? []
-              ),
-              chatId: askChats[asking.question.itemId],
-              onChatStarted: (chatId) => rememberChat(asking, chatId),
-            }}
-            activeTab={paneTab}
-            onTabChange={setPaneTab}
-            onCloseTab={closePaneTab}
-            onClose={closePane}
-            onOpenSource={(selection) => {
-              setSource(selection)
-              setPaneTab("source")
-            }}
-          />
-        </div>
-      ) : null}
-    </div>
-  )
+  return <AskBlitzLayout ask={ask}>{drill}</AskBlitzLayout>
 }

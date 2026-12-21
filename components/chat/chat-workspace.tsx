@@ -196,8 +196,10 @@ type ChatWorkspaceProps = {
   onOpenSource?: (selection: SourceSelection) => void
   /** The lesson this chat sits beside, when it is a Teach screen's side chat. */
   lesson?: ChatLessonContext
-  /** A new chat with a card attached was saved, so the owning panel can reopen it later. */
+  /** A new chat with its card or passage attached was saved, so the owning panel can reopen it later. */
   onCardChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The learner typed in a chat that isn't saved yet, so the owning panel can keep their words. */
+  onNewDraftEdited?: (text: string) => void
   /** Puts a close button on the title row, when the owning panel has no header of its own. */
   onClose?: () => void
 }
@@ -242,16 +244,29 @@ export type LessonVoice = {
   bar: ReactNode
 }
 
-/** Selected recording passages supplied as inline context, without the full project. */
+/**
+ * Text supplied as inline context: selected recording passages, or a topic or
+ * exam question that has no learning item to attach as a card.
+ */
 export type ChatPassage = {
   /** Stable selection identity used to reset the panel when passages change. */
   id: string
-  /** Project that owns the recording and the saved conversation. */
+  /** Project that owns the passage and the saved conversation. */
   projectId: Id<"projects">
-  /** Recording title and timestamps shown on the context attachment. */
+  /** Name shown on the context attachment, such as a recording's title and timestamps. */
   title: string
-  /** Reader-facing transcript text with timestamps; the composer retains up to 48,000 characters. */
+  /** The text itself; the composer retains up to 48,000 characters. */
   text: string
+  /** The project's title, which attaches the project too, so each question searches its material. */
+  projectTitle?: string
+  /** Unsent message the new chat's composer starts with, for the learner to edit or send. */
+  prompt?: string
+  /** Chat already started about this passage, reopened instead of starting another. */
+  chatId?: Id<"workspaceChats">
+  /** The passage's chat was saved, so the page can pass it back as `chatId`. */
+  onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The learner changed the unsent message, which the page can pass back as `prompt`. */
+  onDraftEdited?: (text: string) => void
 }
 
 /** Optional overrides for standard, edited, and continued chat submissions. */
@@ -386,6 +401,7 @@ export function ChatWorkspace({
   onOpenSource,
   lesson,
   onCardChatStarted,
+  onNewDraftEdited,
   onClose,
 }: ChatWorkspaceProps) {
   const projects = useQuery(api.projects.listProjects)
@@ -458,6 +474,16 @@ export function ChatWorkspace({
               label: initialPassage.title.slice(0, 255),
               text: initialPassage.text.slice(0, MAX_ATTACHMENT_TEXT),
             },
+            ...(initialPassage.projectTitle
+              ? [
+                  {
+                    id: `project:${initialPassage.projectId}`,
+                    kind: "project" as const,
+                    label: initialPassage.projectTitle,
+                    projectId: initialPassage.projectId,
+                  },
+                ]
+              : []),
           ]
         : initialProject
           ? [
@@ -1427,8 +1453,12 @@ export function ChatWorkspace({
             resolvedChatId = event.chatId
             if (!targetChatId) {
               lesson?.onChatStarted(event.chatId)
-              // A chat started from the pane's own New chat isn't about the card.
-              if (cardAttachment) onCardChatStarted?.(event.chatId)
+              // A chat started from the pane's own New chat isn't about the card or passage.
+              if (
+                cardAttachment ||
+                submittedAttachments.some((item) => item.id === initialPassage?.id)
+              )
+                onCardChatStarted?.(event.chatId)
             }
             // Follow a new chat only if the learner has not moved on to another one.
             const following = isVisible()
@@ -2764,7 +2794,10 @@ export function ChatWorkspace({
                       : "Ask Blitz…"
               }
               className="max-h-40 min-h-16 resize-none border-0 bg-transparent px-3 py-2 shadow-none focus-visible:ring-0"
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => {
+                setDraft(event.target.value)
+                if (!activeChatId) onNewDraftEdited?.(event.target.value)
+              }}
               onPaste={handleComposerPaste}
               onKeyDown={handleComposerKeyDown}
             />

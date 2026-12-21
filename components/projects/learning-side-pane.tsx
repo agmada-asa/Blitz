@@ -48,6 +48,8 @@ export type LearningChatCard = {
   chatId?: Id<"workspaceChats">
   /** The card's chat was saved, so the page can pass it back as `chatId`. */
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
+  /** The learner changed the unsent message, which the page can pass back as `prompt`. */
+  onDraftEdited?: (text: string) => void
 }
 
 /** Accepts either a learning path source reference or a chat citation. */
@@ -119,6 +121,8 @@ export function LearningSidePane({
   )
   // A lone chat has nothing to switch to, so its title row carries the close button.
   const chatOnly = chatOpen && !sourceSelection
+  /** What the chat is about, unless it is a lesson's side chat. */
+  const subject = chatCard ?? chatPassage
   const tabs = (
     <Tabs
       value={chatOnly ? "chat" : activeTab}
@@ -169,13 +173,14 @@ export function LearningSidePane({
         >
           <ChatWorkspace
             key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
-            // A saved chat already holds its card, and a card always starts a new chat.
-            initialCard={chatCard?.chatId ? undefined : chatCard}
-            initialPrompt={chatCard?.chatId ? undefined : chatCard?.prompt}
-            initialPassage={chatPassage}
-            initialChatId={chatCard ? chatCard.chatId : lessonChatId}
+            // A saved chat already holds its card or passage, and either always starts a new chat.
+            initialCard={subject?.chatId ? undefined : chatCard}
+            initialPrompt={subject?.chatId ? undefined : subject?.prompt}
+            initialPassage={subject?.chatId ? undefined : chatPassage}
+            initialChatId={subject ? subject.chatId : lessonChatId}
             lesson={chatLesson}
-            onCardChatStarted={chatCard?.onChatStarted}
+            onCardChatStarted={subject?.onChatStarted}
+            onNewDraftEdited={subject?.onDraftEdited}
             embedded
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}
@@ -196,6 +201,7 @@ export function LearningSidePane({
         <DialogContent
           showCloseButton={false}
           aria-describedby={undefined}
+          data-quiz-region=""
           className="inset-0 flex h-[100dvh] max-h-none w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none"
         >
           <DialogTitle className="sr-only">Learning tools</DialogTitle>
@@ -207,7 +213,10 @@ export function LearningSidePane({
   return (
     <aside
       aria-label="Learning side panel"
-      className="flex h-full min-h-0 min-w-0 flex-col border-l bg-background"
+      // Focusable by click, so keys pressed after reading a reply stay out of the page's quiz.
+      tabIndex={-1}
+      data-quiz-region=""
+      className="flex h-full min-h-0 min-w-0 flex-col border-l bg-background outline-none"
       onKeyDown={(event) => {
         // A menu or dialog inside the panel closes itself first.
         if (event.key === "Escape" && !event.defaultPrevented) onCloseTab()
