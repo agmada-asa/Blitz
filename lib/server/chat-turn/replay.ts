@@ -1,6 +1,7 @@
 /**
  * Rebuilds an ordinary chat's prompt from its saved transcript, for a turn
- * whose provider session is missing, reset, or could not be copied.
+ * whose provider session is missing, reset, or could not be copied, and gives
+ * a chat's attached context to the provider taking it over.
  */
 
 import type { ConvexHttpClient } from "convex/browser"
@@ -25,13 +26,16 @@ import { getCardContext, getProjectContext } from "./functions.ts"
  * @param replay - The chat's saved transcript and context.
  * @param projects - Projects already loaded for this turn.
  * @param card - The card already loaded for this turn, if any.
+ * @param options - `dialogue: false` leaves out the earlier messages, for a
+ *   session already seeded with them.
  */
 export async function replayedChatPrompt(
   client: ConvexHttpClient,
   request: WorkspaceChatRequest,
   replay: WorkspaceChatReplayContext,
   projects: readonly WorkspaceChatProjectContext[],
-  card: WorkspaceChatCardContext | undefined
+  card: WorkspaceChatCardContext | undefined,
+  { dialogue = true }: { dialogue?: boolean } = {}
 ): Promise<string> {
   const merged = mergeWorkspaceChatReplay(request, replay)
   const currentProjects = new Map(
@@ -73,6 +77,6 @@ export async function replayedChatPrompt(
           project !== undefined
       ),
     recoveredCard,
-    merged.history
+    dialogue ? merged.history : []
   )
 }

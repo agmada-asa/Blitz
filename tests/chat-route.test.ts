@@ -24,6 +24,7 @@ const STUBBED = [
   "lib/server/providers/run-text-turn.ts",
   "lib/server/chat-agent.ts",
   "lib/server/chat-title.ts",
+  "lib/server/provider-handoff.ts",
   "lib/server/providers/codex-models.ts",
   "lib/server/question-bank.ts",
   "lib/server/project-agent.ts",
@@ -957,4 +958,153 @@ test("a Teach redo of Next section asks for the section its reply taught", async
 
   assert.match(harness.requests[0].prompt, /Teach section 2: Write policies/)
   assert.match(String(calls("units:teachContext")[0].message), /^Teach section 2:/)
+})
+
+/** A drill question attached to a chat, as `chatContext:getCard` returns it. */
+const CARD = {
+  id: "item-1",
+  projectId: "project-1",
+  title: "Event preconditions",
+  body: "The contrapositive swaps the sides and negates both.",
+  question: "The rule is equivalent to which statement?",
+  options: ["Not B if not A", "B if A"],
+  correctAnswer: "Not B if not A",
+  sourceLabel: "No source",
+}
+
+test("another provider taking over a chat gets the card, passage and request it was about", async () => {
+  harness.handlers["chatContext:getCard"] = () => CARD
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      providerId: "claude-code",
+      resentMessage: "I answered \"B if A\". Explain why.",
+      shouldReplayContext: true,
+      providerHandoff: { fromProviderId: "codex", fromSessionId: "thread-old" },
+      replayContext: {
+        messages: [{ role: "user", content: "Earlier question.", status: "completed" }],
+        card: { projectId: "project-1", itemId: "item-1" },
+        projectIds: [],
+        attachments: [{ kind: "file", label: "Topic: Heaps", text: "Result so far: 2 of 5" }],
+      },
+    })
+  harness.handoffSeed = { provider: "codex", threadId: "thread-old", turns: [] }
+  harness.attempts = [replies("Because.")]
+
+  const { events } = await post(message({ message: undefined, continuationOf: REPLY }))
+
+  assert.equal(events.at(-1)?.type, "complete")
+  const [request] = harness.requests
+  assert.deepEqual(request.seed, harness.handoffSeed)
+  assert.match(request.prompt, /Question: The rule is equivalent to which statement\?/)
+  assert.match(request.prompt, /Correct answer: Not B if not A/)
+  assert.match(request.prompt, /Result so far: 2 of 5/)
+  assert.match(request.prompt, /USER MESSAGE BEGIN\nI answered "B if A"/)
+  // The seed already holds the dialogue.
+  assert.doesNotMatch(request.prompt, /Earlier question\./)
+  // A later follow-up is searched as it was sent: without the first message's
+  // card, and never by the instruction to continue.
+  assert.deepEqual(
+    calls("chatCitations:projectPassages").map((call) => call.question),
+    ["I answered \"B if A\". Explain why."]
+  )
+})
+
+test("continuing a chat's first message searches for its card's question again", async () => {
+  harness.handlers["chatContext:getCard"] = () => CARD
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      replyPrefix: "Because",
+      replayContext: {
+        messages: [{ role: "user", content: "Explain why.", status: "completed" }],
+        card: { projectId: "project-1", itemId: "item-1" },
+        projectIds: [],
+        attachments: [],
+      },
+    })
+  harness.attempts = [replies(" it negates both.")]
+
+  await post(message({ message: undefined, continuationOf: REPLY }))
+
+  assert.deepEqual(
+    calls("chatCitations:projectPassages").map((call) => call.question),
+    ["Explain why.", `${CARD.title} ${CARD.question}`]
+  )
+})
+
+test("an earlier image the new provider can't take, or Blitz can't read, doesn't stop a handoff", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const image = {
+    kind: "file",
+    label: "diagram.png",
+    text: "Diagram of a cache hierarchy",
+    documentId: "doc-1",
+    mimeType: "image/png",
+  }
+  harness.handlers["chatCitations:getDocument"] = () => ({
+    _id: "doc-1",
+    filename: "diagram.png",
+    mimeType: "image/png",
+    sizeBytes: 4,
+    ownerToken: token,
+    relativeKey: "uploads/diagram.png",
+  })
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      providerId: "claude-code",
+      resentMessage: "What does it show?",
+      shouldReplayContext: true,
+      providerHandoff: { fromProviderId: "codex", fromSessionId: "thread-old" },
+      replayContext: { messages: [], projectIds: [], attachments: [image] },
+    })
+  harness.handoffSeed = { provider: "codex", threadId: "thread-old", turns: [] }
+  const { CardChatError } = await import("../lib/server/card-chat.ts")
+
+  // The file can be copied for the agent, but its image data can't be loaded.
+  const stored = join(directory, "carried-diagram.png")
+  await writeFile(stored, new Uint8Array([137, 80, 78, 71]))
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/diagram.png`, stored)
+  harness.attempts = [replies("A cache.")]
+  const unread = await post(message({ message: undefined, continuationOf: REPLY }))
+  assert.equal(unread.events.at(-1)?.type, "complete")
+  assert.equal(harness.requests[0].attachments, undefined)
+
+  // The model takes no images.
+  harness.files.set(
+    `${chatStorageId(token)}/uploads/diagram.png`,
+    new Uint8Array([137, 80, 78, 71])
+  )
+  harness.requests.length = 0
+  harness.attempts = [
+    failsBeforeStart(new CardChatError("turn-failed", "No image input")),
+    replies("A cache."),
+  ]
+  const refused = await post(message({ message: undefined, continuationOf: REPLY }))
+  assert.equal(refused.events.at(-1)?.type, "complete")
+  assert.deepEqual(
+    harness.requests.map((request) => request.attachments?.length ?? 0),
+    [1, 0]
+  )
+  assert.deepEqual(harness.requests[1].seed, harness.handoffSeed)
+})
+
+test("a drafted message that names no topic is searched by its card's question", async () => {
+  harness.handlers["chatContext:getCard"] = () => CARD
+  harness.attempts = [replies("Think about negation.")]
+  const hint = "Give me a hint for this question without telling me the answer."
+
+  await post(
+    message({
+      chatId: undefined,
+      projectId: "project-1",
+      card: { projectId: "project-1", itemId: "item-1" },
+      message: hint,
+    })
+  )
+
+  assert.match(harness.requests[0].prompt, /Question: The rule is equivalent to which statement\?/)
+  assert.deepEqual(
+    calls("chatCitations:projectPassages").map((call) => call.question),
+    [hint, `${CARD.title} ${CARD.question}`]
+  )
 })
