@@ -3,7 +3,9 @@
 import { query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
+import { quizFromItem } from "./quizFields"
 import { retrieveProjectContext } from "./sourceRetrieval"
+import { correctAnswerText } from "../lib/drill"
 import { cardOptionsForDisplay } from "../lib/option-order"
 
 /** Maximum projects that one workspace chat turn may attach. */
@@ -116,6 +118,10 @@ export const getCard = query({
       args.projectId,
       args.itemId
     )
+    const correctAnswer =
+      item.type === "explain" || item.question === undefined
+        ? ""
+        : correctAnswerText(quizFromItem(item))
     return {
       id: item._id,
       projectId: args.projectId,
@@ -129,6 +135,9 @@ export const getCard = query({
       ...(item.options === undefined
         ? {}
         : { options: (cardOptionsForDisplay(item) ?? []).map((option) => option.text) }),
+      ...(item.matchPrompts ? { matchPrompts: item.matchPrompts } : {}),
+      // The tutor needs the key to give a sound hint before the learner has answered.
+      ...(correctAnswer ? { correctAnswer } : {}),
       sourceLabel: source?.filename ?? "No source",
       ...(source ? { source } : {}),
     }

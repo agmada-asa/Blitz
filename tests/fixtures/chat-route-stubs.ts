@@ -9,6 +9,7 @@
  * before each turn with `resetChatRouteHarness`.
  */
 
+import type { PortableTranscript } from "agent-engines"
 import { getFunctionName, type FunctionReference } from "convex/server"
 import { join } from "node:path"
 
@@ -44,6 +45,8 @@ export type ChatRouteHarness = {
   agentSessions: Array<Record<string, unknown>>
   titleRequests: Array<Record<string, unknown>>
   title: string | undefined
+  /** The old provider's session, as a handoff carries it over. */
+  handoffSeed?: PortableTranscript
   questionBanks: string[]
   /** Stored file bytes by `storageId/relativeKey`. */
   files: Map<string, Uint8Array>
@@ -190,4 +193,12 @@ export async function readProjectFileBytes(
   const bytes = harness.files.get(`${storageId}/${relativeKey}`)
   if (!bytes) throw new Error("Stored file not found")
   return bytes
+}
+
+/** The real note about the provider being left, which needs no runtime. */
+export { handoffPrompt } from "../../lib/server/provider-handoff.ts"
+
+/** Returns the harness's copy of the old session, when the chat had one. */
+export async function readHandoffTranscript(): Promise<PortableTranscript | undefined> {
+  return harness.handoffSeed
 }

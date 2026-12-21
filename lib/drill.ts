@@ -165,6 +165,23 @@ export function quizAnswerText(quiz: QuizAnswerKey, answer: readonly string[]): 
 }
 
 /**
+ * Writes a question's right answer as `quizAnswerText` does. Blanks and
+ * outputs can accept several spellings; the first is the model answer.
+ * @param quiz The question, with its answer key.
+ * @returns The right answer, or "" when the question has no key.
+ */
+export function correctAnswerText(quiz: QuizAnswerKey): string {
+  return quizAnswerText(
+    quiz,
+    quiz.type === "cloze"
+      ? (quiz.acceptedAnswers ?? []).map((accepted) => accepted[0] ?? "")
+      : quiz.type === "code-output"
+        ? (quiz.acceptedAnswers?.[0] ?? []).slice(0, 1)
+        : quiz.correctOptionIds
+  )
+}
+
+/**
  * Drafts the message Ask Blitz starts with after a wrong answer. The question
  * itself goes along as the chat's attached card, so this only adds what the
  * card doesn't say: what the learner answered, and what was right.
@@ -179,15 +196,7 @@ export function missedQuestionPrompt(
   noAnswer = "I got this question wrong."
 ): string {
   const mine = quizAnswerText(quiz, answer)
-  // Blanks and outputs can accept several spellings; the first is the model answer.
-  const right = quizAnswerText(
-    quiz,
-    quiz.type === "cloze"
-      ? (quiz.acceptedAnswers ?? []).map((accepted) => accepted[0] ?? "")
-      : quiz.type === "code-output"
-        ? (quiz.acceptedAnswers?.[0] ?? []).slice(0, 1)
-        : quiz.correctOptionIds
-  )
+  const right = correctAnswerText(quiz)
   return [
     mine ? `I answered "${mine}".` : noAnswer,
     right ? `The right answer is "${right}".` : "",

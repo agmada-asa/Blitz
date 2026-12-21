@@ -23,6 +23,7 @@ import {
   createAcpProviderEngine,
   isAcpProvider,
 } from "./providers/acp-providers.ts"
+import { workspaceChatPromptParts } from "./workspace-chat.ts"
 
 /** Most transcript text carried into a new session, in characters. */
 export const MAX_HANDOFF_CHARACTERS = 120_000
@@ -48,11 +49,32 @@ function shorten(text: string, limit: number): string {
   return `${text.slice(0, half)}\n…\n${text.slice(-half)}`
 }
 
+/**
+ * Shortens one of the learner's turns. Their message sits in the middle of a
+ * Blitz prompt, between thousands of characters of instructions and citations,
+ * so those go first and only the attached context is cut to fit.
+ */
+function fitLearnerMessage(text: string): string {
+  const parts = workspaceChatPromptParts(text)
+  if (!parts) return shorten(text, MAX_HANDOFF_MESSAGE)
+  const message = shorten(parts.message, MAX_HANDOFF_MESSAGE)
+  const room = MAX_HANDOFF_MESSAGE - message.length
+  const context = room > 100 ? shorten(parts.context, room) : ""
+  return [context ? `Attached context:\n${context}` : "", message]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
 /** Returns one entry with its message text shortened, leaving others as they are. */
 function fitEntry(entry: TranscriptEntry): TranscriptEntry {
-  return entry.kind === "message"
-    ? { ...entry, text: shorten(entry.text, MAX_HANDOFF_MESSAGE) }
-    : entry
+  if (entry.kind !== "message") return entry
+  return {
+    ...entry,
+    text:
+      entry.role === "user"
+        ? fitLearnerMessage(entry.text)
+        : shorten(entry.text, MAX_HANDOFF_MESSAGE),
+  }
 }
 
 /**

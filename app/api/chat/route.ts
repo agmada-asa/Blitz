@@ -59,6 +59,7 @@ import {
 import { registerChatRun } from "@/lib/server/chat-run-registry"
 import {
   buildWorkspaceChatPrompt,
+  chatRetrievalQuestion,
   combineWorkspaceChatContinuation,
   overflowContinuationMessage,
   parseWorkspaceChatRequest,
@@ -228,22 +229,21 @@ export async function POST(request: Request): Promise<Response> {
           }
         )
         // "What does this mean?" has no topic words, so quoted text counts too.
-        const retrievalQuestion = [
-          input.message.trim(),
-          ...(input.annotations ?? []).map((a) => a.selectedText),
-        ]
-          .join(" ")
-          .slice(0, 500)
-          .trim()
+        // Nor does "Give me a hint", so an attached card's question goes first.
+        const card = input.card
+          ? await client.query(getCardContext, input.card)
+          : undefined
+        let retrievalQuestion = chatRetrievalQuestion(
+          input.message,
+          input.annotations,
+          card
+        )
         const projects = input.projectIds.length
           ? await client.query(getProjectContext, {
               projectIds: input.projectIds,
               question: retrievalQuestion || undefined,
             })
           : []
-        const card = input.card
-          ? await client.query(getCardContext, input.card)
-          : undefined
         const persistedAttachments: PersistedAttachment[] = [
           ...(card
             ? [
@@ -322,6 +322,27 @@ export async function POST(request: Request): Promise<Response> {
           turn.resentMessage === undefined
             ? input
             : { ...input, message: turn.resentMessage }
+        // A continued reply is searched as it first was: by the request it
+        // answers and the chat's card, not by the instruction to continue.
+        let replayCard = card
+        const continuedRequest =
+          turn.resentMessage ??
+          (input.continuationOf
+            ? turn.replayContext.messages.findLast((item) => item.role === "user")
+                ?.content
+            : undefined)
+        if (continuedRequest !== undefined) {
+          if (!replayCard && turn.replayContext.card)
+            // A card deleted since is left out rather than failing the turn.
+            replayCard = await client
+              .query(getCardContext, turn.replayContext.card)
+              .catch(() => undefined)
+          retrievalQuestion = chatRetrievalQuestion(
+            continuedRequest,
+            undefined,
+            replayCard
+          )
+        }
         // A redo resends the request its replaced reply answered.
         const learnerMessage =
           turn.redo?.tutorMessage ?? turn.redo?.originalMessage ?? turnInput.message
@@ -466,29 +487,34 @@ export async function POST(request: Request): Promise<Response> {
             history: turn.replayContext.messages,
             ...(precheck ? (planning ? { precheck } : { precheckContext: precheck }) : {}),
           })
+        /** Builds this turn's prompt with everything the chat attached earlier, for a new session. */
+        const promptWithContext = async (options?: {
+          dialogue?: boolean
+        }): Promise<string> => {
+          // A new session has not seen earlier turns' images.
+          await appendReplayImages(
+            client,
+            turn.replayContext.attachments,
+            {
+              ...(ownerProjectId ? { ownerProjectId } : {}),
+              ...(input.chatId ? { chatId: input.chatId } : {}),
+            },
+            native
+          )
+          return replayedChatPrompt(
+            client,
+            turnInput,
+            turn.replayContext,
+            projects,
+            replayCard,
+            options
+          )
+        }
         let replayPrompt: Promise<string> | undefined
         /** Rebuilds prior dialogue and attachments only when thread continuity is uncertain. */
         const promptWithReplay = (): Promise<string> => {
           if (teach) return Promise.resolve(teachPrompt(true))
-          replayPrompt ??= (async () => {
-            // A new session has not seen earlier turns' images.
-            await appendReplayImages(
-              client,
-              turn.replayContext.attachments,
-              {
-                ...(ownerProjectId ? { ownerProjectId } : {}),
-                ...(input.chatId ? { chatId: input.chatId } : {}),
-              },
-              native
-            )
-            return replayedChatPrompt(
-              client,
-              turnInput,
-              turn.replayContext,
-              projects,
-              card
-            )
-          })()
+          replayPrompt ??= promptWithContext()
           return replayPrompt
         }
         const features = providerThreadFeatures(selection.providerId)
@@ -634,9 +660,11 @@ export async function POST(request: Request): Promise<Response> {
           turn.redo && !replay && features.rewind
             ? turn.redo.beforeTurnId
             : undefined
+        // The seed shortens long messages, which can cut the card or passage
+        // the chat is about, so a handoff attaches the chat's context again.
         const initialPrompt = handoffSeed
           ? handoffPrompt(
-              buildWorkspaceChatPrompt(turnInput, projects, card),
+              await promptWithContext({ dialogue: false }),
               providerLabel(turn.providerHandoff!.fromProviderId),
               turn.replyPrefix
             )

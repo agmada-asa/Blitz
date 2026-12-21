@@ -24,6 +24,7 @@ const STUBBED = [
   "lib/server/providers/run-text-turn.ts",
   "lib/server/chat-agent.ts",
   "lib/server/chat-title.ts",
+  "lib/server/provider-handoff.ts",
   "lib/server/providers/codex-models.ts",
   "lib/server/question-bank.ts",
   "lib/server/project-agent.ts",
@@ -957,4 +958,69 @@ test("a Teach redo of Next section asks for the section its reply taught", async
 
   assert.match(harness.requests[0].prompt, /Teach section 2: Write policies/)
   assert.match(String(calls("units:teachContext")[0].message), /^Teach section 2:/)
+})
+
+/** A drill question attached to a chat, as `chatContext:getCard` returns it. */
+const CARD = {
+  id: "item-1",
+  projectId: "project-1",
+  title: "Event preconditions",
+  body: "The contrapositive swaps the sides and negates both.",
+  question: "The rule is equivalent to which statement?",
+  options: ["Not B if not A", "B if A"],
+  correctAnswer: "Not B if not A",
+  sourceLabel: "No source",
+}
+
+test("another provider taking over a chat gets the card, passage and request it was about", async () => {
+  harness.handlers["chatContext:getCard"] = () => CARD
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      providerId: "claude-code",
+      resentMessage: "I answered \"B if A\". Explain why.",
+      shouldReplayContext: true,
+      providerHandoff: { fromProviderId: "codex", fromSessionId: "thread-old" },
+      replayContext: {
+        messages: [{ role: "user", content: "Earlier question.", status: "completed" }],
+        card: { projectId: "project-1", itemId: "item-1" },
+        projectIds: [],
+        attachments: [{ kind: "file", label: "Topic: Heaps", text: "Result so far: 2 of 5" }],
+      },
+    })
+  harness.handoffSeed = { provider: "codex", threadId: "thread-old", turns: [] }
+  harness.attempts = [replies("Because.")]
+
+  const { events } = await post(message({ message: undefined, continuationOf: REPLY }))
+
+  assert.equal(events.at(-1)?.type, "complete")
+  const [request] = harness.requests
+  assert.deepEqual(request.seed, harness.handoffSeed)
+  assert.match(request.prompt, /Question: The rule is equivalent to which statement\?/)
+  assert.match(request.prompt, /Correct answer: Not B if not A/)
+  assert.match(request.prompt, /Result so far: 2 of 5/)
+  assert.match(request.prompt, /USER MESSAGE BEGIN\nI answered "B if A"/)
+  // The seed already holds the dialogue.
+  assert.doesNotMatch(request.prompt, /Earlier question\./)
+  const [{ question }] = calls("chatCitations:prepare")
+  assert.match(String(question), /^Event preconditions The rule is equivalent/)
+  assert.doesNotMatch(String(question), /Continue/)
+})
+
+test("a drafted message that names no topic is searched by its card's question", async () => {
+  harness.handlers["chatContext:getCard"] = () => CARD
+  harness.attempts = [replies("Think about negation.")]
+  const hint = "Give me a hint for this question without telling me the answer."
+
+  await post(
+    message({
+      chatId: undefined,
+      projectId: "project-1",
+      card: { projectId: "project-1", itemId: "item-1" },
+      message: hint,
+    })
+  )
+
+  assert.match(harness.requests[0].prompt, /Question: The rule is equivalent to which statement\?/)
+  const [{ question }] = calls("chatCitations:projectPassages")
+  assert.equal(question, `${CARD.title} ${CARD.question} ${hint}`)
 })

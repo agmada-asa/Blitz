@@ -743,3 +743,30 @@ test("a card without a source can still be asked about", async () => {
   const other = db.seed("sources", { projectId: "projects_x", filename: "b.md", kind: "markdown", extractedText: "" })
   await assert.rejects(card(db.seed("learningItems", { ...quiz, sourceIds: [other] })), /not available/)
 })
+
+test("a question attached to a chat carries every part of it and its answer", async () => {
+  const api = await handlers("chatContext")
+  const db = new MemoryDb()
+  const projectId = db.seed("projects", { title: "Algorithms" })
+  const seed = (fields: Record<string, unknown>) =>
+    db.seed("learningItems", { projectId, title: "Heaps", body: "Why.", question: "Which?", sourceIds: [], ...fields })
+  const card = (id: string) => api.getCard!({ db }, { projectId, itemId: id }) as Promise<Record<string, unknown>>
+  const options = [
+    { id: "a", text: "Root" },
+    { id: "b", text: "Leaf" },
+  ]
+
+  const choice = await card(seed({ type: "single-choice", options, correctOptionId: "a" }))
+  assert.equal(choice.correctAnswer, "Root")
+  const matching = await card(
+    seed({ type: "matching", options, matchPrompts: ["Smallest", "Last"], correctOptionIds: ["a", "b"] })
+  )
+  assert.deepEqual(matching.matchPrompts, ["Smallest", "Last"])
+  assert.equal(matching.correctAnswer, "Smallest: Root; Last: Leaf")
+  assert.equal((await card(seed({ type: "true-false", correctAnswer: false }))).correctAnswer, "False")
+  assert.equal(
+    (await card(seed({ type: "cloze", acceptedAnswers: [["O(log n)", "log n"], ["root"]] }))).correctAnswer,
+    "O(log n); root"
+  )
+  assert.equal("correctAnswer" in (await card(seed({ type: "explain", question: undefined }))), false)
+})

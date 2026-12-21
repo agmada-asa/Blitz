@@ -116,6 +116,10 @@ export interface WorkspaceChatCardContext {
   question?: string
   /** Optional answer choices shown by a question card. */
   options?: string[]
+  /** Left-hand items of a matching question, each paired with one option. */
+  matchPrompts?: string[]
+  /** A question card's right answer in words, when it has an answer key. */
+  correctAnswer?: string
   /** Human-readable source label used by the card. */
   sourceLabel: string
   /** Bounded source context selected for the card, when it has a source. */
@@ -565,7 +569,11 @@ export function buildWorkspaceChatPrompt(
       `CARD CONTENT:\n${boundedText(
         [
           card.question ? `Question: ${card.question}` : "",
+          card.matchPrompts?.length
+            ? `Items to match: ${card.matchPrompts.join(" | ")}`
+            : "",
           card.options?.length ? `Options: ${card.options.join(" | ")}` : "",
+          card.correctAnswer ? `Correct answer: ${card.correctAnswer}` : "",
           `Explanation: ${card.body}`,
           card.deepExplanation
             ? `Detailed explanation: ${card.deepExplanation}`
@@ -656,4 +664,66 @@ export function buildWorkspaceChatPrompt(
         : "No message text was provided."),
     "USER MESSAGE END",
   ].join("\n")
+}
+
+/**
+ * Finds what the learner sent inside a prompt `buildWorkspaceChatPrompt` built,
+ * leaving out Blitz's instructions before it and the citation manifest after
+ * it. Another provider's copy of the conversation keeps these parts.
+ *
+ * @param prompt - A prompt as a provider's session recorded it.
+ * @returns The message, and the attached context with any restored history
+ *   before it, or undefined when the text is not such a prompt.
+ */
+export function workspaceChatPromptParts(
+  prompt: string
+): { context: string; message: string } | undefined {
+  const messageMark = "\nUSER MESSAGE BEGIN\n"
+  const messageEnd = prompt.lastIndexOf("\nUSER MESSAGE END")
+  const messageStart = prompt.lastIndexOf(messageMark, messageEnd)
+  const contextEnd = prompt.lastIndexOf("\nATTACHED CONTEXT END\n", messageStart)
+  const contextMark = "\nATTACHED CONTEXT BEGIN\n"
+  const contextStart = prompt.indexOf(contextMark)
+  if (messageStart < 0 || contextStart < 0 || contextEnd < contextStart)
+    return undefined
+  const historyStart = prompt.indexOf("\nCONVERSATION HISTORY JSON BEGIN\n")
+  const start =
+    historyStart >= 0 && historyStart < contextStart
+      ? historyStart + 1
+      : contextStart + contextMark.length
+  return {
+    context: prompt.slice(start, contextEnd).trim(),
+    message: prompt.slice(messageStart + messageMark.length, messageEnd).trim(),
+  }
+}
+
+/** Most characters of an attached card used to search the project's material. */
+const MAX_CARD_QUERY_CHARACTERS = 300
+
+/**
+ * Words a turn searches the project's material with. The search reads only
+ * the first few, so an attached card's topic and question lead: a drafted
+ * message such as "Give me a hint for this question" names neither.
+ *
+ * @param message - The learner's message.
+ * @param annotations - Notes on earlier replies, whose quoted text counts too.
+ * @param card - The card attached to this turn, if any.
+ * @returns At most 500 characters, empty when there is nothing to search for.
+ */
+export function chatRetrievalQuestion(
+  message: string,
+  annotations: readonly WorkspaceChatAnnotation[] | undefined,
+  card?: Pick<WorkspaceChatCardContext, "title" | "question">
+): string {
+  return [
+    card
+      ? `${card.title} ${card.question ?? ""}`.trim().slice(0, MAX_CARD_QUERY_CHARACTERS)
+      : "",
+    message.trim(),
+    ...(annotations ?? []).map((annotation) => annotation.selectedText),
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 500)
+    .trim()
 }

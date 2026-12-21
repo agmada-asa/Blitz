@@ -19,6 +19,7 @@ import {
   handoffPrompt,
   readHandoffTranscript,
 } from "../lib/server/provider-handoff.ts"
+import { buildWorkspaceChatPrompt } from "../lib/server/workspace-chat.ts"
 
 /** Builds one exported turn with a question, reasoning, a tool call and an answer. */
 function turn(id: string, question: string, answer = "Answer"): HistoryTurn {
@@ -153,4 +154,29 @@ test("the first prompt on the new provider says who stopped and where", () => {
   assert.match(partial, /<stopped_reply>\nthe occasional copy costs\n<\/stopped_reply>/)
   assert.ok(partial.endsWith("\n\nContinue."))
   assert.match(handoffPrompt("Continue.", "Codex", " "), /before it could answer/)
+})
+
+test("a seed keeps the learner's message and its context, not Blitz's instructions", () => {
+  const request = {
+    clientMessageId: "client-1",
+    message: "I answered \"D\". Explain why.",
+    projectIds: [],
+    attachments: [],
+  }
+  const card = {
+    id: "item-1",
+    projectId: "project-1",
+    title: "Contraposition",
+    body: "Swap the sides and negate both.",
+    question: "Which statement is equivalent?",
+    sourceLabel: "logic.pdf",
+    source: { filename: "logic.pdf", kind: "pdf" as const, extractedText: "x".repeat(24_000) },
+  }
+  const prompt = `${buildWorkspaceChatPrompt(request, [], card as never)}\n\nCITATION RULES: ${"y".repeat(20_000)}`
+  const seed = fitTranscript({ provider: "codex", threadId: "thread", turns: [turn("1", prompt)] })
+  const sent = seed.turns[0]!.entries[0]!
+  assert.ok(sent.kind === "message" && sent.text.length <= 12_100)
+  assert.match(sent.text, /Question: Which statement is equivalent\?/)
+  assert.ok(sent.text.endsWith(request.message))
+  assert.doesNotMatch(sent.text, /You are Blitz|CITATION RULES/)
 })
