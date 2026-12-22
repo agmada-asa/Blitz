@@ -20,7 +20,6 @@ import {
   parseRefreshDeck,
   readTaughtLesson,
   refreshDeckSchema,
-  refreshLessonKey,
 } from "../refresh.ts"
 import { loadSavedAiModelSettings } from "./ai-model-settings.ts"
 import { CardChatError } from "./card-chat.ts"
@@ -90,9 +89,9 @@ export async function runRefreshDeck(
       deckId,
       chatId: context.chatId,
       lessonAt: lesson.lessonAt,
-      // Taken from the messages read before the turn, so a reply finished
-      // while the cards were being written still marks them out of date.
-      lessonKey: refreshLessonKey(context.outline, context.messages),
+      // The lesson's key as read before the turn, so a reply finished while
+      // the cards were being written still marks them out of date.
+      lessonKey: context.lessonKey,
       deck,
     })
   } catch (error) {

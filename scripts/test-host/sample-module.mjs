@@ -12,8 +12,6 @@
 
 import { createHash, randomUUID } from "node:crypto"
 
-import { refreshLessonKey } from "../../lib/refresh.ts"
-
 /** The sample module's title, which also shows that a database is already filled. */
 export const SAMPLE_TITLE = "Sample module: Computer Networks"
 
@@ -270,7 +268,7 @@ export async function seedSampleModule(url) {
     deckId,
     chatId,
     lessonAt: now,
-    lessonKey: refreshLessonKey(lesson.outline, lesson.messages),
+    lessonKey: lesson.lessonKey,
     deck: REFRESH_DECK,
   })
 
