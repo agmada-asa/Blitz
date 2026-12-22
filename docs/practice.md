@@ -65,12 +65,12 @@ its review history.
 
 ## Ask Blitz
 
-Drills, weak topics, exam results and the Review feed all offer **Ask Blitz**. It
+Drills, weak topics, exam results, the Review feed and Refresh cards all offer **Ask Blitz**. It
 opens an ordinary chat in the side pane (`LearningSidePane`), with what the
 learner is looking at attached and an unsent message in the composer. The page
 stays where it was, and nothing is ever added to the unit's lesson.
 `useAskBlitz` and `AskBlitzLayout` (`components/projects/ask-blitz-pane.tsx`)
-hold the pane for all four.
+hold the pane for all of them.
 
 | Asked from | Attached | Message |
 | --- | --- | --- |
@@ -80,9 +80,10 @@ hold the pane for all four.
 | An exam choice question that lost marks | The question, as the chat's card | `examQuestionPrompt` |
 | An exam written answer that lost marks | The question, answer, feedback and mark scheme as text, and the project | `examQuestionPrompt` |
 | A Review card | The card | `reviewCardPrompt` |
+| A Refresh card | Both sides of the card and the lesson's explanation as text, and the project | `refreshCardPrompt` |
 
 The messages and texts other than the drill's are written by `lib/ask-blitz.ts`.
-A topic and a written exam question have no learning item, so they go as text;
+A topic, a written exam question and a Refresh card have no learning item, so they go as text;
 the project goes along so the chat searches its material and can cite it. That
 search uses the first few words of the message, so each message names its topic
 early. Before a Review card is answered the message asks for a hint, so it never

@@ -1,8 +1,8 @@
 /**
- * Verifies what Ask Blitz drafts and attaches for weak topics, exam questions
- * and Review cards: that messages stay short and name their topic early, that
- * attached text fits a chat attachment, and that an unanswered card's message
- * never gives its answer away.
+ * Verifies what Ask Blitz drafts and attaches for weak topics, exam questions,
+ * Review cards and Refresh cards: that messages stay short and name their topic
+ * early, that attached text fits a chat attachment, and that an unanswered
+ * card's message never gives its answer away.
  */
 
 import assert from "node:assert/strict"
@@ -12,6 +12,8 @@ import {
   examQuestionContext,
   examQuestionPrompt,
   lostMarks,
+  refreshCardContext,
+  refreshCardPrompt,
   reviewCardPrompt,
   topicContext,
   topicPrompt,
@@ -19,6 +21,7 @@ import {
 } from "../lib/ask-blitz.ts"
 import { conceptBreakdown, sameConcept } from "../lib/exam-scoring.ts"
 import type { QuestionFeedCard } from "../lib/learning/client-contracts.ts"
+import type { RefreshCard } from "../lib/refresh.ts"
 
 /** Characters a chat message may hold. */
 const MESSAGE_LIMIT = 4_000
@@ -87,6 +90,23 @@ function card(overrides: Partial<QuestionFeedCard> = {}): QuestionFeedCard {
     options: [
       { id: "a", text: "O(log n)" },
       { id: "b", text: "O(n)" },
+    ],
+    ...overrides,
+  }
+}
+
+/** Builds a Refresh card whose passage cites one source. */
+function refreshCard(overrides: Partial<RefreshCard> = {}): RefreshCard {
+  return {
+    sectionId: "s1",
+    concept: "Substitution method",
+    front: "Substitution method",
+    idea: "It proves a guessed bound by induction.",
+    example: "Guess $T(n) \\le cn$.",
+    watchOut: "A guess proves nothing until it is checked.",
+    passage: "Plug the guess back in. [Page 4](citation:c1)",
+    citations: [
+      { id: "c1", filename: "notes.pdf", label: "Page 4", text: "Substitute the guess.", startOffset: 0, endOffset: 21, page: 4 },
     ],
     ...overrides,
   }
@@ -268,6 +288,47 @@ test("a Review card's message quotes the learner's answer and the right one", ()
     ),
     /^I answered "Build → Plan"\. The right answer is "Plan → Build"\./
   )
+})
+
+test("a Refresh card's message names its front in plain text and the unit", () => {
+  assert.equal(
+    refreshCardPrompt({ card: refreshCard({ front: "What is $\\Theta(n)$?" }), unitTitle: "Unit 2" }),
+    'Remind me about "What is Θ(n)?" (Unit 2). Explain it a different way with a fresh example, then check me with a new question.'
+  )
+  const huge = "word ".repeat(5_000)
+  assert.ok(refreshCardPrompt({ card: refreshCard({ front: huge }), unitTitle: huge }).length < MESSAGE_LIMIT / 2)
+})
+
+test("a Refresh card's text holds both sides, the lesson's explanation and what it cited", () => {
+  const about = { projectTitle: "DSA", unitTitle: "Unit 2", partTitle: "Recurrences" }
+  const text = refreshCardContext({ ...about, card: refreshCard() })
+  assert.match(text, /^Flashcard: Substitution method/)
+  assert.match(text, /Project: DSA\nUnit: Unit 2\nPart: Recurrences/)
+  assert.match(text, /Answer on the back: It proves a guessed bound by induction\./)
+  assert.match(text, /Common mistake: A guess proves nothing until it is checked\./)
+  assert.match(text, /explained it:\nPlug the guess back in\./)
+  // Citation links mean nothing outside the lesson, so the source is named instead.
+  assert.doesNotMatch(text, /citation:/)
+  assert.match(text, /The lesson cited: notes\.pdf, Page 4$/)
+
+  const bare = refreshCardContext({
+    ...about,
+    card: refreshCard({ example: undefined, watchOut: undefined, citations: [], passage: "Plug it in." }),
+  })
+  assert.doesNotMatch(bare, /Example:|Common mistake:|The lesson cited:/)
+})
+
+test("the longest Refresh card still fits a chat attachment", () => {
+  // The caps in lib/refresh.ts: three whole 4,000 character paragraphs, and each short field.
+  const card = refreshCard({
+    front: "f".repeat(120),
+    idea: "i".repeat(400),
+    example: "e".repeat(600),
+    watchOut: "w".repeat(400),
+    passage: Array.from({ length: 3 }, () => "p".repeat(4_000)).join("\n\n"),
+  })
+  const long = "t".repeat(500)
+  assert.ok(refreshCardContext({ card, projectTitle: long, unitTitle: long, partTitle: long }).length <= ATTACHMENT_LIMIT)
 })
 
 test("recalled answers and recaps get their own messages", () => {

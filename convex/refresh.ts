@@ -65,7 +65,8 @@ async function lessonMessages(ctx: Pick<QueryCtx, "db">, chatId: Id<"workspaceCh
 
 /**
  * Returns what the background writer needs for one unit: titles, the Teach
- * outline and the session's messages. Source files are not included; a deck is
+ * outline, the session's messages and the lesson's key, which `save` stores to
+ * tell when the deck is out of date. Source files are not included; a deck is
  * written from the lesson only.
  * @returns Null when the unit is gone or has no taught lesson.
  */
@@ -77,12 +78,14 @@ export const lessonContext = query({
     const project = await ctx.db.get(unit.projectId)
     const chat = await latestTeachChat(ctx, unitId)
     if (!project || !chat?.teachOutline || !hasTaughtLesson(chat)) return null
+    const messages = await lessonMessages(ctx, chat._id)
     return {
       moduleTitle: project.title,
       unitTitle: unit.title,
       chatId: chat._id,
       outline: chat.teachOutline,
-      messages: await lessonMessages(ctx, chat._id),
+      messages,
+      lessonKey: refreshLessonKey(chat.teachOutline, messages),
     }
   },
 })

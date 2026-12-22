@@ -81,9 +81,9 @@ Reading a question or skipping it never counts as knowing it.
 
 - The first card introduces the unit and its parts. A divider card starts each part and says what it's for.
 - Each card shows a term. Choose **Flip** (or tap the card) to see the idea, an example and a line from your lesson, then **Got it** to move on.
-- **Remind me** shows how your lesson explained the idea and marks it. Tap a citation in it to see the passage from your source, with **Open the source**. Cards for ideas you keep missing in practice say **Missed in practice**.
-- At the end, **Practise these** drills just the ideas you asked to be reminded of. If none have practice questions yet, it drills the whole unit.
-- On a computer, Space flips and then moves on, R reminds you, and the arrow keys go back and forward. On a phone, swipe left to flip or move on, and swipe right to go back.
+- **Ask Blitz** turns the card over and opens a chat about it beside the deck, with a message ready to send that asks for the idea a different way. It already knows the card and how your lesson explained it. Moving to another card closes the chat; ask about the same card again to go back to it. Cards for ideas you keep missing in practice say **Missed in practice**.
+- At the end, **Practise these** drills just the ideas you asked about. If none have practice questions yet, it drills the whole unit.
+- On a computer, Space flips and then moves on, A opens Ask Blitz, and the arrow keys go back and forward. On a phone, swipe left to flip or move on, and swipe right to go back.
 
 Cards are written the first time you open a unit's refresher, which takes a minute or two, and then kept. A unit you finish in Teach gets its cards straight away. If you're taught more of the unit later, **Write new cards** brings them up to date. A refresher isn't scored and doesn't change your progress.
 

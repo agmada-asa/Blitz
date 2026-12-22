@@ -1,17 +1,19 @@
 /**
- * Drafts what an Ask Blitz chat starts with on the Practice, exam results and
- * Review screens: the unsent message in the composer and, where there is no
- * learning item to attach, the text attached beside it. The drill drafts its
- * own message with `missedQuestionPrompt` in `lib/drill.ts`, which the
- * question prompts here build on.
+ * Drafts what an Ask Blitz chat starts with on the Practice, exam results,
+ * Review and Refresh screens: the unsent message in the composer and, where
+ * there is no learning item to attach, the text attached beside it. The drill
+ * drafts its own message with `missedQuestionPrompt` in `lib/drill.ts`, which
+ * the question prompts here build on.
  *
  * Messages name their topic early, because a chat searches the project's
- * material with the first few words of the message. Dependency-free, so every
- * draft can be tested without a browser.
+ * material with the first few words of the message. Pure, so every draft can
+ * be tested without a browser.
  */
 
 import { missedQuestionPrompt, quizAnswerText, type QuizAnswerKey } from "./drill.ts"
 import type { AnswerFeedback, FeedCard, LearningAnswer } from "./learning/client-contracts.ts"
+import { inlineMathToText } from "./math-text.ts"
+import { withoutCitationLabels, type RefreshCard } from "./refresh.ts"
 
 /** Most characters of a topic, question number or unit name used in a message. */
 const MAX_NAME_CHARACTERS = 120
@@ -238,4 +240,39 @@ export function reviewCardPrompt(card: FeedCard, progress: ReviewCardProgress): 
   const answer = Array.isArray(progress.answer) ? progress.answer : [String(progress.answer)]
   if (!progress.correct) return missedQuestionPrompt(key, answer)
   return `I answered "${quizAnswerText(key, answer)}", which is right. Explain why, and what could catch me out.`
+}
+
+/** A Refresh card the learner asks about, with where in the module it comes from. */
+export type AskRefreshCard = {
+  card: RefreshCard
+  projectTitle: string
+  unitTitle: string
+  /** Title of the part of the unit the card belongs to. */
+  partTitle: string
+}
+
+/** Drafts the unsent message for a Refresh card whose idea hasn't come back. */
+export function refreshCardPrompt({ card, unitTitle }: Pick<AskRefreshCard, "card" | "unitTitle">): string {
+  return `Remind me about "${oneLine(inlineMathToText(card.front))}" (${oneLine(unitTitle, 80)}). Explain it a different way with a fresh example, then check me with a new question.`
+}
+
+/**
+ * Writes out a Refresh card for the chat to read: both sides, how the
+ * learner's own lesson explained the idea, and the source passages that
+ * explanation cites. Decks cap every part when they are written, so a card
+ * always fits in a chat attachment.
+ */
+export function refreshCardContext({ card, projectTitle, unitTitle, partTitle }: AskRefreshCard): string {
+  const cited = [...new Set(card.citations.map((citation) => `${citation.filename}, ${citation.label}`))]
+  return [
+    `Flashcard: ${card.front}`,
+    `Project: ${oneLine(projectTitle)}\nUnit: ${oneLine(unitTitle)}\nPart: ${oneLine(partTitle)}`,
+    `Answer on the back: ${card.idea}`,
+    card.example ? `Example: ${card.example}` : "",
+    card.watchOut ? `Common mistake: ${card.watchOut}` : "",
+    `How the learner's lesson explained it:\n${withoutCitationLabels(card.passage, card.citations)}`,
+    cited.length ? `The lesson cited: ${cited.join("; ")}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
 }
