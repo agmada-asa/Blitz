@@ -40,6 +40,7 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 - [Refresh](refresh.md): flashcards replaying a taught unit, and how they are written from the lesson
 - [Study and test sessions](study-sessions.md)
 - [Written practice](written-practice.md)
+- [Labs](labs.md): interactive apps an agent makes, the component kit, and the sandbox they run in
 - [Exam mode](exam-mode.md): past papers, mock exams and marking
 - [Learning core](learning-core.md): scoring answers and scheduling reviews
 - [Learning HTTP API](learning-api.md)
