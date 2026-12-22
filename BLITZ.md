@@ -92,7 +92,7 @@ Cards are written the first time you open a unit's refresher, which takes a minu
 **Labs** are small interactive apps Blitz makes for a project when you ask: a simulator, a game, a marked exercise, a tool to try an idea out. Open **Labs** on the project page, say what you want, choose the unit to base it on (or the whole module) and choose **Make lab**.
 
 - Making one usually takes one to five minutes, depending on the model you use for **Teaching and chat**, and longer if something needs fixing. A larger model takes longer and tends to make a richer lab. You can leave the page; Blitz tries the lab out before you get it and tells you when it's ready. Keep a Blitz window open for that last part.
-- Your answers, progress and scores are saved as you go, so you can close a lab and carry on later on any device.
+- Your answers, progress and scores are saved as you go, so you can close a lab and carry on later on any device. A lab runs in one place at a time: if you open it somewhere else, choose **Carry on here** to bring it back.
 - **Ask Blitz** opens a chat beside the lab that can see what's on its screen.
 - In the lab's **⋯** menu, **Change this lab** has Blitz alter it while you keep using the current version, **Undo last change** goes back, and **Start over** clears your progress but keeps your scores.
 - **Examples** under your labs were each made from the one request shown, across different subjects. Open one to try it, or **Add to module** to keep it.

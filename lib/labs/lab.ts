@@ -26,7 +26,7 @@ export const LAB_CHECK_LEASE_MS = 90 * 1000
  * Times a draft may be started without a report coming back. A draft that
  * freezes the window it runs in would otherwise do so again on every reload.
  */
-export const MAX_LAB_CHECK_TRIES = 2
+export const MAX_LAB_CHECK_TRIES = 3
 
 /** What the agent writes: a lab's name, what it is for, and its code. */
 export type LabDraft = { title: string; summary: string; code: string }

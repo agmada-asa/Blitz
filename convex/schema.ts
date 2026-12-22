@@ -338,7 +338,13 @@ export default defineSchema({
   labVersions: defineTable({ labId: v.id("labs"), ...labVersionColumns }).index("by_lab", ["labId"]),
 
   /** What a learner has done in a lab, as the JSON object its code saved. */
-  labProgress: defineTable({ labId: v.id("labs"), saved: v.string(), updatedAt: v.number() }).index("by_lab", ["labId"]),
+  labProgress: defineTable({
+    labId: v.id("labs"),
+    saved: v.string(),
+    /** The open page the lab is being used on. Only that one may save. */
+    page: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_lab", ["labId"]),
 
   /** One score from a lab. */
   labAttempts: defineTable({

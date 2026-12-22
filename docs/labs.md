@@ -47,7 +47,7 @@ A change never touches the version in use until the new one has passed. The vers
 
 ## Progress
 
-A lab's code starts fresh every time. What the learner did is kept apart from it: `labProgress` holds the values saved with `useSaved` as one JSON object, and `labAttempts` holds scores. Only changed values are sent, and a page the learner comes back to starts the lab again if it has been used on another device since, so one device doesn't undo another's work. Both survive closing the lab, changing it and undoing a change. **Start over** clears progress and keeps scores; deleting a lab deletes everything. Scores don't count towards XP, reviews or weak topics.
+A lab's code starts fresh every time. What the learner did is kept apart from it: `labProgress` holds the values saved with `useSaved` as one JSON object, and `labAttempts` holds scores. A lab is used on one page at a time, so an old copy can't write over newer work: starting it (`openProgress`) puts that page's ID on the row, `saveProgress` ignores any other page, and a page that has lost the lab says so with **Carry on here**. Coming back to that page carries on by itself. Work done on a page with no connection is lost if the lab is opened somewhere else before it reconnects. Both survive closing the lab, changing it and undoing a change. **Start over** clears progress and keeps scores; deleting a lab deletes everything. Scores don't count towards XP, reviews or weak topics.
 
 ## Examples
 

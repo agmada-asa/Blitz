@@ -50,13 +50,21 @@ const SAVE_DELAY_MS = 400
 
 /**
  * Reads a lab's progress each time its frame starts, and saves what the lab
- * changes. Only changed values are sent, so the same lab open on another device
- * keeps its own.
- * @param onStale Called when the learner comes back to this page and the lab has
- *   been used somewhere else since, so it has to start again from that.
+ * changes.
+ *
+ * A lab is used on one page at a time. Starting it here takes it from any other
+ * page, which stops saving and shows where it went (`elsewhere`), so a copy left
+ * open on a computer can't write over what is done on a phone.
+ * @param restart Starts the frame again. Called when the learner comes back to
+ *   this page and the lab has been used somewhere else since.
  */
-function useLabProgress(labId: Id<"labs">, onStale: () => void) {
+function useLabProgress(labId: Id<"labs">, restart: () => void) {
   const convex = useConvex()
+  const [page] = useState(() => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
+  const usedOn = useQuery(api.labs.usedOn, { labId })
+  /** Whether the lab has started here, so another page having it means it was taken. */
+  const [started, setStarted] = useState(false)
+  const open = useMutation(api.labs.openProgress)
   const save = useMutation(api.labs.saveProgress)
   const record = useMutation(api.labs.recordAttempt)
   const startOver = useMutation(api.labs.startOver)
@@ -67,8 +75,6 @@ function useLabProgress(labId: Id<"labs">, onStale: () => void) {
   const timer = useRef<number | undefined>(undefined)
   /** Settles once everything sent so far has been stored or refused. */
   const settled = useRef<Promise<unknown>>(Promise.resolve())
-  /** When progress was last saved, as far as this page knows; unset until a frame has started. */
-  const savedAt = useRef<number | null | undefined>(undefined)
 
   /** Runs after every write already sent has settled, and holds the next start until this one has too. */
   const track = useCallback((write: Promise<unknown>, failure: string) => {
@@ -86,18 +92,13 @@ function useLabProgress(labId: Id<"labs">, onStale: () => void) {
     if (!Object.keys(changed).length) return
     waiting.current = {}
     track(
-      save({ labId, changed: JSON.stringify(changed) }).then(
-        (at) => {
-          savedAt.current = at
-        },
-        (error: unknown) => {
-          waiting.current = { ...changed, ...waiting.current }
-          throw error
-        }
-      ),
+      save({ labId, page, changed: JSON.stringify(changed) }).catch((error: unknown) => {
+        waiting.current = { ...changed, ...waiting.current }
+        throw error
+      }),
       "Lab progress could not be saved"
     )
-  }, [labId, save, track])
+  }, [labId, page, save, track])
 
   /**
    * Returns what a frame starts from. The page may have been open for an hour
@@ -107,11 +108,17 @@ function useLabProgress(labId: Id<"labs">, onStale: () => void) {
   const begin = useCallback(async (): Promise<LabStart> => {
     flush()
     await settled.current
-    const progress = await convex.query(api.labs.progress, { labId })
-    savedAt.current = progress.savedAt
+    const progress = await open({ labId, page })
     saved.current = { ...(JSON.parse(progress.saved) as Record<string, unknown>), ...waiting.current }
+    setStarted(true)
     return { saved: saved.current, attempts: progress.attempts }
-  }, [convex, flush, labId])
+  }, [flush, labId, open, page])
+
+  /** Starts the lab here again, taking it from wherever it is being used. */
+  const resume = useCallback(() => {
+    setStarted(false)
+    restart()
+  }, [restart])
 
   /** Forgets what is saved, along with anything still waiting to be. */
   const clear = useCallback(() => {
@@ -119,8 +126,8 @@ function useLabProgress(labId: Id<"labs">, onStale: () => void) {
     timer.current = undefined
     waiting.current = {}
     saved.current = {}
-    track(startOver({ labId }), "The lab could not be started over")
-  }, [labId, startOver, track])
+    track(startOver({ labId, page }), "The lab could not be started over")
+  }, [labId, page, startOver, track])
 
   /** Keeps a score, so a version arriving straight after starts with it. */
   const score = useCallback(
@@ -129,23 +136,22 @@ function useLabProgress(labId: Id<"labs">, onStale: () => void) {
   )
 
   useEffect(() => {
-    /** Looks for newer progress when the learner comes back, before they carry on from an old copy. */
+    if (!started) return
+    let active = true
+    /** Carries on here when the learner comes back. Asks afresh, as a phone waking up may not have heard yet. */
     async function returned() {
-      if (document.hidden || savedAt.current === undefined) return
-      await settled.current
-      const known = savedAt.current
-      const latest = await convex.query(api.labs.progress, { labId }).catch(() => null)
-      // Anything done here in the meantime means this page is the one in use.
-      if (latest && latest.savedAt !== known && savedAt.current === known && !Object.keys(waiting.current).length)
-        onStale()
+      if (document.hidden) return
+      const now = await convex.query(api.labs.usedOn, { labId }).catch(() => page)
+      if (active && now !== page) resume()
     }
     document.addEventListener("visibilitychange", returned)
     window.addEventListener("focus", returned)
     return () => {
+      active = false
       document.removeEventListener("visibilitychange", returned)
       window.removeEventListener("focus", returned)
     }
-  }, [convex, labId, onStale])
+  }, [convex, labId, page, resume, started])
 
   /** Takes one value from the lab, and saves it with any others shortly after. */
   const keep = useCallback(
@@ -167,7 +173,9 @@ function useLabProgress(labId: Id<"labs">, onStale: () => void) {
     }
   }, [flush])
 
-  return { begin, keep, score, clear }
+  /** Whether another page has the lab now. */
+  const elsewhere = started && usedOn !== undefined && usedOn !== page
+  return { begin, keep, score, clear, resume, elsewhere }
 }
 
 /** Renders one lab. */
@@ -246,7 +254,7 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
   /** Starts the lab again from what is saved, or from nothing. */
   function restart(fresh: boolean) {
     if (fresh) progress.clear()
-    setRound((value) => value + 1)
+    progress.resume()
   }
 
   /** Starts a run and shows why if it couldn't. */
@@ -347,7 +355,15 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        {lab?.current ? (
+        {lab?.current && progress.elsewhere ? (
+          <div className="mx-auto max-w-xl px-5 py-10 sm:px-8">
+            <h2 className="font-heading text-xl font-semibold">You opened this lab somewhere else</h2>
+            <p className="mt-2 text-muted-foreground">This page will pick up from where you got to.</p>
+            <Button className="mt-5 min-h-11 rounded-full px-5" onClick={progress.resume}>
+              Carry on here
+            </Button>
+          </div>
+        ) : lab?.current ? (
           <>
             <LabFrame
               key={frameKey}

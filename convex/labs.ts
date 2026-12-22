@@ -123,15 +123,27 @@ export const get = query({
   },
 })
 
-/** Returns what a lab starts from: what the learner has done in it, and their scores, oldest first. */
-export const progress = query({
+/** Returns the page a lab is being used on, so any other can say so. Null before it has been opened. */
+export const usedOn = query({
   args: { labId: v.id("labs") },
-  handler: async (ctx, { labId }) => {
+  handler: async (ctx, { labId }) => (await progressOf(ctx, labId))?.page ?? null,
+})
+
+/**
+ * Starts a lab on a page: returns what the learner has done in it and their
+ * scores, oldest first. From here only this page can save, so a copy left open
+ * somewhere else can't write over what is done on this one.
+ * @param page An ID the page made for itself.
+ */
+export const openProgress = mutation({
+  args: { labId: v.id("labs"), page: v.string() },
+  handler: async (ctx, { labId, page }) => {
+    if (!(await ctx.db.get(labId))) throw new Error("Lab not found")
     const row = await progressOf(ctx, labId)
+    if (!row) await ctx.db.insert("labProgress", { labId, saved: "{}", page, updatedAt: Date.now() })
+    else if (row.page !== page) await ctx.db.patch(row._id, { page })
     return {
       saved: row?.saved ?? "{}",
-      /** When it was last saved, so a page can tell that another device has saved since. */
-      savedAt: row?.updatedAt ?? null,
       attempts: (await attemptsOf(ctx, labId)).map(({ score, outOf, label, at }) => ({
         score,
         outOf,
@@ -437,26 +449,21 @@ export const undo = mutation({
 })
 
 /**
- * Saves the values a lab has changed and leaves the rest as they are, so the
- * same lab open on another device keeps what it saved.
+ * Saves the values a lab has changed and leaves the rest as they are. A page
+ * the lab is no longer being used on is ignored, since it has an old copy.
  * @param changed A JSON object of the changed values by key.
- * @returns When it was saved, or null when the lab is gone.
  */
 export const saveProgress = mutation({
-  args: { labId: v.id("labs"), changed: v.string() },
-  handler: async (ctx, { labId, changed }) => {
-    if (!(await ctx.db.get(labId))) return null
+  args: { labId: v.id("labs"), page: v.string(), changed: v.string() },
+  handler: async (ctx, { labId, page, changed }) => {
+    const existing = await progressOf(ctx, labId)
+    if (existing?.page !== page) return
     if (changed.length > MAX_LAB_SAVED_CHARACTERS) throw new Error("This lab is trying to save too much")
     const values: unknown = JSON.parse(changed)
     if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Progress must be an object")
-    const existing = await progressOf(ctx, labId)
-    const saved = JSON.stringify({ ...(existing ? JSON.parse(existing.saved) : {}), ...values })
+    const saved = JSON.stringify({ ...JSON.parse(existing.saved), ...values })
     if (saved.length > MAX_LAB_SAVED_CHARACTERS) throw new Error("This lab is trying to save too much")
-    // Always later than the last save, so two in the same millisecond still differ.
-    const updatedAt = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1)
-    if (existing) await ctx.db.patch(existing._id, { saved, updatedAt })
-    else await ctx.db.insert("labProgress", { labId, saved, updatedAt })
-    return updatedAt
+    await ctx.db.patch(existing._id, { saved, updatedAt: Date.now() })
   },
 })
 
@@ -472,12 +479,12 @@ export const recordAttempt = mutation({
   },
 })
 
-/** Clears a lab's saved progress and leaves its scores. */
+/** Clears a lab's saved progress, leaves its scores, and takes it from any other page, whose copy is now old. */
 export const startOver = mutation({
-  args: { labId: v.id("labs") },
-  handler: async (ctx, { labId }) => {
+  args: { labId: v.id("labs"), page: v.string() },
+  handler: async (ctx, { labId, page }) => {
     const existing = await progressOf(ctx, labId)
-    if (existing) await ctx.db.delete(existing._id)
+    if (existing) await ctx.db.patch(existing._id, { saved: "{}", page, updatedAt: Date.now() })
   },
 })
 
