@@ -67,9 +67,38 @@ export function StudyScreen({
   )
 }
 
-/** One of the bar's large buttons; two share the width evenly. */
-export function StudyButton({ className, ...props }: React.ComponentProps<typeof Button>) {
-  return <Button size="pill-lg" className={cn("min-w-0 flex-1 px-3", className)} {...props} />
+/** How soon after one press of the bar another counts as the same press. */
+const DOUBLE_PRESS_MS = 400
+
+/** When a bar button was last pressed, whichever screen it was on. */
+let lastPressAt = -DOUBLE_PRESS_MS
+
+/**
+ * One of the bar's large buttons; two share the width evenly. The bar never
+ * moves, so the second half of a double press would land on whatever took the
+ * button's place: Show answer under Next, or Restart under Finish. It is
+ * ignored, and so is Enter held down.
+ */
+export function StudyButton({ className, onClick, onKeyDown, ...props }: React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      size="pill-lg"
+      className={cn("min-w-0 flex-1 px-3", className)}
+      onClick={(event) => {
+        if (event.timeStamp - lastPressAt < DOUBLE_PRESS_MS) {
+          event.preventDefault()
+          return
+        }
+        lastPressAt = event.timeStamp
+        onClick?.(event)
+      }}
+      onKeyDown={(event) => {
+        if (event.repeat) event.preventDefault()
+        onKeyDown?.(event)
+      }}
+      {...props}
+    />
+  )
 }
 
 /** A small quiet action above the bar's buttons. */
