@@ -449,6 +449,25 @@ test("drops citation labels but keeps prose a citation link wraps", () => {
     ),
     "Cycles add up. the clock period times cycles gives task time."
   )
+  assert.equal(
+    withoutCitationLabels("Cycles add up [Page 4](citation:c1) [Page 4](citation:c1), then stop.", [citation]),
+    "Cycles add up, then stop.",
+    "chips in a row leave no spaces behind"
+  )
+  const css = "Links differ [Page 4](citation:c1).\n\n```css\na :hover {}\n```"
+  assert.equal(
+    withoutCitationLabels(css, [citation]),
+    "Links differ.\n\n```css\na :hover {}\n```",
+    "spaces that no chip left behind are the lesson's own"
+  )
+})
+
+test("an endless heading can't crowd out the code block it introduces", () => {
+  const code = `\`\`\`js\n${"x".repeat(1_000)}\n\`\`\``
+  const messages = [message("a1", "assistant", `\`\`\`section\ns1\n\`\`\`\n\n## ${"h".repeat(50_000)}\n\n${code}`)]
+  const [block] = readTaughtLesson(outline, messages).sections[0].paragraphs
+  assert.ok(block.markdown.length < 1_500, `${block.markdown.length} characters`)
+  assert.ok(block.markdown.endsWith(code))
 })
 
 test("matches a lesson line copied without its citation label", () => {

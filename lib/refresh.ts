@@ -48,10 +48,13 @@ export const REFRESH_LESSON_BUDGET = 160_000
 /** Longest single paragraph placed in the prompt and kept for Ask Blitz. */
 const MAX_PARAGRAPH_CHARACTERS = 4_000
 
+/** Most characters of the headings joined to the block after them. */
+const MAX_HEADING_CHARACTERS = 400
+
 /**
  * Longest lesson passage built with the blocks around a card's cited ones. The
  * cited blocks themselves are always kept, so a passage can reach
- * `MAX_CARD_PARAGRAPHS` × `MAX_PARAGRAPH_CHARACTERS`.
+ * `MAX_CARD_PARAGRAPHS` blocks of `MAX_PARAGRAPH_CHARACTERS` and their headings.
  */
 const MAX_PASSAGE_CHARACTERS = 6_000
 
@@ -159,7 +162,7 @@ function lessonBlocks(markdown: string): string[] {
       if (EXERCISE_LANGUAGES.has(language) || raw.length > MAX_PARAGRAPH_CHARACTERS) continue
     }
     if (token.type === "heading") {
-      heading = heading ? `${heading}\n\n${raw}` : raw
+      heading = (heading ? `${heading}\n\n${raw}` : raw).slice(0, MAX_HEADING_CHARACTERS)
       continue
     }
     const block = heading ? `${heading}\n\n${raw}` : raw
@@ -310,7 +313,8 @@ export function readTaughtLesson(
  * Removes citation chips from lesson Markdown, keeping the words of a link
  * that wraps prose rather than a location label, as the lesson shows them.
  * The prompt carries no sources for the links to point at, and a line quoted
- * from the lesson should read as the learner saw it.
+ * from the lesson should read as the learner saw it. Only the spaces around a
+ * removed chip are tidied, so code such as `a :hover` keeps its meaning.
  * @param markdown Lesson text with `[label](citation:id)` links.
  * @param citations The reply's citations, to tell labels from prose.
  */
@@ -318,9 +322,11 @@ export function withoutCitationLabels(markdown: string, citations: readonly Chat
   return markdown
     .replace(/\[([^\]]*)\]\(citation:([A-Za-z0-9_-]+)\)/g, (_, label: string, id: string) => {
       const citation = citations.find((entry) => entry.id === id)
-      return (citation ? citationLinkProse(label, citation) : label.trim()) ?? ""
+      // A removed chip leaves a mark, so the spaces that led to it can go too.
+      return (citation ? citationLinkProse(label, citation) : label.trim()) || "\0"
     })
-    .replace(/[ \t]+([.,;:!?)])/g, "$1")
+    .replace(/[ \t\0]*\0[ \t\0]*(?=[.,;:!?)])/g, "")
+    .replaceAll("\0", "")
 }
 
 /**
