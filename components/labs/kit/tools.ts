@@ -44,22 +44,6 @@ export function formatMoney(value: number, symbol = "£"): string {
   return `${value < 0 && pence ? "−" : ""}${symbol}${amount}`
 }
 
-/** Reduces a short answer to what matters for comparing it. */
-function plain(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}+\-*/=.%]+/gu, " ")
-    .replace(/\.(?=\s|$)/g, "")
-    .trim()
-}
-
-/** Whether two short answers match apart from case, accents, punctuation and spacing. */
-export function sameText(a: string, b: string): boolean {
-  return plain(a) === plain(b)
-}
-
 /** Semitones from C for each note letter. */
 const SEMITONES: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
 

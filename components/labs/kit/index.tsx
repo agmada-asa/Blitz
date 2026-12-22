@@ -17,6 +17,7 @@ import * as interactive from "./interactive"
 import * as layout from "./layout"
 import * as runtime from "./runtime"
 import * as study from "./study"
+import { sameText } from "./text"
 import * as tools from "./tools"
 
 /** The module labs import as "blitz". */
@@ -77,7 +78,7 @@ const kit: typeof import("@/lib/labs/api") = {
   clamp: tools.clamp,
   formatNumber: tools.formatNumber,
   formatMoney: tools.formatMoney,
-  sameText: tools.sameText,
+  sameText,
 }
 
 /** The only modules a lab can import. */

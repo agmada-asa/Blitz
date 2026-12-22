@@ -105,7 +105,20 @@ export function Chart({ series, x, y, lines = [], height = 260 }: PropsOf<"Chart
   const xs = series.flatMap((one) => one.points.map((point) => point[0]))
   const ys = series.flatMap((one) => one.points.map((point) => point[1]))
   const bars = series.some((one) => one.type === "bars")
-  const xRange = extent(xs, x?.max === undefined && xs.length ? { min: x?.min, max: Math.max(...xs) } : x, false)
+  const barSeries = series.filter((one) => one.type === "bars")
+  // Bars sit over their x, so the axis reaches half a bar's space past the first and last of them.
+  const barXs = [...new Set(barSeries.flatMap((one) => one.points.map((point) => point[0])))]
+    .filter(Number.isFinite)
+    .sort((a, b) => a - b)
+  const barStep = barXs.slice(1).reduce((least, value, index) => Math.min(least, value - barXs[index]), Infinity)
+  const barSpace = Number.isFinite(barStep) ? barStep : 1
+  const pointRange = extent(xs, x?.max === undefined && xs.length ? { min: x?.min, max: Math.max(...xs) } : x, false)
+  const xRange = barXs.length
+    ? {
+        min: Math.min(pointRange.min, barXs[0] - barSpace / 2),
+        max: Math.max(pointRange.max, barXs[barXs.length - 1] + barSpace / 2),
+      }
+    : pointRange
   const yRange = extent(ys, y, bars || series.some((one) => one.type === "area"))
   const top = PLOT.top + (y?.label ? 14 : 0)
   const bottom = height - PLOT.bottom - (x?.label ? 18 : 0)
@@ -193,12 +206,14 @@ export function Chart({ series, x, y, lines = [], height = 260 }: PropsOf<"Chart
                   <circle key={`${index}-${at}`} cx={atX(point[0])} cy={atY(point[1])} r={4} fill={stroke} />
                 ))
               if (one.type === "bars") {
-                const slot = (right - PLOT.left) / Math.max(1, drawn.length)
-                const thick = Math.min(42, Math.max(2, slot * 0.7))
+                // Several series of bars stand side by side over each x.
+                const space = atX(xRange.min + barSpace) - atX(xRange.min)
+                const thick = Math.min(42, Math.max(2, (space * 0.7) / barSeries.length))
+                const shift = (barSeries.indexOf(one) - barSeries.length / 2) * thick
                 return drawn.map((point, at) => (
                   <rect
                     key={`${index}-${at}`}
-                    x={atX(point[0]) - thick / 2}
+                    x={atX(point[0]) + shift}
                     y={Math.min(floor, atY(point[1]))}
                     width={thick}
                     height={Math.abs(floor - atY(point[1]))}

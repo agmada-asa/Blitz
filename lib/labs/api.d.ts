@@ -317,6 +317,7 @@ export function useDatabase(setup: string): {
 }
 export type QueryResult = {
   columns: string[]
+  /** At most 500 rows. */
   rows: (string | number | null)[][]
   error?: string
   /** Rows changed by INSERT, UPDATE or DELETE. */
@@ -338,7 +339,10 @@ export function clamp(value: number, min: number, max: number): number
 export function formatNumber(value: number, digits?: number): string
 /** Writes money, such as "£1,250", "£3.20" or "−£48". `symbol` defaults to "£". Use it for every amount. */
 export function formatMoney(value: number, symbol?: string): string
-/** Whether two short answers match, ignoring case, accents, punctuation and extra spaces. */
+/**
+ * Whether two short answers match, ignoring case, accents, punctuation around words and extra spaces.
+ * Symbols count: "-5" isn't "5", and "x > 5" isn't "x < 5". "−" and "-" are the same, as are "≥" and ">=".
+ */
 export function sameText(a: string, b: string): boolean
 
 /**

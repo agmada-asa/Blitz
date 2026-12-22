@@ -150,6 +150,8 @@ export function SortList({ items, order, onChange, marks, locked }: PropsOf<"Sor
   /** Moves the dragged row past any row whose middle the pointer has crossed. */
   function drag(event: PointerEvent) {
     if (!dragging || !list.current) return
+    // The release can be missed, such as when another window takes over.
+    if (!event.buttons) return setDragging(null)
     const rows = [...list.current.children]
       .filter((row) => (row as HTMLElement).dataset.sortId !== dragging)
       .map((row) => row.getBoundingClientRect())
@@ -158,7 +160,14 @@ export function SortList({ items, order, onChange, marks, locked }: PropsOf<"Sor
   }
 
   return (
-    <ol ref={list} className="flex min-w-0 flex-col gap-2">
+    // The list follows the pointer, not the row, because a row loses it when it moves to a new place.
+    <ol
+      ref={list}
+      className="flex min-w-0 flex-col gap-2"
+      onPointerMove={drag}
+      onPointerUp={() => setDragging(null)}
+      onPointerCancel={() => setDragging(null)}
+    >
       {ids.map((id, index) => {
         const item = items.find((candidate) => candidate.id === id)!
         const mark = marks?.[id]
@@ -179,12 +188,9 @@ export function SortList({ items, order, onChange, marks, locked }: PropsOf<"Sor
                 aria-hidden="true"
                 className="flex h-10 w-8 shrink-0 cursor-grab touch-none items-center justify-center text-muted-foreground active:cursor-grabbing"
                 onPointerDown={(event) => {
-                  event.currentTarget.setPointerCapture(event.pointerId)
+                  list.current?.setPointerCapture(event.pointerId)
                   setDragging(id)
                 }}
-                onPointerMove={drag}
-                onPointerUp={() => setDragging(null)}
-                onPointerCancel={() => setDragging(null)}
               >
                 <DragHandleIcon className="size-4" />
               </span>
@@ -248,7 +254,8 @@ export function Buckets({ items, buckets, placed, onChange, marks, locked }: Pro
         aria-pressed={held === item.id}
         onClick={(event) => {
           event.stopPropagation()
-          if (!dragged.current) setHeld(held === item.id ? null : item.id)
+          // A key press is a click with no count, and never the end of a drag.
+          if (!dragged.current || !event.detail) setHeld(held === item.id ? null : item.id)
         }}
         onPointerDown={(event) => {
           if (locked) return
@@ -299,6 +306,15 @@ export function Buckets({ items, buckets, placed, onChange, marks, locked }: Pro
           className="flex min-h-14 flex-wrap content-start items-start gap-2 rounded-xl border border-dashed border-border p-2.5"
         >
           {loose.length ? loose.map(card) : <p className="p-1.5 text-sm text-muted-foreground">Everything is sorted.</p>}
+          {/* A real button, so the keyboard can put a card back too. */}
+          {held && !loose.some((item) => item.id === held) ? (
+            <button
+              type="button"
+              className="min-h-10 cursor-pointer rounded-lg px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Put it back here
+            </button>
+          ) : null}
         </div>
       ) : null}
       {held ? (

@@ -21,6 +21,7 @@ type Statement = {
 type SqlDatabase = {
   run: (sql: string) => unknown
   iterateStatements: (sql: string) => Iterable<Statement>
+  exec: (sql: string) => { values: SqlValue[][] }[]
   getRowsModified: () => number
   close: () => void
 }
@@ -39,17 +40,24 @@ function loadEngine(): Promise<SqlModule> {
   return (engine ??= start())
 }
 
+/** Returns how many rows have been changed since the database was opened. */
+function totalChanges(database: SqlDatabase): number {
+  return Number(database.exec("SELECT total_changes()")[0]?.values[0]?.[0] ?? 0)
+}
+
 /** Runs every statement in some SQL and returns the last one's rows. */
 function query(database: SqlDatabase, sql: string): QueryResult {
   let result: QueryResult = { columns: [], rows: [], changed: 0 }
   try {
     for (const statement of database.iterateStatements(sql)) {
+      const before = totalChanges(database)
       const rows: QueryResult["rows"] = []
       const columns = statement.getColumnNames()
       while (rows.length < MAX_ROWS && statement.step())
         rows.push(statement.get().map((value) => (value instanceof Uint8Array ? `${value.length} bytes` : value)))
       statement.free()
-      result = { columns, rows, changed: columns.length ? 0 : database.getRowsModified() }
+      // SQLite remembers the last count, so it only means something when this statement changed rows.
+      result = { columns, rows, changed: totalChanges(database) > before ? database.getRowsModified() : 0 }
     }
     return result
   } catch (error) {

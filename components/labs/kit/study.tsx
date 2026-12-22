@@ -211,7 +211,7 @@ function PlainTimer({ seconds, running, onEnd }: PropsOf<"Timer">) {
 
 /** A countdown, carried on from last time when it has a key. */
 export function Timer(props: PropsOf<"Timer">) {
-  return props.saveAs ? <SavedTimer {...props} saveAs={props.saveAs} /> : <PlainTimer {...props} />
+  return props.saveAs ? <SavedTimer key={props.saveAs} {...props} saveAs={props.saveAs} /> : <PlainTimer {...props} />
 }
 
 /** Fill colours for a tone. */

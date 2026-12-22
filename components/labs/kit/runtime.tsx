@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentType,
   type ReactNode,
 } from "react"
@@ -47,8 +48,18 @@ export function send(message: LabMessage): void {
   parent.postMessage({ channel: LAB_CHANNEL, ...message }, "*")
 }
 
-/** Saved values by key, kept current so a part of the lab that closes and opens again finds its latest. */
+/** Saved values by key: the one copy every part of the lab reads and changes. */
 const savedValues = new Map(Object.entries(boot.saved))
+
+/** What to call when a saved value changes, by key. */
+const savedListeners = new Map<string, Set<() => void>>()
+
+/** Calls back when a saved value changes. Returns how to stop. */
+function onSaved(key: string, listener: () => void): () => void {
+  const listeners = savedListeners.get(key) ?? new Set()
+  savedListeners.set(key, listeners.add(listener))
+  return () => void listeners.delete(listener)
+}
 
 /** The scores every part of the lab shares. */
 const Scores = createContext<{ attempts: LabAttempt[]; record: (attempt: LabScore) => void }>({
@@ -58,18 +69,27 @@ const Scores = createContext<{ attempts: LabAttempt[]; record: (attempt: LabScor
 
 /** See `useSaved` in `lib/labs/api.d.ts`. */
 export function useSaved<T>(key: string, initial: T): [T, (next: T | ((previous: T) => T)) => void] {
-  const [value, setValue] = useState<T>(() => (savedValues.has(key) ? (savedValues.get(key) as T) : initial))
-  const first = useRef(true)
-  // Saved after rendering rather than in the setter, so quick updates (a drag, typing) all count.
-  useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
-    }
-    savedValues.set(key, value)
-    // The host gathers quick changes before writing them.
-    send({ type: "save", key, value })
-  }, [key, value])
+  // The first render's initial value stands until the key changes, as with useState.
+  const [start, setStart] = useState({ key, initial })
+  if (start.key !== key) setStart({ key, initial })
+  const unsaved = start.key === key ? start.initial : initial
+  const value = useSyncExternalStore(
+    useCallback((listener: () => void) => onSaved(key, listener), [key]),
+    () => (savedValues.has(key) ? (savedValues.get(key) as T) : unsaved)
+  )
+  // Saved here rather than after rendering, so an answer counts even when the same press closes the question.
+  const setValue = useCallback(
+    (next: T | ((previous: T) => T)) => {
+      const previous = savedValues.has(key) ? (savedValues.get(key) as T) : unsaved
+      const changed = typeof next === "function" ? (next as (previous: T) => T)(previous) : next
+      if (Object.is(changed, previous)) return
+      savedValues.set(key, changed)
+      for (const listener of [...(savedListeners.get(key) ?? [])]) listener()
+      // The host gathers quick changes before writing them.
+      send({ type: "save", key, value: changed })
+    },
+    [key, unsaved]
+  )
   return [value, setValue]
 }
 
@@ -112,10 +132,11 @@ function describeError(error: unknown): string {
 /** Errors seen since the lab started, for the check run. */
 const errors: string[] = []
 
-/** Notes an error, and tells Blitz about it when someone is using the lab. */
-function noteError(error: unknown, component?: string): void {
+/** Notes an error, once each. Returns it as one line. */
+function noteError(error: unknown, component?: string): string {
   const line = `${describeError(error)}${component ? ` (in ${component})` : ""}`
   if (!errors.includes(line)) errors.push(line)
+  return line
 }
 
 /** Shows a way back when the lab's own code throws while rendering. */
@@ -130,8 +151,7 @@ class LabBoundary extends Component<{ children: ReactNode }, { failed: boolean }
   /** Reports the crash to Blitz, which offers to fix the lab. */
   componentDidCatch(error: unknown, info: { componentStack?: string | null }) {
     const component = info.componentStack?.match(/at (\w+)/)?.[1]
-    noteError(error, component)
-    send({ type: "crash", message: errors[errors.length - 1] })
+    send({ type: "crash", message: noteError(error, component) })
   }
 
   /** Renders the lab, or nothing once it has crashed: Blitz covers the frame with its own message. */
@@ -273,7 +293,12 @@ async function checkLab(lab: LabModule): Promise<LabCheckReport> {
 /** Runs the lab the document defined, then either shows it or checks it. */
 export function startLab(load: () => LabModule): void {
   applyTheme(boot.theme)
-  window.addEventListener("error", (event) => noteError(event.error ?? event.message))
+  window.addEventListener("error", (event) => {
+    const message = noteError(event.error ?? event.message)
+    // A press or a timer that throws leaves a lab half working, so Blitz offers to fix it. A browser's own
+    // notices, such as a resize taking two passes, come without an error and mean nothing is wrong.
+    if (event.error) send({ type: "crash", message })
+  })
   window.addEventListener("unhandledrejection", (event) => noteError(event.reason))
   window.addEventListener("message", (event: MessageEvent) => {
     if (event.source !== parent) return
