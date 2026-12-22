@@ -173,7 +173,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                     ? [unitStatus(next), next.teach.currentSectionTitle].filter(Boolean).join(": ")
                     : `${plural(next.sources.length, "source")} ready to learn`}
                 </p>
-                <SegmentedBar segments={unitSegments(next)} className="mt-4 max-w-96" />
+                <SegmentedBar segments={unitSegments(next)} className="mt-4 max-w-96 [&>span]:bg-brand/20" />
               </div>
               <Button asChild variant="brand" size="pill" className="max-md:h-13 max-md:text-[17px]">
                 <Link href={unitHref(projectId, next.id)}>

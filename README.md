@@ -6,8 +6,6 @@ It runs on your computer and uses the AI coding agent you already pay for (Codex
 
 <img src="docs/images/blitz-hero.png" alt="A Blitz Teach lesson on hash tables, open on a laptop and on a phone" width="100%">
 
-<sub>Screenshots show a sample lesson made from Wikipedia's <a href="https://en.wikipedia.org/wiki/Hash_table">Hash table</a> article (CC BY-SA 4.0).</sub>
-
 ## Quick start
 
 You need Node.js 22.13 or newer, Git, and one supported agent installed and signed in. Codex is the default. Blitz works on macOS, Windows, and Linux. It's built on a Mac, so Windows and Linux have had less real use; see [Windows](#windows) and [Linux](#linux) for what's different there.
@@ -45,13 +43,13 @@ This runs Blitz from your checkout and reloads as you edit. It opens in your bro
 
 On a phone, Blitz works in the browser over the same Wi-Fi or Tailscale, with the same projects and lessons. See [Keeping it running in the background](#keeping-it-running-in-the-background).
 
-<img src="docs/images/blitz-phones.png" alt="Blitz on a phone: the Library, a Teach lesson, and a project's learning path" width="100%">
+<img src="docs/images/blitz-phones.png" alt="Blitz on a phone: the Library, a Teach lesson, and a project's units" width="100%">
 
 ## Learn
 
 Create a project in Library and add files, pasted notes, or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach as soon as its text is extracted. Opening a unit starts a live Teach session; see [Teach](docs/teach.md). The Library is the start page. It links to the lesson in progress and to Review, which mixes projects; its project picker narrows it to one.
 
-<img src="docs/images/blitz-project.png" alt="A Blitz project page with Practice, Sources and Listen, the lesson to continue, and its learning path of units" width="100%">
+<img src="docs/images/blitz-project.png" alt="A Blitz project page with tabs for Units, Practice, Sources and Listen, the lesson to continue, and its list of units" width="100%">
 
 A project's Practice tab holds the rest: a drill checked as you go, a timed test with results at the end, `Written answers`, exams, and each unit's questions. Written answers save as you type, resume where you left off, and are compared with a model answer rather than scored.
 
