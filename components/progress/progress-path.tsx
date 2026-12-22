@@ -22,6 +22,8 @@ export type BarSegment = {
   fill: number
   /** Fill colour class; the brand colour when omitted. */
   tone?: string
+  /** What the segment stands for, shown on hover where it can be pressed. */
+  title?: string
 }
 
 /**
@@ -81,8 +83,8 @@ export function pathSegments(steps: Array<{ key: string; state: PathState }>): B
 }
 
 /**
- * The round marker for one step of a path: a tick when done, a ringed number
- * when current, and a plain number when ahead.
+ * The round marker for one step of a path: a tick when done, a tinted number
+ * when current, and a grey number when ahead.
  * @param state The step's state.
  * @param number The one-based step number shown when not done.
  * @param size `sm` for dense outlines, `md` for list rows.
@@ -102,15 +104,15 @@ export function PathMarker({
     <span
       aria-hidden="true"
       className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-full border bg-background font-medium tabular-nums",
-        size === "sm" ? "size-5 text-[11px]" : "size-8 text-sm",
-        state === "done" && "border-brand bg-brand text-brand-foreground",
-        state === "current" && "border-2 border-brand text-brand ring-4 ring-brand/15",
-        state === "ahead" && "border-border text-muted-foreground",
+        "relative flex shrink-0 items-center justify-center rounded-full font-medium tabular-nums",
+        size === "sm" ? "size-6.5 text-[13px]" : "size-8 text-sm",
+        state === "done" && "bg-brand text-brand-foreground",
+        state === "current" && "bg-brand/22 text-brand",
+        state === "ahead" && "bg-muted text-muted-foreground",
         className
       )}
     >
-      {state === "done" ? <CheckIcon className={size === "sm" ? "size-3" : "size-4"} /> : number}
+      {state === "done" ? <CheckIcon className={size === "sm" ? "size-3.5" : "size-4"} /> : number}
     </span>
   )
 }

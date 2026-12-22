@@ -1,20 +1,26 @@
 "use client"
 
 /**
- * The Teach screen for one unit: a live, source-grounded tutor session with
- * an outline to navigate, citations that open the original material, quizzes
- * that count as study evidence, and quick replies that keep the lesson moving.
+ * A unit's page: its Lesson, and its Test, Cards and Listen tabs beside it.
+ * Each tab stays loaded once opened, so moving between them never loses a
+ * place, and the address holds the tab so back and reload work.
  *
- * The session itself is a workspace chat (`purpose: "teach"`), so replies
- * stream through `/api/chat` and render from Convex as they are saved.
+ * The Lesson is a live, source-grounded tutor session with its contents at the
+ * top, citations that open the original material, quizzes that count as study
+ * evidence, and one button that moves it along. The session itself is a
+ * workspace chat (`purpose: "teach"`), so replies stream through `/api/chat`
+ * and render from Convex as they are saved. Nothing is written until the
+ * Lesson tab is opened. `?find=<topic>` opens the lesson where it covers a
+ * topic, such as one answered incorrectly in a test.
  *
  * Opening a new session prewarms the reply provider. Where the provider
- * supports it, Unit options shows how full the session's context is (with
+ * supports it, the unit's menu shows how full the session's context is (with
  * Compact now in its dialog).
  *
- * When files arrive after the lesson was planned, the header offers to update
- * it (`teach-update-notice.tsx`). The update queues the sections it changes, so
- * `Next section` works through them with no extra controls.
+ * When files arrive after the lesson was planned, a line under the header
+ * offers to update it (`teach-update-notice.tsx`). The update queues the
+ * sections it changes, so the Next button works through them with no extra
+ * controls.
  *
  * Questions go to a side chat on the right rather than into the lesson: an
  * ordinary chat of its own, so the lesson's conversation stays on its plan and
@@ -26,11 +32,12 @@
  */
 
 import Link from "next/link"
-import { TalkButton, useVoiceSession, VoiceBar, VoiceError, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
+import { useSearchParams } from "next/navigation"
+import { useVoiceSession, VoiceBar, VoiceError, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
 import type { LessonVoice } from "@/components/chat/chat-workspace"
 import { spokenReplyText } from "@/components/learn/teach-voice"
 import { useMutation, useQuery } from "convex/react"
-import { BlitzLogo } from "@/components/blitz-logo"
+import { EmptyPage } from "@/components/page-container"
 import { ProviderHandoffOffer } from "@/components/chat/provider-handoff-offer"
 import { TeachAskOverlay } from "@/components/learn/teach-ask-overlay"
 import {
@@ -44,6 +51,7 @@ import {
 } from "@/components/learn/teach-voice"
 import type { FunctionReturnType } from "convex/server"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { usePaneWidth } from "@/hooks/use-pane-width"
 
@@ -58,25 +66,20 @@ import {
 import { TeachDock, type TeachDockState } from "@/components/learn/teach-dock"
 import { TeachLesson } from "@/components/learn/teach-lesson"
 import { TeachUpdateNotice } from "@/components/learn/teach-update-notice"
+import { sectionSegments, TeachOutlineList } from "@/components/learn/teach-outline"
+import { UnitCards } from "@/components/learn/unit-cards"
+import { UnitComplete } from "@/components/learn/unit-complete"
+import { EndSessionDialog, RestartLessonDialog, UnitSourcesDialog } from "@/components/learn/unit-dialogs"
 import {
-  TeachOutlineList,
-  TeachProgressBar,
-} from "@/components/learn/teach-outline"
-import { SessionSummary } from "@/components/progress/session-summary"
+  readUnitTab,
+  UnitHeader,
+  type RenderUnitHeader,
+  type UnitContext,
+} from "@/components/learn/unit-header"
+import { UnitListen } from "@/components/learn/unit-listen"
+import { UnitTest } from "@/components/learn/unit-test"
+import { projectHref, unitHref, type UnitTab } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -85,21 +88,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ResizeHandle } from "@/components/ui/resize-handle"
-import { ArrowDownIcon, ArrowLeftIcon, ArrowRightIcon, FileIcon } from "@/components/ui/icon"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+import { ArrowDownIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ChatCitation } from "@/lib/citations"
-import type { LessonPassage } from "@/lib/client/lesson-passage-dom"
-import { restartSitting, sittingStart } from "@/lib/client/teach-sitting"
+import { findInLesson, setLessonHighlight, type LessonPassage } from "@/lib/client/lesson-passage-dom"
+import { sittingStart } from "@/lib/client/teach-sitting"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
-import { sourceDisplayName } from "@/lib/source-display"
+import { inlineMathToText } from "@/lib/math-text"
 import {
   compactTeachSession,
   createClientMessageId,
@@ -141,9 +139,12 @@ const SIDE_PANE_MIN_WIDTH = 384
 
 /**
  * Room the lesson keeps beside a dragged side panel, matching the panel's
- * `max-w-[calc(100vw-30rem)]` class (plus the outline's width on wide screens).
+ * `max-w-[calc(100%-30rem)]` class.
  */
 const LESSON_MIN_WIDTH = 480
+
+/** How long a topic found in the lesson stays highlighted. */
+const FOUND_HIGHLIGHT_MS = 4_000
 
 /** Scrolls an element into view, respecting the reduced-motion preference. */
 function reveal(
@@ -156,33 +157,36 @@ function reveal(
 }
 
 /**
- * Loads a unit and renders its Teach session, or a not-found state.
- * @param unitId The unit to teach.
+ * Loads a unit and renders its page, or a not-found state.
+ * @param unitId The unit to open.
  */
 export function TeachSession({ unitId }: { unitId: string }) {
   const unit = useQuery(api.units.get, { unitId: unitId as Id<"units"> })
   if (unit === undefined)
     return (
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-10 sm:px-6">
-        <Skeleton className="h-6 w-40" />
-        <Skeleton className="h-10 w-3/4" />
-        <Skeleton className="h-48 w-full rounded-2xl" />
-      </main>
+      <div role="status" aria-label="Loading the unit">
+        <div className="flex h-14 items-center border-b-[3px] border-muted px-5 md:h-[67px]">
+          <Skeleton className="h-5 w-40" />
+        </div>
+        <div className="mx-auto max-w-[760px] space-y-4 px-5 pt-14">
+          <Skeleton className="h-12 w-3/4" />
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="mt-8 h-40 w-full rounded-2xl" />
+        </div>
+      </div>
     )
   if (unit === null)
     return (
-      <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
-        <h1 className="font-heading text-2xl font-semibold">Unit not found</h1>
-        <Button
-          asChild
-          variant="outline"
-          className="mt-5 min-h-11 rounded-full"
-        >
-          <Link href="/">Back to projects</Link>
-        </Button>
+      <main>
+        <EmptyPage title="Unit not found" detail="It may have been removed from its project.">
+          <Button asChild variant="secondary" size="pill">
+            <Link href="/">Back to Library</Link>
+          </Button>
+        </EmptyPage>
       </main>
     )
-  return <LoadedTeachSession unit={unit} />
+  // Another unit starts afresh, with none of this one's tabs or chats.
+  return <LoadedTeachSession key={unit.id} unit={unit} />
 }
 
 /** Unit data returned by `units.get`. */
@@ -194,14 +198,30 @@ type LoadedUnit = NonNullable<FunctionReturnType<typeof api.units.get>>
  */
 type VoiceAsk = NonNullable<LessonVoice["ask"]> & { before?: string[] }
 
-/** Runs the session for a loaded unit. */
+/** Runs the page for a loaded unit. */
 function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
+  const params = useSearchParams()
+  const tab = readUnitTab(params.get("tab"))
+  /** The topic to open the lesson at, until it has been found. */
+  const find = params.get("find")
+  const inLesson = tab === "lesson"
+  // Tabs load when first opened and stay loaded, so each keeps its place.
+  const [opened, setOpened] = useState<ReadonlySet<UnitTab>>(() => new Set([tab]))
+  if (!opened.has(tab)) setOpened(new Set([...opened, tab]))
+  const lessonOpened = opened.has("lesson")
+  const context: UnitContext = useMemo(
+    () => ({
+      id: unit.id,
+      projectId: unit.projectId,
+      projectTitle: unit.projectTitle,
+      title: unit.title,
+    }),
+    [unit.id, unit.projectId, unit.projectTitle, unit.title]
+  )
   const startTeach = useMutation(api.units.startTeach)
   const restartTeach = useMutation(api.units.restartTeach)
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
   const [sending, setSending] = useState(false)
-  // The section in view, which the outline marks when it isn't the current one.
-  const [viewingSectionId, setViewingSectionId] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [source, setSource] = useState<
     SourceSelection | LearningSourceSelection
@@ -210,13 +230,13 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const [sideTab, setSideTab] = useState<LearningSidePaneTab>("chat")
   /** The side panel's width once the user drags it, remembered between visits. */
   const sideWidth = usePaneWidth(SIDE_PANE_WIDTH_KEY)
-  /** The unit outline, measured so a wide side panel never squeezes the lesson. */
-  const outlineRef = useRef<HTMLElement>(null)
+  /** The lesson and its side panel, measured so a wide panel never squeezes the lesson. */
+  const rowRef = useRef<HTMLDivElement>(null)
   /** Passage waiting in the side chat's composer. */
   const [quote, setQuote] = useState<LessonPassage & { id: string }>()
   const setTeachSideChat = useMutation(api.workspaceChats.setTeachSideChat)
   const [confirmRestart, setConfirmRestart] = useState(false)
-  const [outlineOpen, setOutlineOpen] = useState(false)
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
   const [contextOpen, setContextOpen] = useState(false)
   const unitOptionsRef = useRef<HTMLButtonElement>(null)
@@ -225,24 +245,11 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     event.preventDefault()
     requestAnimationFrame(() => unitOptionsRef.current?.focus())
   }, [])
-  // When this sitting began; "Finish for now" summarises from here.
+  // When this sitting began; End session summarises from here.
   const [sittingStartedAt] = useState(() =>
     typeof window === "undefined" ? 0 : sittingStart(String(unit.id), Date.now())
   )
   const now = useMinuteClock()
-  // XP earned this sitting, shown in the header as answers and sections land.
-  const sitting = useQuery(
-    api.progress.sessionSummary,
-    sittingStartedAt
-      ? {
-          projectId: unit.projectId,
-          unitId: unit.id,
-          since: sittingStartedAt,
-          tzOffsetMinutes: new Date().getTimezoneOffset(),
-          now,
-        }
-      : "skip"
-  )
   const [showJump, setShowJump] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const columnRef = useRef<HTMLDivElement>(null)
@@ -250,6 +257,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const autoStartedRef = useRef<string | undefined>(undefined)
   const revealNextReplyRef = useRef(false)
   const restoredRef = useRef(false)
+  /** Clears the highlight on a topic that was looked for. */
+  const foundTimer = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | undefined>(undefined)
   const prewarmedRef = useRef<string | undefined>(undefined)
   const [compactRequested, setCompactRequested] = useState(false)
@@ -258,7 +267,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   // Opens the unit's session, creating it on first visit or after a restart.
   const sessionChatId = unit.teach?.chatId
   useEffect(() => {
-    if (sessionChatId) return
+    if (sessionChatId || !lessonOpened) return
     if (startingRef.current) return
     startingRef.current = true
     startTeach({ unitId: unit.id })
@@ -267,7 +276,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
       .finally(() => {
         startingRef.current = false
       })
-  }, [sessionChatId, startTeach, unit.id])
+  }, [sessionChatId, lessonOpened, startTeach, unit.id])
   const activeChatId = sessionChatId ?? chatId
 
   const chat = useQuery(
@@ -324,11 +333,11 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   // Starts the reply provider while the session opens, so the first reply
   // comes sooner. The server prewarms only a session with no thread yet.
   useEffect(() => {
-    if (!activeChatId || !hasReadableMaterial) return
+    if (!activeChatId || !hasReadableMaterial || !lessonOpened) return
     if (prewarmedRef.current === activeChatId) return
     prewarmedRef.current = activeChatId
     prewarmTeachSession(activeChatId)
-  }, [activeChatId, hasReadableMaterial])
+  }, [activeChatId, hasReadableMaterial, lessonOpened])
 
   // The saved outline wins; until the first reply finishes, read it live.
   const outline: TeachOutline | null = useMemo(() => {
@@ -422,29 +431,12 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     }
     return null
   }, [unit.plan, outline, messages])
-  // Whether `Next section` still has a section to teach, decided as the server
-  // decides it.
-  const sectionsLeft = !outline
-    ? 0
-    : nextTeachTarget({
-          outline,
-          plan,
-          taughtSectionIds,
-          pending: pendingSections,
-          sectionIndex,
-        }).kind === "done"
-      ? 0
-      : 1
-  // Celebrate only when the recap arrived in this sitting, not on every revisit.
-  const finishedThisSitting =
-    complete &&
-    messages.some(
-      (message) =>
-        message.role === "assistant" &&
-        message.createdAt >= sittingStartedAt &&
-        parseTeachSectionMarker(message.content)?.kind === "done"
-    )
-  // The pre-check waits for `Plan my lesson` or `Skip the check`.
+  // The section the Next button teaches, decided as the server decides it.
+  const target = outline
+    ? nextTeachTarget({ outline, plan, taughtSectionIds, pending: pendingSections, sectionIndex })
+    : null
+  const nextTitle = target?.kind === "section" ? target.section.title : null
+  // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
     lastMessage.status === "completed" &&
@@ -482,14 +474,14 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
 
   // Starts teaching as soon as a new session opens; the learner chose this unit.
   useEffect(() => {
-    if (!chat || chat.status !== "idle" || chat.messages.length) return
+    if (!lessonOpened || !chat || chat.status !== "idle" || chat.messages.length) return
     // Never teach from a title alone: wait until the unit has readable material.
     if (!unit.sources.some((source) => source.hasText)) return
     if (autoStartedRef.current === chat.id) return
     autoStartedRef.current = chat.id
     // Send after this effect so the request's state updates are not synchronous here.
     queueMicrotask(() => void send(TEACH_QUICK_REPLIES.start))
-  }, [chat, send, unit.sources])
+  }, [chat, lessonOpened, send, unit.sources])
 
   // The planning reply only plans; Blitz then starts on the first section the
   // plan keeps. The server reads the plan from that reply if it isn't saved
@@ -500,7 +492,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const continuedPlanRef = useRef<string | undefined>(undefined)
   const planRequest = messages.at(-2)
   useEffect(() => {
-    if (!chat || chat.status !== "idle" || sending) return
+    if (!lessonOpened || !chat || chat.status !== "idle" || sending) return
     if (
       lastMessage?.role !== "assistant" ||
       lastMessage.status !== "completed" ||
@@ -513,17 +505,20 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     continuedPlanRef.current = lastMessage.id
     const planReply = lastMessage.id
     queueMicrotask(() => void send(TEACH_QUICK_REPLIES.next, undefined, false, planReply))
-  }, [chat, sending, lastMessage, planRequest, send])
+  }, [chat, lessonOpened, sending, lastMessage, planRequest, send])
 
-  // Brings a new reply's opening into view once it appears.
+  // Brings a new reply's opening into view once it appears, or once the
+  // learner comes back to the lesson from another tab.
   const lastAssistantId = [...messages]
     .reverse()
     .find((message) => message.role === "assistant")?.id
   useEffect(() => {
-    if (!lastAssistantId || !revealNextReplyRef.current) return
+    if (!inLesson || !lastAssistantId || !revealNextReplyRef.current) return
     revealNextReplyRef.current = false
+    // The first reply plans the lesson, whose title and contents are above it.
+    if (messages.length < 3) return
     reveal(document.querySelector(`[data-message-id="${lastAssistantId}"]`))
-  }, [lastAssistantId])
+  }, [inLesson, lastAssistantId, messages.length])
 
   // The last reply in the lesson as shown. A section taught again in place is
   // the newest reply but sits earlier, so "latest" means the end of the lesson.
@@ -535,15 +530,34 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   )
 
   // Returning to a unit resumes at the latest reply. This runs once, when the
-  // session first loads, so it never competes with revealing a new reply.
+  // lesson first shows, so it never competes with revealing a new reply. A
+  // topic to find comes first, each time one is asked for, and then leaves the
+  // address so a reload carries on from where the learner is.
   useEffect(() => {
-    if (restoredRef.current || !chat) return
+    if (!inLesson || !chat) return
+    const restored = restoredRef.current
     restoredRef.current = true
-    if (chat.messages.length < 3 || !lastShownReplyId) return
+    if (find) {
+      const address = new URL(window.location.href)
+      address.searchParams.delete("find")
+      window.history.replaceState(null, "", address)
+      const found = columnRef.current && findInLesson(columnRef.current, find)
+      if (found) {
+        const range = document.createRange()
+        range.selectNodeContents(found)
+        setLessonHighlight(range)
+        window.clearTimeout(foundTimer.current)
+        foundTimer.current = window.setTimeout(() => setLessonHighlight(null), FOUND_HIGHLIGHT_MS)
+        found.scrollIntoView({ block: "center" })
+        return
+      }
+    }
+    if (restored || chat.messages.length < 3 || !lastShownReplyId) return
     document
       .querySelector(`[data-message-id="${lastShownReplyId}"]`)
       ?.scrollIntoView({ block: "start" })
-  }, [chat, lastShownReplyId])
+  }, [inLesson, chat, find, lastShownReplyId])
+  useEffect(() => () => window.clearTimeout(foundTimer.current), [])
 
   /** Pauses the reply being written; the saved text stays and can be continued. */
   const pause = useCallback(async () => {
@@ -818,13 +832,18 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     () => ({ ...voice, start: () => { setVoiceAsk(null); setNextFrom(null); startVoice() } }),
     [voice, startVoice]
   )
+  // Leaving the lesson ends a voice lesson, whose controls are on it.
+  const stopVoice = voice.stop
+  useEffect(() => {
+    if (!inLesson) stopVoice()
+  }, [inLesson, stopVoice])
+  useCloseWhenHidden(inLesson, closeSidePanel)
 
   /** Scrolls to a section already taught. */
   const openSection = useCallback(
     (index: number) => {
       const section = outline?.sections[index]
       if (!section) return
-      setOutlineOpen(false)
       reveal(document.getElementById(`teach-section-${section.id}`))
     },
     [outline]
@@ -835,7 +854,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     (index: number) => {
       const section = outline?.sections[index]
       if (!section) return
-      setOutlineOpen(false)
       void send(teachJumpMessage(index, section))
     },
     [outline, send]
@@ -849,7 +867,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const teachAgain = useCallback(
     async (messageId: string, style: TeachRedoStyle) => {
       if (!activeChatId || sending || chat?.status === "running") return
-      setOutlineOpen(false)
       setSending(true)
       setError("")
       revealNextReplyRef.current = true
@@ -882,32 +899,40 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     return replies
   }, [replyMarkers, messages])
 
-  // Shows a "latest" button when the learner has scrolled away from the end,
-  // and follows which section is being read so the outline can mark it: the
-  // last section whose heading has passed the top third of the view.
+  // Shows a "latest" button when the learner has scrolled away from the end.
   const onScroll = useCallback(() => {
     const element = scrollRef.current
     if (!element) return
     setShowJump(
       element.scrollHeight - element.scrollTop - element.clientHeight > 600
     )
-    const line = element.getBoundingClientRect().top + element.clientHeight / 3
-    let reading: string | null = null
-    for (const article of element.querySelectorAll<HTMLElement>('[id^="teach-section-"]')) {
-      if (article.getBoundingClientRect().top > line) break
-      reading = article.id.slice("teach-section-".length)
-    }
-    setViewingSectionId(reading)
   }, [])
 
-  const projectHref = `/projects/${encodeURIComponent(String(unit.projectId))}`
-  const hasMaterial = hasReadableMaterial
+  // While a reply is written it names its section, which for a section taught
+  // again isn't the one that comes next. Until its marker arrives, a reply to
+  // Next is the section that comes next.
+  const writing =
+    lastMessage?.role === "assistant" && lastMessage.status === "running" ? lastMessage : undefined
+  const writingMarker = writing && parseTeachSectionMarker(writing.content)
+  const writingTitle =
+    writingMarker?.kind === "section"
+      ? outline?.sections.find((section) => section.id === writingMarker.id)?.title
+      : writingMarker?.kind === "done"
+        ? "the recap"
+        : writing &&
+            !writing.replacesMessageId &&
+            messages.at(-2)?.content.trim() === TEACH_QUICK_REPLIES.next
+          ? (nextTitle ?? "the recap")
+          : undefined
+  const noMaterial = Boolean(chat) && !hasReadableMaterial && !messages.length
   const dockState: TeachDockState = !chat
     ? { kind: "starting" }
-    : !hasMaterial && !messages.length
-      ? { kind: "no-material" }
+    : noMaterial
+      ? { kind: "none" }
       : running
-        ? { kind: outline ? "writing" : "starting" }
+        ? outline
+          ? { kind: "writing", section: writingTitle }
+          : { kind: "starting" }
         : compacting
           ? { kind: "compacting" }
         : updating
@@ -917,308 +942,117 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           : awaitingPlan
             ? { kind: "precheck", answered: precheckAnswered }
             : complete
-              ? {
-                  kind: "complete",
-                  practiceHref: `${projectHref}/practice`,
-                  nextUnit: unit.nextUnit
-                    ? {
-                        href: `${projectHref}/learn/${encodeURIComponent(String(unit.nextUnit.id))}`,
-                        title: unit.nextUnit.title,
-                      }
-                    : null,
-                }
-              : {
-                  kind: "ready",
-                  isLastSection: Boolean(outline) && sectionsLeft === 0,
-                }
-  const currentSectionTitle =
-    outline && !complete ? outline.sections[sectionIndex]?.title : undefined
-  const progressLabel = outline
-    ? awaitingPlan
-      ? "Quick check"
-      : complete
-        ? "Unit complete"
-        : `Section ${Math.min(sectionIndex + 1, outline.sections.length)} of ${outline.sections.length}`
-    : running
-      ? "Planning the lesson"
-      : null
+              ? { kind: "none" }
+              : { kind: "ready", next: nextTitle }
 
   const sideOpen = sideChatOpen || Boolean(source)
+  // Nothing has been started while the lesson is still being planned or checked.
+  const shownIndex = outline && (taughtSectionIds.size || sectionIndex) ? sectionIndex : -1
+  // The lesson's own title, when it says more than the unit's.
+  const subtitle =
+    outline && !unit.title.toLowerCase().includes(outline.title.trim().toLowerCase())
+      ? inlineMathToText(outline.title)
+      : null
 
-  const outlineList = outline ? (
-    <TeachOutlineList
-      outline={outline}
-      sectionIndex={sectionIndex}
-      taughtSectionIds={taughtSectionIds}
-      plan={plan}
-      pending={pendingSections}
-      busy={running || updating}
-      sectionReplies={sectionReplies}
-      viewingSectionId={viewingSectionId}
-      onOpenSection={openSection}
-      onJumpToSection={jumpToSection}
-      onTeachAgain={(messageId, style) => void teachAgain(messageId, style)}
-    />
-  ) : null
+  /** The unit's menu, shown on whichever tab is open. */
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          ref={unitOptionsRef}
+          variant="ghost"
+          size="icon"
+          className="size-11 rounded-full text-muted-foreground"
+          aria-label="Unit options"
+        >
+          <span aria-hidden="true" className="text-xl leading-none">
+            ⋯
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-60">
+        {inLesson && dockState.kind === "writing" ? (
+          <DropdownMenuItem onSelect={() => void pause()} className="min-h-11">
+            Pause writing
+          </DropdownMenuItem>
+        ) : null}
+        {inLesson && chat && !voiceOn ? (
+          <DropdownMenuItem onSelect={voiceStarter.start} disabled={!activeChatId || noMaterial} className="min-h-11">
+            Voice lesson
+          </DropdownMenuItem>
+        ) : null}
+        {inLesson && chat ? (
+          <ReadRepliesToggle enabled={readReplies} onChange={setReadReplies} reader={replyReader} />
+        ) : null}
+        <DropdownMenuItem onSelect={() => setSourcesOpen(true)} className="min-h-11">
+          Sources
+        </DropdownMenuItem>
+        {features.contextUsage && chat?.contextUsage ? (
+          <DropdownMenuItem onSelect={() => setContextOpen(true)} className="group min-h-11">
+            Session context
+            <TeachContextMeter usage={chat.contextUsage} compacting={compacting} />
+          </DropdownMenuItem>
+        ) : null}
+        {chat && messages.length ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="min-h-11" disabled={running} onSelect={() => setConfirmRestart(true)}>
+              Restart lesson
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSummaryOpen(true)} className="min-h-11">
+              End session
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  /** Draws the header for one of the other tabs, with the menu on whichever is open. */
+  function tabHeader(own: UnitTab, options: Parameters<RenderUnitHeader>[0]) {
+    return <UnitHeader unit={context} tab={own} menu={own === tab ? menu : null} {...options} />
+  }
 
   return (
-    // `overflow-hidden` keeps the Teach screen exactly one viewport tall, so
-    // scrolling a reply into view never scrolls the page behind it.
-    <div className="flex h-[100dvh] min-h-0 overflow-hidden md:h-svh">
-      <aside
-        ref={outlineRef}
-        aria-label="Unit outline"
-        className={cn(
-          "hidden w-72 shrink-0 flex-col overflow-y-auto border-r border-border/70 px-3 py-5",
-          // An open side panel needs the room on mid-size screens; the header still shows progress.
-          sideOpen ? "2xl:flex" : "lg:flex"
-        )}
-      >
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="mb-4 min-h-9 self-start"
-        >
-          <Link href={projectHref}>
-            <ArrowLeftIcon aria-hidden="true" /> {unit.projectTitle}
-          </Link>
-        </Button>
-        {outlineList ?? (
-          <div className="space-y-2 px-3" aria-hidden="true">
-            <Skeleton className="h-5 w-4/5" />
-            <Skeleton className="h-5 w-3/5" />
-            <Skeleton className="h-5 w-2/3" />
-          </div>
-        )}
-        {unit.sources.length ? (
-          // The unit's files fold into one line so a long list does not push the outline aside.
-          <Collapsible asChild>
-            <section
-              aria-label="Unit sources"
-              className="mt-6 border-t border-border/70 pt-3"
-            >
-              <h2>
-                <CollapsibleTrigger className="group flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
-                  <ArrowRightIcon
-                    aria-hidden="true"
-                    className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
-                  />
-                  <span className="flex-1">Sources</span>
-                  <span className="text-xs tabular-nums">{unit.sources.length}</span>
-                </CollapsibleTrigger>
-              </h2>
-              <CollapsibleContent asChild>
-                <ul className="mt-1 space-y-0.5">
-                  {unit.sources.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        disabled={!item.hasText}
-                        onClick={() =>
-                          showSource({
-                            kind: "learning",
-                            projectId: unit.projectId,
-                            sourceId: item.id,
-                            filename: item.filename,
-                          })
-                        }
-                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
-                      >
-                        <FileIcon aria-hidden="true" className="size-4 shrink-0" />
-                        <span className="min-w-0 truncate">{sourceDisplayName(item.filename)}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </CollapsibleContent>
-            </section>
-          </Collapsible>
-        ) : null}
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="border-b border-border/70 px-4 pt-3 pb-3 sm:px-6">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <Button
-              asChild
-              variant="ghost"
-              size="icon"
-              className={cn("size-10 shrink-0", sideOpen ? "2xl:hidden" : "lg:hidden")}
-            >
-              <Link
-                href={projectHref}
-                aria-label={`Back to ${unit.projectTitle}`}
-              >
-                <ArrowLeftIcon aria-hidden="true" />
-              </Link>
-            </Button>
-            <div className="min-w-0 flex-1">
-              <h1 className="flex items-center gap-2 truncate font-heading text-lg font-semibold">
-                {voiceOn ? (
-                  <span
-                    className="size-2 shrink-0 rounded-full bg-destructive motion-safe:animate-pulse"
-                    aria-label="Voice lesson on"
-                  />
-                ) : null}
-                <span className="truncate">{unit.title}</span>
-              </h1>
-              {progressLabel ? (
-                <p className="truncate text-xs text-muted-foreground">
-                  {progressLabel}
-                  {currentSectionTitle ? ` · ${currentSectionTitle}` : ""}
-                </p>
-              ) : null}
-            </div>
-            {sitting?.xp ? (
-              <p
-                className="shrink-0 rounded-full bg-brand/10 px-3 py-1 text-xs font-medium text-brand tabular-nums"
-                aria-label={`${sitting.xp} XP earned this session`}
-              >
-                +{sitting.xp} XP
-              </p>
-            ) : null}
-            {chat && !voiceOn ? (
-              <TalkButton
-                session={voiceStarter}
-                disabled={!activeChatId}
-                className="h-10 min-h-10 max-sm:w-10 max-sm:px-0"
-              >
-                {/* On a phone the icon alone leaves the unit title room. */}
-                <span className="max-sm:sr-only">Voice</span>
-              </TalkButton>
-            ) : null}
-            {chat ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className={cn(
-                  "size-10 shrink-0 rounded-full",
-                  sideChatOpen ? "text-brand" : "text-muted-foreground"
-                )}
-                aria-label="Ask Blitz"
-                aria-expanded={sideChatOpen}
-                title="Ask Blitz"
-                onClick={() => (sideChatOpen ? closeSideChat() : openSideChat())}
-              >
-                <BlitzLogo size={17} mono />
-              </Button>
-            ) : null}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  ref={unitOptionsRef}
-                  variant="ghost"
-                  size="icon"
-                  className="size-10 shrink-0 rounded-full"
-                  aria-label="Unit options"
-                >
-                  ⋯
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-60">
-                {dockState.kind === "writing" ? (
-                  <DropdownMenuItem
-                    onSelect={() => void pause()}
-                    className="min-h-11"
-                  >
-                    Pause writing
-                  </DropdownMenuItem>
-                ) : null}
-                {features.contextUsage && chat?.contextUsage ? (
-                  <DropdownMenuItem
-                    onSelect={() => setContextOpen(true)}
-                    className="group min-h-11"
-                  >
-                    Session context
-                    <TeachContextMeter usage={chat.contextUsage} compacting={compacting} />
-                  </DropdownMenuItem>
-                ) : null}
-                {chat ? (
-                  <ReadRepliesToggle
-                    enabled={readReplies}
-                    onChange={setReadReplies}
-                    reader={replyReader}
-                  />
-                ) : null}
-                {chat && messages.length ? (
-                  <DropdownMenuItem
-                    onSelect={() => setSummaryOpen(true)}
-                    className="min-h-11"
-                  >
-                    Finish for now
-                  </DropdownMenuItem>
-                ) : null}
-                {chat ? <DropdownMenuSeparator /> : null}
-                <DropdownMenuItem
-                  className="min-h-11"
-                  disabled={running}
-                  onSelect={() => setConfirmRestart(true)}
-                >
-                  Start this unit over
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-          {outline ? (
-            <>
-              <TeachProgressBar
-                outline={outline}
-                sectionIndex={sectionIndex}
-                taughtSectionIds={taughtSectionIds}
-                plan={plan}
-                className={cn("mt-3", sideOpen ? "hidden 2xl:flex" : "hidden lg:flex")}
-              />
-              {/* Narrow screens have no rail, so the progress bar opens the outline. */}
-              <Popover open={outlineOpen} onOpenChange={setOutlineOpen}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label={`${progressLabel}. Show outline`}
-                    className={cn(
-                      "mt-2 flex min-h-8 w-full items-center gap-2 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                      sideOpen ? "2xl:hidden" : "lg:hidden"
-                    )}
-                  >
-                    <TeachProgressBar
-                      outline={outline}
-                      sectionIndex={sectionIndex}
-                      taughtSectionIds={taughtSectionIds}
-                      plan={plan}
-                    />
-                    <ArrowDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent
-                  align="start"
-                  className="w-[min(22rem,calc(100vw-2rem))] p-2"
-                >
-                  {outlineList}
-                </PopoverContent>
-              </Popover>
-            </>
-          ) : null}
-          {lessonUpdate ? (
-            <TeachUpdateNotice
-              className="mt-3"
-              newFileCount={lessonUpdate.newSources.length}
-              runningFileCount={lessonUpdate.run?.sourceCount ?? 0}
-              running={updating}
-              error={
-                updateStartError ??
-                (lessonUpdate.run?.status === "failed" ? lessonUpdate.run.error : null)
-              }
-              blocked={running || compacting}
-              starting={startingUpdate}
-              onUpdate={() => void updateLesson()}
-              onDismiss={() => void dismissUpdateError()}
-              dismissing={dismissingUpdate}
-            />
-          ) : null}
-        </header>
-
-        <div className="relative min-h-0 flex-1">
+    <>
+    {/* `overflow-hidden` keeps the lesson exactly one screen tall, so
+        scrolling a reply into view never scrolls the page behind it. */}
+    <div hidden={!inLesson} className="flex h-dvh min-h-0 flex-col overflow-hidden text-foreground md:h-svh">
+      <UnitHeader
+        unit={context}
+        tab="lesson"
+        menu={inLesson ? menu : null}
+        live={voiceOn}
+        progress={
+          outline
+            ? sectionSegments({ outline, sectionIndex: shownIndex, taughtSectionIds, plan })
+            : []
+        }
+        onSegment={(key) => reveal(document.getElementById(`teach-section-${key}`))}
+        ask={{
+          open: sideChatOpen,
+          onClick: () => (sideChatOpen ? closeSideChat() : openSideChat()),
+        }}
+      />
+      {lessonUpdate ? (
+        <TeachUpdateNotice
+          className="mx-auto w-full max-w-[760px] shrink-0 px-5 py-2.5"
+          newFileCount={lessonUpdate.newSources.length}
+          runningFileCount={lessonUpdate.run?.sourceCount ?? 0}
+          running={updating}
+          error={
+            updateStartError ??
+            (lessonUpdate.run?.status === "failed" ? lessonUpdate.run.error : null)
+          }
+          blocked={running || compacting}
+          starting={startingUpdate}
+          onUpdate={() => void updateLesson()}
+          onDismiss={() => void dismissUpdateError()}
+          dismissing={dismissingUpdate}
+        />
+      ) : null}
+      <div ref={rowRef} className="flex min-h-0 flex-1">
+        <main aria-label="Lesson" className="relative min-w-0 flex-1">
           {/* `relative` contains KaTeX's absolutely positioned accessible copies. */}
           <div
             ref={scrollRef}
@@ -1229,63 +1063,74 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               (voice.phase === "hearing" || voice.phase === "thinking") && "opacity-55"
             )}
           >
-            {/* The lesson runs a little wider than the dock but stops short of the
-                full section, so lines stay easy to scan. The bottom padding lets
-                its last lines scroll clear of the controls floating over it. */}
+            {/* The bottom padding lets the last lines scroll clear of the button
+                floating over them. */}
             <div
               ref={columnRef}
-              className="mx-auto w-full max-w-4xl px-4 pt-8 pb-52 sm:px-8"
+              className="mx-auto w-full max-w-[760px] px-5 pt-8 pb-40 md:pt-14"
             >
-              {chat ? (
-                <TeachLesson
-                  messages={messages}
-                  outline={outline}
-                  unitTitle={unit.title}
-                  answered={answered}
-                  onCitation={openCitation}
-                  onQuizAnswer={answerQuiz}
-                  onFollowUp={askFollowUp}
-                  sourceOpen={sideOpen}
-                  compactions={chat.contextCompactions}
-                  updates={lessonUpdates}
-                  replyMarkers={replyMarkers}
-                />
-              ) : (
-                <div className="space-y-3" aria-hidden="true">
-                  <Skeleton className="h-8 w-2/3" />
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-5/6" />
-                </div>
-              )}
-              {complete && chat && !running ? (
-                <div className="mt-12 rounded-2xl border border-border bg-card p-5 sm:p-6">
-                  <SessionSummary
-                    projectId={String(unit.projectId)}
-                    unitId={String(unit.id)}
-                    since={messages[0]?.createdAt ?? 0}
-                    eyebrow="Unit complete"
-                    title={`You finished ${unit.title}`}
-                    celebrate={finishedThisSitting}
+              <header>
+                <h1 className="font-heading text-[36px] leading-[1.08] font-semibold tracking-[-0.032em] text-balance break-words md:text-[52px]">
+                  {unit.title}
+                </h1>
+                {subtitle ? (
+                  <p className="mt-3 text-lg leading-normal text-pretty text-muted-foreground md:text-xl">
+                    {subtitle}
+                  </p>
+                ) : null}
+                {outline ? (
+                  <div className="mt-7 md:mt-9">
+                    <TeachOutlineList
+                      outline={outline}
+                      sectionIndex={shownIndex}
+                      taughtSectionIds={taughtSectionIds}
+                      plan={plan}
+                      pending={pendingSections}
+                      busy={running || updating}
+                      sectionReplies={sectionReplies}
+                      onOpenSection={openSection}
+                      onJumpToSection={jumpToSection}
+                      onTeachAgain={(messageId, style) => void teachAgain(messageId, style)}
+                    />
+                  </div>
+                ) : null}
+              </header>
+              <div className="mt-12 md:mt-18">
+                {noMaterial ? (
+                  <>
+                    <p className="text-lg text-pretty text-muted-foreground">
+                      This unit has no readable files yet. Add some for the lesson to be taught from.
+                    </p>
+                    <Button asChild variant="brand" size="pill" className="mt-5">
+                      <Link href={projectHref(String(unit.projectId))}>Add material</Link>
+                    </Button>
+                  </>
+                ) : chat ? (
+                  <TeachLesson
+                    messages={messages}
+                    outline={outline}
+                    answered={answered}
+                    onCitation={openCitation}
+                    onQuizAnswer={answerQuiz}
+                    onFollowUp={askFollowUp}
+                    compactions={chat.contextCompactions}
+                    updates={lessonUpdates}
+                    replyMarkers={replyMarkers}
                   />
-                </div>
-              ) : null}
-              {!unit.sources.some((source) => source.hasText) &&
-              chat &&
-              !messages.length ? (
-                <p className="mt-6 text-sm text-muted-foreground">
-                  This unit has no readable material yet.{" "}
-                  <Link
-                    href={projectHref}
-                    className="underline underline-offset-4"
-                  >
-                    Add material
-                  </Link>{" "}
-                  for the tutor to teach from.
-                </p>
+                ) : (
+                  <div className="space-y-3" aria-hidden="true">
+                    <Skeleton className="h-8 w-2/3" />
+                    <Skeleton className="h-4 w-full" />
+                    <Skeleton className="h-4 w-5/6" />
+                  </div>
+                )}
+              </div>
+              {complete && chat && !running ? (
+                <UnitComplete unit={context} nextUnit={unit.nextUnit} />
               ) : null}
             </div>
           </div>
-          {chat ? (
+          {chat && inLesson ? (
             <TeachAskOverlay
               scrollRef={scrollRef}
               columnRef={columnRef}
@@ -1312,7 +1157,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                         : null
                     )
                   }
-                  className="min-h-10 rounded-full bg-background px-4 shadow-md dark:bg-background dark:hover:bg-muted"
+                  className="h-10 rounded-full bg-background px-4 text-[15px] shadow-md dark:bg-background dark:hover:bg-muted"
                 >
                   Latest
                   <ArrowDownIcon aria-hidden="true" />
@@ -1322,7 +1167,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             {dockState.kind === "paused" &&
             chat?.lastErrorReason === "usage-limit" &&
             lastMessage?.role === "assistant" ? (
-              <div className="mx-auto w-full max-w-3xl px-4 sm:px-6">
+              <div className="mx-auto w-full max-w-[760px] px-5">
                 <ProviderHandoffOffer
                   chatId={chat.id}
                   messageId={lastMessage.id}
@@ -1333,8 +1178,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               </div>
             ) : null}
             {(voiceOn && !voiceBarInChat) || voice.error ? (
-              // The same width and padding as the dock it replaces.
-              <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+              // It takes the dock's place, at the width of the lesson.
+              <div className="mx-auto w-full max-w-[760px] px-5 pt-2 pb-[max(1.125rem,env(safe-area-inset-bottom))]">
                 <VoiceError session={voice} />
                 {voiceOn && !voiceBarInChat ? voiceBar : null}
               </div>
@@ -1343,6 +1188,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               <TeachDock
                 state={dockState}
                 error={error}
+                active={inLesson}
                 // Tied to the reply on screen, so a stale tab can't move the lesson twice.
                 onSend={(message) => void send(message, undefined, false, lastMessage?.id)}
                 onResume={() =>
@@ -1353,24 +1199,19 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               />
             )}
           </div>
-        </div>
-      </div>
+        </main>
 
       {sideOpen ? (
         <div
           // The max width keeps a saved width from crowding the lesson after the window shrinks.
-          className="contents lg:relative lg:block lg:h-full lg:w-[min(42vw,620px)] lg:max-w-[calc(100vw-30rem)] lg:min-w-96 lg:shrink-0 2xl:max-w-[calc(100vw-48rem)]"
+          className="contents lg:relative lg:block lg:h-full lg:w-[min(36vw,480px)] lg:max-w-[calc(100%-30rem)] lg:min-w-96 lg:shrink-0"
           style={sideWidth.width === null ? undefined : { width: sideWidth.width }}
         >
           {/* Only the desktop panel resizes; on smaller screens it is a full-screen dialog. */}
           <ResizeHandle
             label="Resize side panel"
             min={SIDE_PANE_MIN_WIDTH}
-            max={() =>
-              window.innerWidth -
-              LESSON_MIN_WIDTH -
-              (outlineRef.current?.offsetWidth ?? 0)
-            }
+            max={() => (rowRef.current?.clientWidth ?? window.innerWidth) - LESSON_MIN_WIDTH}
             onResize={sideWidth.resize}
             onResizeEnd={sideWidth.save}
             onReset={sideWidth.reset}
@@ -1414,59 +1255,56 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           />
         </div>
       ) : null}
+      </div>
+    </div>
 
-      <Dialog open={summaryOpen} onOpenChange={setSummaryOpen}>
-        <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
-          onCloseAutoFocus={focusUnitOptions}
-        >
-          <DialogHeader className="sr-only">
-            <DialogTitle>This session</DialogTitle>
-            <DialogDescription>
-              What you covered since you sat down with this unit.
-            </DialogDescription>
-          </DialogHeader>
-          {sittingStartedAt ? (
-            <SessionSummary
-              projectId={String(unit.projectId)}
-              unitId={String(unit.id)}
-              since={sittingStartedAt}
-              eyebrow="This session"
-              actions={
-                <>
-                  <Button
-                    asChild
-                    className="min-h-11 rounded-full bg-brand px-5 text-brand-foreground hover:bg-brand/85"
-                  >
-                    <Link
-                      href={projectHref}
-                      onClick={() => restartSitting(String(unit.id), Date.now())}
-                    >
-                      Done for now
-                    </Link>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-11 rounded-full px-5"
-                    onClick={() => setSummaryOpen(false)}
-                  >
-                    Keep learning
-                  </Button>
-                  <Button asChild variant="ghost" className="min-h-11 rounded-full px-4">
-                    <Link
-                      href={`${projectHref}/practice`}
-                      onClick={() => restartSitting(String(unit.id), Date.now())}
-                    >
-                      Practice this unit
-                    </Link>
-                  </Button>
-                </>
-              }
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {opened.has("test") ? (
+        <div hidden={tab !== "test"}>
+          <UnitTest unit={context} active={tab === "test"} header={(options) => tabHeader("test", options)} />
+        </div>
+      ) : null}
+      {opened.has("cards") ? (
+        <div hidden={tab !== "cards"}>
+          <UnitCards
+            unit={context}
+            complete={complete}
+            active={tab === "cards"}
+            header={(options) => tabHeader("cards", options)}
+          />
+        </div>
+      ) : null}
+      {opened.has("listen") ? (
+        <div hidden={tab !== "listen"}>
+          <UnitListen unit={context} active={tab === "listen"} header={(options) => tabHeader("listen", options)} />
+        </div>
+      ) : null}
+
+      <UnitSourcesDialog
+        open={sourcesOpen}
+        onOpenChange={setSourcesOpen}
+        onCloseAutoFocus={focusUnitOptions}
+        projectId={String(unit.projectId)}
+        sources={unit.sources}
+        // Beside the lesson, or on its own page from the other tabs.
+        onOpen={
+          inLesson
+            ? (item) =>
+                showSource({
+                  kind: "learning",
+                  projectId: unit.projectId,
+                  sourceId: item.id,
+                  filename: item.filename,
+                })
+            : undefined
+        }
+      />
+      <EndSessionDialog
+        open={summaryOpen}
+        onOpenChange={setSummaryOpen}
+        onCloseAutoFocus={focusUnitOptions}
+        unit={context}
+        since={sittingStartedAt}
+      />
 
       {features.contextUsage && chat?.contextUsage ? (
         <TeachContextDetails
@@ -1481,35 +1319,22 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         />
       ) : null}
 
-      <Dialog open={confirmRestart} onOpenChange={setConfirmRestart}>
-        <DialogContent onCloseAutoFocus={focusUnitOptions}>
-          <DialogHeader>
-            <DialogTitle>Start this unit over?</DialogTitle>
-            <DialogDescription>
-              The tutor plans and teaches the unit again from the beginning.
-              Your answers to earlier questions stay in your practice history.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmRestart(false)}>
-              Keep going
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => {
-                setConfirmRestart(false)
-                setChatId(undefined)
-                restoredRef.current = false
-                restartTeach({ unitId: unit.id }).catch(() =>
-                  setError("The unit could not be restarted. Try again.")
-                )
-              }}
-            >
-              Start over
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+      <RestartLessonDialog
+        open={confirmRestart}
+        onOpenChange={setConfirmRestart}
+        onCloseAutoFocus={focusUnitOptions}
+        onRestart={() => {
+          setChatId(undefined)
+          restoredRef.current = false
+          restartTeach({ unitId: unit.id })
+            // Restarting from another tab shows the lesson it starts.
+            .then(() => {
+              if (!inLesson)
+                window.history.pushState(null, "", unitHref(String(unit.projectId), String(unit.id)))
+            })
+            .catch(() => setError("The lesson could not be restarted. Try again."))
+        }}
+      />
+    </>
   )
 }

@@ -98,7 +98,9 @@ export function StudyResults({
                 <span className="block text-[17px] leading-snug font-semibold break-words transition-colors group-hover:text-brand md:text-lg">
                   {topic.concept}
                 </span>
-                <span className="mt-0.5 block text-[15px] break-words text-muted-foreground">{topic.unitTitle}</span>
+                {topic.unitTitle ? (
+                  <span className="mt-0.5 block text-[15px] break-words text-muted-foreground">{topic.unitTitle}</span>
+                ) : null}
               </span>
             )
             return (

@@ -19,6 +19,7 @@ import type { AskBlitz } from "@/components/projects/ask-blitz-pane"
  * Renders a drill's current state.
  * @param ask The page's pane, closed as the learner moves on.
  * @param onAsk Opens Ask Blitz about the question on screen.
+ * @param oneUnit Leaves out unit names, when the page's title is already the unit.
  * @param empty Shown when no question matched.
  */
 export function DrillQuestions({
@@ -27,6 +28,7 @@ export function DrillQuestions({
   ask,
   onAsk,
   onDraft,
+  oneUnit = false,
   empty,
 }: {
   drill: Drill
@@ -34,6 +36,7 @@ export function DrillQuestions({
   ask: AskBlitz
   onAsk: (trigger: HTMLElement) => void
   onDraft: (prompt: string) => void
+  oneUnit?: boolean
   empty: ReactNode
 }) {
   if (drill.failed)
@@ -52,7 +55,7 @@ export function DrillQuestions({
       <StudyResults
         correct={drill.correctCount}
         total={drill.questions.length}
-        incorrect={drill.incorrect}
+        incorrect={oneUnit ? drill.incorrect.map((question) => ({ ...question, unitTitle: "" })) : drill.incorrect}
         since={drill.startedAt}
         projectId={projectId}
         actions={
@@ -91,6 +94,7 @@ export function DrillQuestions({
       key={`${drill.startedAt}:${question.itemId}`}
       question={question}
       position={`${drill.index + 1} of ${drill.questions.length}`}
+      {...(oneUnit ? { source: "" } : {})}
       check={drill.check}
       onNext={() => {
         ask.dismiss()

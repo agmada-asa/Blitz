@@ -78,8 +78,8 @@ export type Drill = ReturnType<typeof useDrill>
 
 /**
  * Runs a drill over the given questions.
- * @param enabled Waits to load the first questions until it is true, for a
- *   drill behind a tab that may never be opened.
+ * @param enabled Whether the drill is on screen. Questions load the first time
+ *   it is, for a drill behind a tab that may never be opened.
  */
 export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, enabled = true) {
   const convex = useConvex()
@@ -95,8 +95,12 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
   // A stable key, so a new array with the same concepts doesn't refetch the deck.
   const conceptKey = conceptIds?.join(",") ?? ""
 
+  // A round under way stays when the drill's tab is left; an empty or failed
+  // one is looked up again when the learner comes back to it.
+  const wanted = enabled || Boolean(round?.questions.length)
+
   useEffect(() => {
-    if (!enabled) return
+    if (!wanted) return
     let active = true
     const now = Date.now()
     const concepts = conceptKey ? (conceptKey.split(",") as Id<"concepts">[]) : []
@@ -113,6 +117,7 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
     ])
       .then(([questions, today]) => {
         if (!active) return
+        setFailed(false)
         setRound({
           questions: questions.map((question) => questionFromQuiz({ ...question, projectId })),
           startedAt: Date.now(),
@@ -127,7 +132,7 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
     return () => {
       active = false
     }
-  }, [convex, projectId, unitId, focus, conceptKey, load, enabled])
+  }, [convex, projectId, unitId, focus, conceptKey, load, wanted])
 
   const questions = round?.questions ?? []
   const current = questions[index]

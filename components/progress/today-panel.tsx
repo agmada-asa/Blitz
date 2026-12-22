@@ -170,36 +170,6 @@ export function TodayPanel() {
 }
 
 /**
- * Today's XP against the daily goal as a small chip, shown over the Review
- * feed so the goal stays in view while scrolling, like the session XP chip in Teach.
- * Renders nothing while loading.
- */
-export function TodayXpChip() {
-  const [tzOffsetMinutes] = useState(() => new Date().getTimezoneOffset())
-  const now = useMinuteClock()
-  const summary = useQuery(api.progress.today, { tzOffsetMinutes, now })
-  if (!summary) return null
-  const met = summary.todayXp >= summary.goal
-  return (
-    <p
-      className={cn(
-        "flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm tabular-nums backdrop-blur-md",
-        met
-          ? "border-brand/30 bg-brand/10 text-brand"
-          : "border-border/80 bg-background/80 text-muted-foreground"
-      )}
-    >
-      <ZapIcon aria-hidden="true" className="size-4" />
-      <span>
-        {summary.todayXp}
-        <span className="sr-only sm:not-sr-only"> / {summary.goal}</span> XP
-      </span>
-      <span className="sr-only">{met ? "today, daily goal met" : `today of a ${summary.goal} XP goal`}</span>
-    </p>
-  )
-}
-
-/**
  * Seven bars showing XP per day; days that met the goal are filled, and a day
  * a streak freeze covered shows a snowflake. Hovering a day shows its XP.
  */

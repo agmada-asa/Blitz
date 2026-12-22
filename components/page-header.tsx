@@ -35,6 +35,8 @@ type PageHeaderProps = {
   actions?: ReactNode
   /** The progress line's segments; an empty line is drawn without any. */
   progress?: BarSegment[]
+  /** Called with a segment's key when it is pressed; the line is plain without it. */
+  onSegment?: (key: string) => void
 }
 
 /** Renders the header, which stays at the top while the page scrolls. */
@@ -47,6 +49,7 @@ export function PageHeader({
   centerInline = false,
   actions,
   progress = [],
+  onSegment,
 }: PageHeaderProps) {
   const Title = titleAsHeading ? "h1" : "p"
   return (
@@ -84,17 +87,36 @@ export function PageHeader({
         )}
         <div className="flex shrink-0 items-center justify-end gap-1">{actions}</div>
       </div>
-      <ProgressLine segments={progress} />
+      <ProgressLine segments={progress} onSegment={onSegment} />
     </header>
   )
 }
 
-/** The thin line under a header, one segment per unit, section, question or card. Decorative. */
-function ProgressLine({ segments }: { segments: BarSegment[] }) {
+/**
+ * The thin line under a header, one segment per unit, section, question or
+ * card. Decorative: pressing a segment is a shortcut to something the page
+ * also offers as an ordinary control, so it stays out of the tab order.
+ */
+function ProgressLine({
+  segments,
+  onSegment,
+}: {
+  segments: BarSegment[]
+  onSegment?: (key: string) => void
+}) {
   return (
     <div aria-hidden="true" className={cn("flex h-[3px]", segments.length > 24 ? "gap-px" : "gap-1")}>
       {(segments.length ? segments : [{ key: "none", fill: 0 }]).map((segment: BarSegment) => (
-        <span key={segment.key} className="relative flex-1 bg-muted">
+        <span
+          key={segment.key}
+          title={segment.title}
+          onClick={onSegment ? () => onSegment(segment.key) : undefined}
+          className={cn(
+            "relative flex-1 bg-muted",
+            // The line is too thin to press, so its target reaches above and below it.
+            onSegment && "cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1.5"
+          )}
+        >
           <span
             className={cn(
               "absolute inset-y-0 left-0 transition-[width,background-color] duration-300 motion-reduce:transition-none",

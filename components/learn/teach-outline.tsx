@@ -1,12 +1,11 @@
 "use client"
 
 /**
- * Shows a Teach session's lesson outline: which sections are done, which one
- * is being taught, and which are still ahead. The list is drawn as a path and
- * used as a side rail on wide screens and inside a popover on narrow ones;
- * the segmented bar sits in the header on every screen. Choosing a section
- * only moves the learner to it; teaching or reteaching one is a choice in its
- * ⋯ menu, so nothing is written without being asked for.
+ * A lesson's contents, shown under its title: which sections are done, which
+ * one is being taught, and which are still ahead. The header's line shows the
+ * same as one segment per section. Choosing a section only moves the learner
+ * to it; teaching or reteaching one is a choice in its ⋯ menu, so nothing is
+ * written without being asked for.
  */
 
 import { useState } from "react"
@@ -19,11 +18,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  PathConnector,
   PathMarker,
-  SegmentedBar,
   pathSegments,
   pathStateLabel,
+  type BarSegment,
   type PathState,
 } from "@/components/progress/progress-path"
 import {
@@ -54,8 +52,6 @@ export type TeachOutlineProps = {
    * has stopped being written: one still being written can't be taught again.
    */
   sectionReplies: ReadonlyMap<string, { id: string; finished: boolean }>
-  /** The section the learner is reading, when it isn't the current one. */
-  viewingSectionId?: string | null
   /** Scrolls to a section's reply. */
   onOpenSection: (index: number) => void
   /** Asks the tutor to teach a section with no reply yet, or its update. */
@@ -86,7 +82,7 @@ function modeOf(plan: TeachSectionPlan | null | undefined, id: string) {
 /** Short labels shown beside sections the pre-check changed. */
 const MODE_LABELS: Partial<Record<TeachSectionMode, string>> = {
   skip: "Known",
-  skim: "Quick",
+  skim: "Shorter",
 }
 
 /** Short labels and spoken detail for sections waiting because of new files. */
@@ -96,40 +92,31 @@ const UPDATE_LABELS: Record<TeachSectionChange, { label: string; detail: string 
 }
 
 /**
- * Shows progress through the unit as one segment per section: filled when
- * taught, half filled for the current section, empty when still ahead.
- * Decorative; callers give the progress in text alongside it.
+ * Gives the header's line one segment per section: filled when taught, half
+ * filled for the current section, empty when still ahead.
  */
-export function TeachProgressBar({
+export function sectionSegments({
   outline,
   sectionIndex,
   taughtSectionIds,
   plan,
-  className,
-}: Pick<TeachOutlineProps, "outline" | "sectionIndex" | "taughtSectionIds" | "plan"> & {
-  className?: string
-}) {
-  return (
-    <SegmentedBar
-      className={className}
-      segments={pathSegments(
-        outline.sections.map((section, index) => ({
-          key: section.id,
-          state: sectionState(
-            index,
-            sectionIndex,
-            taughtSectionIds.has(section.id),
-            modeOf(plan, section.id)
-          ),
-        }))
-      )}
-    />
-  )
+}: Pick<TeachOutlineProps, "outline" | "sectionIndex" | "taughtSectionIds" | "plan">): BarSegment[] {
+  return pathSegments(
+    outline.sections.map((section, index) => ({
+      key: section.id,
+      state: sectionState(
+        index,
+        sectionIndex,
+        taughtSectionIds.has(section.id),
+        modeOf(plan, section.id)
+      ),
+    }))
+  ).map((segment, index) => ({ ...segment, title: outline.sections[index].title }))
 }
 
 /**
- * Renders the outline as an ordered list of sections joined by a path, each
- * with a ⋯ menu.
+ * Renders the outline as an ordered list of sections, in two columns where
+ * there is room, each with a ⋯ menu.
  *
  * Choosing a section with a reply scrolls to it and never writes anything.
  * Choosing one with no reply yet (ahead, skipped by jumping, or known from the
@@ -146,7 +133,6 @@ export function TeachOutlineList({
   pending,
   busy,
   sectionReplies,
-  viewingSectionId,
   onOpenSection,
   onJumpToSection,
   onTeachAgain,
@@ -155,7 +141,8 @@ export function TeachOutlineList({
   // reply opens it as well as its ⋯ button.
   const [menuFor, setMenuFor] = useState<string | null>(null)
   return (
-    <ol className="space-y-1">
+    <div className="@container">
+    <ol aria-label="Contents" className="-mx-2 grid gap-x-6 gap-y-0.5 @xl:grid-cols-2">
       {outline.sections.map((section, index) => {
         const mode = modeOf(plan, section.id)
         const taught = taughtSectionIds.has(section.id)
@@ -168,44 +155,26 @@ export function TeachOutlineList({
             : mode && MODE_LABELS[mode]
         // A section has somewhere to go only once a reply teaches it.
         const reply = sectionReplies.get(section.id)
-        const viewing = viewingSectionId === section.id && state !== "current"
-        const last = index === outline.sections.length - 1
         return (
-          <li key={section.id} className="group relative">
-            {/* The path joins each section's marker to the next; taught stretches are filled. */}
-            {!last ? (
-              <PathConnector
-                done={state === "done"}
-                className="top-[34px] -bottom-[14px] left-[21.5px]"
-              />
-            ) : null}
-            <div
-              className={cn(
-                "flex items-start rounded-xl transition-colors hover:bg-muted",
-                state === "current" && "bg-brand/10",
-                // Lighter than the current section, which stays the stronger mark.
-                viewing && "bg-muted/50"
-              )}
-            >
+          <li key={section.id} className="group flex items-start rounded-xl transition-colors hover:bg-muted">
             <button
               type="button"
-              aria-current={state === "current" ? "step" : viewing ? "location" : undefined}
+              aria-current={state === "current" ? "step" : undefined}
               aria-haspopup={reply ? undefined : "menu"}
               onClick={() =>
                 reply ? onOpenSection(index) : setMenuFor(section.id)
               }
               className={cn(
-                "flex min-h-11 min-w-0 flex-1 items-start gap-3 rounded-xl py-2.5 pl-3 text-left text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                state === "current" && "text-foreground",
+                "flex min-h-11 min-w-0 flex-1 items-start gap-3 rounded-xl py-2.5 pl-2 text-left text-[17px] leading-snug focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 state === "ahead" && "text-muted-foreground"
               )}
             >
-              <PathMarker state={state} number={index + 1} className="mt-0.5" />
+              <PathMarker state={state} number={index + 1} className="-my-px" />
               <span className="min-w-0 flex-1 break-words">
                 {section.title}
                 <span className="sr-only"> ({pathStateLabel(state)})</span>
                 {label ? (
-                  <span className="ml-2 inline-block rounded-full bg-muted px-2 py-px align-[1px] text-[11px] text-muted-foreground">
+                  <span className="ml-2 inline-block text-[15px] text-muted-foreground">
                     {label}
                     <span className="sr-only">
                       {waiting
@@ -228,11 +197,11 @@ export function TeachOutlineList({
               onTeach={() => onJumpToSection(index)}
               onTeachAgain={onTeachAgain}
             />
-            </div>
           </li>
         )
       })}
     </ol>
+    </div>
   )
 }
 
@@ -273,7 +242,7 @@ function SectionMenu({
         <button
           type="button"
           aria-label={`Options for ${title}`}
-          className="mt-1 mr-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+          className="my-1 mr-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 pointer-coarse:opacity-100"
         >
           <span aria-hidden="true">⋯</span>
         </button>

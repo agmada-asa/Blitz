@@ -6,7 +6,7 @@
  * never changed. Browsers without that API simply show no highlight.
  */
 
-import { normalizePassage, sentenceBoundsAt } from "../lesson-passage.ts"
+import { findPhrase, normalizePassage, sentenceBoundsAt } from "../lesson-passage.ts"
 
 /** A passage the learner can ask about, located in the lesson. */
 export type LessonPassage = {
@@ -206,6 +206,22 @@ export function selectedPassage(lesson: Element): LessonPassage | null {
     range: range.cloneRange(),
     lineCenter: last ? last.top + last.height / 2 : 0,
   }
+}
+
+/**
+ * Finds where the lesson covers something, such as the topic of a question
+ * answered in a test. Questions in the lesson are passed over, since they ask
+ * about a topic rather than explain it.
+ *
+ * @param lesson The element holding the lesson.
+ * @param phrase What to look for.
+ * @returns The heading or block of prose, or null when nothing is close enough.
+ */
+export function findInLesson(lesson: Element, phrase: string): Element | null {
+  const blocks = Array.from(lesson.querySelectorAll("[data-message-id]"))
+    .flatMap((reply) => Array.from(reply.querySelectorAll(PROSE_SELECTOR)))
+    .filter((block) => !block.closest("[data-ask-block]"))
+  return blocks[findPhrase(blocks.map((block) => readPieces(block).text), phrase)] ?? null
 }
 
 /** Name of the highlight in `app/globals.css`. */

@@ -374,8 +374,8 @@ function ClozeAnswer({
           : undefined
         const inputId = `${idBase}-blank-${index}`
         return (
-          <div key={index} className="grid gap-1">
-            <span className="flex items-center justify-between gap-2">
+          <div key={index} className="grid content-start gap-1">
+            <span className="flex min-h-6.5 items-center justify-between gap-2">
               <label
                 htmlFor={inputId}
                 className="text-[15px] font-medium text-muted-foreground"

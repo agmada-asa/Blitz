@@ -1,0 +1,126 @@
+"use client"
+
+/**
+ * The header a unit's four tabs share: Lesson, Test, Cards and Listen. Each
+ * tab gives it its own progress line and its own Ask Blitz, so the row looks
+ * the same while what it reports follows the tab.
+ */
+
+import { useQuery } from "convex/react"
+import type { ReactNode } from "react"
+
+import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
+import type { BarSegment } from "@/components/progress/progress-path"
+import { projectHref, unitHref, type UnitTab } from "@/components/projects/project-page"
+import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
+import { useLastResult } from "@/hooks/use-last-result"
+import { useMinuteClock } from "@/hooks/use-minute-clock"
+
+/** Tab names in order. */
+const TAB_LABELS: Record<UnitTab, string> = {
+  lesson: "Lesson",
+  test: "Test",
+  cards: "Cards",
+  listen: "Listen",
+}
+
+/** What every tab needs to know about its unit. */
+export type UnitContext = {
+  id: Id<"units">
+  projectId: Id<"projects">
+  projectTitle: string
+  title: string
+}
+
+/** Reads a tab from the address, falling back to the lesson. */
+export function readUnitTab(value: string | null): UnitTab {
+  return value !== null && Object.hasOwn(TAB_LABELS, value) ? (value as UnitTab) : "lesson"
+}
+
+/** What a tab fills in on the unit's header; the page supplies the rest. */
+type UnitHeaderOptions = {
+  progress: BarSegment[]
+  /** The tab's own Ask Blitz pane; the button is left out without it. */
+  ask?: { open: boolean; onClick: (trigger: HTMLElement) => void }
+}
+
+/** Draws the unit's header for one tab. */
+export type RenderUnitHeader = (options: UnitHeaderOptions) => ReactNode
+
+/** Counts the XP earned in a unit, from its lesson and from practice. */
+function useUnitXp(unit: UnitContext): number | undefined {
+  const now = useMinuteClock()
+  const latest = useQuery(api.progress.sessionSummary, {
+    projectId: unit.projectId,
+    unitId: unit.id,
+    since: 0,
+    tzOffsetMinutes: new Date().getTimezoneOffset(),
+    now,
+  })
+  // It loads again every minute, so the last figure stays up meanwhile.
+  return useLastResult(latest, String(unit.id))?.xp
+}
+
+/**
+ * Renders the unit's header for one tab.
+ * @param live Marks that a voice lesson is running.
+ */
+export function UnitHeader({
+  unit,
+  tab,
+  progress,
+  ask,
+  menu,
+  live = false,
+  onSegment,
+}: UnitHeaderOptions & {
+  unit: UnitContext
+  tab: UnitTab
+  menu: ReactNode
+  live?: boolean
+  /** Makes the line's segments a way to move, such as to a section. */
+  onSegment?: (key: string) => void
+}) {
+  const xp = useUnitXp(unit)
+  return (
+    <PageHeader
+      back={{ href: projectHref(unit.projectId), label: unit.projectTitle }}
+      title={
+        live ? (
+          <>
+            <span
+              role="img"
+              aria-label="Voice lesson on"
+              className="mr-2 inline-block size-2 rounded-full bg-destructive align-middle motion-safe:animate-pulse"
+            />
+            {unit.title}
+          </>
+        ) : (
+          unit.title
+        )
+      }
+      meta={xp ? <span className="tabular-nums">{xp} XP</span> : null}
+      center={
+        <HeaderTabs
+          label={unit.title}
+          tabs={(Object.keys(TAB_LABELS) as UnitTab[]).map((value) => ({
+            value,
+            label: TAB_LABELS[value],
+            href: unitHref(unit.projectId, unit.id, value),
+          }))}
+          current={tab}
+          shallow
+        />
+      }
+      actions={
+        <>
+          {ask ? <AskBlitzButton open={ask.open} onClick={ask.onClick} /> : null}
+          {menu}
+        </>
+      }
+      progress={progress}
+      onSegment={onSegment}
+    />
+  )
+}

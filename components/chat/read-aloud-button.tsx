@@ -45,10 +45,13 @@ export function ReadAloudButton({
   text,
   prepare = false,
   streaming = false,
+  compact = false,
 }: {
   text: string
   prepare?: boolean
   streaming?: boolean
+  /** Shows the icon alone, for beside a heading. */
+  compact?: boolean
 }) {
   const savedSettings = useQuery(api.audioSettings.get)
   const voiceId = savedSettings?.voiceIds?.[0] ?? "af_heart"
@@ -177,12 +180,17 @@ export function ReadAloudButton({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
+        className={
+          compact
+            ? "size-11 rounded-full p-0 text-muted-foreground hover:text-foreground md:size-10"
+            : "h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
+        }
         aria-label={
           state === "playing" || state === "loading"
             ? "Stop read aloud"
             : "Read aloud"
         }
+        title={compact ? "Read aloud" : undefined}
         onPointerEnter={prepareOpening}
         onFocus={prepareOpening}
         onPointerLeave={() => releasePreparationRef.current?.()}
@@ -191,15 +199,18 @@ export function ReadAloudButton({
         onClick={togglePlayback}
       >
         {state === "loading" ? (
-          <LoadingIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
+          <LoadingIcon
+            className={`${compact ? "size-4.5" : "size-3.5"} animate-spin motion-reduce:animate-none`}
+          />
         ) : (
           <HugeiconsIcon
             icon={state === "playing" ? PauseIcon : PlayIcon}
-            size={14}
+            size={compact ? 18 : 14}
+            className={compact ? "size-4.5" : undefined}
             aria-hidden="true"
           />
         )}
-        {state === "loading"
+        {compact ? null : state === "loading"
           ? "Preparing audio…"
           : state === "playing"
             ? "Stop reading"
