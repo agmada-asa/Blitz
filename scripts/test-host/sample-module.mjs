@@ -5,11 +5,14 @@
  * Everything goes through the same public Convex functions the app uses, so the
  * data is always valid for the checkout's schema, and `scripts/smoke-start.mjs`
  * fails in CI when a change breaks it. The module covers the states most screens
- * need: a lesson part way through, a unit not started, an empty unit, weak and
- * strong topics, reviews due, a marked mock exam and an ordinary chat.
+ * need: a lesson part way through and its refresher cards, a unit not started, an
+ * empty unit, weak and strong topics, reviews due, a marked mock exam and an
+ * ordinary chat.
  */
 
 import { createHash, randomUUID } from "node:crypto"
+
+import { refreshLessonKey } from "../../lib/refresh.ts"
 
 /** The sample module's title, which also shows that a database is already filled. */
 export const SAMPLE_TITLE = "Sample module: Computer Networks"
@@ -83,6 +86,50 @@ const LESSON_QUIZZES = {
       explanation: "Transmission delay is $L/R$, so doubling $R$ halves it. Propagation delay doesn't change.",
     },
   },
+}
+
+/** The taught sections' refresher cards. Each `passage` repeats what the lesson says about the idea. */
+const REFRESH_DECK = {
+  intro: {
+    lede: "How the internet shares its links between packets, and where a packet's delay comes from.",
+    thread: "What does a packet wait for on its way across a network?",
+  },
+  sections: [
+    { id: "s1", title: "Packets and shared links", why: "Sharing links is what makes packets worth the trouble." },
+    { id: "s2", title: "Where delay comes from", why: "Once links are shared, the next question is how long a packet takes." },
+  ],
+  cards: [
+    {
+      sectionId: "s1",
+      concept: "Packet switching",
+      front: "Packet switching",
+      idea: "A message is split into packets that share links and find their own way.",
+      example: "A road rather than a railway: nobody books the whole road for one trip.",
+      fromLesson: "Every packet has a header saying where it is going, and finds its own way there.",
+      passage: "The internet breaks each message into **packets**. Every packet has a header saying where it is going, and finds its own way there.",
+      citations: [],
+    },
+    {
+      sectionId: "s2",
+      concept: "Transmission delay",
+      front: "What sets $d_{trans}$?",
+      idea: "The packet's length divided by the link's rate.",
+      example: "$d_{trans} = L/R$, so 1,000 bits at 1 Mbps take 1 ms.",
+      watchOut: "A shorter link doesn't change it.",
+      passage: "- **Transmission delay** is the time to push every bit onto the link: $d_{trans} = L/R$.\n\nA faster link shortens the first. Only a shorter link shortens the second.",
+      citations: [],
+    },
+    {
+      sectionId: "s2",
+      concept: "Propagation delay",
+      front: "Propagation delay",
+      idea: "The time one bit takes to cross the link.",
+      example: "$d_{prop} = d/s$",
+      fromLesson: "Only a shorter link shortens the second.",
+      passage: "- **Propagation delay** is the time one bit takes to cross it: $d_{prop} = d/s$.\n\nA faster link shortens the first. Only a shorter link shortens the second.",
+      citations: [],
+    },
+  ],
 }
 
 /** Practice questions, with how many days ago each was answered; unanswered ones have no `picked`. */
@@ -216,6 +263,17 @@ export async function seedSampleModule(url) {
     await answer(itemId, optionId(picked), 3)
   }
 
+  // The lesson's refresher cards, keyed to the lesson as it stands so they aren't out of date.
+  const { deckId } = await mutate("refresh:start", { unitId: taught })
+  const lesson = await callConvex(url, "query", "refresh:lessonContext", { unitId: taught })
+  await mutate("refresh:save", {
+    deckId,
+    chatId,
+    lessonAt: now,
+    lessonKey: refreshLessonKey(lesson.outline, lesson.messages),
+    deck: REFRESH_DECK,
+  })
+
   // The question bank, part answered so Practice shows weak and strong topics.
   const { generationId } = await mutate("practice:startGeneration", { unitId: taught, count: BANK.length })
   await mutate("practice:saveGeneratedQuestions", {
@@ -284,6 +342,7 @@ export async function seedSampleModule(url) {
     library: "/",
     module: `/projects/${projectId}`,
     lesson: `/projects/${projectId}/learn/${taught}`,
+    refresh: `/projects/${projectId}/refresh/${taught}`,
     untaught: `/projects/${projectId}/learn/${untaught}`,
     practice: `/projects/${projectId}/practice`,
     drill: `/projects/${projectId}/practice/drill`,
