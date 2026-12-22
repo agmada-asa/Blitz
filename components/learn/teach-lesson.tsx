@@ -371,7 +371,7 @@ const TutorReply = memo(function TutorReply({
       ) : null}
       {message.status === "failed" && !streaming ? (
         <p className="mt-3 text-base text-muted-foreground">
-          {body.trim() ? "This reply stopped early." : "The tutor could not reply."}
+          {body.trim() ? "This reply stopped early." : "Stopped before anything was written."}
         </p>
       ) : null}
     </article>
