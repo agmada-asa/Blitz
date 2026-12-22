@@ -44,6 +44,7 @@ import {
   ChatIcon,
   FileIcon,
   HeadphonesIcon,
+  LabIcon,
   PlusIcon,
   RefreshIcon,
   ZapIcon,
@@ -213,7 +214,7 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
       ) : (
         <>
           {/* The module's other areas sit first, so they are reachable without scrolling past the path. */}
-          <nav aria-label="Project areas" className="mt-8 grid gap-2 sm:grid-cols-3">
+          <nav aria-label="Project areas" className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {[
               {
                 href: `${base}/practice`,
@@ -227,6 +228,12 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
                 // A file shared across units is counted once.
                 detail: `${new Set([...units.flatMap((unit) => unit.sources), ...data.unsortedSources, ...data.referenceSources].map((source) => String(source.id))).size} files and links`,
                 icon: FileIcon,
+              },
+              {
+                href: `${base}/labs`,
+                label: "Labs",
+                detail: "Simulators, games and tools",
+                icon: LabIcon,
               },
               {
                 href: `${base}/listen`,

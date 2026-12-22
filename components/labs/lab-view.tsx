@@ -1,0 +1,469 @@
+"use client"
+
+/**
+ * One lab, open: a slim bar over the lab itself, which fills the screen.
+ *
+ * This page is the lab's memory. The frame starts fresh every time, so what
+ * the learner has done is read before it opens and saved here as it changes.
+ * From here they can also ask Blitz about what is on screen, have the lab
+ * changed, go back a version, or start over.
+ */
+import { useConvex, useMutation, useQuery } from "convex/react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
+
+import { LabFrame, type LabFrameHandle } from "@/components/labs/lab-frame"
+import { LabRunStatus, labRunError } from "@/components/labs/lab-run-status"
+import { PageContainer } from "@/components/page-container"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { ArrowLeftIcon, ChatIcon } from "@/components/ui/icon"
+import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
+import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { labContext } from "@/lib/ask-blitz"
+import { runLab } from "@/lib/client/labs"
+import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
+import { withSavedValue, type LabAttempt, type LabMessage } from "@/lib/labs/protocol"
+
+/** How long to gather changes before saving them. */
+const SAVE_DELAY_MS = 400
+
+/** What the frame started from. */
+type LabStart = { saved: Record<string, unknown>; attempts: LabAttempt[] }
+
+/** Reads a lab's progress and saves it as the lab changes it. */
+function useLabProgress(labId: Id<"labs">) {
+  const convex = useConvex()
+  const save = useMutation(api.labs.saveProgress)
+  const [start, setStart] = useState<LabStart>()
+  const [failed, setFailed] = useState(false)
+  const saved = useRef<Record<string, unknown>>({})
+  const timer = useRef<number | undefined>(undefined)
+
+  /** Reads the latest progress, for a frame about to start. */
+  const load = useCallback(async () => {
+    setFailed(false)
+    try {
+      const progress = await convex.query(api.labs.progress, { labId })
+      saved.current = JSON.parse(progress.saved) as Record<string, unknown>
+      setStart({ saved: saved.current, attempts: progress.attempts })
+    } catch {
+      setFailed(true)
+    }
+  }, [convex, labId])
+
+  /** Saves now, if anything is waiting. */
+  const flush = useCallback(() => {
+    if (timer.current === undefined) return
+    window.clearTimeout(timer.current)
+    timer.current = undefined
+    save({ labId, saved: JSON.stringify(saved.current) }).catch((error: unknown) =>
+      console.error("Lab progress could not be saved", error)
+    )
+  }, [labId, save])
+
+  /** Takes one value from the lab, and saves it with any others shortly after. */
+  const keep = useCallback(
+    (key: string, value: unknown) => {
+      const next = withSavedValue(saved.current, key, value)
+      if (!next) return console.warn("A lab tried to save more than Blitz keeps", { key })
+      saved.current = next
+      window.clearTimeout(timer.current)
+      timer.current = window.setTimeout(flush, SAVE_DELAY_MS)
+    },
+    [flush]
+  )
+
+  useEffect(() => {
+    // Convex is outside React, and the first read belongs to opening the page.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void load()
+    window.addEventListener("pagehide", flush)
+    return () => {
+      window.removeEventListener("pagehide", flush)
+      flush()
+    }
+  }, [flush, load])
+
+  return { start, failed, load, keep, flush }
+}
+
+/** Renders one lab. */
+export function LabView({ projectId, labId }: { projectId: string; labId: string }) {
+  const id = labId as Id<"labs">
+  const router = useRouter()
+  const lab = useQuery(api.labs.get, { labId: id })
+  const progress = useLabProgress(id)
+  const record = useMutation(api.labs.recordAttempt)
+  const startOver = useMutation(api.labs.startOver)
+  const undo = useMutation(api.labs.undo)
+  const remove = useMutation(api.labs.remove)
+  const dismiss = useMutation(api.labs.dismissRun)
+  const now = useMinuteClock()
+  const ask = useAskBlitz()
+  const frame = useRef<LabFrameHandle>(null)
+  const askButton = useRef<HTMLButtonElement>(null)
+  const lastScore = useRef<string>(undefined)
+  /** Goes up each time the lab should start again. */
+  const [round, setRound] = useState(0)
+  /** What stopped the lab, by the version and round it happened in. */
+  const [crash, setCrash] = useState<{ key: string; message: string }>()
+  const [dialog, setDialog] = useState<"change" | "delete" | null>(null)
+  const [error, setError] = useState("")
+  const labs = `/projects/${encodeURIComponent(projectId)}/labs`
+
+  if (lab === null)
+    return (
+      <PageContainer>
+        <h1 className="font-heading text-2xl font-semibold">This lab was deleted</h1>
+        <Button asChild variant="outline" className="mt-5 min-h-11 rounded-full">
+          <Link href={labs}>Back to labs</Link>
+        </Button>
+      </PageContainer>
+    )
+
+  const frameKey = `${lab?.current?.id}:${round}`
+  const crashed = crash?.key === frameKey ? crash.message : null
+  const failure = labRunError(lab?.run ?? null, now)
+  const running = Boolean(lab?.run && !failure)
+
+  /** Opens a chat about the lab, with what is on its screen attached. */
+  async function askAbout(question?: string) {
+    if (!lab?.current || !askButton.current) return
+    const trigger = askButton.current
+    const screen = (await frame.current?.describe()) ?? ""
+    const key = `lab:${labId}`
+    ask.ask(
+      {
+        key,
+        passage: {
+          id: key,
+          projectId: lab.projectId,
+          projectTitle: lab.projectTitle,
+          title: `Lab: ${lab.current.title}`,
+          text: labContext({ ...lab.current, screen, lastScore: lastScore.current }),
+          prompt: question,
+        },
+      },
+      trigger
+    )
+  }
+
+  /** Does what the lab asked for. */
+  function receive(message: LabMessage) {
+    if (message.type === "save") progress.keep(message.key, message.value)
+    else if (message.type === "score") {
+      lastScore.current = `${message.attempt.score} of ${message.attempt.outOf}`
+      void record({ labId: id, ...message.attempt })
+    } else if (message.type === "ask") void askAbout(message.question)
+    else if (message.type === "crash") setCrash({ key: frameKey, message: message.message })
+  }
+
+  /** Starts the lab again from what is saved, or from nothing. */
+  async function restart(fresh: boolean) {
+    progress.flush()
+    if (fresh) await startOver({ labId: id })
+    await progress.load()
+    setRound((value) => value + 1)
+  }
+
+  /** Starts a run and shows why if it couldn't. */
+  async function run(kind: "create" | "change" | "fix", request?: string) {
+    const result = await runLab(labId, kind, request)
+    setError(result.error ?? "")
+    return !result.error
+  }
+
+  const page = (
+    <main className="flex h-svh min-w-0 flex-col text-foreground lg:h-full">
+      <header className="flex shrink-0 items-center gap-1 px-3 py-2 sm:px-6">
+        <Button asChild variant="ghost" size="icon" className="size-10 shrink-0 rounded-full">
+          <Link href={labs} aria-label="Back to labs">
+            <ArrowLeftIcon aria-hidden="true" />
+          </Link>
+        </Button>
+        <h1 className="min-w-0 flex-1 truncate font-heading text-base font-semibold sm:text-lg">
+          {lab?.current?.title ?? (lab ? "New lab" : "")}
+        </h1>
+        {lab?.current ? (
+          <>
+            <Button
+              ref={askButton}
+              variant="ghost"
+              className="min-h-10 shrink-0 rounded-full px-3"
+              onClick={() => void askAbout()}
+            >
+              <ChatIcon aria-hidden="true" /> Ask Blitz
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-full" aria-label="Lab actions">
+                  <span aria-hidden="true" className="text-xl leading-none">
+                    ⋯
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={running} onSelect={() => setDialog("change")}>
+                  Change this lab
+                </DropdownMenuItem>
+                {lab.canUndo ? (
+                  <DropdownMenuItem disabled={running} onSelect={() => void undo({ labId: id })}>
+                    Undo last change
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuItem onSelect={() => void restart(true)}>Start over</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  className="text-destructive data-[highlighted]:text-destructive"
+                  onSelect={() => setDialog("delete")}
+                >
+                  Delete lab
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        ) : null}
+      </header>
+
+      {lab?.current && (running || failure || error) ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-y border-border px-5 py-2 sm:px-8">
+          {running && lab.run ? (
+            <>
+              <LabRunStatus run={lab.run} />
+              <span className="text-sm text-muted-foreground">You can keep using this version.</span>
+            </>
+          ) : (
+            <>
+              <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">
+                {error || failure}
+              </p>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-9"
+                onClick={() => {
+                  setError("")
+                  void dismiss({ labId: id })
+                }}
+              >
+                Dismiss
+              </Button>
+            </>
+          )}
+        </div>
+      ) : null}
+
+      <div className="relative min-h-0 flex-1">
+        {lab?.current && progress.start ? (
+          <>
+            <LabFrame
+              // Loading progress first gives a changed lab the values saved up to now.
+              key={frameKey}
+              ref={frame}
+              compiled={lab.current.compiled}
+              title={lab.current.title}
+              saved={progress.start.saved}
+              attempts={progress.start.attempts}
+              onMessage={receive}
+              onLoadError={() => setCrash({ key: frameKey, message: "" })}
+            />
+            {crashed !== null ? (
+              <CrashScreen
+                message={crashed}
+                fixing={running}
+                onReload={() => void restart(false)}
+                onStartOver={() => void restart(true)}
+                onFix={() => void run("fix", `It stopped while being used: ${crashed}`)}
+              />
+            ) : null}
+          </>
+        ) : progress.failed ? (
+          <div className="px-5 py-6 sm:px-8">
+            <p role="alert">Your progress could not be loaded.</p>
+            <Button variant="outline" className="mt-3 min-h-11 rounded-full px-5" onClick={() => void progress.load()}>
+              Try again
+            </Button>
+          </div>
+        ) : lab && !lab.current ? (
+          <div className="mx-auto max-w-2xl px-5 py-10 sm:px-8">
+            <p className="text-lg">{lab.request}</p>
+            <div className="mt-4">
+              {lab.run && !failure ? (
+                <LabRunStatus run={lab.run} />
+              ) : (
+                <>
+                  <p role="alert" className="text-sm text-destructive">
+                    {error || failure}
+                  </p>
+                  <Button className="mt-3 min-h-11 rounded-full px-5" onClick={() => void run("create")}>
+                    Try again
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4 px-5 py-6 sm:px-8" aria-label="Loading lab">
+            <Skeleton className="h-8 w-64" />
+            <Skeleton className="h-64 w-full rounded-xl" />
+          </div>
+        )}
+      </div>
+
+      <ChangeDialog
+        open={dialog === "change"}
+        onOpenChange={(open) => setDialog(open ? "change" : null)}
+        onChange={(request) => run("change", request)}
+      />
+      <Dialog open={dialog === "delete"} onOpenChange={(open) => setDialog(open ? "delete" : null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this lab?</DialogTitle>
+            <DialogDescription>Your progress and scores in it are deleted too. This can&apos;t be undone.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" className="h-11" onClick={() => setDialog(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              className="h-11"
+              onClick={() => {
+                router.replace(labs)
+                void remove({ labId: id })
+              }}
+            >
+              Delete lab
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </main>
+  )
+
+  return <AskBlitzLayout ask={ask}>{page}</AskBlitzLayout>
+}
+
+/** Covers a lab whose code stopped, with ways to carry on. An empty message means it never loaded. */
+function CrashScreen({
+  message,
+  fixing,
+  onReload,
+  onStartOver,
+  onFix,
+}: {
+  message: string
+  fixing: boolean
+  onReload: () => void
+  onStartOver: () => void
+  onFix: () => void
+}) {
+  return (
+    <div className="absolute inset-0 overflow-y-auto bg-background px-5 py-10 sm:px-8">
+      <div className="mx-auto max-w-xl">
+        <h2 className="font-heading text-xl font-semibold">{message ? "This lab stopped working" : "This lab didn't load"}</h2>
+        <p className="mt-2 text-muted-foreground">
+          {message
+            ? "Your progress is saved. Open it again, or have Blitz find and fix the fault."
+            : "Check that Blitz is still running, then open it again."}
+        </p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button className="min-h-11 rounded-full px-5" onClick={onReload}>
+            Open again
+          </Button>
+          {message ? (
+            <>
+              <Button variant="outline" className="min-h-11 rounded-full px-5" disabled={fixing} onClick={onFix}>
+                {fixing ? "Fixing…" : "Fix it"}
+              </Button>
+              <Button variant="ghost" className="min-h-11 rounded-full px-5" onClick={onStartOver}>
+                Clear progress and start over
+              </Button>
+            </>
+          ) : null}
+        </div>
+        {message ? <p className="mt-6 font-mono text-xs break-words text-muted-foreground">{message}</p> : null}
+      </div>
+    </div>
+  )
+}
+
+/** Asks what to change about a lab. */
+function ChangeDialog({
+  open,
+  onOpenChange,
+  onChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Starts the change; resolves to whether it did. */
+  onChange: (request: string) => Promise<boolean>
+}) {
+  const [request, setRequest] = useState("")
+  const [sending, setSending] = useState(false)
+
+  /** Sends the change and closes. What was typed stays if it couldn't start. */
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (sending || !request.trim()) return
+    setSending(true)
+    const started = await onChange(request)
+    setSending(false)
+    if (started) setRequest("")
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Change this lab</DialogTitle>
+          <DialogDescription>Your progress and scores are kept, and you can undo the change.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={(event) => void submit(event)} className="grid gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="lab-change">What should be different?</Label>
+            <Textarea
+              id="lab-change"
+              value={request}
+              maxLength={MAX_LAB_REQUEST_CHARACTERS}
+              placeholder="Make it harder, add another round, use a different text"
+              onChange={(event) => setRequest(event.target.value)}
+              className="min-h-24"
+              autoFocus
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-11" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" className="h-11" disabled={sending || !request.trim()}>
+              {sending ? "Starting…" : "Change lab"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

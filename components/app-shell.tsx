@@ -16,6 +16,7 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { useState, type ReactNode } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
+import { LabChecker } from "@/components/labs/lab-checker"
 import { useNotifications } from "@/components/notifications/notification-provider"
 import { cn } from "@/lib/utils"
 
@@ -38,7 +39,10 @@ export function AppShell({ children }: AppShellProps) {
   const isChatRoute = pathname === "/chat"
   // Teach is a focused screen with its own back link and dock.
   const isTeachRoute = /^\/projects\/[^/]+\/learn\/[^/]+$/.test(pathname)
-  const isFullHeightMobileRoute = isReviewRoute || isChatRoute || isTeachRoute
+  // So is a lab, or an example of one, which needs the whole screen on a phone.
+  const isLabRoute = /^\/projects\/[^/]+\/labs\/.+$/.test(pathname)
+  const isFocusedRoute = isTeachRoute || isLabRoute
+  const isFullHeightMobileRoute = isReviewRoute || isChatRoute || isFocusedRoute
   const [collapsed, setCollapsed] = useState(true)
   const links: NavLink[] = [
     {
@@ -133,11 +137,12 @@ export function AppShell({ children }: AppShellProps) {
       >
         {children}
       </div>
+      <LabChecker />
       <nav
         aria-label="Primary navigation"
         className={cn(
           "fixed inset-x-0 bottom-0 z-40 grid h-[calc(68px+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border/70 bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
-          isTeachRoute && "hidden"
+          isFocusedRoute && "hidden"
         )}
       >
         {links.map((link) => (
