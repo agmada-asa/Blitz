@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils"
 /** What a row says once the question is answered. */
 type RowState = "correct" | "incorrect" | "other"
 
-/** Text read out for a marked row, and shown on it when `showLabels` is set. */
+/** Text read out for a marked row. */
 function rowLabel(state: RowState, selected: boolean): string {
   if (state === "correct") return selected ? "Your answer, correct" : "Correct answer"
   return state === "incorrect" ? "Your answer, incorrect" : ""
@@ -177,7 +177,11 @@ export function AnswerOptions({
                   state === "correct" ? "text-success" : "text-destructive"
                 )}
               >
-                <span className={cn(!showLabels && "sr-only")}>{said}</span>
+                <span className="sr-only">{said}</span>
+                {/* The mark beside it already shows whether the learner's answer was right. */}
+                {showLabels ? (
+                  <span aria-hidden="true">{picked ? "Your answer" : "Correct answer"}</span>
+                ) : null}
                 <Mark size={18} aria-hidden="true" />
               </span>
             ) : null}

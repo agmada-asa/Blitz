@@ -205,6 +205,17 @@ export function shownAnswerPrompt(answer: string): string {
   return `The answer is "${oneLine(answer, MAX_QUOTE_CHARACTERS)}". Explain why, with an example.`
 }
 
+/** Drafted for a question a test ended without an answer to. */
+export const UNANSWERED_PROMPT = "I didn't answer this question. Explain how to work it out."
+
+/**
+ * Drafts the unsent message for a written answer that has been compared with
+ * the model answer: what it left out, and what it got wrong.
+ */
+export function writtenAnswerPrompt(answer: string): string {
+  return `I wrote: "${oneLine(answer, MAX_QUOTE_CHARACTERS)}". What did I leave out or get wrong, compared with the model answer?`
+}
+
 /** Most topics named in the message about a finished round. */
 const MAX_NAMED_TOPICS = 5
 

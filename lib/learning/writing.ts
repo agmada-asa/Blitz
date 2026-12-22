@@ -10,7 +10,10 @@ export interface WrittenAnswerState {
   readonly reference: string
 }
 
-/** Applies a draft save or one-way comparison reveal to an answer state. */
+/**
+ * Applies a draft save or a comparison to an answer state. An answer can still
+ * be edited after it has been compared; the model answer stays shown.
+ */
 export function applyWrittenAnswer(
   current: WrittenAnswerState,
   answer: string,
@@ -19,10 +22,8 @@ export function applyWrittenAnswer(
   const trimmed = answer.trim()
   if (!trimmed) throw new Error("Answer is required")
   if (trimmed.length > 10_000) throw new Error("Answer is too long")
-  if (current.revealed && current.answer !== trimmed)
-    throw new Error("Revealed answers cannot be changed")
   return {
-    answer: current.revealed ? current.answer : trimmed,
+    answer: trimmed,
     revealed: current.revealed || reveal,
     reference: current.reference,
   }
