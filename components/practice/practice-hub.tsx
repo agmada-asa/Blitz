@@ -25,8 +25,14 @@ import { ExamPrep } from "@/components/practice/exam-prep"
 import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { ProjectPage, projectHref, unitHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
-import { ArrowRightIcon, LoadingIcon } from "@/components/ui/icon"
+import { LoadingIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import { useLastResult } from "@/hooks/use-last-result"
@@ -327,8 +333,9 @@ async function generateQuestions(unitId: string): Promise<string> {
 
 /**
  * One unit's questions: how many there are, how many were answered correctly
- * and how its topics stand. A unit with questions opens its Test tab; one
- * without offers to create some, and a failed run offers to try again.
+ * and how its topics stand. A unit with questions opens its Test tab and has a
+ * menu to create more; one without offers to create some, and a failed run
+ * offers to try again.
  */
 function UnitQuestions({ projectId, unit }: { projectId: string; unit: UnitPractice }) {
   const [starting, setStarting] = useState(false)
@@ -378,7 +385,26 @@ function UnitQuestions({ projectId, unit }: { projectId: string; unit: UnitPract
         <>
           <StrengthBar counts={countStrengths(unit.concepts)} size="sm" className="mr-2 hidden w-30 md:flex" />
           {unit.questionCount && !failed ? (
-            <ArrowRightIcon aria-hidden="true" className="size-4.5 text-muted-foreground" />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="relative z-10 size-11 shrink-0 rounded-full text-muted-foreground"
+                  aria-label={`Actions for ${unit.title}`}
+                >
+                  <span aria-hidden="true" className="text-xl leading-none">
+                    ⋯
+                  </span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem disabled={busy} onSelect={() => void generate()} className="min-h-11">
+                  Create {DEFAULT_BANK_BATCH} more questions
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : (
             <Button
               type="button"

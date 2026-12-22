@@ -29,7 +29,8 @@ has an outline (`startFirstQuestionBank` in `lib/server/question-bank.ts`,
 called from the Teach turn in `lib/server/chat-turn/teach.ts`), so
 Practice and Review have questions by the time the pre-check is done. When the
 outline lists concepts, every generated question is tagged with one of them.
-Later batches are written on request from the Practice screen.
+Later batches are written on request, from the unit's menu under **Questions by
+unit** on the Practice tab.
 
 ## Saving chat quizzes
 

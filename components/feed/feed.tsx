@@ -244,6 +244,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       answer: AnswerRequest["answer"],
       confidence?: "guess"
     ): Promise<AnswerResponse> => {
+      const generation = requestGeneration.current
       const cardKey = feedCardKey(card)
       const key = JSON.stringify([cardKey, answer, confidence ?? null])
       const request: AnswerRequest = answerRequests.current.get(key)?.request ?? {
@@ -267,6 +268,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         )
       }
       const result = (await response.json()) as AnswerResponse
+      // An answer from before the project was changed belongs to the last round.
+      if (requestGeneration.current !== generation) return result
       if (result.status !== "invalid" && !answeredCards.current.has(cardKey)) {
         answeredCards.current.add(cardKey)
         countAnswer(card, result.isCorrect)
@@ -291,6 +294,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   /** Records how the learner marked an answer they gave from memory. */
   const recallCard = useCallback(
     async (card: FeedCard, correct: boolean): Promise<void> => {
+      const generation = requestGeneration.current
       const cardKey = feedCardKey(card)
       const outcome = correct ? "correct" : "incorrect"
       const key = JSON.stringify([cardKey, outcome])
@@ -315,6 +319,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       })
       if (!response.ok)
         throw new Error(await readRouteError(response, "Could not save that."))
+      if (requestGeneration.current !== generation) return
       if (!answeredCards.current.has(cardKey)) {
         answeredCards.current.add(cardKey)
         countAnswer(card, correct)

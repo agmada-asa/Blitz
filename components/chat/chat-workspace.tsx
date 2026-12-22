@@ -187,6 +187,15 @@ const IMAGE_MIME_TYPES = new Set([
   "image/gif",
 ])
 
+/**
+ * Returns whether the open list of chats takes the conversation's place: on a
+ * phone it is a page of its own, while a computer shows them side by side and
+ * an embedded chat opens the list in a dialog.
+ */
+function listCoversChat(embedded: boolean): boolean {
+  return !embedded && window.matchMedia("(max-width: 767px)").matches
+}
+
 /** Returns whether a browser file is a supported native image attachment. */
 function isImageFile(file: File): boolean {
   return IMAGE_MIME_TYPES.has(file.type.toLowerCase())
@@ -1018,6 +1027,8 @@ export function ChatWorkspace({
   useEffect(() => {
     if (!activeChatId || !isCurrentChatUnread) return
     if (manuallyMarkedUnreadRef.current === activeChatId) return
+    // A reply that arrives while the list covers the chat hasn't been seen.
+    if (historyOpen && listCoversChat(embedded)) return
 
     // If the document is hidden, wait until the user returns to this window or tab.
     if (
@@ -1049,7 +1060,7 @@ export function ChatWorkspace({
         )
       }
     )
-  }, [activeChatId, isCurrentChatUnread, setChatUnread])
+  }, [activeChatId, embedded, historyOpen, isCurrentChatUnread, setChatUnread])
 
   /**
    * Switches the visible chat. A reply streaming elsewhere keeps running, but
@@ -1135,12 +1146,13 @@ export function ChatWorkspace({
   }
 
   /**
-   * Starts a new chat from the list, or goes back to one that was left there
-   * with something unsent: it has no row of its own to open.
+   * Starts a new chat from the list. On a phone, where the list covers the
+   * chat, it goes back to a new chat left with something unsent, which has no
+   * row of its own to open.
    */
   const openNewChat = (): void => {
     const unsent = draft.trim() || attachments.some(({ kind }) => kind !== "project")
-    if (historyOpen && !activeChatId && unsent) setHistoryOpen(false)
+    if (historyOpen && listCoversChat(embedded) && !activeChatId && unsent) setHistoryOpen(false)
     else startNewChat()
   }
 

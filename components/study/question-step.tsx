@@ -27,6 +27,9 @@ import { initialStructuredAnswer, isChoiceQuiz, structuredAnswerReady } from "@/
 import type { RecallReveal } from "@/lib/learning/client-contracts"
 import type { CheckedAnswer, StudyQuestion } from "@/lib/study-question"
 
+/** How long after the answer appears a mark is ignored, so a double tap can't give one. */
+const REVEAL_GUARD_MS = 500
+
 /** How a question asked from memory is answered. */
 type FromMemory = {
   /** Fetches the answer without recording anything. */
@@ -84,6 +87,8 @@ export function QuestionStep({
   const [remembering, setRemembering] = useState(Boolean(fromMemory))
   const [shown, setShown] = useState<RecallReveal>()
   const [marked, setMarked] = useState(false)
+  /** When the answer to a question asked from memory appeared. */
+  const shownAt = useRef(0)
   const scopeRef = useRef<HTMLDivElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const ready = needsCheck && (choice ? answer.length > 0 : structuredAnswerReady(question.type, answer))
@@ -142,9 +147,20 @@ export function QuestionStep({
     }, "Your answer couldn't be checked. Try again.")
   }
 
+  /** Shows the answer to a question asked from memory. */
+  function reveal(): void {
+    if (!fromMemory) return
+    void run(async () => {
+      setShown(await fromMemory.onReveal())
+      shownAt.current = performance.now()
+    }, "The answer couldn't be shown. Try again, or show the options.")
+  }
+
   /** Saves the learner's own mark, then moves on. */
   function mark(correct: boolean): void {
     if (!fromMemory || marked) return
+    // Correct takes Show answer's place, so a double tap would land on it.
+    if (performance.now() - shownAt.current < REVEAL_GUARD_MS) return
     void run(async () => {
       await fromMemory.onMark(correct)
       setMarked(true)
@@ -219,12 +235,7 @@ export function QuestionStep({
               <StudyButton
                 variant="brand"
                 disabled={pending}
-                onClick={() =>
-                  void run(
-                    async () => setShown(await fromMemory.onReveal()),
-                    "The answer couldn't be shown. Try again, or show the options."
-                  )
-                }
+                onClick={reveal}
               >
                 Show answer
               </StudyButton>

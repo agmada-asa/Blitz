@@ -643,8 +643,10 @@ function OptionsEditor({ draft, onChange }: { draft: Draft; onChange: (patch: Pa
   return (
     <fieldset aria-describedby={hintId}>
       <legend className="text-[15px] font-medium">Options</legend>
-      <p id={hintId} className="mt-1 mb-2 text-sm text-muted-foreground">
-        Tick the correct answer, or more than one.
+      <p id={hintId} role="status" className="mt-1 mb-2 text-sm text-muted-foreground">
+        {draft.correct.length > 1
+          ? `${draft.correct.length} answers are ticked, so all of them must be chosen to be correct.`
+          : "Tick the correct answer, or more than one."}
       </p>
       <div className="grid gap-2">
         {draft.options.map((option, index) => (
