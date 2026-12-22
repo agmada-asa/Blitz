@@ -180,19 +180,33 @@ const sortOk = (placed: Record<string, string>, mix: string) => PROBLEMS.every((
 
 // ---------- report
 type Facts = { con: number; inc: number; p: number }
+/** The last thing a report decides about the null hypothesis. "Cannot accept" it counts as rejecting it. */
 function decisionSaid(text: string) {
-  const s = text.toLowerCase()
-  if (/(not|cannot|can't|couldn't|fail\w* to|unable to)\s+(be\s+)?reject|(retain|accept)\w*\s+(the\s+)?null|null( hypothesis)?\s+(was |is |can be |should be )?(retained|accepted)/.test(s)) return "retain"
-  if (/reject\w*\s+(the\s+)?null|null( hypothesis)?\s+(was |is |can be |should be )?(therefore |thus )?rejected/.test(s)) return "reject"
-  return null
+  let said: "reject" | "retain" | null = null
+  const s = text.toLowerCase().replace(/[’‘]/g, "'").replace(/\bh\s?[0₀](?!\w)/g, "null")
+  for (const sentence of s.split(/[;!?\n]|\.(?!\d)/)) {
+    if (!sentence.includes("null")) continue
+    // A "not" only counts in the same part of the sentence: "not significant, so we retain it".
+    for (const part of sentence.split(/[,:]|\b(?:so|but|and|because|since|which|means|meaning|that)\b|\b(?:therefore|thus|hence)\b(?=\s+(?:we|i|the|reject|retain|accept))/)) {
+      const verb = /\b(reject|retain|accept|keep|kept)/.exec(part)
+      if (!verb) continue
+      const negated = /\b(?:not|cannot|never|fail\w*|unable|insufficient|no|\w+n't)\b/.test(part.slice(0, verb.index))
+      said = (verb[1] === "reject") !== negated ? "reject" : "retain"
+    }
+  }
+  return said
 }
+/** Whether a report gives the right p value: "p = 0.004", "the p-value was 0.004" or a true "p < 0.05". */
 function pSaid(text: string, p: number) {
-  const m = text.toLowerCase().match(/\bp\s*([=<>])\s*(0?\.\d+)/)
-  if (!m) return false
-  const v = Number(m[2])
-  if (m[1] === "<") return p < v && v <= 0.05
-  if (m[1] === ">") return p > v && v >= 0.05
-  return Math.abs(v - p) <= 0.5 * 10 ** -(m[2].split(".")[1].length) + 1e-9
+  const found = [...text.toLowerCase().matchAll(
+    /\bp(?:[\s-]*values?)?\s*(?:(?:was|is|of|at|to|equals|equal|came|out|about|around|approximately)\s+)*(<=|>=|[=<>≤≥:]|less than|below|under|greater than|more than|above|over)?\s*(0?\.\d+)/g
+  )].map(([, sign = "=", digits]) => {
+    const v = Number(digits)
+    if (/^(<|≤|less|below|under)/.test(sign)) return { exact: false, ok: (p < v || (p === v && /[=≤]/.test(sign))) && v <= 0.05 }
+    if (/^(>|≥|greater|more|above|over)/.test(sign)) return { exact: false, ok: (p > v || (p === v && /[=≥]/.test(sign))) && v >= 0.05 }
+    return { exact: true, ok: Math.abs(v - p) <= 0.5 * 10 ** -digits.split(".")[1].length + 1e-9 }
+  })
+  return found.some((one) => one.ok) && found.every((one) => one.ok || !one.exact)
 }
 function markReport(text: string, f: Facts) {
   const s = text.toLowerCase()
@@ -780,6 +794,15 @@ export const checks: Check[] = [
     if (fail.length) return `model should pass, failed: ${fail.join()}`
     if (!markReport(ns, { con: 620, inc: 640, p: 0.21 }).every((m) => m.ok)) return "non-significant model should pass"
     if (markReport("", f).some((m) => m.ok)) return "blank should fail"
+    const decisions: [string, string | null][] = [
+      ["We reject H0.", "reject"], ["The null hypothesis can therefore be rejected.", "reject"], ["I can reject my null hypothesis", "reject"],
+      ["We cannot accept the null hypothesis, so we reject the null hypothesis.", "reject"], ["The difference was significant, so the null is rejected.", "reject"],
+      ["We fail to reject the null hypothesis.", "retain"], ["The result was not significant so we retain the null hypothesis.", "retain"],
+      ["The null hypothesis cannot be rejected.", "retain"], ["There is not enough evidence to reject the null.", "retain"], ["People were slower.", null],
+    ]
+    for (const [text, want] of decisions) if (decisionSaid(text) !== want) return `"${text}" read as ${decisionSaid(text)}`
+    for (const text of ["the p-value was 0.004", "p-value = 0.004", "p ≤ 0.05", "p was less than 0.05", "P=.004"]) if (!pSaid(text, 0.004)) return `"${text}" should pass`
+    for (const text of ["p = 0.04", "p > 0.05", "p < 0.001", "p was 0.4, below p < 0.05"]) if (pSaid(text, 0.004)) return `"${text}" should fail`
     if (markReport(good.replace("We reject", "We retain"), f).every((m) => m.ok)) return "wrong decision should fail"
     return !markReport(good.replace("p = 0.004", "p = 0.4"), f)[3].ok || "wrong p should fail"
   } },

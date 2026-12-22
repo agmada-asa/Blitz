@@ -45,7 +45,8 @@ INSERT INTO wards VALUES (6,'Hazel',3,14);
 INSERT INTO doctors VALUES (9,'Iris Bello','Cardiology',1),(10,'Jon Park','Geriatrics',7);
 INSERT INTO patients VALUES (14,'Aaron Blake','1935-02-02','Larkfield'),(15,'Bea Stone','1947-08-08','Millbrook');
 INSERT INTO admissions VALUES (19,14,1,2,'2026-10-09',NULL,'Heart failure'),
-(20,14,2,3,'2026-04-30','2026-05-04','Pneumonia'),(21,14,1,9,'2026-02-15','2026-02-18','Chest pain');
+(20,14,2,3,'2026-04-30','2026-05-04','Pneumonia'),(21,14,1,9,'2026-02-15','2026-02-18','Chest pain'),
+(22,14,3,5,'2026-04-01','2026-04-03','Knee injury'),(23,14,5,6,'2026-06-30','2026-07-02','Fractured wrist');
 INSERT INTO prescriptions VALUES (20,19,'Apixaban',40,0.95),(21,20,'Amoxicillin',9,0.3);
 `
 

@@ -357,8 +357,10 @@ function Trainer() {
                     <Row key={key} align="center" justify="between">
                       <Text>{`${item(a).name} heard as ${item(b).name.toLowerCase()}${style === "down" ? " (falling)" : style === "together" ? " (together)" : ""}, ×${count}`}</Text>
                       <Button size="sm" onClick={() => {
-                        play(midisFor(base, targetOffsets(item(a), style)), style)
-                        play(midisFor(base, targetOffsets(item(b), style)), style, 2.6)
+                        const first = midisFor(base, targetOffsets(item(a), style))
+                        const length = Math.max(...soundEvents(first, style).map((e) => e.after + e.seconds))
+                        play(first, style)
+                        play(midisFor(base, targetOffsets(item(b), style)), style, length + 0.6)
                       }}>Compare</Button>
                     </Row>
                   )

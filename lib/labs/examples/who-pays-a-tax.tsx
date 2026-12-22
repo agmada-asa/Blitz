@@ -343,7 +343,12 @@ function Predict() {
               format={(v) => (g === null ? "not chosen" : `${v}%, or ${money((v / 100) * CASE_TAX)}`)}
               onChange={(v) => setS({ ...s, guess: s.guess.map((old, k) => (k === i ? v : old)) })}
             />
-            {!locked && <Row><Button variant="primary" disabled={g === null} onClick={lock}>Lock in and apply the tax</Button></Row>}
+            {!locked && (
+              <Row>
+                <Button variant="primary" disabled={g === null} onClick={lock}>Lock in and apply the tax</Button>
+                {g === null && <Button onClick={() => setS({ ...s, guess: s.guess.map((old, k) => (k === i ? 50 : old)) })}>Say 50%</Button>}
+              </Row>
+            )}
             {locked && (
               <Feedback tone={markGuess(i, g) ? "right" : "wrong"} title={`${c.buyers} bear ${Math.round(share)}% (${money((share / 100) * CASE_TAX)})`}>
                 {c.why} The share on buyers is supply elasticity ÷ (supply + demand elasticity) = {c.es} ÷ {formatNumber(c.es + c.ed)}.

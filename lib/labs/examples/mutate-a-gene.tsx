@@ -206,8 +206,14 @@ function explain(r: Result): string {
     if (r.wrong === 0) return `The shifted reading frame puts a stop codon at codon ${r.stopCodon} straight away, so the protein ends after ${r.protein.length} amino acids.`
     return `The ribosome still reads in threes, so every codon after the change is made of different bases. From codon ${first?.n ?? 1} on, ${r.wrong} amino acids are wrong, and the new frame meets a stop at codon ${r.stopCodon}.`
   }
-  if (r.kind === "inframe")
-    return `The bases added and lost balance to a multiple of three, so the normal reading frame returns. ${r.wrong} amino acids are wrong and the protein is ${r.protein.length} long.`
+  if (r.kind === "inframe") {
+    const count = Math.abs(missing)
+    const parts = [
+      ...(count ? [`${count} amino acid${count === 1 ? " is" : "s are"} ${missing > 0 ? "missing" : "extra"}`] : []),
+      ...(r.wrong || !count ? [`${r.wrong} ${r.wrong === 1 ? "is" : "are"} wrong`] : []),
+    ]
+    return `The bases added and lost balance to a multiple of three, so the normal reading frame returns. ${parts.join(" and ")}, and the protein is ${r.protein.length} long.`
+  }
   if (r.wrong === 1 && first) {
     const was = amino(PROTEIN.charAt(first.ref))
     const now = amino(first.aa)
