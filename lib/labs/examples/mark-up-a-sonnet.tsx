@@ -16,6 +16,8 @@ type Item = {
   label: string
   /** Other labels that can be defended for this phrase. */
   also?: string[]
+  /** A small word the reading turns on, so marking it alone counts. */
+  key?: string
   note: string
   clue: string
 }
@@ -118,13 +120,13 @@ To love that well which thou must leave ere long.`,
       { id: "see2", line: 9, phrase: "In me thou see'st", label: "claim",
         note: "The third statement repeats the second word for word. The argument moves by restating, not by adding reasons, so all the change is carried by the images.",
         clue: "words you have already heard come back." },
-      { id: "perceive", line: 13, phrase: "This thou perceivest", label: "turn", also: ["claim"],
+      { id: "perceive", line: 13, phrase: "This thou perceivest", label: "turn", also: ["claim"], key: "this",
         note: "Many sonnets turn at line 9. This one waits until line 13. “This” gathers up all twelve lines, and the subject moves from what is seen to what seeing does to the beloved.",
         clue: "one small word gathers up everything so far." },
       { id: "strong", line: 13, phrase: "makes thy love more strong", label: "conclusion", also: ["claim"],
         note: "The conclusion runs against what we might expect. Decay could put a lover off; the speaker says that seeing it makes love stronger. It is stated as a fact, though it may also be a hope.",
         clue: "what is said to follow from seeing all this?" },
-      { id: "that", line: 14, phrase: "love that well", label: "tension", also: ["conclusion"],
+      { id: "that", line: 14, phrase: "love that well", label: "tension", also: ["conclusion"], key: "that",
         note: "What is “that”? It may be the speaker, or the beloved's own youth, or life itself. If it is youth, the poem is also a warning that the beloved will age.",
         clue: "one pronoun does not say what it points to." },
       { id: "leave", line: 14, phrase: "thou must leave ere long", label: "tension", also: ["conclusion"],
@@ -224,7 +226,7 @@ So long lives this and this gives life to thee.`,
       { id: "fade", line: 9, phrase: "thy eternal summer shall not fade", label: "claim", also: ["turn"],
         note: "This is an assertion with no reason given yet. It flatly contradicts “every fair” two lines earlier, and we have to wait to learn how it could be true.",
         clue: "a bold statement arrives without a reason." },
-      { id: "when", line: 12, phrase: "When in eternal lines", label: "claim", also: ["tension", "conclusion"],
+      { id: "when", line: 12, phrase: "When in eternal lines", label: "claim", also: ["tension", "conclusion"], key: "when",
         note: "Here is the reason, and it slips in behind “When”. The beloved lasts on one condition: being in the poem. Beauty does not save anyone; being written about does.",
         clue: "a condition is slipped in at the end." },
       { id: "long", line: 13, phrase: "So long as men can breathe", label: "tension", also: ["conclusion"],
@@ -313,7 +315,7 @@ As any she belied with false compare.`,
       { id: "nothing", line: 1, phrase: "nothing like the sun", label: "claim",
         note: "The case opens with a denial. We expect praise from a love sonnet, so the first claim seems to be against her. It is really against the comparison.",
         clue: "what does the first line deny?" },
-      { id: "if", line: 3, phrase: "If snow be white", label: "claim", also: ["tension"],
+      { id: "if", line: 3, phrase: "If snow be white", label: "claim", also: ["tension"], key: "if",
         note: "“If … why then” is the shape of a proof. The speaker answers poetry with logic, and the stiffness of the logic is comic.",
         clue: "one sentence is built like a proof." },
       { id: "no", line: 6, phrase: "no such roses see I in her cheeks", label: "claim",
@@ -407,10 +409,10 @@ function overlaps(a: Range, b: Range): boolean {
   return a.from <= b.to && b.from <= a.to
 }
 
-function pointsAt(words: string[], target: Range, mark: Range): boolean {
+function pointsAt(words: string[], target: Range, mark: Range, key?: string): boolean {
   if (!overlaps(target, mark)) return false
   if (mark.to - mark.from + 1 > target.to - target.from + 1 + SPARE) return false
-  const isContent = (i: number) => !STOP.has(norm(words[i] ?? ""))
+  const isContent = (i: number) => !STOP.has(norm(words[i] ?? "")) || norm(words[i] ?? "") === key
   let hasContent = false
   for (let i = target.from; i <= target.to; i++) {
     if (!isContent(i)) continue
@@ -425,7 +427,7 @@ function compare(text: string, items: Item[], marks: PassageMark[]): { results: 
   const joined = joinTaps(marks)
   const results = items.map((item): Result => {
     const range = locate(text, item.line, item.phrase) ?? { from: 0, to: 0 }
-    const hits = joined.filter((mark) => pointsAt(words, range, mark))
+    const hits = joined.filter((mark) => pointsAt(words, range, mark, item.key))
     const good =
       hits.find((mark) => mark.label === item.label) ?? hits.find((mark) => (item.also ?? []).includes(mark.label))
     if (good) return { ...range, item, state: "found", as: good.label }
@@ -434,7 +436,7 @@ function compare(text: string, items: Item[], marks: PassageMark[]): { results: 
     return { ...range, item, state: "missed" }
   })
   const extras = joined
-    .filter((mark) => !results.some((result) => pointsAt(words, result, mark)))
+    .filter((mark) => !results.some((result) => pointsAt(words, result, mark, result.item.key)))
     .map((mark) => ({ ...mark, tooLong: mark.to - mark.from + 1 > 16 }))
   return { results, extras }
 }
@@ -1039,6 +1041,21 @@ export const checks: Check[] = [
   { name: "A label that can be defended counts", run: () => expectState(stateAfter(4, "choirs", "season", "choirs"), "found") },
   { name: "The wrong label is reported as different", run: () => expectState(stateAfter(5, "twilight", "season", "twilight"), "different") },
   { name: "Marking only a small linking word does not count", run: () => expectState(stateAfter(2, "or", "season", "leaves"), "missed") },
+  {
+    name: "A small word that a reading turns on counts when it is marked alone",
+    run: () => {
+      for (const sonnet of SONNETS) {
+        for (const item of sonnet.argument.items) {
+          if (!item.key) continue
+          const range = locate(sonnet.text, item.line, item.key)
+          if (!range) return `“${item.key}” is not in line ${item.line} of ${sonnet.name}`
+          const { results, extras } = compare(sonnet.text, sonnet.argument.items, [{ ...range, label: item.label }])
+          if (results.find((r) => r.item === item)?.state !== "found" || extras.length) return `“${item.key}” in ${sonnet.name} was not found`
+        }
+      }
+      return true
+    },
+  },
   {
     name: "Words tapped one at a time join, and unmatched marks are kept as extras",
     run: () => {

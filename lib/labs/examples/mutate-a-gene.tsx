@@ -116,6 +116,12 @@ function netChanges(cells: Cell[]): Net[] {
   return net
 }
 
+/** Whether the ribosome stops before it gets to a change. */
+function isUnread(c: Net, groups: Group[]): boolean {
+  const stop = groups.find((g) => g.state === "stop")
+  return stop !== undefined && c.at >= stop.at + stop.size
+}
+
 function analyse(edits: Edit[]): Result {
   const cells = applyEdits(edits)
   const dna = cells.map((c) => c.b).join("")
@@ -145,9 +151,11 @@ function analyse(edits: Edit[]): Result {
     groups.push({ at, size: codon.length, n, codon, aa, ref, state })
   }
   const net = netChanges(cells)
-  const inserted = net.filter((c) => c.kind === "insert").length
-  const deleted = net.filter((c) => c.kind === "delete").length
-  const swapped = net.length - inserted - deleted
+  // Only the changes the ribosome reaches move its reading frame: a stop may come before the rest.
+  const read = net.filter((c) => !isUnread(c, groups))
+  const inserted = read.filter((c) => c.kind === "insert").length
+  const deleted = read.filter((c) => c.kind === "delete").length
+  const swapped = net.filter((c) => c.kind === "swap").length
   let kind: Kind = "missense"
   if (net.length === 0) kind = "normal"
   else if (found < 0) kind = "nostart"
@@ -203,8 +211,9 @@ function explain(r: Result): string {
     return `Codon ${r.stopCodon} now reads ${rna(stop?.codon ?? "")}, a stop codon. The ribosome lets go after ${r.protein.length} amino acids, so the last ${missing} are never added.`
   }
   if (r.kind === "frameshift") {
-    if (r.wrong === 0) return `The shifted reading frame puts a stop codon at codon ${r.stopCodon} straight away, so the protein ends after ${r.protein.length} amino acids.`
-    return `The ribosome still reads in threes, so every codon after the change is made of different bases. From codon ${first?.n ?? 1} on, ${r.wrong} amino acids are wrong, and the new frame meets a stop at codon ${r.stopCodon}.`
+    const rest = r.net.some((c) => c.kind !== "swap" && isUnread(c, r.groups)) ? " That stop comes before your later change, so the ribosome never reaches it." : ""
+    if (r.wrong === 0) return `The shifted reading frame puts a stop codon at codon ${r.stopCodon} straight away, so the protein ends after ${r.protein.length} amino acids.${rest}`
+    return `The ribosome still reads in threes, so every codon after the change is made of different bases. From codon ${first?.n ?? 1} on, ${r.wrong} amino acids are wrong, and the new frame meets a stop at codon ${r.stopCodon}.${rest}`
   }
   if (r.kind === "inframe") {
     const count = Math.abs(missing)
@@ -781,6 +790,17 @@ export const checks: Check[] = [
         same("protein", r.protein, "MVHLTPGRSLPLLPCGAR"),
         same("wrong", r.wrong, 12),
         same("stop codon", r.stopCodon, 19),
+      ])
+    },
+  },
+  {
+    name: "An insertion after the new stop does not bring the frame back",
+    run: () => {
+      const late = analyse([{ kind: "delete", at: 19, base: "" }, { kind: "insert", at: 60, base: "A" }])
+      const early = analyse([{ kind: "delete", at: 24, base: "" }, { kind: "insert", at: 30, base: "A" }])
+      return firstFault([
+        same("late insertion", late.kind, "frameshift"), same("says it is not reached", explain(late).includes("never reaches it"), true),
+        same("early insertion", early.kind, "inframe"), same("early length", early.protein.length, 147),
       ])
     },
   },
