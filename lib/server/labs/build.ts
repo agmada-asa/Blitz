@@ -1,8 +1,9 @@
 /**
  * Runs the agent that writes labs.
  *
- * The agent only replies with text: it gets no files, tools, shell or network,
- * and nothing it writes runs here. Each reply is compiled and type-checked,
+ * The agent is only asked for text, and nothing it writes runs here. Claude
+ * Code gets no tools at all. Codex can't be started without its own, so it runs
+ * in a read-only sandbox with no network, as Blitz's other background work does. Each reply is compiled and type-checked,
  * and sent back with its errors when that fails. A draft that compiles is then
  * tried out in the sandbox by an open Blitz window (`components/labs/
  * lab-checker.tsx`), whose report comes back through `settleLabCheck` and may
@@ -29,6 +30,7 @@ import { CardChatError } from "../card-chat.ts"
 import { serverConvexClient } from "../convex.ts"
 import { runProviderTextTurn } from "../providers/run-text-turn.ts"
 import { compileLab, readLabApi } from "./compile.ts"
+import { whileLabRuns } from "./running.ts"
 
 /** Longest one turn may take, inside the run's lease. */
 const TURN_TIMEOUT_MS = 540_000
@@ -97,7 +99,12 @@ async function askAgent(prompt: string): Promise<string> {
  * @param runId That run, so a replaced one stops quietly.
  * @param problems What the try-out found, when this repairs a draft.
  */
-export async function runLabBuild(labId: Id<"labs">, runId: string, problems?: readonly string[]): Promise<void> {
+export function runLabBuild(labId: Id<"labs">, runId: string, problems?: readonly string[]): Promise<void> {
+  return whileLabRuns(() => writeLab(labId, runId, problems))
+}
+
+/** Does the work of `runLabBuild`. */
+async function writeLab(labId: Id<"labs">, runId: string, problems?: readonly string[]): Promise<void> {
   const client = serverConvexClient()
   try {
     const context = await client.query(api.labs.buildContext, { labId })

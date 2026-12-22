@@ -17,7 +17,13 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import type { Doc, Id } from "./_generated/dataModel"
 import { labVersionFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
-import { labRunStopped, MAX_LAB_MATERIAL_CHARACTERS, MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/lab"
+import {
+  labCheckFree,
+  labRunStopped,
+  MAX_LAB_CHECK_TRIES,
+  MAX_LAB_MATERIAL_CHARACTERS,
+  MAX_LAB_REQUEST_CHARACTERS,
+} from "../lib/labs/lab"
 import { MAX_LAB_SAVED_CHARACTERS, parseLabScore } from "../lib/labs/protocol"
 
 /** Most scores kept per lab; the oldest go first. */
@@ -124,6 +130,8 @@ export const progress = query({
     const row = await progressOf(ctx, labId)
     return {
       saved: row?.saved ?? "{}",
+      /** When it was last saved, so a page can tell that another device has saved since. */
+      savedAt: row?.updatedAt ?? null,
       attempts: (await attemptsOf(ctx, labId)).map(({ score, outOf, label, at }) => ({
         score,
         outOf,
@@ -150,10 +158,35 @@ export const toCheck = query({
         const draft = run?.draftId ? await ctx.db.get(run.draftId) : null
         if (!run || !draft) return []
         const { title, compiled } = draft
-        return [{ labId, projectId, runId: run.id, kind: run.kind, repairs: run.repairs, title, compiled }]
+        return [{ labId, projectId, runId: run.id, repairs: run.repairs, check: run.check ?? null, title, compiled }]
       })
     )
     return drafts.flat()
+  },
+})
+
+/**
+ * Gives a draft to one window to try out. A draft that has been started before
+ * without a report has probably frozen Blitz, so after a few it fails instead.
+ * @param by The asking window's own ID, which stays the same when it reloads.
+ * @returns Whether the window should try it.
+ */
+export const claimCheck = mutation({
+  args: { labId: v.id("labs"), runId: v.string(), repairs: v.number(), by: v.string() },
+  handler: async (ctx, { labId, runId, repairs, by }) => {
+    const found = await labInRun(ctx, labId, runId)
+    if (!found || found.run.status !== "checking" || found.run.repairs !== repairs) return false
+    const { run } = found
+    const now = Date.now()
+    if (!labCheckFree(run.check, by, now)) return false
+    const tries = run.check?.tries ?? 0
+    if (tries >= MAX_LAB_CHECK_TRIES) {
+      const error = "It stopped responding while Blitz tried it out. Try again, or ask for something simpler."
+      await ctx.db.patch(labId, { run: { ...run, status: "failed", error, updatedAt: now }, updatedAt: now })
+      return false
+    }
+    await ctx.db.patch(labId, { run: { ...run, check: { by, at: now, tries: tries + 1 } } })
+    return true
   },
 })
 
@@ -289,7 +322,10 @@ export const saveDraft = mutation({
     const now = Date.now()
     await dropDraft(ctx, found.lab)
     const draftId = await ctx.db.insert("labVersions", { labId, ...draft })
-    await ctx.db.patch(labId, { run: { ...found.run, status: "checking", draftId, updatedAt: now }, updatedAt: now })
+    await ctx.db.patch(labId, {
+      run: { ...found.run, status: "checking", draftId, check: undefined, updatedAt: now },
+      updatedAt: now,
+    })
   },
 })
 
@@ -371,13 +407,14 @@ export const failRun = mutation({
   },
 })
 
-/** Clears a failed change from a lab that still works. */
+/** Clears a failed change from a lab that still works, unless another run has replaced it since. */
 export const dismissRun = mutation({
-  args: { labId: v.id("labs") },
-  handler: async (ctx, { labId }) => {
-    const lab = await ctx.db.get(labId)
-    if (!lab?.currentId || !lab.run) return
-    await dropDraft(ctx, lab)
+  args: { labId: v.id("labs"), runId: v.string() },
+  handler: async (ctx, { labId, runId }) => {
+    const found = await labInRun(ctx, labId, runId)
+    if (!found?.lab.currentId) return
+    if (found.run.status !== "failed" && !labRunStopped(found.run, Date.now())) return
+    await dropDraft(ctx, found.lab)
     await ctx.db.patch(labId, { run: undefined })
   },
 })
@@ -399,18 +436,27 @@ export const undo = mutation({
   },
 })
 
-/** Saves what a learner has done in a lab, replacing what was there. */
+/**
+ * Saves the values a lab has changed and leaves the rest as they are, so the
+ * same lab open on another device keeps what it saved.
+ * @param changed A JSON object of the changed values by key.
+ * @returns When it was saved, or null when the lab is gone.
+ */
 export const saveProgress = mutation({
-  args: { labId: v.id("labs"), saved: v.string() },
-  handler: async (ctx, { labId, saved }) => {
-    if (!(await ctx.db.get(labId))) return
-    if (saved.length > MAX_LAB_SAVED_CHARACTERS) throw new Error("This lab is trying to save too much")
-    const value: unknown = JSON.parse(saved)
-    if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Progress must be an object")
+  args: { labId: v.id("labs"), changed: v.string() },
+  handler: async (ctx, { labId, changed }) => {
+    if (!(await ctx.db.get(labId))) return null
+    if (changed.length > MAX_LAB_SAVED_CHARACTERS) throw new Error("This lab is trying to save too much")
+    const values: unknown = JSON.parse(changed)
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Progress must be an object")
     const existing = await progressOf(ctx, labId)
-    const updatedAt = Date.now()
+    const saved = JSON.stringify({ ...(existing ? JSON.parse(existing.saved) : {}), ...values })
+    if (saved.length > MAX_LAB_SAVED_CHARACTERS) throw new Error("This lab is trying to save too much")
+    // Always later than the last save, so two in the same millisecond still differ.
+    const updatedAt = Math.max(Date.now(), (existing?.updatedAt ?? 0) + 1)
     if (existing) await ctx.db.patch(existing._id, { saved, updatedAt })
     else await ctx.db.insert("labProgress", { labId, saved, updatedAt })
+    return updatedAt
   },
 })
 

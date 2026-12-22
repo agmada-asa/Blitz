@@ -97,8 +97,11 @@ function isGlobalUse(node: ts.Identifier, declared: ReadonlySet<string>): boolea
   if (ts.isPropertyAccessExpression(parent) && parent.name === node)
     // window.fetch is the global; data.top isn't.
     return ts.isIdentifier(parent.expression) && /^(window|globalThis|self)$/.test(parent.expression.text)
-  if (ts.isPropertyAssignment(parent) && parent.name === node) return false
-  if (ts.isJsxAttribute(parent) || ts.isPropertySignature(parent) || ts.isTypeReferenceNode(parent)) return false
+  // The name of a property, method, field or enum member is the lab's own.
+  if ((ts.isPropertyAssignment(parent) || ts.isClassElement(parent) || ts.isEnumMember(parent)) && parent.name === node)
+    return false
+  if (ts.isMethodDeclaration(parent) && parent.name === node) return false
+  if (ts.isJsxAttribute(parent) || ts.isTypeElement(parent) || ts.isTypeReferenceNode(parent)) return false
   if (ts.isBindingElement(parent) && parent.propertyName === node) return false
   return true
 }

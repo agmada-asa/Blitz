@@ -31,6 +31,8 @@ export const labRunFields = v.object({
   /** Times the draft has been sent back to be fixed. */
   repairs: v.number(),
   draftId: v.optional(v.id("labVersions")),
+  /** The window trying the draft out, since when, and how many times that has been started. */
+  check: v.optional(v.object({ by: v.string(), at: v.number(), tries: v.number() })),
   error: v.optional(v.string()),
   startedAt: v.number(),
   updatedAt: v.number(),

@@ -19,6 +19,15 @@ export const MAX_LAB_MATERIAL_CHARACTERS = 60_000
  */
 export const LAB_RUN_LEASE_MS = 12 * 60 * 1000
 
+/** How long a window has a draft to itself while trying it out, before another may take over. */
+export const LAB_CHECK_LEASE_MS = 90 * 1000
+
+/**
+ * Times a draft may be started without a report coming back. A draft that
+ * freezes the window it runs in would otherwise do so again on every reload.
+ */
+export const MAX_LAB_CHECK_TRIES = 2
+
 /** What the agent writes: a lab's name, what it is for, and its code. */
 export type LabDraft = { title: string; summary: string; code: string }
 
@@ -159,6 +168,11 @@ export function parseLabReply(reply: string): LabDraft | null {
   const title = oneLine(/^\W*Title:\W*(.+)$/im.exec(reply)?.[1], 80)
   const summary = oneLine(/^\W*Summary:\W*(.+)$/im.exec(reply)?.[1], 240)
   return { title: title || "Untitled lab", summary, code: code.trim() }
+}
+
+/** Whether a window may start trying a draft out: nobody is, it was already the one, or whoever was has gone quiet. */
+export function labCheckFree(check: { by: string; at: number } | null | undefined, by: string, now: number): boolean {
+  return !check || check.by === by || check.at < now - LAB_CHECK_LEASE_MS
 }
 
 /** Whether a run has gone quiet for so long that it must have stopped. */

@@ -45,56 +45,71 @@ import { runLab } from "@/lib/client/labs"
 import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
 import { withSavedValue, type LabMessage, type LabScore } from "@/lib/labs/protocol"
 
-/** How long to gather changes before saving them. */
+/** How long to gather changes before saving them. A lab that never stops changing is still saved this often. */
 const SAVE_DELAY_MS = 400
 
 /**
- * Reads a lab's progress each time its frame starts, and saves it as the lab
- * changes it.
+ * Reads a lab's progress each time its frame starts, and saves what the lab
+ * changes. Only changed values are sent, so the same lab open on another device
+ * keeps its own.
+ * @param onStale Called when the learner comes back to this page and the lab has
+ *   been used somewhere else since, so it has to start again from that.
  */
-function useLabProgress(labId: Id<"labs">) {
+function useLabProgress(labId: Id<"labs">, onStale: () => void) {
   const convex = useConvex()
   const save = useMutation(api.labs.saveProgress)
   const record = useMutation(api.labs.recordAttempt)
   const startOver = useMutation(api.labs.startOver)
+  /** Everything saved, as this page knows it. */
   const saved = useRef<Record<string, unknown>>({})
+  /** Changes not stored yet. */
+  const waiting = useRef<Record<string, unknown>>({})
   const timer = useRef<number | undefined>(undefined)
-  /** Settles once everything sent so far is stored, to whether progress was. */
-  const stored = useRef<Promise<boolean>>(Promise.resolve(true))
+  /** Settles once everything sent so far has been stored or refused. */
+  const settled = useRef<Promise<unknown>>(Promise.resolve())
+  /** When progress was last saved, as far as this page knows; unset until a frame has started. */
+  const savedAt = useRef<number | null | undefined>(undefined)
 
-  /** Follows a write to progress, so the next start waits for it. Only the latest one's outcome counts. */
-  const track = useCallback((write: Promise<unknown>) => {
-    const before = stored.current
-    stored.current = write.then(
-      () => true,
-      (error: unknown) => {
-        console.error("Lab progress could not be saved", error)
-        return false
-      }
-    )
-    const latest = stored.current
-    stored.current = before.then(() => latest)
+  /** Runs after every write already sent has settled, and holds the next start until this one has too. */
+  const track = useCallback((write: Promise<unknown>, failure: string) => {
+    settled.current = Promise.all([
+      settled.current,
+      write.catch((error: unknown) => console.error(failure, error)),
+    ])
   }, [])
 
-  /** Saves now, if anything is waiting. */
+  /** Saves now, if anything is waiting. Changes that couldn't be saved go with the next ones. */
   const flush = useCallback(() => {
-    if (timer.current === undefined) return
     window.clearTimeout(timer.current)
     timer.current = undefined
-    track(save({ labId, saved: JSON.stringify(saved.current) }))
+    const changed = waiting.current
+    if (!Object.keys(changed).length) return
+    waiting.current = {}
+    track(
+      save({ labId, changed: JSON.stringify(changed) }).then(
+        (at) => {
+          savedAt.current = at
+        },
+        (error: unknown) => {
+          waiting.current = { ...changed, ...waiting.current }
+          throw error
+        }
+      ),
+      "Lab progress could not be saved"
+    )
   }, [labId, save, track])
 
   /**
    * Returns what a frame starts from. The page may have been open for an hour
    * when a changed version arrives, so this is read as each frame starts, once
-   * the last frame's work is stored. If that couldn't be stored, this page's
-   * own copy is the latest there is.
+   * the last frame's work is stored. Anything that couldn't be is put on top.
    */
   const begin = useCallback(async (): Promise<LabStart> => {
     flush()
-    const upToDate = await stored.current
+    await settled.current
     const progress = await convex.query(api.labs.progress, { labId })
-    if (upToDate) saved.current = JSON.parse(progress.saved) as Record<string, unknown>
+    savedAt.current = progress.savedAt
+    saved.current = { ...(JSON.parse(progress.saved) as Record<string, unknown>), ...waiting.current }
     return { saved: saved.current, attempts: progress.attempts }
   }, [convex, flush, labId])
 
@@ -102,21 +117,35 @@ function useLabProgress(labId: Id<"labs">) {
   const clear = useCallback(() => {
     window.clearTimeout(timer.current)
     timer.current = undefined
+    waiting.current = {}
     saved.current = {}
-    track(startOver({ labId }))
+    track(startOver({ labId }), "The lab could not be started over")
   }, [labId, startOver, track])
 
   /** Keeps a score, so a version arriving straight after starts with it. */
   const score = useCallback(
-    (attempt: LabScore) => {
-      const recorded = record({ labId, ...attempt }).catch((error: unknown) =>
-        console.error("A lab's score could not be saved", error)
-      )
-      const before = stored.current
-      stored.current = recorded.then(() => before)
-    },
-    [labId, record]
+    (attempt: LabScore) => track(record({ labId, ...attempt }), "A lab's score could not be saved"),
+    [labId, record, track]
   )
+
+  useEffect(() => {
+    /** Looks for newer progress when the learner comes back, before they carry on from an old copy. */
+    async function returned() {
+      if (document.hidden || savedAt.current === undefined) return
+      await settled.current
+      const known = savedAt.current
+      const latest = await convex.query(api.labs.progress, { labId }).catch(() => null)
+      // Anything done here in the meantime means this page is the one in use.
+      if (latest && latest.savedAt !== known && savedAt.current === known && !Object.keys(waiting.current).length)
+        onStale()
+    }
+    document.addEventListener("visibilitychange", returned)
+    window.addEventListener("focus", returned)
+    return () => {
+      document.removeEventListener("visibilitychange", returned)
+      window.removeEventListener("focus", returned)
+    }
+  }, [convex, labId, onStale])
 
   /** Takes one value from the lab, and saves it with any others shortly after. */
   const keep = useCallback(
@@ -124,8 +153,8 @@ function useLabProgress(labId: Id<"labs">) {
       const next = withSavedValue(saved.current, key, value)
       if (!next) return console.warn("A lab tried to save more than Blitz keeps", { key })
       saved.current = next
-      window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(flush, SAVE_DELAY_MS)
+      waiting.current = { ...waiting.current, [key]: value }
+      timer.current ??= window.setTimeout(flush, SAVE_DELAY_MS)
     },
     [flush]
   )
@@ -146,7 +175,12 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
   const id = labId as Id<"labs">
   const router = useRouter()
   const lab = useQuery(api.labs.get, { labId: id })
-  const progress = useLabProgress(id)
+  /** Goes up each time the lab should start again. */
+  const [round, setRound] = useState(0)
+  const progress = useLabProgress(
+    id,
+    useCallback(() => setRound((value) => value + 1), [])
+  )
   const undo = useMutation(api.labs.undo)
   const remove = useMutation(api.labs.remove)
   const dismiss = useMutation(api.labs.dismissRun)
@@ -155,8 +189,6 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
   const frame = useRef<LabFrameHandle>(null)
   const askButton = useRef<HTMLButtonElement>(null)
   const lastScore = useRef<string>(undefined)
-  /** Goes up each time the lab should start again. */
-  const [round, setRound] = useState(0)
   /** What stopped the lab, by the version and round it happened in. */
   const [crash, setCrash] = useState<{ key: string; message: string }>()
   const [dialog, setDialog] = useState<"change" | "delete" | null>(null)
@@ -183,7 +215,8 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
     if (!lab?.current || !askButton.current) return
     const trigger = askButton.current
     const screen = (await frame.current?.describe()) ?? ""
-    const key = `lab:${labId}`
+    // A chat keeps the screen it started with, so asking from a different one starts another.
+    const key = `lab:${labId}:${screen}`
     ask.ask(
       {
         key,
@@ -287,13 +320,23 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
               <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">
                 {error || failure}
               </p>
+              {lab.run && failure ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-9 rounded-full px-4"
+                  onClick={() => lab.run && void run(lab.run.kind, lab.run.request)}
+                >
+                  Try again
+                </Button>
+              ) : null}
               <Button
                 variant="ghost"
                 size="sm"
                 className="min-h-9"
                 onClick={() => {
                   setError("")
-                  void dismiss({ labId: id })
+                  if (lab.run) void dismiss({ labId: id, runId: lab.run.id })
                 }}
               >
                 Dismiss

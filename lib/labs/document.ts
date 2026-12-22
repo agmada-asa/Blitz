@@ -68,6 +68,8 @@ const HEAD = [
   "<!doctype html>",
   '<html lang="en"><head>',
   `<meta http-equiv="Content-Security-Policy" content="${LAB_CONTENT_SECURITY_POLICY}">`,
+  // Looking up an address's name isn't loading it, so the policy doesn't cover it.
+  '<meta http-equiv="x-dns-prefetch-control" content="off">',
   '<meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width, initial-scale=1">',
 ].join("")
