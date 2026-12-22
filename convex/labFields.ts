@@ -1,0 +1,37 @@
+/** Shares lab validators between the schema and `labs.ts`, so both accept the same shapes. */
+import { v } from "convex/values"
+
+/** One finished version of a lab: what the agent wrote and the script made from it. */
+export const labVersionColumns = {
+  title: v.string(),
+  summary: v.string(),
+  /** TypeScript as the agent wrote it, for later changes. */
+  code: v.string(),
+  /** The script the sandboxed frame runs, from `lib/server/labs/compile.ts`. */
+  compiled: v.string(),
+  /** Checks the lab passed before it was shown. */
+  checksPassed: v.optional(v.number()),
+  madeAt: v.number(),
+}
+
+/** A version as an argument to the mutations that save one. */
+export const labVersionFields = v.object(labVersionColumns)
+
+/**
+ * The work under way on a lab. `writing` is the agent's turn, `checking` waits
+ * for an open Blitz window to try the draft out, and `failed` keeps the reason.
+ */
+export const labRunFields = v.object({
+  /** Tells runs apart, so a late reply from a replaced run is ignored. */
+  id: v.string(),
+  kind: v.union(v.literal("create"), v.literal("change"), v.literal("fix")),
+  status: v.union(v.literal("writing"), v.literal("checking"), v.literal("failed")),
+  /** What the learner asked for, or the error being fixed. */
+  request: v.string(),
+  /** Times the draft has been sent back to be fixed. */
+  repairs: v.number(),
+  draftId: v.optional(v.id("labVersions")),
+  error: v.optional(v.string()),
+  startedAt: v.number(),
+  updatedAt: v.number(),
+})

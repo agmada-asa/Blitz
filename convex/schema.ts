@@ -4,6 +4,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
+import { labRunFields, labVersionColumns } from "./labFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
@@ -313,6 +314,40 @@ export default defineSchema({
     .index("by_unit_startedAt", ["unitId", "startedAt"])
     .index("by_unit_status_startedAt", ["unitId", "status", "startedAt"])
     .index("by_project", ["projectId"]),
+
+  /** A small interactive app an agent built for a module; see `labs.ts`. */
+  labs: defineTable({
+    projectId: v.id("projects"),
+    /** The unit whose material it was made from; unset for the whole module. */
+    unitId: v.optional(v.id("units")),
+    /** What the learner first asked for. */
+    request: v.string(),
+    /** The current version's title and summary; unset until one is ready. */
+    title: v.optional(v.string()),
+    summary: v.optional(v.string()),
+    currentId: v.optional(v.id("labVersions")),
+    previousId: v.optional(v.id("labVersions")),
+    run: v.optional(labRunFields),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project_createdAt", ["projectId", "createdAt"])
+    .index("by_run_status", ["run.status"]),
+
+  /** A lab's code: the version in use, the one before it, and a draft being tried out. */
+  labVersions: defineTable({ labId: v.id("labs"), ...labVersionColumns }).index("by_lab", ["labId"]),
+
+  /** What a learner has done in a lab, as the JSON object its code saved. */
+  labProgress: defineTable({ labId: v.id("labs"), saved: v.string(), updatedAt: v.number() }).index("by_lab", ["labId"]),
+
+  /** One score from a lab. */
+  labAttempts: defineTable({
+    labId: v.id("labs"),
+    score: v.number(),
+    outOf: v.number(),
+    label: v.optional(v.string()),
+    at: v.number(),
+  }).index("by_lab_at", ["labId", "at"]),
 
   /**
    * A past paper imported from an upload, or a mock paper written from a

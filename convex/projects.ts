@@ -99,6 +99,12 @@ export const deleteProject = mutation({
     await owned(db.query("learningItems").withIndex("by_project", (q) => q.eq("projectId", projectId)))
     await owned(db.query("questionGenerations").withIndex("by_project", (q) => q.eq("projectId", projectId)))
     await owned(db.query("refreshDecks").withIndex("by_project", (q) => q.eq("projectId", projectId)))
+    const labs = await owned(db.query("labs").withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId)))
+    for (const lab of labs) {
+      await owned(db.query("labVersions").withIndex("by_lab", (q) => q.eq("labId", lab._id)))
+      await owned(db.query("labProgress").withIndex("by_lab", (q) => q.eq("labId", lab._id)))
+      await owned(db.query("labAttempts").withIndex("by_lab_at", (q) => q.eq("labId", lab._id)))
+    }
     await owned(db.query("writingActivities").withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId)))
     await owned(db.query("studyEvents").withIndex("by_project_clientEventId", (q) => q.eq("projectId", projectId)))
     await owned(db.query("conceptReviews").withIndex("by_project_concept", (q) => q.eq("projectId", projectId)))
