@@ -13,7 +13,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
-import { LabFrame, type LabFrameHandle } from "@/components/labs/lab-frame"
+import { LabFrame, type LabFrameHandle, type LabStart } from "@/components/labs/lab-frame"
 import { LabRunStatus, labRunError } from "@/components/labs/lab-run-status"
 import { PageContainer } from "@/components/page-container"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
@@ -43,44 +43,80 @@ import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { labContext } from "@/lib/ask-blitz"
 import { runLab } from "@/lib/client/labs"
 import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
-import { withSavedValue, type LabAttempt, type LabMessage } from "@/lib/labs/protocol"
+import { withSavedValue, type LabMessage, type LabScore } from "@/lib/labs/protocol"
 
 /** How long to gather changes before saving them. */
 const SAVE_DELAY_MS = 400
 
-/** What the frame started from. */
-type LabStart = { saved: Record<string, unknown>; attempts: LabAttempt[] }
-
-/** Reads a lab's progress and saves it as the lab changes it. */
+/**
+ * Reads a lab's progress each time its frame starts, and saves it as the lab
+ * changes it.
+ */
 function useLabProgress(labId: Id<"labs">) {
   const convex = useConvex()
   const save = useMutation(api.labs.saveProgress)
-  const [start, setStart] = useState<LabStart>()
-  const [failed, setFailed] = useState(false)
+  const record = useMutation(api.labs.recordAttempt)
+  const startOver = useMutation(api.labs.startOver)
   const saved = useRef<Record<string, unknown>>({})
   const timer = useRef<number | undefined>(undefined)
+  /** Settles once everything sent so far is stored, to whether progress was. */
+  const stored = useRef<Promise<boolean>>(Promise.resolve(true))
 
-  /** Reads the latest progress, for a frame about to start. */
-  const load = useCallback(async () => {
-    setFailed(false)
-    try {
-      const progress = await convex.query(api.labs.progress, { labId })
-      saved.current = JSON.parse(progress.saved) as Record<string, unknown>
-      setStart({ saved: saved.current, attempts: progress.attempts })
-    } catch {
-      setFailed(true)
-    }
-  }, [convex, labId])
+  /** Follows a write to progress, so the next start waits for it. Only the latest one's outcome counts. */
+  const track = useCallback((write: Promise<unknown>) => {
+    const before = stored.current
+    stored.current = write.then(
+      () => true,
+      (error: unknown) => {
+        console.error("Lab progress could not be saved", error)
+        return false
+      }
+    )
+    const latest = stored.current
+    stored.current = before.then(() => latest)
+  }, [])
 
   /** Saves now, if anything is waiting. */
   const flush = useCallback(() => {
     if (timer.current === undefined) return
     window.clearTimeout(timer.current)
     timer.current = undefined
-    save({ labId, saved: JSON.stringify(saved.current) }).catch((error: unknown) =>
-      console.error("Lab progress could not be saved", error)
-    )
-  }, [labId, save])
+    track(save({ labId, saved: JSON.stringify(saved.current) }))
+  }, [labId, save, track])
+
+  /**
+   * Returns what a frame starts from. The page may have been open for an hour
+   * when a changed version arrives, so this is read as each frame starts, once
+   * the last frame's work is stored. If that couldn't be stored, this page's
+   * own copy is the latest there is.
+   */
+  const begin = useCallback(async (): Promise<LabStart> => {
+    flush()
+    const upToDate = await stored.current
+    const progress = await convex.query(api.labs.progress, { labId })
+    if (upToDate) saved.current = JSON.parse(progress.saved) as Record<string, unknown>
+    return { saved: saved.current, attempts: progress.attempts }
+  }, [convex, flush, labId])
+
+  /** Forgets what is saved, along with anything still waiting to be. */
+  const clear = useCallback(() => {
+    window.clearTimeout(timer.current)
+    timer.current = undefined
+    saved.current = {}
+    track(startOver({ labId }))
+  }, [labId, startOver, track])
+
+  /** Keeps a score, so a version arriving straight after starts with it. */
+  const score = useCallback(
+    (attempt: LabScore) => {
+      const recorded = record({ labId, ...attempt }).catch((error: unknown) =>
+        console.error("A lab's score could not be saved", error)
+      )
+      const before = stored.current
+      stored.current = recorded.then(() => before)
+    },
+    [labId, record]
+  )
 
   /** Takes one value from the lab, and saves it with any others shortly after. */
   const keep = useCallback(
@@ -95,17 +131,14 @@ function useLabProgress(labId: Id<"labs">) {
   )
 
   useEffect(() => {
-    // Convex is outside React, and the first read belongs to opening the page.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load()
     window.addEventListener("pagehide", flush)
     return () => {
       window.removeEventListener("pagehide", flush)
       flush()
     }
-  }, [flush, load])
+  }, [flush])
 
-  return { start, failed, load, keep, flush }
+  return { begin, keep, score, clear }
 }
 
 /** Renders one lab. */
@@ -114,8 +147,6 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
   const router = useRouter()
   const lab = useQuery(api.labs.get, { labId: id })
   const progress = useLabProgress(id)
-  const record = useMutation(api.labs.recordAttempt)
-  const startOver = useMutation(api.labs.startOver)
   const undo = useMutation(api.labs.undo)
   const remove = useMutation(api.labs.remove)
   const dismiss = useMutation(api.labs.dismissRun)
@@ -174,16 +205,14 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
     if (message.type === "save") progress.keep(message.key, message.value)
     else if (message.type === "score") {
       lastScore.current = `${message.attempt.score} of ${message.attempt.outOf}`
-      void record({ labId: id, ...message.attempt })
+      progress.score(message.attempt)
     } else if (message.type === "ask") void askAbout(message.question)
     else if (message.type === "crash") setCrash({ key: frameKey, message: message.message })
   }
 
   /** Starts the lab again from what is saved, or from nothing. */
-  async function restart(fresh: boolean) {
-    progress.flush()
-    if (fresh) await startOver({ labId: id })
-    await progress.load()
+  function restart(fresh: boolean) {
+    if (fresh) progress.clear()
     setRound((value) => value + 1)
   }
 
@@ -232,7 +261,7 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
                     Undo last change
                   </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem onSelect={() => void restart(true)}>Start over</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => restart(true)}>Start over</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   className="text-destructive data-[highlighted]:text-destructive"
@@ -275,16 +304,14 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
       ) : null}
 
       <div className="relative min-h-0 flex-1">
-        {lab?.current && progress.start ? (
+        {lab?.current ? (
           <>
             <LabFrame
-              // Loading progress first gives a changed lab the values saved up to now.
               key={frameKey}
               ref={frame}
               compiled={lab.current.compiled}
               title={lab.current.title}
-              saved={progress.start.saved}
-              attempts={progress.start.attempts}
+              begin={progress.begin}
               onMessage={receive}
               onLoadError={() => setCrash({ key: frameKey, message: "" })}
             />
@@ -292,20 +319,13 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
               <CrashScreen
                 message={crashed}
                 fixing={running}
-                onReload={() => void restart(false)}
-                onStartOver={() => void restart(true)}
+                onReload={() => restart(false)}
+                onStartOver={() => restart(true)}
                 onFix={() => void run("fix", `It stopped while being used: ${crashed}`)}
               />
             ) : null}
           </>
-        ) : progress.failed ? (
-          <div className="px-5 py-6 sm:px-8">
-            <p role="alert">Your progress could not be loaded.</p>
-            <Button variant="outline" className="mt-3 min-h-11 rounded-full px-5" onClick={() => void progress.load()}>
-              Try again
-            </Button>
-          </div>
-        ) : lab && !lab.current ? (
+        ) : lab ? (
           <div className="mx-auto max-w-2xl px-5 py-10 sm:px-8">
             <p className="text-lg">{lab.request}</p>
             <div className="mt-4">

@@ -11,7 +11,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 
 import { subscribeToThemeAttributes } from "@/lib/client/theme-attributes"
 import { buildLabDocument, usesDatabase, type LabKit } from "@/lib/labs/document"
-import { LAB_CHANNEL, parseLabMessage, type LabAttempt, type LabBoot, type LabMessage, type LabTheme } from "@/lib/labs/protocol"
+import { LAB_CHANNEL, parseLabMessage, type LabBoot, type LabMessage, type LabTheme } from "@/lib/labs/protocol"
 import { cn } from "@/lib/utils"
 
 /** Loads a text file once for the life of the page; a failed load can be tried again. */
@@ -59,16 +59,22 @@ export type LabFrameHandle = {
 /** Longest to wait for a lab to say what it is showing. */
 const DESCRIBE_TIMEOUT_MS = 800
 
+/** What a learner has already done in a lab when its frame starts. */
+export type LabStart = Pick<LabBoot, "saved" | "attempts">
+
+/** Starts a lab nothing is kept for, such as an example. */
+const beginEmpty = async (): Promise<LabStart> => ({ saved: {}, attempts: [] })
+
 /** Props for `LabFrame`. */
 type LabFrameProps = {
   /** The lab's script. Change the component's `key` to start the lab again. */
   compiled: string
   title: string
   mode?: LabBoot["mode"]
-  saved?: Record<string, unknown>
-  attempts?: LabAttempt[]
+  /** Reads what the lab starts from. Asked each time a frame starts, so it is never out of date. */
+  begin?: () => Promise<LabStart>
   onMessage: (message: LabMessage) => void
-  /** Called when the kit can't be loaded, so the lab can't start. */
+  /** Called when the kit or the learner's progress can't be loaded, so the lab can't start. */
   onLoadError?: () => void
   ref?: Ref<LabFrameHandle>
   className?: string
@@ -79,8 +85,7 @@ export function LabFrame({
   compiled,
   title,
   mode = "use",
-  saved = {},
-  attempts = [],
+  begin = beginEmpty,
   onMessage,
   onLoadError,
   ref,
@@ -88,7 +93,7 @@ export function LabFrame({
 }: LabFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [html, setHtml] = useState<string>()
-  const [start] = useState({ compiled, mode, saved, attempts })
+  const [start] = useState({ compiled, mode, begin })
   const waiting = useRef<((text: string) => void) | null>(null)
   const handlers = useRef({ onMessage, onLoadError })
   useEffect(() => {
@@ -97,10 +102,9 @@ export function LabFrame({
 
   useEffect(() => {
     let active = true
-    loadKit(start.compiled).then(
-      (kit) => {
-        const { compiled: script, ...boot } = start
-        if (active) setHtml(buildLabDocument(script, { ...boot, theme: readTheme() }, kit))
+    Promise.all([loadKit(start.compiled), start.begin()]).then(
+      ([kit, begun]) => {
+        if (active) setHtml(buildLabDocument(start.compiled, { ...begun, mode: start.mode, theme: readTheme() }, kit))
       },
       () => active && handlers.current.onLoadError?.()
     )
