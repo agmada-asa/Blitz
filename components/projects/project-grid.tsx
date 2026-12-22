@@ -1,27 +1,23 @@
 "use client"
 
-/** Owns searchable project browsing, sort controls, and project creation. */
+/** The Library's projects: search, sort, and a card for each with how much of it has been taught. */
 
 import Link from "next/link"
-import { useEffect, useState } from "react"
-import { AddIcon, SearchIcon, SortIcon } from "@/components/ui/icon"
-import { ProjectActions } from "@/components/projects/project-actions"
+import { useState } from "react"
+
+import { SectionHeading } from "@/components/page-container"
 import { SegmentedBar } from "@/components/progress/progress-path"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { ProjectActions } from "@/components/projects/project-actions"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { AddIcon, SearchIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isArchived } from "@/lib/projects"
 import { cn } from "@/lib/utils"
@@ -45,36 +41,49 @@ type ModuleProgress = {
   hasUnsortedSources: boolean
   /** Share of each unit taught (0 to 1), in path order. */
   unitProgress: number[]
-  /** Concepts in this module that are due for review now. */
-  dueCount: number
 }
 
-/** Props required to render the project library and create a project. */
+/** Orders the projects can be shown in, with the names learners see. */
+const SORTS = [
+  { value: "recent", label: "Recently studied" },
+  { value: "newest", label: "Newest first" },
+  { value: "name", label: "Name A to Z" },
+] as const
+
+/** One of the orders in `SORTS`. */
+type Sort = (typeof SORTS)[number]["value"]
+
+/** Columns of cards: two on a phone, four on a computer. */
+const GRID = "grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:gap-3 lg:grid-cols-4"
+
+/** Props required to render the project library. */
 type ProjectGridProps = {
+  /** Every project, undefined while loading. */
   projects?: Project[]
   /**
    * Per-module progress, undefined while loading. Modules with no units and
    * no sources have no entry.
    */
   progress?: Record<string, ModuleProgress>
-  onCreate: (title: string) => Promise<void>
+  /** Opens the new project dialog. */
+  onNewProject: () => void
 }
 
 /**
  * Describes a module's unit progress, or what it still needs, in a few words.
  * The card shows the "needs" messages and reads the progress out to screen
- * readers only, with the due count and next unit.
+ * readers only, with the next unit.
  */
 function progressStatus(progress: ModuleProgress | undefined): string {
-  if (progress?.hasUnsortedSources) return "Sources aren't in a unit yet"
+  if (progress?.hasUnsortedSources) return "Sources aren’t in a unit yet"
   if (!progress?.unitCount) return "No material yet"
   return `${progress.taughtCount} of ${progress.unitCount} unit${progress.unitCount === 1 ? "" : "s"} taught`
 }
 
-/** Displays project summaries and creates a project through the supplied mutation. */
-export function ProjectGrid({ projects, progress, onCreate }: ProjectGridProps) {
+/** Displays the projects that match the search, then the archived ones on request. */
+export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridProps) {
   const [search, setSearch] = useState("")
-  const [sort, setSort] = useState<"recent" | "newest" | "name">("recent")
+  const [sort, setSort] = useState<Sort>("recent")
   const [archivedExpanded, setArchivedExpanded] = useState(false)
   const query = search.trim().toLocaleLowerCase()
   const searching = query.length > 0
@@ -97,129 +106,59 @@ export function ProjectGrid({ projects, progress, onCreate }: ProjectGridProps) 
   const archivedMatches = archived.filter(matches).toSorted(compare)
   // Search reaches archived projects only here, so the section opens to show matches.
   const archivedOpen = archivedExpanded || (searching && archivedMatches.length > 0)
-  const emptyActiveTitle = !searching
-    ? "All projects are archived"
-    : archivedMatches.length > 0
-      ? "No active projects match"
-      : "No matching projects"
-  const [open, setOpen] = useState(false)
-  const [title, setTitle] = useState("")
-  const [creating, setCreating] = useState(false)
-  const [error, setError] = useState("")
-
-  useEffect(() => {
-    /** Opens the dialog when navigation includes the new-project hash. */
-    const openFromHash = () => {
-      if (window.location.hash === "#new-project") setOpen(true)
-    }
-
-    openFromHash()
-    window.addEventListener("hashchange", openFromHash)
-    return () => window.removeEventListener("hashchange", openFromHash)
-  }, [])
-
-  /** Closes the dialog and removes its navigation hash when necessary. */
-  const changeOpen = (nextOpen: boolean) => {
-    if (creating) return
-    setOpen(nextOpen)
-    if (!nextOpen) setError("")
-    if (!nextOpen && window.location.hash === "#new-project") {
-      window.history.replaceState(
-        null,
-        "",
-        window.location.pathname + window.location.search
-      )
-    }
-  }
-
-  /** Validates and submits the new project title. */
-  const create = async () => {
-    const value = title.trim()
-    if (!value || creating) return
-    setCreating(true)
-    setError("")
-    try {
-      await onCreate(value)
-      setTitle("")
-      setOpen(false)
-      if (window.location.hash === "#new-project")
-        window.history.replaceState(
-          null,
-          "",
-          window.location.pathname + window.location.search
-        )
-    } catch {
-      setError("Could not create that project. Try again.")
-    } finally {
-      setCreating(false)
-    }
-  }
-
-  const hasProjects = Boolean(projects && projects.length > 0)
 
   return (
-    <section>
-      {/* One row on wide screens; on a phone the search drops to its own full-width line. */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-xl font-medium tracking-[-0.03em]">Projects</h1>
-        {hasProjects && (
-          <div className="relative order-last w-full sm:order-none sm:w-56">
-            <SearchIcon
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              aria-label="Search projects"
-              placeholder="Search projects"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="h-10 rounded-full bg-card pl-10 sm:h-9"
-            />
-          </div>
-        )}
-        {hasProjects && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="h-10 gap-1.5 rounded-full px-3 text-muted-foreground sm:h-9">
-                <SortIcon aria-hidden="true" className="size-4" />
-                {sort === "recent" ? "Recently studied" : sort === "newest" ? "Newest first" : "Name A–Z"}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setSort("recent")}>
-                Recently studied
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSort("newest")}>
-                Newest first
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setSort("name")}>
-                Name A–Z
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-        {/* Secondary on purpose: Continue in the Today panel is the page's one primary action. */}
-        <Button
-          variant="outline"
-          onClick={() => setOpen(true)}
-          className="h-10 gap-1.5 rounded-full px-3.5 sm:h-9"
-        >
-          <AddIcon aria-hidden="true" size={16} />
-          <span>New project</span>
-        </Button>
-      </div>
+    <section aria-labelledby="projects-heading" className="group/projects">
+      {/* One row on wide screens; on a phone the search and sort drop to their own line.
+          First on the page, before anything has been studied, it needs no space above. */}
+      <SectionHeading
+        id="projects-heading"
+        className="flex-wrap group-first-of-type/projects:mt-0"
+        actions={
+          <>
+            <div className="relative order-3 min-w-0 flex-1 md:order-none md:w-56 md:flex-none">
+              <SearchIcon
+                aria-hidden="true"
+                className="pointer-events-none absolute top-1/2 left-4 size-4.5 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                type="search"
+                aria-label="Search projects"
+                placeholder="Search projects"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="h-10.5 rounded-full border-0 bg-muted pr-4 pl-10.5 text-base md:text-[15px] dark:bg-muted"
+              />
+            </div>
+            <Select value={sort} onValueChange={(value) => setSort(value as Sort)}>
+              <SelectTrigger
+                variant="ghost"
+                aria-label="Sort projects"
+                className="order-4 h-10.5 w-auto shrink-0 rounded-full px-3 text-[15px] max-md:-mr-2 md:order-none"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="min-w-44">
+                {SORTS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button type="button" variant="secondary" size="pill-sm" onClick={onNewProject}>
+              <AddIcon aria-hidden="true" />
+              New project
+            </Button>
+            {/* Starts the phone's second line. */}
+            <span aria-hidden="true" className="order-2 basis-full md:hidden" />
+          </>
+        }
+      >
+        Projects
+      </SectionHeading>
       {projects === undefined ? (
         <ProjectGridLoading />
-      ) : projects.length === 0 ? (
-        <div className="rounded-2xl border border-dashed p-8 py-14 text-center">
-          <h2 className="text-xl font-medium">No projects yet</h2>
-          <Button
-            onClick={() => setOpen(true)}
-            className="mt-6 h-11 rounded-full px-5"
-          >
-            Create project
-          </Button>
-        </div>
       ) : (
         <>
           {active.length > 0 ? (
@@ -227,120 +166,49 @@ export function ProjectGrid({ projects, progress, onCreate }: ProjectGridProps) 
               <p role="status" className="sr-only">
                 {active.length} {active.length === 1 ? "project" : "projects"}
               </p>
-              <ul
-                aria-label="Projects"
-                className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]"
-              >
+              <ul aria-label="Projects" className={GRID}>
                 {active.map((project) => (
-                  <ProjectCard
-                    key={project._id}
-                    project={project}
-                    moduleProgress={progress}
-                  />
+                  <ProjectCard key={project._id} project={project} moduleProgress={progress} />
                 ))}
               </ul>
             </>
           ) : (
-            <div className="py-16 text-center">
-              <h2 className="text-lg font-medium">{emptyActiveTitle}</h2>
-              {searching ? (
-                <Button
-                  variant="outline"
-                  className="mt-5 h-11"
-                  onClick={() => setSearch("")}
-                >
-                  Clear search
-                </Button>
-              ) : null}
-            </div>
+            <p role="status" className="py-5 text-base text-muted-foreground">
+              {!searching
+                ? "Every project is archived."
+                : archivedMatches.length > 0
+                  ? "Only archived projects match."
+                  : "No projects match."}
+            </p>
           )}
           {archived.length > 0 && (
-            <div className="mt-10">
+            <div className="mt-6">
               <Button
+                type="button"
                 variant="ghost"
+                size="pill-sm"
                 aria-expanded={archivedOpen}
                 aria-controls="archived-projects"
                 onClick={() => setArchivedExpanded((expanded) => !expanded)}
-                className="h-11 rounded-xl text-muted-foreground"
+                className="-ml-4 text-muted-foreground"
               >
                 Archived ({archived.length})
               </Button>
               <div id="archived-projects" hidden={!archivedOpen} className="mt-3">
                 {archivedMatches.length > 0 ? (
-                  <ul
-                    aria-label="Archived projects"
-                    className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]"
-                  >
+                  <ul aria-label="Archived projects" className={GRID}>
                     {archivedMatches.map((project) => (
-                      <ProjectCard
-                        key={project._id}
-                        project={project}
-                        moduleProgress={progress}
-                      />
+                      <ProjectCard key={project._id} project={project} moduleProgress={progress} />
                     ))}
                   </ul>
                 ) : (
-                  <p className="py-6 text-sm text-muted-foreground">
-                    No archived projects match.
-                  </p>
+                  <p className="py-4 text-base text-muted-foreground">No archived projects match.</p>
                 )}
               </div>
             </div>
           )}
         </>
       )}
-
-      <Dialog open={open} onOpenChange={changeOpen}>
-        <DialogContent
-          showCloseButton={!creating}
-          aria-describedby={undefined}
-          className="border-border bg-popover text-popover-foreground"
-        >
-          <DialogHeader>
-            <DialogTitle className="font-sans text-foreground">
-              New project
-            </DialogTitle>
-          </DialogHeader>
-          <label htmlFor="project-title" className="sr-only">
-            Project name
-          </label>
-          <Input
-            id="project-title"
-            disabled={creating}
-            autoFocus
-            maxLength={200}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") void create()
-            }}
-            placeholder="e.g. Cognitive science"
-            className="h-11"
-          />
-          {error ? (
-            <p aria-live="polite" className="text-sm text-destructive">
-              {error}
-            </p>
-          ) : null}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              disabled={creating}
-              onClick={() => changeOpen(false)}
-              className="h-11"
-            >
-              Cancel
-            </Button>
-            <Button
-              disabled={!title.trim() || creating}
-              onClick={() => void create()}
-              className="h-11 bg-brand text-brand-foreground hover:bg-brand/85"
-            >
-              {creating ? "Creating…" : "Create project"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </section>
   )
 }
@@ -359,19 +227,19 @@ function ProjectCard({
 }) {
   const progress = moduleProgress?.[project._id]
   return (
-    <li className="group/card relative min-w-0 rounded-2xl border border-border bg-card transition-colors hover:bg-muted/50">
+    <li className="group/card relative min-w-0 rounded-[18px] border border-border bg-card transition-colors hover:border-brand">
       <Link
         href={`/projects/${project._id}`}
-        className="flex h-full min-h-30 min-w-0 flex-col gap-3 rounded-2xl p-3.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:p-4"
+        className="flex h-full min-h-28 min-w-0 flex-col justify-between gap-5 rounded-[18px] p-3.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-30.5 md:p-4.5"
       >
         {/* The full name wraps instead of being clipped; the card grows to fit it. The floated
-            spacer keeps the first line clear of the actions button while later lines use the
+            spacer keeps the first line clear of the menu button while later lines use the
             full width, so long single words still fit on a phone. */}
-        <h2 className="text-sm leading-snug font-medium tracking-tight break-words sm:text-[0.95rem]">
+        <h3 className="text-base leading-[1.3] font-medium break-words md:text-[17px]">
           <span aria-hidden="true" className="float-right h-5 w-7" />
           {project.title}
-        </h2>
-        <div className="mt-auto space-y-2.5">
+        </h3>
+        <div className="space-y-2.5">
           {/* One segment per unit, filled as far as it has been taught. */}
           <SegmentedBar
             size="sm"
@@ -385,12 +253,11 @@ function ProjectCard({
           {moduleProgress ? (
             <p
               className={cn(
-                "text-xs text-muted-foreground",
+                "text-sm text-muted-foreground",
                 progress?.unitCount && !progress.hasUnsortedSources && "sr-only"
               )}
             >
               {progressStatus(progress)}
-              {progress?.dueCount ? `, ${progress.dueCount} due` : ""}
               {progress?.nextUnitTitle ? (
                 <span className="sr-only">. Next: {progress.nextUnitTitle}</span>
               ) : null}
@@ -399,27 +266,20 @@ function ProjectCard({
         </div>
       </Link>
       {/* Quiet until the card is hovered or focused; always shown where there is no hover. */}
-      <div className="absolute top-1.5 right-1.5 z-10 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:group-focus-within/card:opacity-100 [@media(hover:hover)]:has-[[aria-expanded=true]]:opacity-100">
+      <div className="absolute top-1 right-1 z-10 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:group-focus-within/card:opacity-100 [@media(hover:hover)]:has-[[aria-expanded=true]]:opacity-100">
         <ProjectActions project={project} />
       </div>
     </li>
   )
 }
 
-/** Shows project placeholders at the same compact size as loaded cards. */
+/** Shows project placeholders at the same size as loaded cards. */
 function ProjectGridLoading() {
   return (
     <div role="status" aria-label="Loading projects">
-      <span className="sr-only">Loading projects</span>
-      <div
-        aria-hidden="true"
-        className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]"
-      >
+      <div aria-hidden="true" className={GRID}>
         {Array.from({ length: 8 }, (_, index) => (
-          <Skeleton
-            key={index}
-            className="h-30 rounded-2xl bg-card"
-          />
+          <Skeleton key={index} className="h-28 rounded-[18px] bg-card md:h-30.5" />
         ))}
       </div>
     </div>

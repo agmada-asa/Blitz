@@ -1,35 +1,44 @@
 "use client"
 
 /**
- * The start page: today's progress and ways to continue, above the project
- * library. Connects the library to its Convex query and create mutation.
+ * The Library, Blitz's start page: today's progress and ways to continue,
+ * above every project. Until there is a project it shows how to get started.
  */
 
-import { useMutation, useQuery } from "convex/react"
+import { useQuery } from "convex/react"
 
+import { GetStarted } from "@/components/library/get-started"
+import { NewProjectDialog, useNewProjectDialog } from "@/components/library/new-project-dialog"
 import { PageContainer } from "@/components/page-container"
-import { ProjectGrid } from "@/components/projects/project-grid"
 import { TodayPanel } from "@/components/progress/today-panel"
-import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { ProjectGrid } from "@/components/projects/project-grid"
 import { api } from "@/convex/_generated/api"
+import { useMinuteClock } from "@/hooks/use-minute-clock"
 
-/** Renders the Today panel and the live project library. */
+/** Renders the first-time steps, or the Today panel and the live project library. */
 export default function Page() {
   const now = useMinuteClock()
   const projects = useQuery(api.projects.listProjects)
   const progress = useQuery(api.units.libraryProgress, { now })
-  const createProject = useMutation(api.projects.createProject)
+  const newProject = useNewProjectDialog()
+  const firstTime = projects?.length === 0
 
   return (
-    <PageContainer>
-      <TodayPanel />
-      <ProjectGrid
-        projects={projects}
-        progress={progress}
-        onCreate={async (title) => {
-          await createProject({ title })
-        }}
-      />
+    <PageContainer width={firstTime ? "narrow" : "wide"}>
+      {firstTime ? (
+        <GetStarted onCreateProject={() => newProject.setOpen(true)} />
+      ) : (
+        <>
+          <h1 className="sr-only">Library</h1>
+          <TodayPanel />
+          <ProjectGrid
+            projects={projects}
+            progress={progress}
+            onNewProject={() => newProject.setOpen(true)}
+          />
+        </>
+      )}
+      <NewProjectDialog open={newProject.open} onOpenChange={newProject.setOpen} />
     </PageContainer>
   )
 }
