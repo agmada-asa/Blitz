@@ -141,6 +141,28 @@ export type HeaderTab = {
   mark?: ReactNode
 }
 
+/** Frames to wait for a tab's page to show, about a second. */
+const MAX_FOCUS_FRAMES = 60
+
+/**
+ * Moves focus to a tab once its page is showing. Pages that stay loaded each
+ * have their own copy of the header, so the link that was pressed is hidden
+ * along with its page and would take focus with it.
+ * @param href The tab's address.
+ */
+function focusShownTab(href: string): void {
+  let frames = 0
+  /** Looks again each frame until the new page has replaced the old one. */
+  function look(): void {
+    const shown = [...document.querySelectorAll<HTMLAnchorElement>('nav a[aria-current="page"]')].find(
+      (link) => link.getAttribute("href") === href && link.getClientRects().length > 0
+    )
+    if (shown) shown.focus({ preventScroll: true })
+    else if (++frames < MAX_FOCUS_FRAMES) requestAnimationFrame(look)
+  }
+  requestAnimationFrame(look)
+}
+
 /**
  * The pill of tabs in a header. Each tab is a link, so the browser's back
  * button works and a reload stays on the same tab.
@@ -165,6 +187,8 @@ export function HeaderTabs({
     if (!shallow || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
     window.history.pushState(null, "", href)
+    // Pressed from the keyboard, which reports no clicks.
+    if (event.detail === 0) focusShownTab(href)
   }
   return (
     <nav aria-label={label} className="flex w-full rounded-full bg-muted p-1 md:w-auto">

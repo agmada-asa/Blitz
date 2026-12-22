@@ -18,7 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { FileIcon, LoadingIcon } from "@/components/ui/icon"
+import { CancelIcon, FileIcon, LoadingIcon } from "@/components/ui/icon"
 import { Label } from "@/components/ui/label"
 import {
   Select,
@@ -381,9 +381,11 @@ function FileDrop({
   optional?: boolean
   file: File | null
   disabled: boolean
-  onFile: (file: File) => void
+  /** Told the chosen file, or null when an optional one is removed. */
+  onFile: (file: File | null) => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const chooseRef = useRef<HTMLButtonElement>(null)
   const [over, setOver] = useState(false)
 
   /** Takes the first file dropped on the box. */
@@ -435,6 +437,7 @@ function FileDrop({
         }}
       />
       <Button
+        ref={chooseRef}
         variant="secondary"
         size="pill-sm"
         disabled={disabled}
@@ -443,6 +446,21 @@ function FileDrop({
       >
         {file ? "Change" : "Choose file"}
       </Button>
+      {optional && file ? (
+        <Button
+          variant="ghost"
+          size="icon-pill"
+          disabled={disabled}
+          aria-label={`Remove ${label.toLowerCase()}`}
+          onClick={() => {
+            onFile(null)
+            // The button goes with the file, so focus moves to the one that stays.
+            chooseRef.current?.focus()
+          }}
+        >
+          <CancelIcon aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
   )
 }

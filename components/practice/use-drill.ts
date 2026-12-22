@@ -7,7 +7,7 @@
  */
 
 import { useConvex } from "convex/react"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import type { BarSegment } from "@/components/progress/progress-path"
 import { api } from "@/convex/_generated/api"
@@ -43,14 +43,19 @@ type Round = {
   startedAt: number
 }
 
+/** What identifies one attempt at a question to the server. */
+type AnswerEvent = { clientEventId: string; occurredAt: number }
+
 /**
  * Posts an answer to the shared learning endpoint, which scores it and updates
  * the concept's review state.
+ * @param event Identifies this attempt, so sending it again never counts twice.
  * @throws With a learner-facing message when the answer could not be saved.
  */
 async function submitAnswer(
   question: StudyQuestion,
   answer: string[],
+  event: AnswerEvent,
   confidence?: "guess"
 ): Promise<CheckedAnswer> {
   const response = await fetch("/api/learning/answer", {
@@ -59,8 +64,7 @@ async function submitAnswer(
     body: JSON.stringify({
       projectId: question.projectId,
       itemId: question.itemId,
-      clientEventId: `drill:${createClientMessageId()}`,
-      occurredAt: Date.now(),
+      ...event,
       answer: answerValue(question.type, answer),
       ...(confidence ? { confidence } : {}),
     }),
@@ -138,11 +142,22 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
   const current = questions[index]
   const incorrect = questions.filter(({ itemId }) => results[itemId] === false)
 
+  // Answers sent but not confirmed. A lost response retries the same attempt
+  // instead of counting it twice; a different answer is a new attempt.
+  const unconfirmed = useRef(new Map<string, AnswerEvent>())
+
   /** Scores an answer to the question on screen. */
   const check = useCallback(
     async (answer: string[], confidence?: "guess"): Promise<CheckedAnswer> => {
       if (!current) throw new Error("That question is no longer here.")
-      const result = await submitAnswer(current, answer, confidence)
+      const key = JSON.stringify([current.itemId, answer, confidence ?? null])
+      const event = unconfirmed.current.get(key) ?? {
+        clientEventId: `drill:${createClientMessageId()}`,
+        occurredAt: Date.now(),
+      }
+      unconfirmed.current.set(key, event)
+      const result = await submitAnswer(current, answer, event, confidence)
+      unconfirmed.current.clear()
       setResults((previous) => ({ ...previous, [current.itemId]: result.correct }))
       setRun((value) => (result.correct ? value + 1 : 0))
       return result

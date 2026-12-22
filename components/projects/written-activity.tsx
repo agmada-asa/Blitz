@@ -105,6 +105,11 @@ export function WrittenActivity({ projectId, topicId }: WrittenActivityProps) {
   const [error, setError] = useState("")
   /** The message Ask Blitz starts with for the prompt on screen. */
   const [draftPrompt, setDraftPrompt] = useState(HINT_PROMPT)
+  /**
+   * What has been written for each prompt since the page opened. Going back to
+   * a prompt shows this, as its save may still be on the way.
+   */
+  const [written, setWritten] = useState<Record<string, string>>({})
   const startAttempted = useRef(false)
 
   const activity =
@@ -233,6 +238,10 @@ export function WrittenActivity({ projectId, topicId }: WrittenActivityProps) {
         <WrittenPrompt
           key={`${activity._id}:${item.itemId}`}
           item={item}
+          initialAnswer={written[`${activity._id}:${item.itemId}`] ?? item.answer ?? ""}
+          onWrite={(text) =>
+            setWritten((previous) => ({ ...previous, [`${activity._id}:${item.itemId}`]: text }))
+          }
           position={`${current + 1} of ${activity.items.length}`}
           save={async (answer, reveal) => {
             // Comparing completes the prompt, which must stay on screen until Next.
@@ -272,11 +281,15 @@ export function WrittenActivity({ projectId, topicId }: WrittenActivityProps) {
 /**
  * One prompt: a box to write in, then the learner's answer beside the model
  * answer. Editing afterwards goes back to the box.
+ * @param initialAnswer What the box starts with.
+ * @param onWrite Told each change to the answer.
  * @param save Saves the answer, and compares it when `reveal` is set.
  * @param onDraft Told what Ask Blitz should start with, at first and as it changes.
  */
 function WrittenPrompt({
   item,
+  initialAnswer,
+  onWrite,
   position,
   save,
   onDraft,
@@ -286,6 +299,8 @@ function WrittenPrompt({
   nextLabel,
 }: {
   item: WritingActivityItem
+  initialAnswer: string
+  onWrite: (answer: string) => void
   position: string
   save: (answer: string, reveal: boolean) => Promise<void>
   onDraft: (prompt: string) => void
@@ -295,7 +310,7 @@ function WrittenPrompt({
   onNext: () => void
   nextLabel: string
 }) {
-  const [answer, setAnswer] = useState(item.answer ?? "")
+  const [answer, setAnswer] = useState(initialAnswer)
   const [editing, setEditing] = useState(false)
   const [comparing, setComparing] = useState(false)
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle")
@@ -464,6 +479,7 @@ function WrittenPrompt({
         onChange={(event) => {
           unsaved.current = event.target.value
           setAnswer(event.target.value)
+          onWrite(event.target.value)
           setSaveState("idle")
           setError("")
         }}

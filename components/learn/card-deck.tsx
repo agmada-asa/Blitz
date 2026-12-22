@@ -125,8 +125,8 @@ export function CardDeck({ unit, deck, concepts, active, header, notice }: CardD
       // A key sent to the document or window has no element to look inside.
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu]")) return
-      // A focused button or link handles its own Space and Enter.
-      const onControl = Boolean(target?.closest("button, a"))
+      // A focused button handles its own Space and Enter, and a link its own Enter.
+      const onControl = Boolean(target?.closest(event.key === " " ? "button" : "button, a"))
       if ((event.key === " " || event.key === "Enter") && !onControl) {
         event.preventDefault()
         primary()

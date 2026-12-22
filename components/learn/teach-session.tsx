@@ -693,10 +693,16 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     setFollowUp((current) => (current?.id === id ? null : current))
   }, [])
 
+  /** A side chat started before the lesson had a session to remember it on. */
+  const earlySideChat = useRef<Id<"workspaceChats"> | undefined>(undefined)
+
   /** Remembers a new side chat on this session, so it reopens with the lesson. */
   const rememberSideChat = useCallback(
     (sideChatId: Id<"workspaceChats">) => {
-      if (!activeChatId) return
+      if (!activeChatId) {
+        earlySideChat.current = sideChatId
+        return
+      }
       void setTeachSideChat({ chatId: activeChatId, sideChatId }).catch(
         (failure: unknown) =>
           console.warn("Could not save the side chat", {
@@ -706,6 +712,12 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     },
     [activeChatId, setTeachSideChat]
   )
+
+  useEffect(() => {
+    if (!activeChatId || !earlySideChat.current) return
+    rememberSideChat(earlySideChat.current)
+    earlySideChat.current = undefined
+  }, [activeChatId, rememberSideChat])
 
   // Answers draw on the section the question is about: a picked suggestion's
   // section, then the quoted passage's, otherwise the latest one.
@@ -791,7 +803,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     if (!sent) report("Your question didn't reach the side chat. Ask it again.")
   }, [report])
   const voiceOn = voice.phase !== "off"
-  const replyReader = useReplyReader(readReplies && !voiceOn, messages, outline)
+  // Only the Lesson tab has the control that stops it.
+  const replyReader = useReplyReader(readReplies && !voiceOn && inLesson, messages, outline)
   const say = voice.say
   const nextByVoice = useCallback(() => say(TEACH_QUICK_REPLIES.next), [say])
   const voiceBar = (

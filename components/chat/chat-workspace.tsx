@@ -1119,11 +1119,29 @@ export function ChatWorkspace({
   /**
    * Opens a chat picked from the history. A prompt drafted about this panel's
    * card or passage stays behind; text the learner typed comes along, as usual.
+   * Picking the chat already open goes back to it with its unsent files,
+   * annotations and queued messages.
    */
   const openFromHistory = (chatId: Id<"workspaceChats">): void => {
+    if (chatId === activeChatId) {
+      manuallyMarkedUnreadRef.current = undefined
+      void setChatUnread({ chatId, unread: false }).catch(() => {})
+      setHistoryOpen(false)
+      return
+    }
     const suggested = NEW_CHAT_SUGGESTIONS.some((suggestion) => suggestion === draft)
-    if (chatId !== activeChatId && (draftUntouched || suggested)) setDraft("")
+    if (draftUntouched || suggested) setDraft("")
     selectChat(chatId)
+  }
+
+  /**
+   * Starts a new chat from the list, or goes back to one that was left there
+   * with something unsent: it has no row of its own to open.
+   */
+  const openNewChat = (): void => {
+    const unsent = draft.trim() || attachments.some(({ kind }) => kind !== "project")
+    if (historyOpen && !activeChatId && unsent) setHistoryOpen(false)
+    else startNewChat()
   }
 
   /**
@@ -2116,7 +2134,7 @@ export function ChatWorkspace({
       chats={chats}
       activeChatId={activeChatId}
       onSelect={openFromHistory}
-      onNew={startNewChat}
+      onNew={openNewChat}
       onNewInProject={startNewChatForProject}
       onRename={chatManagement.openRename}
       onToggleUnread={chatManagement.toggleUnread}

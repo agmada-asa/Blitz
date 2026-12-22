@@ -7,15 +7,13 @@
  */
 
 import { useQuery } from "convex/react"
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 
 import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { projectHref, unitHref, type UnitTab } from "@/components/projects/project-page"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { useLastResult } from "@/hooks/use-last-result"
-import { useMinuteClock } from "@/hooks/use-minute-clock"
 
 /** Tab names in order. */
 const TAB_LABELS: Record<UnitTab, string> = {
@@ -48,18 +46,24 @@ type UnitHeaderOptions = {
 /** Draws the unit's header for one tab. */
 export type RenderUnitHeader = (options: UnitHeaderOptions) => ReactNode
 
-/** Counts the XP earned in a unit, from its lesson and from practice. */
+/** Milliseconds in a day. */
+const DAY_MS = 86_400_000
+
+/**
+ * Counts the XP earned in a unit, from its lesson and from practice. New
+ * answers count whatever the clock says, so it stays at the day the page was
+ * opened: the tabs share one query, and it only runs again when XP is earned.
+ */
 function useUnitXp(unit: UnitContext): number | undefined {
-  const now = useMinuteClock()
+  const [day] = useState(() => Math.floor(Date.now() / DAY_MS) * DAY_MS)
   const latest = useQuery(api.progress.sessionSummary, {
     projectId: unit.projectId,
     unitId: unit.id,
     since: 0,
     tzOffsetMinutes: new Date().getTimezoneOffset(),
-    now,
+    now: day,
   })
-  // It loads again every minute, so the last figure stays up meanwhile.
-  return useLastResult(latest, String(unit.id))?.xp
+  return latest?.xp
 }
 
 /**

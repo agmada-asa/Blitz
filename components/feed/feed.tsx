@@ -69,7 +69,8 @@ type FeedFilter = {
 type ReviewRound = {
   /** When it began; the results count XP from here. */
   startedAt: number
-  answers: Array<{ question: StudyQuestion; correct: boolean }>
+  /** `cardKey` says which card was answered, as a question can come back. */
+  answers: Array<{ cardKey: string; question: StudyQuestion; correct: boolean }>
 }
 
 /** Returns a stable client event identifier in browser environments. */
@@ -164,8 +165,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const countAnswer = useCallback((card: FeedCard, correct: boolean) => {
     setRun((value) => (correct ? (value ?? 0) + 1 : 0))
     if (card.type === "explain") return
-    const question = questionFromCard(card)
-    setRound((current) => ({ ...current, answers: [...current.answers, { question, correct }] }))
+    const answer = { cardKey: feedCardKey(card), question: questionFromCard(card), correct }
+    setRound((current) => ({ ...current, answers: [...current.answers, answer] }))
   }, [])
 
   /** Keeps the message for the card on screen, updating a pane that is open on it. */
@@ -514,6 +515,8 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const card = data?.cards[activeIndex - firstIndex]
   const projectTitles = new Map((data?.projects ?? []).map((project) => [project.id, project.title]))
   const answered = round.answers.length
+  /** The card's number in the round, which stays the same once it is answered. */
+  const cardNumber = card && round.answers.at(-1)?.cardKey === feedCardKey(card) ? answered : answered + 1
   /** The card on screen, for the header's Ask Blitz button; none on the results. */
   const subject = showingResults || loading || error ? undefined : card
   const segments: BarSegment[] = Array.from({ length: target ?? 0 }, (_, index) => {
@@ -621,7 +624,12 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         <FeedCardView
           key={feedCardKey(card)}
           card={card}
-          position={target === null ? undefined : `${Math.min(answered + 1, target)} of ${target}`}
+          // A recap isn't a question, so it takes no number.
+          position={
+            target === null || card.type === "explain"
+              ? undefined
+              : `${Math.min(cardNumber, target)} of ${target}`
+          }
           // The project is what tells mixed questions apart; inside one, the unit does.
           source={(filter.projectId ? undefined : projectTitles.get(card.projectId)) ?? card.sourceLabel}
           onAsk={(trigger) => ask.ask(cardSubject(card), trigger)}

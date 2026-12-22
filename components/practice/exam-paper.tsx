@@ -122,19 +122,39 @@ export function ExamPaper({
     latest.current = { answers, questions }
   })
 
+  /** Whether an answer has changed since the last save began. */
+  const unsaved = useRef(false)
+
   // Saves shortly after the learner stops changing answers.
   useEffect(() => {
     if (!revision) return
     const timer = window.setTimeout(() => {
+      unsaved.current = false
       saveAnswers({
         attemptId: attempt.id,
         answers: toPayload(latest.current.questions, latest.current.answers),
       })
         .then(() => setSaveFailed(false))
-        .catch(() => setSaveFailed(true))
+        .catch(() => {
+          unsaved.current = true
+          setSaveFailed(true)
+        })
     }, AUTOSAVE_DELAY_MS)
     return () => window.clearTimeout(timer)
   }, [attempt.id, revision, saveAnswers])
+
+  // Leaving the paper before the pause still keeps the last change. A paper
+  // being submitted already carries it.
+  useEffect(
+    () => () => {
+      if (!unsaved.current || sending.current) return
+      saveAnswers({
+        attemptId: attempt.id,
+        answers: toPayload(latest.current.questions, latest.current.answers),
+      }).catch(() => {})
+    },
+    [attempt.id, saveAnswers]
+  )
 
   /** Sends the final answers; the server marks them and records what was learned. */
   async function submit(auto: boolean): Promise<void> {
@@ -166,6 +186,7 @@ export function ExamPaper({
       ...current,
       [questionId]: { ...(current[questionId] ?? { selected: [], text: "" }), ...value },
     }))
+    unsaved.current = true
     setRevision((count) => count + 1)
   }
 

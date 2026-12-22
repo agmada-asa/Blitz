@@ -124,7 +124,9 @@ export function QuestionStep({
     try {
       await work()
     } catch (reason) {
-      setError(reason instanceof Error && reason.message ? reason.message : fallback)
+      // A request that never got through throws a TypeError in the browser's own words.
+      const readable = reason instanceof Error && !(reason instanceof TypeError) && reason.message
+      setError(readable || fallback)
     } finally {
       setPending(false)
     }
@@ -280,7 +282,15 @@ export function QuestionStep({
               <BlitzLogo mono size={18} className="size-4.5 text-brand" />
               Ask Blitz
             </StudyButton>
-            <StudyButton ref={nextRef} variant="brand" onClick={onNext}>
+            <StudyButton
+              ref={nextRef}
+              variant="brand"
+              onClick={onNext}
+              // Enter still held from Check answer would skip the explanation.
+              onKeyDown={(event) => {
+                if (event.repeat) event.preventDefault()
+              }}
+            >
               {nextLabel}
             </StudyButton>
           </>
