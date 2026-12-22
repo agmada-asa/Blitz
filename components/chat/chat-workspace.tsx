@@ -6,9 +6,7 @@ import { TalkButton, useVoiceSession, VoiceBar, VoiceError, voiceCutNote } from 
 import {
   Archive02Icon,
   ArrowDown01Icon,
-  Chat01Icon,
   CheckUnread01Icon,
-  Copy01Icon,
   Download01Icon,
   Delete02Icon,
   File01Icon,
@@ -21,8 +19,6 @@ import {
   PlayIcon,
   PlusIcon,
   SendIcon,
-  SplitIcon,
-  Tick02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMutation, useQuery } from "convex/react"
@@ -77,13 +73,13 @@ import {
   useDictation,
 } from "@/components/learn/teach-voice"
 import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
-import { ReadAloudButton } from "@/components/chat/read-aloud-button"
+import { MessageActions } from "@/components/chat/message-actions"
 import {
   ContinuedWithNote,
   ProviderHandoffOffer,
 } from "@/components/chat/provider-handoff-offer"
 import { type FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
-import { ReplyModelPicker } from "@/components/chat/reply-model-picker"
+import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -113,7 +109,7 @@ import {
 import { ThoughtTrace } from "@/components/chat/thought-trace"
 import { TurnNotices } from "@/components/chat/turn-notices"
 import { Textarea } from "@/components/ui/textarea"
-import { CancelIcon, LoadingIcon } from "@/components/ui/icon"
+import { ArrowLeftIcon, CancelIcon, LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
@@ -151,6 +147,13 @@ import {
   agentRequestFromValue,
   readChatEvents,
 } from "@/lib/client/workspace-chat-events"
+
+/** Openers offered on a new chat; pressing one puts it in the composer to edit or send. */
+const NEW_CHAT_SUGGESTIONS = [
+  "What should I study next?",
+  "Explain a topic",
+  "Plan my week",
+] as const
 
 /** Sent by the Quiz me action; the reply uses interactive quiz blocks. */
 const QUIZ_ME_MESSAGE =
@@ -582,7 +585,13 @@ export function ChatWorkspace({
   const [editingMessageId, setEditingMessageId] = useState<string>()
   const [editDraft, setEditDraft] = useState("")
   const [error, setError] = useState("")
-  const [historyOpen, setHistoryOpen] = useState(false)
+  /**
+   * Whether the list of chats is open: a dialog in an embedded chat, and a page of its own on a
+   * phone, where Chat starts unless a link opened something in particular.
+   */
+  const [historyOpen, setHistoryOpen] = useState(
+    !embedded && !initialChatId && !initialCard && !initialPassage && !initialPrompt && !initialProject
+  )
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [draggingFiles, setDraggingFiles] = useState(false)
   const [sourceSelection, setSourceSelection] = useState<{
@@ -600,6 +609,7 @@ export function ChatWorkspace({
     onError: setError,
     onActiveChatDeleted: () => {
       showView(undefined)
+      if (!embedded) setHistoryOpen(true)
       // Clearing the view can beat the deleted chat's query, so say it here as well.
       if (activeChatId) onChatDeleted?.(activeChatId)
     },
@@ -691,10 +701,14 @@ export function ChatWorkspace({
           attachment.kind !== "card" && attachment.kind !== "project"
       )
     : []
-  /** Everything the next message takes with it, a card included, shown above the composer. */
+  /**
+   * Everything the next message takes with it, a card included, shown in the composer. The Chat
+   * page also shows the project a new chat will belong to, since that can still be changed.
+   */
   const unsentAttachments = attachments.filter(
     (attachment) =>
-      !(attachment.kind === "project" && attachment.projectId === homeProjectId)
+      !(attachment.kind === "project" && attachment.projectId === homeProjectId) ||
+      (!embedded && !activeChatId)
   )
   const latestMessage = messages[messages.length - 1]
   const continuableMessage =
@@ -860,6 +874,8 @@ export function ChatWorkspace({
     contextualProject?.projectId ??
     activeChat?.projectId ??
     newChatProjectId
+  /** Whether the Chat page shows a chat that hasn't been started, about nothing in particular. */
+  const newChatPage = !embedded && !activeChatId && !contextualCard
   // Only a reply streaming into the visible chat makes this composer busy.
   const sending = Boolean(replyForView(inFlightReplies, activeChatId, view))
   const isStreaming = sending || activeChat?.status === "running"
@@ -1105,7 +1121,8 @@ export function ChatWorkspace({
    * card or passage stays behind; text the learner typed comes along, as usual.
    */
   const openFromHistory = (chatId: Id<"workspaceChats">): void => {
-    if (chatId !== activeChatId && draftUntouched) setDraft("")
+    const suggested = NEW_CHAT_SUGGESTIONS.some((suggestion) => suggestion === draft)
+    if (chatId !== activeChatId && (draftUntouched || suggested)) setDraft("")
     selectChat(chatId)
   }
 
@@ -2060,6 +2077,40 @@ export function ChatWorkspace({
     }
   }
 
+  /** Opens the list of chats. On a phone it covers this chat, so a spoken conversation ends first. */
+  const openHistory = (): void => {
+    if (!embedded) voice.stop()
+    setHistoryOpen(true)
+  }
+
+  /**
+   * Attaches a project picked in the dialog. A new chat that has none yet belongs to it, as if the
+   * chat had been started from that project.
+   */
+  const attachProject = (project: ChatAgentProject): void => {
+    addAttachment({
+      id: crypto.randomUUID(),
+      kind: "project",
+      label: project.title,
+      projectId: project._id,
+    })
+    if (!activeChatId && !newChatProjectId) {
+      setNewChatProjectId(project._id)
+      setWorkingProjectId((current) => current ?? project._id)
+      draftProjectFromWorkingRef.current = false
+    }
+    setProjectDialogOpen(false)
+  }
+
+  /** Takes something back out of the next message. A new chat without its project belongs to none. */
+  const removeAttachment = (attachment: DraftAttachment): void => {
+    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+    setAttachments((current) => current.filter((item) => item.id !== attachment.id))
+    if (attachment.kind !== "project" || attachment.projectId !== newChatProjectId) return
+    setNewChatProjectId(undefined)
+    setWorkingProjectId((current) => (current === attachment.projectId ? undefined : current))
+  }
+
   const history = (
     <ChatHistory
       chats={chats}
@@ -2086,19 +2137,23 @@ export function ChatWorkspace({
           : "h-[calc(100svh-68px-env(safe-area-inset-bottom))] md:h-svh"
       )}
     >
-      <aside
-        className={cn(
-          "hidden w-[276px] shrink-0 border-r border-border/70 bg-card/40 md:block",
-          (embedded || sourceSelection) && "md:hidden"
-        )}
-      >
-        {history}
-      </aside>
+      {embedded ? null : (
+        <aside
+          aria-label="Chats"
+          className={cn(
+            "w-full shrink-0 border-border md:block md:w-78 md:border-r",
+            !historyOpen && "hidden",
+            sourceSelection && "md:hidden"
+          )}
+        >
+          {history}
+        </aside>
+      )}
 
       <div
         className={cn(
           "relative flex min-w-0 flex-1 flex-col",
-          embedded ? "px-3" : "px-4 sm:px-8",
+          !embedded && historyOpen && "max-md:hidden",
           draggingFiles && "bg-brand/5"
         )}
         onDragEnter={(event) => {
@@ -2128,43 +2183,65 @@ export function ChatWorkspace({
             </div>
           </div>
         )}
-        <header className={cn("shrink-0", embedded && "border-b border-border/60")}>
+        <header
+          className={cn(
+            "shrink-0",
+            // A new chat has nothing to title on a computer, where the list is beside it.
+            newChatPage ? "md:hidden" : "border-b border-border"
+          )}
+        >
           <div
             className={cn(
-              "flex items-center justify-between gap-3",
-              embedded ? "h-10" : "h-16"
+              "flex items-center gap-1 pr-2 pl-1",
+              embedded ? "h-14" : "h-14 md:h-16 md:pr-3.5 md:pl-8"
             )}
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1">
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
-                className={cn("shrink-0 rounded-full", !embedded && "md:hidden")}
-                aria-label="Open chat history"
-                onClick={() => setHistoryOpen(true)}
+                size="icon-pill"
+                className={cn(!embedded && "md:hidden")}
+                aria-label={embedded ? "Open chat history" : "Back to chats"}
+                onClick={openHistory}
               >
-                <HugeiconsIcon icon={Menu01Icon} size={18} strokeWidth={1.8} />
-              </Button>
-              <h1
-                className={cn(
-                  "min-w-0 flex-1 truncate font-medium",
-                  embedded ? "text-sm" : "text-xl tracking-tight"
+                {embedded ? (
+                  <HugeiconsIcon icon={Menu01Icon} strokeWidth={1.8} />
+                ) : (
+                  <ArrowLeftIcon aria-hidden="true" />
                 )}
-              >
+              </Button>
+              <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-base">
                 {activeChat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
               </h1>
+              {newChatPage ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-pill"
+                  className={cn(
+                    "text-muted-foreground hover:text-foreground",
+                    embedded ? !activeChat && "hidden" : "md:hidden"
+                  )}
+                  aria-label="New chat"
+                  title="New chat"
+                  disabled={uploadingFiles}
+                  onClick={startNewChat}
+                >
+                  <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
+                </Button>
+              )}
               <DropdownMenu>
                 {activeChat ? (
                   <DropdownMenuTrigger asChild>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-xs"
-                      className="size-7 shrink-0 rounded-lg text-muted-foreground hover:text-foreground"
+                      size="icon-pill"
+                      className="text-muted-foreground hover:text-foreground"
                       aria-label={`Actions for ${activeChat.title}`}
                     >
-                      <HugeiconsIcon icon={MoreHorizontalIcon} size={16} />
+                      <HugeiconsIcon icon={MoreHorizontalIcon} />
                     </Button>
                   </DropdownMenuTrigger>
                 ) : null}
@@ -2174,13 +2251,13 @@ export function ChatWorkspace({
                       onSelect={() => chatManagement.openRename(activeChat.id)}
                     >
                       <HugeiconsIcon icon={PencilEdit02Icon} size={15} aria-hidden="true" />
-                      Rename chat
+                      Rename
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onSelect={() => setExportDialogOpen(true)}
                     >
                       <HugeiconsIcon icon={Download01Icon} size={15} aria-hidden="true" />
-                      Export chat
+                      Export
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onSelect={() =>
@@ -2197,13 +2274,13 @@ export function ChatWorkspace({
                       onSelect={() => chatManagement.togglePinned(activeChat.id, !activeChatTarget?.isPinned)}
                     >
                       <HugeiconsIcon icon={Pin02Icon} size={15} aria-hidden="true" />
-                      {activeChatTarget?.isPinned ? "Unpin chat" : "Pin chat"}
+                      {activeChatTarget?.isPinned ? "Unpin" : "Pin"}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onSelect={() => chatManagement.toggleArchived(activeChat.id, !activeChat.isArchived)}
                     >
                       <HugeiconsIcon icon={Archive02Icon} size={15} aria-hidden="true" />
-                      {activeChat.isArchived ? "Restore chat" : "Archive chat"}
+                      {activeChat.isArchived ? "Restore" : "Archive"}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => chatManagement.requestDelete(activeChat.id)}>
@@ -2214,29 +2291,16 @@ export function ChatWorkspace({
                 ) : null}
               </DropdownMenu>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size={embedded ? "sm" : "default"}
-              className={cn(
-                "shrink-0 rounded-full px-3 md:hidden",
-                embedded && !activeChat && "hidden"
-              )}
-              disabled={uploadingFiles}
-              onClick={startNewChat}
-            >
-              New chat
-            </Button>
             {onClose ? (
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
-                className="shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                size="icon-pill"
+                className="text-muted-foreground hover:text-foreground"
                 aria-label="Close Ask Blitz"
                 onClick={onClose}
               >
-                <CancelIcon size={15} aria-hidden="true" />
+                <CancelIcon aria-hidden="true" />
               </Button>
             ) : null}
           </div>
@@ -2244,14 +2308,15 @@ export function ChatWorkspace({
           {contextualAttachments.length || (contextualCard && !embedded) ? (
             <div
               className={cn(
-                "flex min-h-9 items-center justify-between gap-2 px-1 pb-2",
-                !embedded && "border-b border-border/60"
+                "flex min-h-9 items-center justify-between gap-2 px-4 pb-2.5",
+                !embedded && "md:px-8"
               )}
             >
               {contextualCard && contextProjectId && !embedded ? (
-                <Button asChild type="button" variant="ghost" size="sm" className="h-8 shrink-0 px-2 text-xs">
+                <Button asChild variant="ghost" size="pill-sm" className="-ml-3 px-3">
                   <Link href={`/projects/${encodeURIComponent(contextProjectId)}/learn?resume=1`}>
-                    ← Lesson
+                    <ArrowLeftIcon aria-hidden="true" />
+                    Lesson
                   </Link>
                 </Button>
               ) : null}
@@ -2274,36 +2339,28 @@ export function ChatWorkspace({
           ref={conversationRef}
           onScroll={updateScrollToBottomVisibility}
           aria-label="Conversation"
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto py-5"
+          className={cn(
+            "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5",
+            !embedded && "md:px-8 md:py-10"
+          )}
         >
           {activeChat?.isArchived && (
-            <div className="mx-auto mb-3 flex w-full max-w-2xl shrink-0 items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/60 px-4 py-2 text-xs text-muted-foreground">
-              <div className="flex items-center gap-2">
-                <HugeiconsIcon
-                  icon={Archive02Icon}
-                  size={15}
-                  className="shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span>
-                  This chat is archived. Restore it to continue the
-                  conversation.
-                </span>
-              </div>
+            <div className="mx-auto mb-6 flex w-full max-w-174 shrink-0 items-center justify-between gap-3 rounded-2xl bg-muted py-2.5 pr-2.5 pl-4 text-[15px] text-muted-foreground">
+              <span>This chat is archived. Restore it to continue.</span>
               <Button
                 type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 text-xs"
+                variant="ghost"
+                size="pill-sm"
+                className="text-foreground"
                 onClick={() => chatManagement.toggleArchived(activeChat.id, false)}
               >
-                Restore chat
+                Restore
               </Button>
             </div>
           )}
           {activeChatId && activeChat === undefined ? (
             <div
-              className="m-auto flex items-center gap-2 text-sm text-muted-foreground"
+              className="m-auto flex items-center gap-2 text-[15px] text-muted-foreground"
               role="status"
             >
               <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
@@ -2311,27 +2368,48 @@ export function ChatWorkspace({
             </div>
           ) : activeChatId && activeChat === null ? (
             <div className="m-auto max-w-sm text-center">
-              <h2 className="text-lg font-medium">Chat not found</h2>
-              <Button variant="outline" className="mt-4" onClick={startNewChat}>
-                Start a new chat
+              <h2 className="text-xl font-semibold">Chat not found</h2>
+              <Button variant="secondary" size="pill" className="mt-5" onClick={startNewChat}>
+                New chat
               </Button>
             </div>
           ) : !messages.length ? (
-            <div className="m-auto max-w-xl px-4 py-12 text-center">
-              <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
-                <HugeiconsIcon icon={Chat01Icon} size={25} strokeWidth={1.8} />
-              </span>
-              <h2 className="mt-5 text-2xl font-medium tracking-tight">
+            embedded ? (
+              <p className="m-auto max-w-xs text-center text-base text-muted-foreground">
                 {contextualCard
                   ? `Ask about ${contextualCard.label}`
                   : contextualProject
                     ? `Ask about ${contextualProject.label}`
-                    : "Ask Blitz"}
-              </h2>
-            </div>
+                    : "Ask about what you’re working on"}
+              </p>
+            ) : (
+              <div className="m-auto flex flex-col items-center gap-5.5 text-center">
+                <h2 className="text-[28px] font-semibold tracking-tight md:text-4xl">New chat</h2>
+                <ul aria-label="Suggestions" className="flex flex-wrap justify-center gap-2">
+                  {NEW_CHAT_SUGGESTIONS.map((suggestion) => (
+                    <li key={suggestion}>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="pill-sm"
+                        onClick={() => {
+                          setDraft(suggestion)
+                          composerRef.current?.focus()
+                        }}
+                      >
+                        {suggestion}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
           ) : (
             <div
-              className="mx-auto flex w-full max-w-3xl flex-col gap-6"
+              className={cn(
+                "mx-auto flex w-full max-w-174 flex-col",
+                embedded ? "gap-6" : "gap-6 md:gap-7"
+              )}
               aria-live="polite"
             >
               {messages.map((message, index) => {
@@ -2391,10 +2469,13 @@ export function ChatWorkspace({
                   <article
                     key={message.id}
                     className={cn(
-                      "group text-sm leading-6",
+                      "group leading-relaxed",
                       message.role === "user"
-                        ? "ml-auto flex max-w-[88%] flex-col items-end sm:max-w-[78%]"
-                        : "mr-auto w-full min-w-0"
+                        ? "ml-auto flex max-w-[88%] flex-col items-end text-base sm:max-w-[78%]"
+                        : cn(
+                            "mr-auto w-full min-w-0 text-base",
+                            !embedded && "text-[17px] md:text-lg md:leading-[1.68]"
+                          )
                     )}
                   >
                     {message.role === "user" && messageAttachments.length > 0 ? (
@@ -2425,7 +2506,7 @@ export function ChatWorkspace({
                     <div
                       className={cn(
                         message.role === "user" &&
-                          "rounded-2xl rounded-br-md bg-brand px-4 py-3 text-brand-foreground",
+                          "rounded-[18px] bg-muted px-4 py-3 font-medium",
                         editing && "w-full",
                         message.status === "failed" &&
                           message.role === "assistant" &&
@@ -2508,7 +2589,7 @@ export function ChatWorkspace({
                                   "Blitz could not finish this reply."}
                               </p>
                             ) : (
-                              <p className="text-sm text-muted-foreground">
+                              <p className="text-muted-foreground">
                                 {latest ? "Stopped." : "No reply."}
                               </p>
                             )
@@ -2535,7 +2616,7 @@ export function ChatWorkspace({
                             rows={3}
                             value={editDraft}
                             disabled={actionPending}
-                            className="max-h-48 resize-y border-brand-foreground/20 bg-background text-foreground"
+                            className="max-h-48 min-w-[min(28rem,70vw)] resize-y rounded-xl border-0 bg-background text-base font-normal md:text-base"
                             onChange={(event) =>
                               setEditDraft(event.target.value)
                             }
@@ -2544,8 +2625,8 @@ export function ChatWorkspace({
                             <Button
                               type="button"
                               variant="ghost"
-                              size="sm"
-                              className="text-brand-foreground hover:bg-brand-foreground/15 hover:text-brand-foreground"
+                              size="pill-sm"
+                              className="hover:bg-foreground/10"
                               disabled={actionPending}
                               onClick={() => {
                                 setEditingMessageId(undefined)
@@ -2556,20 +2637,14 @@ export function ChatWorkspace({
                             </Button>
                             <Button
                               type="button"
-                              variant="secondary"
-                              size="sm"
+                              variant="brand"
+                              size="pill-sm"
                               disabled={!editDraft.trim() || actionPending}
                               onClick={() => void saveEditedMessage(message.id)}
                             >
                               {actionPending ? (
-                                <LoadingIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
-                              ) : (
-                                <HugeiconsIcon
-                                  icon={Tick02Icon}
-                                  size={15}
-                                  aria-hidden="true"
-                                />
-                              )}
+                                <LoadingIcon className="animate-spin motion-reduce:animate-none" />
+                              ) : null}
                               Save and send
                             </Button>
                           </div>
@@ -2588,136 +2663,34 @@ export function ChatWorkspace({
                     </div>
 
                     {!editing ? (
-                      <div className="mt-1 flex w-full items-center justify-between gap-2">
-                        <div
-                          className={cn(
-                            "flex min-w-0 flex-wrap items-center gap-1 text-muted-foreground",
-                            message.role === "user" && "justify-end"
-                          )}
-                        >
-                        {message.content ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
-                            onClick={() =>
-                              void copyMessage(message.id, message.content)
-                            }
-                          >
-                            <HugeiconsIcon
-                              icon={Copy01Icon}
-                              size={14}
-                              aria-hidden="true"
-                            />
-                            {copiedMessageId === message.id ? "Copied" : "Copy"}
-                          </Button>
-                        ) : null}
-                        {message.role === "user" ? (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
-                            disabled={isRunning || Boolean(messageActionId)}
-                            onClick={() =>
-                              beginEditing(message.id, message.content)
-                            }
-                          >
-                            <HugeiconsIcon
-                              icon={PencilEdit02Icon}
-                              size={14}
-                              aria-hidden="true"
-                            />
-                            Edit
-                          </Button>
-                        ) : (
-                          <>
-                            {message.content ? (
-                              <>
-                                  <ReadAloudButton
-                                    text={message.content}
-                                    prepare={latest}
-                                    streaming={message.status === "running"}
-                                  />
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
-                                  disabled={
-                                    isRunning || Boolean(messageActionId)
-                                  }
-                                  onClick={() =>
-                                    void branchFromResponse(message.id)
-                                  }
-                                >
-                                  {actionPending ? (
-                                    <LoadingIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
-                                  ) : (
-                                    <HugeiconsIcon
-                                      icon={SplitIcon}
-                                      size={14}
-                                      className="rotate-90"
-                                      aria-hidden="true"
-                                    />
-                                  )}
-                                  Branch
-                                </Button>
-                                {latest && message.status === "completed" ? (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
-                                    disabled={isRunning || Boolean(messageActionId)}
-                                    onClick={() =>
-                                      void sendMessage({ message: QUIZ_ME_MESSAGE })
-                                    }
-                                  >
-                                    Quiz me
-                                  </Button>
-                                ) : null}
-                              </>
-                            ) : null}
-                            {latest && message.status === "failed" ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
-                                disabled={isRunning || Boolean(messageActionId)}
-                                onClick={() =>
-                                  void continueResponse(message.id)
-                                }
-                              >
-                                {actionPending ? (
-                                  <LoadingIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
-                                ) : (
-                                  <HugeiconsIcon
-                                    icon={PlayIcon}
-                                    size={14}
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                {message.content
-                                  ? "Continue response"
-                                  : "Retry response"}
-                              </Button>
-                            ) : null}
-                          </>
-                        )}
-                        </div>
-                        {typeof message.createdAt === "number" ? (
-                          <time
-                            dateTime={new Date(message.createdAt).toISOString()}
-                            aria-label={`Sent at ${formatMessageTime(message.createdAt)}`}
-                            className="shrink-0 select-none whitespace-nowrap text-right text-[11px] leading-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-                          >
-                            {formatMessageTime(message.createdAt)}
-                          </time>
-                        ) : null}
-                      </div>
+                      <MessageActions
+                        role={message.role}
+                        status={message.status}
+                        content={message.content}
+                        time={
+                          typeof message.createdAt === "number"
+                            ? {
+                                label: formatMessageTime(message.createdAt),
+                                iso: new Date(message.createdAt).toISOString(),
+                              }
+                            : undefined
+                        }
+                        latest={latest}
+                        copied={copiedMessageId === message.id}
+                        disabled={isRunning || Boolean(messageActionId)}
+                        pending={actionPending}
+                        // Beside a page being studied, a drill would take the learner away from it.
+                        drillHref={
+                          !embedded && activeChat?.projectId
+                            ? `/projects/${activeChat.projectId}/practice/drill`
+                            : undefined
+                        }
+                        onCopy={() => void copyMessage(message.id, message.content)}
+                        onEdit={() => beginEditing(message.id, message.content)}
+                        onContinue={() => void continueResponse(message.id)}
+                        onQuiz={() => void sendMessage({ message: QUIZ_ME_MESSAGE })}
+                        onBranch={() => void branchFromResponse(message.id)}
+                      />
                     ) : null}
                   </article>
                 )
@@ -2727,17 +2700,22 @@ export function ChatWorkspace({
           )}
         </section>
 
-        <div className="relative mx-auto w-full max-w-3xl shrink-0 pb-3">
+        <div
+          className={cn(
+            "relative mx-auto w-full max-w-180 shrink-0 px-3 pb-2",
+            !embedded && "md:pb-3"
+          )}
+        >
           {messages.length > 0 && (showScrollToBottom || isStreaming) ? (
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="icon"
               aria-label={isStreaming ? "Generating response" : "Scroll to latest message"}
               title={isStreaming ? "Generating response" : "Scroll to latest message"}
               disabled={isStreaming}
               onClick={scrollToLatestMessage}
-              className="absolute -top-10 left-1/2 z-10 size-8 -translate-x-1/2 rounded-full bg-background/95 shadow-sm backdrop-blur"
+              className="absolute -top-12 left-1/2 z-10 size-10 -translate-x-1/2 rounded-full"
             >
               {isStreaming ? (
                 <span className="flex items-center gap-0.5" aria-hidden="true">
@@ -2753,10 +2731,10 @@ export function ChatWorkspace({
           {orphanAttachments.length ||
           unsentAttachments.length ||
           draftAnnotations.length ? (
-            <div className="mb-2 flex min-w-0 flex-wrap items-center gap-1.5 px-1">
+            <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
               <ul
                 aria-label="Attached context"
-                className="flex min-w-0 flex-wrap items-center gap-1.5"
+                className="flex min-w-0 flex-wrap items-center gap-2"
               >
                 {orphanAttachments.map((attachment) => (
                   <AttachmentChip
@@ -2782,19 +2760,14 @@ export function ChatWorkspace({
                     kind={attachment.kind}
                     label={attachment.label}
                     previewUrl={attachment.previewUrl}
-                    onRemove={() => {
-                      if (attachment.previewUrl)
-                        URL.revokeObjectURL(attachment.previewUrl)
-                      setAttachments((current) =>
-                        current.filter((item) => item.id !== attachment.id)
-                      )
-                      if (
-                        attachment.kind === "project" &&
-                        attachment.projectId === newChatProjectId
-                      ) {
-                        setNewChatProjectId(undefined)
-                      }
-                    }}
+                    onRemove={
+                      // A file already saved into the chat's project keeps the chat there.
+                      attachment.kind === "project" &&
+                      attachment.projectId === newChatProjectId &&
+                      attachments.some((item) => item.documentId && !item.ownerToken)
+                        ? undefined
+                        : () => removeAttachment(attachment)
+                    }
                   />
                 ))}
                 {draftAnnotations.length ? (
@@ -2825,56 +2798,41 @@ export function ChatWorkspace({
             />
           ) : null}
           {queuedMessage ? (
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-muted/40 px-3 py-1.5 text-xs">
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 text-[15px]">
               <div className="flex min-w-0 items-center gap-1.5">
-                <HugeiconsIcon
-                  icon={SendIcon}
-                  size={13}
-                  className="shrink-0 text-brand"
-                  aria-hidden="true"
-                />
-                <span className="shrink-0 font-medium text-muted-foreground">
-                  Queued:
+                <span className="shrink-0 text-muted-foreground">
+                  Next:
                 </span>
                 <span className="truncate text-foreground">
                   {queuedMessage.message ||
                     (queuedMessage.attachments.length
-                      ? `${queuedMessage.attachments.length} attachment(s)`
+                      ? `${queuedMessage.attachments.length} ${queuedMessage.attachments.length === 1 ? "attachment" : "attachments"}`
                       : "Queued message")}
                 </span>
               </div>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-6 gap-1 px-2 text-xs font-normal text-muted-foreground hover:text-destructive"
+                size="pill-sm"
+                className="px-3 text-muted-foreground hover:text-destructive"
                 onClick={deleteQueuedMessage}
                 aria-label="Delete queued message"
               >
-                <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={2} />
                 Delete
               </Button>
             </div>
           ) : null}
           {continuableMessage ? (
-            <div className="mb-2 flex items-center justify-between rounded-xl border border-border/80 bg-muted/40 px-3 py-1.5 text-xs">
-              <div className="flex items-center gap-1.5 text-muted-foreground">
-                <HugeiconsIcon
-                  icon={PlayIcon}
-                  size={13}
-                  className="shrink-0 text-brand"
-                  aria-hidden="true"
-                />
-                <span>Continuing paused response</span>
-              </div>
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 text-[15px]">
+              <span className="text-muted-foreground">Reply paused</span>
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
-                className="h-6 px-2 text-xs font-normal text-muted-foreground hover:text-foreground"
+                size="pill-sm"
+                className="px-3"
                 onClick={() => setDismissedContinuationId(continuableMessage.id)}
               >
-                Ask new question instead
+                Ask something else
               </Button>
             </div>
           ) : null}
@@ -2892,28 +2850,27 @@ export function ChatWorkspace({
           ) : null}
           <div
             className={cn(
-              "rounded-[24px] border bg-card p-2 shadow-sm focus-within:ring-2 focus-within:ring-ring/40",
-              draggingFiles && "border-brand bg-brand/5 ring-2 ring-brand/30",
+              "rounded-3xl bg-muted p-2 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
+              draggingFiles && "ring-2 ring-brand",
               (voiceOn || lessonVoice?.bar) && "hidden"
             )}
           >
             {lesson?.quote ? (
-              <div className="mb-1 flex items-start gap-1 rounded-2xl bg-muted/60 py-2 pr-1 pl-3">
-                <blockquote className="line-clamp-3 min-w-0 flex-1 border-l-2 border-brand/60 pl-2 text-xs whitespace-pre-line text-muted-foreground">
+              <div className="flex items-start gap-1 pt-1.5 pl-3">
+                <blockquote className="line-clamp-3 min-w-0 flex-1 border-l-2 border-brand pl-3 text-sm whitespace-pre-line text-muted-foreground">
                   <QuotedPassage text={lesson.quote.text} />
                 </blockquote>
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon-xs"
-                  className="size-6 shrink-0 rounded-full text-muted-foreground"
+                  className="-mt-1.5 size-9 rounded-full p-0 text-muted-foreground"
                   aria-label="Remove quoted passage"
                   onClick={() => {
                     lesson.onQuoteCleared()
                     composerRef.current?.focus()
                   }}
                 >
-                  <CancelIcon aria-hidden="true" className="size-3" />
+                  <CancelIcon aria-hidden="true" />
                 </Button>
               </div>
             ) : null}
@@ -2924,7 +2881,7 @@ export function ChatWorkspace({
               autoFocus={embedded}
               value={draft}
               maxLength={4_000}
-              rows={2}
+              rows={1}
               disabled={
                 uploadingFiles ||
                 savingReplySettings ||
@@ -2933,15 +2890,15 @@ export function ChatWorkspace({
               placeholder={
                 isStreaming
                   ? isMac
-                    ? "Press Enter to queue, ⌘Enter to steer"
-                    : "Press Enter to queue, Ctrl+Enter to steer"
+                    ? "Enter sends next, ⌘Enter sends now"
+                    : "Enter sends next, Ctrl+Enter sends now"
                   : continuableMessage
-                    ? "Add notes before continuing, or press Play to resume"
+                    ? "Add a note, or press play to continue"
                     : lesson?.quote
                       ? "Ask about this, or just press Enter"
-                      : "Ask Blitz…"
+                      : "Message Blitz"
               }
-              className="max-h-40 min-h-16 resize-none border-0 bg-transparent px-3 py-2 shadow-none focus-visible:ring-0"
+              className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent dark:disabled:bg-transparent"
               onChange={(event) => {
                 setDraft(event.target.value)
                 keepDraft(event.target.value)
@@ -2950,7 +2907,7 @@ export function ChatWorkspace({
               onKeyDown={handleComposerKeyDown}
             />
             <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <div className="flex min-w-0 flex-1 items-center">
                 <Input
                   ref={fileInputRef}
                   className="sr-only"
@@ -2962,41 +2919,52 @@ export function ChatWorkspace({
                     void chooseFiles(Array.from(event.target.files ?? []))
                   }
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="rounded-full"
-                  disabled={isRunning || Boolean(continuableMessage)}
-                  aria-label="Upload file"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <HugeiconsIcon
-                    icon={PlusIcon}
-                    size={19}
-                    strokeWidth={1.8}
-                  />
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-pill"
+                      className="hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
+                      disabled={isRunning || Boolean(continuableMessage)}
+                      aria-label="Add to this message"
+                    >
+                      <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="top" align="start">
+                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                      <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
+                      File or image
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setProjectDialogOpen(true)}>
+                      <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
+                      Project
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
                 <Popover>
                   <PopoverTrigger asChild>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="sm"
-                      className="h-9 shrink-0 rounded-full px-3 text-xs"
+                      size="pill-sm"
+                      className="min-w-0 shrink px-3 font-normal max-sm:gap-1 max-sm:px-2 text-muted-foreground hover:bg-foreground/10 hover:text-foreground aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
                       disabled={Boolean(continuableMessage)}
                     >
-                      Options
+                      <span className="sr-only">Reply options, </span>
+                      <ReplyModelName />
+                      <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent
                     side="top"
                     align="start"
-                    className="w-[min(32rem,calc(100vw-2rem))] rounded-xl p-4"
+                    className="w-[min(32rem,calc(100vw-2rem))] rounded-2xl p-5"
                   >
-                    <div className="space-y-4">
-                      <section className="space-y-2">
-                        <h2 className="text-sm font-medium">Reply model</h2>
+                    <div className="space-y-5">
+                      <section className="space-y-2.5">
+                        <h2 className="text-[15px] font-medium">Model</h2>
                         {/* Settings are read when a turn starts, so changes made
                             during a reply apply to the next message. */}
                         <ReplyModelPicker
@@ -3004,8 +2972,8 @@ export function ChatWorkspace({
                           onSaveStateChange={setSavingReplySettings}
                         />
                       </section>
-                      <section className="space-y-2 border-t pt-3">
-                        <h2 className="text-sm font-medium">Working project</h2>
+                      <section className="space-y-2.5">
+                        <h2 className="text-[15px] font-medium">Project Blitz can edit</h2>
                         <ChatAgentControls
                           autonomy={effectiveAgentAutonomy}
                           additionalInstructions={effectiveAgentInstructions}
@@ -3059,9 +3027,10 @@ export function ChatWorkspace({
                     return (
                       <Button
                         type="button"
-                        size="icon"
-                        aria-label="Pause response"
-                        className="ml-auto shrink-0 rounded-full bg-brand text-brand-foreground hover:bg-brand/85"
+                        variant="brand"
+                        size="icon-pill"
+                        aria-label="Pause reply"
+                        className="ml-auto"
                         disabled={Boolean(messageActionId)}
                         onClick={pauseReply}
                       >
@@ -3077,24 +3046,19 @@ export function ChatWorkspace({
                     <div className="ml-auto flex shrink-0 items-center gap-1.5">
                       <Button
                         type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1 rounded-full text-xs font-medium"
+                        size="pill"
+                        variant="ghost"
+                        className="px-4 hover:bg-foreground/10 dark:hover:bg-foreground/10"
                         disabled={Boolean(messageActionId)}
                         onClick={() => void hotSteerReply()}
-                        aria-label="Steer response"
+                        title="Stop this reply and send now"
                       >
-                        <HugeiconsIcon
-                          icon={PlayIcon}
-                          size={14}
-                          strokeWidth={2}
-                        />
-                        Steer
+                        Send now
                       </Button>
                       <Button
                         type="button"
-                        size="icon"
-                        className="h-8 w-8 rounded-full bg-brand text-brand-foreground hover:bg-brand/85"
+                        variant="brand"
+                        size="icon-pill"
                         disabled={Boolean(messageActionId)}
                         onClick={queueDraftMessage}
                         aria-label="Queue message"
@@ -3113,11 +3077,10 @@ export function ChatWorkspace({
                   return (
                     <Button
                       type="button"
-                      size="icon"
-                      aria-label={
-                        hasDraft ? "Steer response" : "Resume response"
-                      }
-                      className="ml-auto shrink-0 rounded-full bg-brand text-brand-foreground hover:bg-brand/85"
+                      variant="brand"
+                      size="icon-pill"
+                      aria-label={hasDraft ? "Send and continue reply" : "Continue reply"}
+                      className="ml-auto"
                       disabled={Boolean(messageActionId) || isRunning}
                       onClick={() =>
                         void continueResponse(
@@ -3141,17 +3104,14 @@ export function ChatWorkspace({
                       <TalkButton
                         session={voice}
                         disabled={dictation.state !== "idle"}
-                        className="h-9 min-h-9 px-3"
+                        className="border-0 bg-transparent px-3 text-[15px] max-sm:[&_svg]:hidden hover:bg-foreground/10 dark:bg-transparent dark:hover:bg-foreground/10"
                       />
                     )}
                     <Button
                       type="button"
-                      size="icon"
+                      variant="brand"
+                      size="icon-pill"
                       aria-label="Send message"
-                      className={cn(
-                        "shrink-0 rounded-full bg-brand text-brand-foreground hover:bg-brand/85",
-                        !lesson && "ml-auto"
-                      )}
                       disabled={
                         (!draft.trim() &&
                           !draftAnnotations.length &&
@@ -3171,26 +3131,25 @@ export function ChatWorkspace({
               })()}
             </div>
           </div>
-          <div className="min-h-6 px-3 pt-1.5">
+          <div className="min-h-6 px-3 pt-2">
             {voiceOn ? null : <DictationStatus dictation={dictation} />}
             {uploadingFiles ? (
-              <p role="status" className="text-xs text-muted-foreground">
+              <p role="status" className="text-sm text-muted-foreground">
                 Saving and reading files…
               </p>
             ) : null}
             {startingElsewhere ? (
-              <p role="status" className="text-xs text-muted-foreground">
+              <p role="status" className="text-sm text-muted-foreground">
                 Sending your question…
               </p>
             ) : null}
             {error ? (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="text-sm text-destructive">
                 {error}
               </p>
             ) : (
-              <p className="text-center text-[11px] text-muted-foreground">
-                Blitz can make mistakes. Check important details against your
-                sources.
+              <p className="text-center text-[13px] text-muted-foreground">
+                Blitz can make mistakes. Check important details.
               </p>
             )}
           </div>
@@ -3205,7 +3164,7 @@ export function ChatWorkspace({
         />
       ) : null}
 
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+      <Dialog open={embedded && historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent
           className="h-[min(680px,calc(100svh-2rem))] min-w-0 overflow-hidden p-0 sm:max-w-sm"
           showCloseButton={false}
@@ -3270,22 +3229,14 @@ export function ChatWorkspace({
                     variant="ghost"
                     disabled={attached || !canAttachProject}
                     className="h-auto w-full justify-start gap-3 rounded-xl px-3 py-3 text-left"
-                    onClick={() => {
-                      addAttachment({
-                        id: crypto.randomUUID(),
-                        kind: "project",
-                        label: project.title,
-                        projectId: project._id,
-                      })
-                      setProjectDialogOpen(false)
-                    }}
+                    onClick={() => attachProject(project)}
                   >
-                    <HugeiconsIcon icon={Folder01Icon} size={18} />
+                    <HugeiconsIcon icon={Folder01Icon} className="size-5 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate">
                       {project.title}
                     </span>
                     {attached ? (
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-sm text-muted-foreground">
                         Attached
                       </span>
                     ) : null}

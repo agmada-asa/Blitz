@@ -183,7 +183,7 @@ export function ReadAloudButton({
         className={
           compact
             ? "size-11 rounded-full p-0 text-muted-foreground hover:text-foreground md:size-10"
-            : "h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
+            : "h-10 gap-2 rounded-full px-3 text-[15px] font-normal max-sm:gap-1.5 max-sm:px-2"
         }
         aria-label={
           state === "playing" || state === "loading"
@@ -200,13 +200,12 @@ export function ReadAloudButton({
       >
         {state === "loading" ? (
           <LoadingIcon
-            className={`${compact ? "size-4.5" : "size-3.5"} animate-spin motion-reduce:animate-none`}
+            className={`${compact ? "size-4.5" : "size-4"} animate-spin motion-reduce:animate-none`}
           />
         ) : (
           <HugeiconsIcon
             icon={state === "playing" ? PauseIcon : PlayIcon}
-            size={compact ? 18 : 14}
-            className={compact ? "size-4.5" : undefined}
+            className={compact ? "size-4.5" : "size-4"}
             aria-hidden="true"
           />
         )}

@@ -550,7 +550,7 @@ export function AgentRequestPanel({
   return (
     <section
       aria-label={`Blitz request: ${request.title}`}
-      className="mb-2 rounded-2xl border border-brand/30 bg-brand/5 p-3 shadow-sm sm:p-4"
+      className="mb-2 rounded-3xl bg-muted p-4 sm:p-5"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">

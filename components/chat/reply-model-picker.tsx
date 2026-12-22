@@ -10,11 +10,15 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 
+import { useCachedProviderModels } from "@/components/ai/use-cached-provider-models"
 import { ModelReasoningPicker } from "@/components/settings/model-reasoning-picker"
 import { api } from "@/convex/_generated/api"
 import {
+  AUTO_AI_MODEL,
   DEFAULT_AI_MODEL_SETTINGS,
+  getAiModelPickerOptions,
   resolveAiProvider,
+  resolveAutoAiModel,
   resolveProviderApprovalPolicy,
   validateAiModelSettings,
   type AiApprovalPolicy,
@@ -56,6 +60,30 @@ export function ReplyModelPicker({
       disabled={disabled}
       onSaveStateChange={onSaveStateChange}
     />
+  )
+}
+
+/** Names the model the next reply uses, such as "Sonnet 5", for the button that opens its options. */
+export function ReplyModelName() {
+  const savedSettings = useQuery(api.settings.get)
+  const cachedModels = useCachedProviderModels()
+  if (savedSettings === undefined) return <span>Model</span>
+  const settings = savedSettings ?? DEFAULT_AI_MODEL_SETTINGS
+  const provider = resolveAiProvider(settings, "replyProvider")
+  const catalog = cachedModels[provider]
+  // Until one is picked, the reply runs on whichever model Blitz's default settles on.
+  const model =
+    settings.replyModel === AUTO_AI_MODEL
+      ? resolveAutoAiModel(provider, settings.replyEffort, catalog).model
+      : settings.replyModel
+  const label =
+    catalog?.find((option) => option.id === model)?.label ??
+    getAiModelPickerOptions(provider, model).find((option) => option.id === model)?.label ??
+    model
+  return (
+    <span className="truncate">
+      {label === "default" ? "Default model" : label.replace(/^Claude /, "")}
+    </span>
   )
 }
 

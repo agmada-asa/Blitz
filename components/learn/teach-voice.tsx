@@ -312,21 +312,22 @@ export function DictationButton({
   return (
     <Button
       type="button"
-      size="icon"
-      variant={listening ? "default" : "outline"}
+      size="icon-pill"
+      variant="ghost"
       aria-pressed={listening}
       aria-label={dictation.state === "starting" ? "Cancel microphone" : listening ? "Stop and transcribe" : "Speak your question"}
       disabled={(disabled && !listening && dictation.state !== "starting") || dictation.state === "transcribing"}
       onClick={dictation.toggle}
       className={cn(
-        "min-h-11 min-w-11 shrink-0 rounded-full",
-        listening && "bg-destructive text-white hover:bg-destructive/90"
+        "hover:bg-foreground/10 dark:hover:bg-foreground/10",
+        listening &&
+          "bg-destructive text-white hover:bg-destructive/90 hover:text-white dark:hover:bg-destructive/90"
       )}
     >
       {busy ? (
-        <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
+        <LoadingIcon className="animate-spin motion-reduce:animate-none" />
       ) : (
-        <HugeiconsIcon icon={listening ? StopIcon : Mic01Icon} size={18} aria-hidden="true" />
+        <HugeiconsIcon icon={listening ? StopIcon : Mic01Icon} aria-hidden="true" />
       )}
     </Button>
   )
