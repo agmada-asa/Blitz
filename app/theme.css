@@ -1,0 +1,220 @@
+/* Design tokens: colours, radii and fonts for light, dark and each accent. Used by the app (`globals.css`) and by the lab kit, which is built on its own (`components/labs/kit/kit.css`). */
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-display: "Instrument Sans Variable", sans-serif;
+  --font-heading: "Instrument Sans Variable", sans-serif;
+  --font-sans: "Instrument Sans Variable", sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+:root {
+  --brand: #2563eb;
+  --brand-foreground: #ffffff;
+  --background: #fafafa;
+  --foreground: #111111;
+  --card: #ffffff;
+  --card-foreground: #111111;
+  --popover: #ffffff;
+  --popover-foreground: #111111;
+  --primary: #111111;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f1f1;
+  --secondary-foreground: #111111;
+  --muted: #f1f1f1;
+  --muted-foreground: #666666;
+  --accent: #e9f1ff;
+  --accent-foreground: #174ea6;
+  --destructive: #d92d20;
+  --border: #dedede;
+  --input: #dedede;
+  --ring: #3b82f6;
+  --radius: 0.75rem;
+  /* Series colours for graphs, in fixed order: validated for colour-blind separation on this surface. */
+  --chart-1: #2a78d6;
+  --chart-2: #eb6834;
+  --chart-3: #1baf7a;
+  --chart-4: #eda100;
+  --chart-5: #e87ba4;
+  --chart-6: #008300;
+}
+
+.dark {
+  --brand: #60a5fa;
+  --brand-foreground: #0b1b36;
+  --background: #101010;
+  --foreground: #f7f7f7;
+  --card: #191919;
+  --card-foreground: #f7f7f7;
+  --popover: #191919;
+  --popover-foreground: #f7f7f7;
+  --primary: #f7f7f7;
+  --primary-foreground: #101010;
+  --secondary: #242424;
+  --secondary-foreground: #f7f7f7;
+  --muted: #242424;
+  --muted-foreground: #aaaaaa;
+  --accent: #152746;
+  --accent-foreground: #b9d2ff;
+  --destructive: #ff6b61;
+  --border: #303030;
+  --input: #3a3a3a;
+  --ring: #60a5fa;
+  --chart-1: #3987e5;
+  --chart-2: #d95926;
+  --chart-3: #199e70;
+  --chart-4: #c98500;
+  --chart-5: #d55181;
+  --chart-6: #0ca30c;
+}
+
+/* Accent choices update the existing brand, primary, and focus tokens. */
+:root[data-accent="red"] {
+  --brand: #dc2626;
+  --brand-foreground: #ffffff;
+  --primary: #b91c1c;
+  --primary-foreground: #ffffff;
+  --ring: #ef4444;
+}
+
+.dark[data-accent="red"],
+[data-accent="red"] .dark,
+[data-accent="red"].dark {
+  --brand: #f87171;
+  --brand-foreground: #450a0a;
+  --primary: #f87171;
+  --primary-foreground: #450a0a;
+  --ring: #fca5a5;
+}
+
+:root[data-accent="orange"] {
+  --brand: #aa3822;
+  --brand-foreground: #ffffff;
+  --primary: #aa3822;
+  --primary-foreground: #ffffff;
+  --ring: #f97316;
+}
+
+.dark[data-accent="orange"],
+[data-accent="orange"] .dark,
+[data-accent="orange"].dark {
+  --brand: #ff8065;
+  --brand-foreground: #1b0d0a;
+  --primary: #ff8065;
+  --primary-foreground: #1b0d0a;
+  --ring: #fdba74;
+}
+
+:root[data-accent="yellow"] {
+  --brand: #a16207;
+  --brand-foreground: #ffffff;
+  --primary: #a16207;
+  --primary-foreground: #ffffff;
+  --ring: #ca8a04;
+}
+
+.dark[data-accent="yellow"],
+[data-accent="yellow"] .dark,
+[data-accent="yellow"].dark {
+  --brand: #facc15;
+  --brand-foreground: #422006;
+  --primary: #facc15;
+  --primary-foreground: #422006;
+  --ring: #fde047;
+}
+
+:root[data-accent="green"] {
+  --brand: #15803d;
+  --brand-foreground: #ffffff;
+  --primary: #15803d;
+  --primary-foreground: #ffffff;
+  --ring: #22c55e;
+}
+
+.dark[data-accent="green"],
+[data-accent="green"] .dark,
+[data-accent="green"].dark {
+  --brand: #4ade80;
+  --brand-foreground: #052e16;
+  --primary: #4ade80;
+  --primary-foreground: #052e16;
+  --ring: #86efac;
+}
+
+:root[data-accent="blue"] {
+  --brand: #2563eb;
+  --brand-foreground: #ffffff;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --ring: #3b82f6;
+}
+
+.dark[data-accent="blue"],
+[data-accent="blue"] .dark,
+[data-accent="blue"].dark {
+  --brand: #60a5fa;
+  --brand-foreground: #0b1b36;
+  --primary: #60a5fa;
+  --primary-foreground: #0b1b36;
+  --ring: #93c5fd;
+}
+
+:root[data-accent="indigo"] {
+  --brand: #4f46e5;
+  --brand-foreground: #ffffff;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --ring: #6366f1;
+}
+
+.dark[data-accent="indigo"],
+[data-accent="indigo"] .dark,
+[data-accent="indigo"].dark {
+  --brand: #818cf8;
+  --brand-foreground: #1e1b4b;
+  --primary: #818cf8;
+  --primary-foreground: #1e1b4b;
+  --ring: #a5b4fc;
+}
+
+:root[data-accent="violet"] {
+  --brand: #7c3aed;
+  --brand-foreground: #ffffff;
+  --primary: #7c3aed;
+  --primary-foreground: #ffffff;
+  --ring: #8b5cf6;
+}
+
+.dark[data-accent="violet"],
+[data-accent="violet"] .dark,
+[data-accent="violet"].dark {
+  --brand: #a78bfa;
+  --brand-foreground: #2e1065;
+  --primary: #a78bfa;
+  --primary-foreground: #2e1065;
+  --ring: #c4b5fd;
+}
