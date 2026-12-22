@@ -31,7 +31,9 @@ function plain(text: string): string {
     .normalize("NFC")
     .replace(/[−–‐‑≥≤≠×÷♯’‘“”]/g, (symbol) => SAME_SYMBOL[symbol])
     .normalize("NFD")
-    .replace(/(\p{L})\p{M}+/gu, "$1")
+    // Only where a mark is an accent. In kana or Hindi, for one, it makes another letter.
+    .replace(/([\p{Script=Latin}\p{Script=Greek}])\p{M}+/gu, "$1")
+    .normalize("NFC")
     .toLowerCase()
     // "don't" and "students'", but not the dash in "f'".
     .replace(/(?<=\p{L})'(?=\p{L})|(?<=\p{L}{2})'/gu, "")
@@ -39,8 +41,8 @@ function plain(text: string): string {
     // The point in "3.14" and ".5" stays, and the ones in "U.S." go.
     .replace(/\.(?!\d)/g, "")
     .replace(/(?<=\d),(?=\d{3}(?!\d))/g, "")
-    // A hyphen joining words is a space; between single letters or numbers it is a minus.
-    .replace(/(?<=\p{L}{2})-(?=\p{L})|(?<=\p{L})-(?=\p{L}{2})/gu, " ")
+    // A hyphen joining words, or a word and a number, is a space; between single letters or numbers it is a minus.
+    .replace(/(?<=\p{L}{2})-(?=[\p{L}\p{N}])|(?<=\p{L})-(?=\p{L}{2})/gu, " ")
     .replace(/[,;?…—]|:(?!\d)|(?<![\p{N})])!(?!=)/gu, " ")
   // Brackets group things in maths and set words aside in prose.
   if (!/[\d=+*/^<>]/.test(result)) result = result.replace(/[()[\]{}]/g, " ")

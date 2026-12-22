@@ -189,7 +189,8 @@ function decisionSaid(text: string) {
     // A "not" only counts in the same part of the sentence: "not significant, so we retain it".
     for (const part of sentence.split(/[,:]|\b(?:so|but|and|because|since|which|means|meaning|that)\b|\b(?:therefore|thus|hence)\b(?=\s+(?:we|i|the|reject|retain|accept))/)) {
       const verb = /\b(reject|retain|accept|keep|kept)/.exec(part)
-      if (!verb) continue
+      // "... and accept the alternative hypothesis" is about the other one.
+      if (!verb || (/alternative|experimental|\bh\s?[1₁a](?!\w)/.test(part) && !part.includes("null"))) continue
       const negated = /\b(?:not|cannot|never|fail\w*|unable|insufficient|no|\w+n't)\b/.test(part.slice(0, verb.index))
       said = (verb[1] === "reject") !== negated ? "reject" : "retain"
     }
@@ -796,7 +797,10 @@ export const checks: Check[] = [
     if (markReport("", f).some((m) => m.ok)) return "blank should fail"
     const decisions: [string, string | null][] = [
       ["We reject H0.", "reject"], ["The null hypothesis can therefore be rejected.", "reject"], ["I can reject my null hypothesis", "reject"],
-      ["We cannot accept the null hypothesis, so we reject the null hypothesis.", "reject"], ["The difference was significant, so the null is rejected.", "reject"],
+      ["We cannot accept the null hypothesis, so we reject the null hypothesis.", "reject"],
+      ["We reject the null hypothesis and accept the alternative hypothesis.", "reject"], ["The null hypothesis was rejected and the alternative hypothesis accepted.", "reject"],
+      ["We reject the null hypothesis in favour of the alternative.", "reject"], ["We do not reject the null hypothesis and do not accept the alternative hypothesis.", "retain"],
+      ["We reject H0 and accept H1.", "reject"], ["The difference was significant, so the null is rejected.", "reject"],
       ["We fail to reject the null hypothesis.", "retain"], ["The result was not significant so we retain the null hypothesis.", "retain"],
       ["The null hypothesis cannot be rejected.", "retain"], ["There is not enough evidence to reject the null.", "retain"], ["People were slower.", null],
     ]

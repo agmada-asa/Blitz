@@ -101,6 +101,8 @@ function isGlobalUse(node: ts.Identifier, declared: ReadonlySet<string>): boolea
   if ((ts.isPropertyAssignment(parent) || ts.isClassElement(parent) || ts.isEnumMember(parent)) && parent.name === node)
     return false
   if (ts.isMethodDeclaration(parent) && parent.name === node) return false
+  // Types are gone by the time the lab runs, so a type called Worker is fine. It doesn't make `new Worker()` so.
+  if (ts.isTypeAliasDeclaration(parent) || ts.isInterfaceDeclaration(parent) || ts.isNamedTupleMember(parent)) return false
   if (ts.isJsxAttribute(parent) || ts.isTypeElement(parent) || ts.isTypeReferenceNode(parent)) return false
   if (ts.isBindingElement(parent) && parent.propertyName === node) return false
   return true
@@ -119,7 +121,9 @@ function findMisuse(file: ts.SourceFile): string[] {
       (ts.isVariableDeclaration(node) ||
         ts.isParameter(node) ||
         ts.isBindingElement(node) ||
-        ts.isFunctionDeclaration(node)) &&
+        ts.isFunctionDeclaration(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isEnumDeclaration(node)) &&
       node.name &&
       ts.isIdentifier(node.name)
     )

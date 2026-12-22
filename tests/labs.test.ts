@@ -124,6 +124,8 @@ test("what a lab can't do comes back with the line and what to do instead", () =
   assert.equal(problemsWith("function place(top: number) { return { top, parent: top } }"), "")
   assert.equal(problemsWith("class Node2 { parent: Node2 | null = null; top() { return this.parent } }"), "")
   assert.equal(problemsWith("enum Side { top, bottom }"), "")
+  assert.equal(problemsWith("type Worker = { wage: number }; const hired: Worker[] = []; type Box = [top: number, left: number]"), "")
+  assert.match(problemsWith("type Worker = { wage: number }; const real = () => new Worker('x')"), /Worker isn't available/)
   assert.equal(problemsWith("interface Tree { parent(): Tree; top: number }"), "")
   assert.match(problemsWith("class Out { go = parent.location }"), /parent isn't available/)
 })
@@ -141,10 +143,12 @@ test("short answers match on what they say, not how they are typed", () => {
     ["−5", "-5"], ["Don't", "dont"], ["U.S.", "US"], ["well-known", "well known"], ["Café", "cafe"], ["1,000", "1000"],
     ["x>5", "x > 5"], ["x ≥ 3", "x >= 3"], ["1914–1918", "1914-1918"], ["mitochondria (organelle)", "mitochondria organelle"],
     ["the students' union", "the students union"], [" Yes. ", "yes"], ["C♯", "C#"], ["3.14", "3.14."], ["Why?", "why"],
+    ["COVID-19", "covid 19"], ["carbon-14", "Carbon 14"], ["άλφα", "αλφα"],
   ]
   const different = [
     ["−5", "5"], ["x > 5", "x < 5"], ["≥3", "≤3"], ["A ∪ B", "A ∩ B"], ["C#", "C"], ["¬p", "p"], ["√2", "2"], ["£5", "$5"],
     ["x = 1", "x ≠ 1"], ["f'(x)", "f(x)"], ["(a+b)*c", "a+b*c"], ["5!", "5"], ["3.14", "314"], ["cat", "cats"], ["3:2", "32"],
+    ["かぎ", "かき"], ["कि", "की"], ["x-1", "x 1"],
   ]
   for (const [a, b] of same) assert.ok(sameText(a, b), `${a} should match ${b}`)
   for (const [a, b] of different) assert.ok(!sameText(a, b), `${a} shouldn't match ${b}`)

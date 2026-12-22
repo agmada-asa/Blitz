@@ -290,6 +290,17 @@ async function checkLab(lab: LabModule): Promise<LabCheckReport> {
   return { problems, passed }
 }
 
+/**
+ * Returns the words on the lab's screen. A countdown is left out: it changes
+ * every second, and Blitz takes different words to mean a different screen.
+ */
+function screenText(): string {
+  let text = document.getElementById("lab")?.innerText ?? ""
+  for (const timer of document.querySelectorAll<HTMLElement>("#lab [role=timer]"))
+    text = text.replace(timer.innerText, "")
+  return text
+}
+
 /** Runs the lab the document defined, then either shows it or checks it. */
 export function startLab(load: () => LabModule): void {
   applyTheme(boot.theme)
@@ -305,8 +316,7 @@ export function startLab(load: () => LabModule): void {
     const command = event.data as ({ channel?: string } & LabCommand) | null
     if (command?.channel !== LAB_CHANNEL) return
     if (command.type === "theme") applyTheme(command.theme)
-    if (command.type === "describe")
-      send({ type: "screen", text: (document.getElementById("lab")?.innerText ?? "").slice(0, 8_000) })
+    if (command.type === "describe") send({ type: "screen", text: screenText().slice(0, 8_000) })
   })
 
   let lab: LabModule
