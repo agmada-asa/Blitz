@@ -2,15 +2,15 @@
 
 /**
  * Owns the Review screen: a weakness-weighted run of questions and recaps on
- * studied material, shown one card at a time in the same frame as a drill,
- * with its server-backed answer flow and a project filter.
+ * studied material, shown one at a time on the same question screen as a
+ * drill, with its server-backed answer flow and a project filter.
  *
- * Each visit is a session with a target: the questions due today, at most
+ * Each visit is a round with a target: the questions due today, at most
  * `REVIEW_SESSION_SIZE`, or a short round of ten when nothing is due. The
- * header counts progress and the current run of right answers. Once the
- * target is reached, the next Next shows the session summary in the page,
- * and Keep going carries on with the feed. Cards load in pages and the next
- * page is fetched as the learner nears the end of the loaded cards.
+ * header's line fills a segment per answer. Once the target is reached, Next
+ * shows the results, and Review more starts another round further into the
+ * feed. Cards load in pages and the next page is fetched as the learner nears
+ * the end of the loaded cards.
  *
  * Ask Blitz opens a chat about the card beside the feed. It closes when the
  * learner moves to another card, so it is never about a card they can't see.
@@ -21,14 +21,14 @@ import { useQuery } from "convex/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { FeedCardView } from "@/components/feed/feed-card"
-import { SessionSummary } from "@/components/progress/session-summary"
-import { TodayXpChip } from "@/components/progress/today-panel"
-import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
+import type { BarSegment } from "@/components/progress/progress-path"
+import { RunNote } from "@/components/progress/run-note"
+import { AskBlitzLayout, useAskBlitz, type AskSubject } from "@/components/projects/ask-blitz-pane"
+import { StudyResults } from "@/components/study/study-results"
+import { StudyButton, StudyLoading, StudyMessage } from "@/components/study/study-screen"
 import { Button } from "@/components/ui/button"
-import { ArrowLeftIcon } from "@/components/ui/icon"
-import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
@@ -45,7 +45,7 @@ import {
   mergeFeedResponses,
   trimFeedCards,
 } from "@/lib/learning/review-feed"
-import { COMBO_START, comboBonus, XP } from "@/lib/progress"
+import { questionFromCard, type StudyQuestion } from "@/lib/study-question"
 
 const FEED_LIMIT = 20
 const MAX_EMPTY_PAGE_HOPS = 3
@@ -63,6 +63,13 @@ const ALL_PROJECTS = "all"
  */
 type FeedFilter = {
   projectId: string
+}
+
+/** One round of Review, which ends with its results. */
+type ReviewRound = {
+  /** When it began; the results count XP from here. */
+  startedAt: number
+  answers: Array<{ question: StudyQuestion; correct: boolean }>
 }
 
 /** Returns a stable client event identifier in browser environments. */
@@ -106,8 +113,9 @@ async function requestFeedPage(
 /** Renders the Review screen at `/review`. */
 export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const ask = useAskBlitz()
-  /** The feed's scrolling column on a computer. */
-  const pageRef = useRef<HTMLDivElement>(null)
+  const { redraft } = ask
+  /** The message Ask Blitz would start with about the card on screen. */
+  const draft = useRef("")
   // Answer attempts, recall grades and answered cards are tracked per card
   // key, so a card that comes back in a later round is a new attempt, while
   // a retry of the same answer to the same card reuses its event ID. They are
@@ -139,64 +147,41 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
   const requestGeneration = useRef(0)
   const feedRequest = useRef<AbortController | null>(null)
 
-  // The session: when it began, its target, and how it is going.
-  const [sessionStartedAt] = useState(() => Date.now())
+  // The round: when it began, its target, and how it is going.
+  const [round, setRound] = useState<ReviewRound>(() => ({ startedAt: Date.now(), answers: [] }))
   const [tzOffsetMinutes] = useState(() => new Date().getTimezoneOffset())
   const now = useMinuteClock()
   const today = useQuery(api.progress.today, { tzOffsetMinutes, now })
   const [target, setTarget] = useState<number | null>(null)
   if (target === null && today)
     setTarget(today.review.count || QUICK_ROUND_SIZE)
-  const [sessionAnswered, setSessionAnswered] = useState(0)
   // The run carries over from answers just before this page opened.
   const [run, setRun] = useState<number | null>(null)
   if (run === null && today) setRun(today.run)
-  const [xpPop, setXpPop] = useState<{ amount: number; key: number } | null>(null)
-  // The summary waits for Next after the target is reached, so the last answer's feedback stays readable.
-  const [summaryDue, setSummaryDue] = useState(false)
-  const [summaryShown, setSummaryShown] = useState(false)
-  const [showingSummary, setShowingSummary] = useState(false)
+  const [showingResults, setShowingResults] = useState(false)
 
-  /** Counts one scored answer toward the session, the run, and the XP pop. */
-  const countAnswer = useCallback(
-    (correct: boolean) => {
-      const nextRun = correct ? (run ?? 0) + 1 : 0
-      setRun(nextRun)
-      setXpPop({
-        amount: correct ? XP.correctAnswer + comboBonus(nextRun) : XP.incorrectAnswer,
-        key: Date.now(),
-      })
-      const next = sessionAnswered + 1
-      setSessionAnswered(next)
-      if (target !== null && next >= target && !summaryShown) {
-        setSummaryShown(true)
-        setSummaryDue(true)
-      }
+  /** Counts one scored answer toward the round and the run. */
+  const countAnswer = useCallback((card: FeedCard, correct: boolean) => {
+    setRun((value) => (correct ? (value ?? 0) + 1 : 0))
+    if (card.type === "explain") return
+    const question = questionFromCard(card)
+    setRound((current) => ({ ...current, answers: [...current.answers, { question, correct }] }))
+  }, [])
+
+  /** Keeps the message for the card on screen, updating a pane that is open on it. */
+  const cardId = data?.cards[activeIndex - firstIndex]?.id
+  const noteDraft = useCallback(
+    (prompt: string): void => {
+      draft.current = prompt
+      if (cardId) redraft(cardId, prompt)
     },
-    [run, sessionAnswered, target, summaryShown]
+    [cardId, redraft]
   )
 
-  /** Opens a chat about a card beside the feed, keyed by item so a card that comes back finds it again. */
-  function askAboutCard(card: FeedCard, prompt: string, trigger: HTMLElement): void {
-    ask.ask(
-      {
-        key: card.id,
-        card: {
-          id: card.id as Id<"learningItems">,
-          projectId: card.projectId as Id<"projects">,
-          title: card.title,
-          sourceLabel: card.sourceLabel,
-          prompt,
-        },
-      },
-      trigger
-    )
-  }
-
-  /** Returns to the top of the feed, which scrolls in its own column on a computer and with the page elsewhere. */
-  function scrollToTop(): void {
-    pageRef.current?.scrollTo({ top: 0, behavior: "auto" })
-    window.scrollTo({ top: 0, behavior: "auto" })
+  /** Starts counting afresh, after the results or a change of project. */
+  function startRound(): void {
+    setRound({ startedAt: Date.now(), answers: [] })
+    setShowingResults(false)
   }
 
   /** Loads the first bounded set of pages, skipping empty eligible pages. */
@@ -283,7 +268,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
       const result = (await response.json()) as AnswerResponse
       if (result.status !== "invalid" && !answeredCards.current.has(cardKey)) {
         answeredCards.current.add(cardKey)
-        countAnswer(result.isCorrect)
+        countAnswer(card, result.isCorrect)
       }
       return result
     },
@@ -302,11 +287,11 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     return (await response.json()) as RecallReveal
   }, [])
 
-  /** Records whether the learner knew a recalled answer. */
+  /** Records how the learner marked an answer they gave from memory. */
   const recallCard = useCallback(
-    async (card: FeedCard, knewIt: boolean): Promise<void> => {
+    async (card: FeedCard, correct: boolean): Promise<void> => {
       const cardKey = feedCardKey(card)
-      const outcome = knewIt ? "correct" : "incorrect"
+      const outcome = correct ? "correct" : "incorrect"
       const key = JSON.stringify([cardKey, outcome])
       // A lost response retries the same grade instead of saving it twice.
       const event = recallEvents.current.get(key) ?? {
@@ -331,7 +316,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
         throw new Error(await readRouteError(response, "Could not save that."))
       if (!answeredCards.current.has(cardKey)) {
         answeredCards.current.add(cardKey)
-        countAnswer(knewIt)
+        countAnswer(card, correct)
       }
     },
     [countAnswer]
@@ -461,7 +446,6 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
    * the index rests on `loadedEnd`, which shows the caught-up state.
    */
   function showCard(index: number) {
-    scrollToTop()
     if (index < loadedEnd) {
       setActiveIndex(index)
       return
@@ -475,16 +459,14 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
 
   /**
    * Moves past a card: records a skip when it wasn't answered, shows the
-   * session summary when the target was just reached, and otherwise shows the
+   * results when the round has reached its target, and otherwise shows the
    * next card. The Ask Blitz pane closes with the card it is about.
    */
   function nextCard(card: FeedCard) {
     ask.dismiss()
     if (!answeredCards.current.has(feedCardKey(card))) void recordSkip(card)
-    if (summaryDue) {
-      setSummaryDue(false)
-      setShowingSummary(true)
-      scrollToTop()
+    if (target !== null && round.answers.length >= target) {
+      setShowingResults(true)
       return
     }
     showCard(activeIndex + 1)
@@ -512,7 +494,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     setLoadingMore(false)
     setError("")
     setLoadMoreError("")
-    setShowingSummary(false)
+    startRound()
     setFilter(next)
   }
 
@@ -531,186 +513,148 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
 
   const card = data?.cards[activeIndex - firstIndex]
   const projectTitles = new Map((data?.projects ?? []).map((project) => [project.id, project.title]))
-  const answeredShown = target !== null ? Math.min(sessionAnswered, target) : 0
+  const answered = round.answers.length
+  /** The card on screen, for the header's Ask Blitz button; none on the results. */
+  const subject = showingResults || loading || error ? undefined : card
+  const segments: BarSegment[] = Array.from({ length: target ?? 0 }, (_, index) => {
+    const answer = round.answers[index]
+    return {
+      key: String(index),
+      fill: answer ? 1 : 0,
+      ...(answer && !answer.correct ? { tone: "bg-warning" } : {}),
+    }
+  })
 
-  const page = (
-    <main className="mx-auto flex min-h-[calc(100svh-84px)] w-full max-w-2xl flex-col px-4 py-6 text-foreground sm:px-6 sm:py-10 md:min-h-svh">
-      {/* Review is opened from the Library's Today panel, so back returns there. */}
-      <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2 min-h-9 self-start">
-        <Link href="/">
-          <ArrowLeftIcon aria-hidden="true" /> Projects
-        </Link>
-      </Button>
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="font-heading text-2xl font-semibold tracking-tight">Review</h1>
-        <div className="relative">
-          <TodayXpChip />
-          {xpPop ? (
-            <span
-              key={xpPop.key}
-              aria-hidden="true"
-              className="xp-pop absolute top-full right-3 mt-1 text-sm font-semibold text-brand tabular-nums"
+  /** Describes the card on screen to Ask Blitz, keyed by item so one that comes back finds its chat. */
+  function cardSubject(about: FeedCard): AskSubject {
+    return {
+      key: about.id,
+      card: {
+        id: about.id as Id<"learningItems">,
+        projectId: about.projectId as Id<"projects">,
+        title: about.title,
+        sourceLabel: about.sourceLabel,
+        prompt: draft.current,
+      },
+    }
+  }
+
+  return (
+    <AskBlitzLayout
+      ask={ask}
+      fill
+      header={
+        <PageHeader
+          back={{ href: "/", label: "Library" }}
+          title="Review"
+          meta={subject ? <RunNote run={run ?? 0} /> : null}
+          center={
+            <Select
+              value={filter.projectId || ALL_PROJECTS}
+              onValueChange={(value) => changeFilter({ projectId: value === ALL_PROJECTS ? "" : value })}
             >
-              +{xpPop.amount}
-            </span>
-          ) : null}
-        </div>
-      </header>
-
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Select
-            value={filter.projectId || ALL_PROJECTS}
-            onValueChange={(value) =>
-              changeFilter({ projectId: value === ALL_PROJECTS ? "" : value })
-            }
-          >
-            <SelectTrigger aria-label="Project" className="h-9 w-auto max-w-64 min-w-36 rounded-full px-3.5 text-sm">
-              <SelectValue placeholder="All projects" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
-              {filter.projectId && !projectTitles.has(filter.projectId) ? (
-                <SelectItem value={filter.projectId}>This project</SelectItem>
-              ) : null}
-              {(data?.projects ?? []).map((project) => (
-                <SelectItem key={project.id} value={project.id}>
-                  {project.title}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        {target !== null ? (
-          <p className="flex items-center gap-3 text-sm text-muted-foreground tabular-nums">
-            {run !== null && run >= COMBO_START ? (
-              <span key={run} className="combo-chip font-medium text-brand">
-                {run} in a row
-                <span className="hidden sm:inline"> · +{comboBonus(run)} XP</span>
-              </span>
-            ) : null}
-            <span>
-              {answeredShown} of {target}
-              <span className="sr-only"> answered this session</span>
-            </span>
-          </p>
-        ) : null}
-      </div>
-      {target !== null ? (
-        <Progress
-          value={(answeredShown / target) * 100}
-          aria-label={`${answeredShown} of ${target} answered this session`}
-          className="mt-3 h-1"
+              <SelectTrigger
+                aria-label="Project"
+                className="h-10.5 w-full rounded-full border-transparent bg-muted px-4.5 text-[15px] md:h-10 md:w-64 dark:bg-muted"
+              >
+                <SelectValue placeholder="All projects" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_PROJECTS}>All projects</SelectItem>
+                {filter.projectId && !projectTitles.has(filter.projectId) ? (
+                  <SelectItem value={filter.projectId}>This project</SelectItem>
+                ) : null}
+                {(data?.projects ?? []).map((project) => (
+                  <SelectItem key={project.id} value={project.id}>
+                    {project.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+          actions={
+            subject ? (
+              <AskBlitzButton
+                open={Boolean(ask.open)}
+                onClick={(trigger) => ask.toggle(cardSubject(subject), trigger)}
+              />
+            ) : null
+          }
+          progress={segments}
         />
-      ) : null}
-
-      <div className="mt-8 flex-1">
-        {loading ? (
-          <FeedLoadingState />
-        ) : error ? (
-          <FeedMessage title="Review didn't load" detail={error}>
-            <Button type="button" onClick={retry} className="mt-5 min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85">
-              Try again
-            </Button>
-          </FeedMessage>
-        ) : showingSummary ? (
-          <SessionSummary
-            since={sessionStartedAt}
-            eyebrow="Review done"
-            actions={
-              <>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setShowingSummary(false)
-                    showCard(activeIndex + 1)
-                  }}
-                  className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-                >
-                  Keep going
-                </Button>
-                <Button asChild variant="outline" className="min-h-11 rounded-full px-5">
-                  <Link href="/">Back to Library</Link>
-                </Button>
-              </>
-            }
-          />
-        ) : card ? (
-          <FeedCardView
-            key={card.key ?? card.id}
-            card={card}
-            context={[projectTitles.get(card.projectId), card.sourceLabel].filter(Boolean).join(" · ")}
-            onAsk={askAboutCard}
-            onProgress={() => ask.redraft(card.id)}
-            onNext={nextCard}
-            onAnswer={answerCard}
-            onReveal={revealCard}
-            onRecall={recallCard}
-          />
-        ) : loadingMore ? (
-          <FeedLoadingState />
-        ) : loadMoreError ? (
-          <FeedMessage title="More cards didn't load" detail={loadMoreError}>
-            <Button
-              type="button"
-              onClick={() => showCard(activeIndex)}
-              className="mt-5 min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-            >
-              Try again
-            </Button>
-          </FeedMessage>
-        ) : cardCount ? (
-          <FeedMessage title="You're caught up" detail="Nothing else is due. New cards appear as you learn more.">
-            <Button asChild variant="outline" className="mt-5 min-h-11 rounded-full px-5">
-              <Link href="/">Back to Library</Link>
-            </Button>
-          </FeedMessage>
-        ) : (
-          <FeedMessage
-            title="Nothing to review yet"
-            detail="Start a unit in one of your projects and its questions and recaps show up here."
-          >
-            <Button asChild className="mt-5 min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85">
-              <Link href="/">Open your projects</Link>
-            </Button>
-          </FeedMessage>
-        )}
-      </div>
-    </main>
-  )
-
-  return (
-    <AskBlitzLayout ask={ask} pageRef={pageRef}>
-      {page}
+      }
+    >
+      {loading ? (
+        <StudyLoading label="Loading questions" />
+      ) : error ? (
+        <StudyMessage alert title="Review didn't load" detail={error}>
+          <Button variant="brand" size="pill" onClick={retry}>
+            Try again
+          </Button>
+        </StudyMessage>
+      ) : showingResults ? (
+        <StudyResults
+          correct={round.answers.filter(({ correct }) => correct).length}
+          total={answered}
+          incorrect={round.answers.filter(({ correct }) => !correct).map(({ question }) => question)}
+          since={round.startedAt}
+          projectId={filter.projectId || undefined}
+          actions={
+            <>
+              <StudyButton
+                variant="secondary"
+                onClick={() => {
+                  startRound()
+                  setTarget(QUICK_ROUND_SIZE)
+                  showCard(activeIndex + 1)
+                }}
+              >
+                Review more
+              </StudyButton>
+              <StudyButton asChild variant="brand">
+                <Link href="/">Done</Link>
+              </StudyButton>
+            </>
+          }
+        />
+      ) : card ? (
+        <FeedCardView
+          key={feedCardKey(card)}
+          card={card}
+          position={target === null ? undefined : `${Math.min(answered + 1, target)} of ${target}`}
+          // The project is what tells mixed questions apart; inside one, the unit does.
+          source={(filter.projectId ? undefined : projectTitles.get(card.projectId)) ?? card.sourceLabel}
+          onAsk={(trigger) => ask.ask(cardSubject(card), trigger)}
+          onDraft={noteDraft}
+          onNext={nextCard}
+          onAnswer={answerCard}
+          onReveal={revealCard}
+          onRecall={recallCard}
+        />
+      ) : loadingMore ? (
+        <StudyLoading label="Loading questions" />
+      ) : loadMoreError ? (
+        <StudyMessage alert title="More questions didn't load" detail={loadMoreError}>
+          <Button variant="brand" size="pill" onClick={() => showCard(activeIndex)}>
+            Try again
+          </Button>
+        </StudyMessage>
+      ) : cardCount ? (
+        <StudyMessage title="Nothing left to review" detail="New questions appear here as you learn more.">
+          <Button asChild variant="brand" size="pill">
+            <Link href="/">Back to Library</Link>
+          </Button>
+        </StudyMessage>
+      ) : (
+        <StudyMessage
+          title="Nothing to review yet"
+          detail="Start a unit in one of your projects and its questions show up here."
+        >
+          <Button asChild variant="brand" size="pill">
+            <Link href="/">Back to Library</Link>
+          </Button>
+        </StudyMessage>
+      )}
     </AskBlitzLayout>
-  )
-}
-
-/** Displays a card-shaped loading state while cards load. */
-function FeedLoadingState() {
-  return (
-    <div className="space-y-3" role="status" aria-label="Loading cards">
-      <Skeleton className="h-3 w-48" />
-      <Skeleton className="h-56 w-full rounded-xl" />
-    </div>
-  )
-}
-
-/** A short message in place of a card, with its next action below it. */
-function FeedMessage({
-  title,
-  detail,
-  children,
-}: {
-  title: string
-  detail: string
-  children?: React.ReactNode
-}) {
-  return (
-    <section>
-      <h2 className="font-heading text-xl font-semibold">{title}</h2>
-      <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
-      {children}
-    </section>
   )
 }

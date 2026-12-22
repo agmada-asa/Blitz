@@ -1,0 +1,133 @@
+/**
+ * The frame of every screen the learner answers on: one reading column that
+ * scrolls, and a bar at the bottom holding the next step. The bar never moves,
+ * so Check answer, Next and Restart are always under the same thumb. Used
+ * inside an `AskBlitzLayout` with `fill`, which gives it the screen's height.
+ */
+
+import type { ReactNode, Ref } from "react"
+
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { cn } from "@/lib/utils"
+
+/** Width shared by the column and the bar, so their edges line up. */
+const COLUMN = "mx-auto w-full max-w-[720px] px-5"
+
+/**
+ * Renders the scrolling column over its bar.
+ * @param label Names the page's main region.
+ * @param links Small quiet actions above the buttons, such as Hint.
+ * @param actions One or two `StudyButton`s, sharing the bar's width.
+ * @param scopeRef The element whose keys `useQuizShortcuts` handles.
+ * @param centered Puts short content in the middle of the space, for messages.
+ */
+export function StudyScreen({
+  label,
+  links,
+  actions,
+  scopeRef,
+  scrollRef,
+  centered = false,
+  children,
+}: {
+  label: string
+  links?: ReactNode
+  actions?: ReactNode
+  scopeRef?: Ref<HTMLDivElement>
+  scrollRef?: Ref<HTMLElement>
+  centered?: boolean
+  children: ReactNode
+}) {
+  return (
+    <div
+      ref={scopeRef}
+      data-quiz-scope={scopeRef ? "" : undefined}
+      className="flex h-full min-h-0 flex-col bg-background text-foreground"
+    >
+      <main
+        ref={scrollRef}
+        aria-label={label}
+        className={cn("min-h-0 flex-1 overflow-y-auto", centered && "grid items-center")}
+      >
+        <div className={cn(COLUMN, centered ? "py-8" : "pt-6.5 pb-8 md:pt-[min(72px,9vh)]")}>{children}</div>
+      </main>
+      {links || actions ? (
+        <div
+          className={cn(
+            COLUMN,
+            "grid shrink-0 gap-1.5 px-4 pt-2 pb-[max(18px,env(safe-area-inset-bottom))] md:gap-3 md:px-5 md:pt-3 md:pb-7.5"
+          )}
+        >
+          {links ? <div className="flex flex-wrap justify-center gap-x-2">{links}</div> : null}
+          {actions ? <div className="flex gap-2.5">{actions}</div> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** One of the bar's large buttons; two share the width evenly. */
+export function StudyButton({ className, ...props }: React.ComponentProps<typeof Button>) {
+  return <Button size="pill-lg" className={cn("min-w-0 flex-1 px-3", className)} {...props} />
+}
+
+/** A small quiet action above the bar's buttons. */
+export function StudyLink({ className, ...props }: React.ComponentProps<typeof Button>) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="pill-sm"
+      className={cn("text-muted-foreground hover:text-foreground", className)}
+      {...props}
+    />
+  )
+}
+
+/** Stands in for a question while it loads. */
+export function StudyLoading({ label }: { label: string }) {
+  return (
+    <StudyScreen label={label}>
+      <div role="status" aria-label={label} className="space-y-3">
+        <Skeleton className="h-5 w-44" />
+        <Skeleton className="h-10 w-4/5" />
+        <Skeleton className="mb-7 h-10 w-1/2" />
+        <Skeleton className="h-15 w-full rounded-2xl" />
+        <Skeleton className="h-15 w-full rounded-2xl" />
+        <Skeleton className="h-15 w-full rounded-2xl" />
+      </div>
+    </StudyScreen>
+  )
+}
+
+/** A short message in place of a question: nothing to ask, or a failure to recover from. */
+export function StudyMessage({
+  title,
+  detail,
+  alert = false,
+  children,
+}: {
+  title: string
+  detail?: ReactNode
+  /** Announces the message straight away, for failures. */
+  alert?: boolean
+  /** The next actions. */
+  children?: ReactNode
+}) {
+  return (
+    <StudyScreen label={title} centered>
+      <div role={alert ? "alert" : undefined} className="grid justify-items-center pb-8 text-center">
+        <h1 className="font-heading text-[26px] leading-tight font-semibold tracking-[-0.024em] text-balance md:text-4xl">
+          {title}
+        </h1>
+        {detail ? (
+          <p className="mt-3 max-w-[470px] text-[17px] leading-relaxed text-balance text-muted-foreground md:text-lg">
+            {detail}
+          </p>
+        ) : null}
+        {children ? <div className="mt-7 flex flex-wrap justify-center gap-2.5">{children}</div> : null}
+      </div>
+    </StudyScreen>
+  )
+}
