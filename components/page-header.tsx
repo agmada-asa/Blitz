@@ -1,3 +1,5 @@
+"use client"
+
 /**
  * The one header every page inside a project, a unit or Settings has: a way
  * back, the page's title, its tabs or clock in the middle, and Ask Blitz and
@@ -62,7 +64,7 @@ export function PageHeader({
             : "grid-cols-[minmax(0,1fr)_auto]"
         )}
       >
-        <div className={cn("flex min-w-0 items-center gap-1", !back && "pl-3.5")}>
+        <div className={cn("flex min-h-12 min-w-0 items-center gap-1", !back && "pl-4 md:pl-3.5")}>
           {back ? (
             <Button asChild variant="ghost" className="size-11 shrink-0 rounded-full">
               <Link href={back.href} aria-label={`Back to ${back.label}`} title={back.label}>
@@ -170,7 +172,7 @@ export function HeaderTabs({
         <Link
           key={tab.value}
           href={tab.href}
-          scroll={false}
+          scroll={!shallow}
           aria-current={tab.value === current ? "page" : undefined}
           onClick={(event) => onClick(event, tab.href)}
           className={cn(

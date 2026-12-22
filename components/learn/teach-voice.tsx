@@ -33,6 +33,7 @@ import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { VoiceConnection } from "@/lib/client/voice-connection"
+import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
 import {
   parseTeachSectionMarker,
   stripTeachMarkers,
@@ -133,7 +134,7 @@ export function useReplyReader(
   outline: TeachOutline | null
 ): { state: ReplyReaderState; error: string; stop: () => void } {
   const savedSettings = useQuery(api.audioSettings.get)
-  const voiceId = savedSettings?.voiceIds?.[0] ?? "af_heart"
+  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
   const [state, setState] = useState<ReplyReaderState>("idle")
   const [error, setError] = useState("")
   const controllerRef = useRef<AbortController | undefined>(undefined)

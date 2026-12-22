@@ -25,6 +25,29 @@ export const KOKORO_VOICES: ReadonlyArray<{
   { id: "am_puck", name: "Puck", description: "Lively and conversational" },
 ]
 
+/** The voice used for everything until the learner chooses others. */
+export const DEFAULT_KOKORO_VOICE: KokoroVoiceId = "af_heart"
+
+/** The learner's saved voices. */
+export type AudioVoices = {
+  /** One or two podcast hosts, in the order they speak. */
+  voiceIds: KokoroVoiceId[]
+  /** Reads audiobooks, lessons and chat replies. */
+  narratorVoiceId: KokoroVoiceId
+}
+
+/**
+ * Fills in what has not been chosen yet. Without a narrator the first host
+ * reads aloud, as it did before the two could differ.
+ * @param saved The stored choices, or null before any are saved.
+ */
+export function resolveAudioVoices(
+  saved: { voiceIds: KokoroVoiceId[]; narratorVoiceId?: KokoroVoiceId } | null
+): AudioVoices {
+  const voiceIds = validateKokoroVoiceIds(saved?.voiceIds ?? [DEFAULT_KOKORO_VOICE])
+  return { voiceIds, narratorVoiceId: saved?.narratorVoiceId ?? voiceIds[0] }
+}
+
 /** Checks whether an untrusted value is one of the supported Kokoro voice IDs. */
 export function isKokoroVoiceId(value: unknown): value is KokoroVoiceId {
   return (

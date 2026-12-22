@@ -10,7 +10,7 @@
  * `useWalkthrough().open()`. Closing it on any step records it as seen.
  *
  * The agent step checks which AI agents are signed in. When none is, it can
- * take the learner to Settings › AI settings; the tour then picks up where it
+ * take the learner to Settings › AI; the tour then picks up where it
  * left off the next time they open the Library. The full explanation lives in
  * `BLITZ.md`, shown at `/guide`.
  */
@@ -31,7 +31,6 @@ import {
 } from "react"
 
 import { ProviderIcon } from "@/components/ai/provider-icons"
-import { Badge } from "@/components/ui/badge"
 import { CheckCircleIcon, FolderIcon, LayersIcon } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
@@ -46,8 +45,9 @@ import { api } from "@/convex/_generated/api"
 import heroImage from "@/docs/images/blitz-hero.png"
 import phonesImage from "@/docs/images/blitz-phones.png"
 import { AI_PROVIDER_OPTIONS } from "@/lib/ai-model-settings"
-import { connectionBadge, hasConnectedProvider } from "@/lib/provider-status"
+import { hasConnectedProvider, providerStatus } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
+import { cn } from "@/lib/utils"
 
 /** One best practice: a short headline with a line of why, beside an icon. */
 type WalkthroughTip = {
@@ -73,10 +73,10 @@ type WalkthroughStep = {
 const STEPS: WalkthroughStep[] = [
   {
     title: "Blitz teaches you your own course material",
-    body: "Add your slides and notes. Blitz teaches them back, quizzes you, and returns to what hasn't stuck.",
+    body: "Add your slides and notes. Blitz writes a lesson from them, asks you questions, and brings back what you got wrong.",
     image: {
       src: heroImage,
-      alt: "A Teach lesson on hash tables, open on a laptop and on a phone",
+      alt: "A lesson on hash tables, open on a laptop and on a phone",
     },
   },
   {
@@ -85,7 +85,7 @@ const STEPS: WalkthroughStep[] = [
     agents: true,
   },
   {
-    title: "Set Blitz up well",
+    title: "Add your material",
     tips: [
       {
         icon: FolderIcon,
@@ -94,32 +94,32 @@ const STEPS: WalkthroughStep[] = [
       },
       {
         icon: LayersIcon,
-        title: "Related topics in a unit",
-        text: "A unit is taught as one lesson, so keep it to a week or a theme.",
+        title: "One unit per week",
+        text: "A unit is taught as one lesson. Add its slides, transcripts and notes together.",
       },
       {
         icon: CheckCircleIcon,
-        title: "Take the Quick check",
-        text: "It adapts the lesson: what you know is skimmed.",
+        title: "Take the quick check",
+        text: "Sections you already know will be shorter.",
       },
     ],
   },
   {
-    title: "Practise until it sticks",
-    body: "Drills lean on what you keep missing, and Review brings back due questions from every project.",
+    title: "Practise your weak topics",
+    body: "Drills favour what you get wrong. Review brings back questions from every project when it's time to see them again.",
     image: {
       src: phonesImage,
-      alt: "Blitz on a phone: the Library, a Teach lesson, and a project's learning path",
+      alt: "Blitz on a phone: the Library, a lesson, and a project's units",
     },
   },
   {
-    title: "Ask anything in Chat",
-    body: "Ask about your material, or how Blitz works. Attach projects, links or files for context.",
+    title: "Ask Blitz",
+    body: "Ask Blitz is at the top of every study page and already knows what you're looking at. For anything else, open Chat.",
   },
 ]
 
 /** Where Settings shows the agent connections. */
-const AI_SETTINGS_HREF = "/settings#ai-settings-heading"
+const AI_SETTINGS_HREF = "/settings?tab=ai"
 
 /** Holds the step to resume at after the learner leaves the tour to connect an agent. */
 const RESUME_STEP_KEY = "blitz.walkthrough.resumeStep"
@@ -142,11 +142,11 @@ export function useWalkthrough(): WalkthroughControls {
   return controls
 }
 
-/** A button that reopens the walkthrough at its first step, for Settings and the guide page. */
+/** A button that reopens the walkthrough at its first step, for Settings. */
 export function ShowWalkthroughButton() {
   const { open } = useWalkthrough()
   return (
-    <Button variant="outline" onClick={open}>
+    <Button variant="secondary" size="pill" onClick={open}>
       Show the walkthrough
     </Button>
   )
@@ -308,38 +308,31 @@ function WalkthroughDialog({
   /** Takes the learner to the agent connections, to resume at the next step afterwards. */
   const connectAgent = () => {
     onLeave(step + 1)
-    if (pathname === "/settings")
-      document.getElementById("ai-settings-heading")?.scrollIntoView({ block: "start" })
-    else router.push(AI_SETTINGS_HREF)
+    router.push(AI_SETTINGS_HREF)
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto sm:max-w-lg"
+        className="sm:max-w-lg"
         // A step without a body has no description; the tips that follow speak for it.
         {...(current.body ? {} : { "aria-describedby": undefined })}
       >
-        <DialogHeader className="pr-8">
-          <p className="text-xs font-medium text-muted-foreground">
-            {step + 1} of {STEPS.length}
-          </p>
-          <DialogTitle className="font-heading text-xl font-medium tracking-tight">
-            {current.title}
-          </DialogTitle>
+        <DialogHeader className="pr-10">
+          <DialogTitle>{current.title}</DialogTitle>
           {current.body ? (
-            <DialogDescription className="text-sm leading-6">{current.body}</DialogDescription>
+            <DialogDescription className="text-base leading-relaxed">{current.body}</DialogDescription>
           ) : null}
         </DialogHeader>
         {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
         {current.tips ? (
           <ul className="space-y-4">
             {current.tips.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="flex gap-3">
-                <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
-                <div className="text-sm">
-                  <p className="font-medium">{title}</p>
-                  <p className="text-muted-foreground">{text}</p>
+              <li key={title} className="flex gap-3.5">
+                <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-brand" />
+                <div>
+                  <p className="text-base font-medium">{title}</p>
+                  <p className="mt-0.5 text-[15px] leading-snug text-muted-foreground">{text}</p>
                 </div>
               </li>
             ))}
@@ -350,41 +343,48 @@ function WalkthroughDialog({
             src={current.image.src}
             alt={current.image.alt}
             sizes="(min-width: 640px) 480px, 100vw"
-            className="h-auto w-full rounded-lg ring-1 ring-foreground/10"
+            className="h-auto w-full rounded-xl ring-1 ring-foreground/10"
             placeholder="blur"
           />
         ) : null}
-        <DialogFooter className="sm:items-center sm:justify-between">
+        <DialogFooter className="items-center">
+          <p className="text-[15px] text-muted-foreground max-sm:basis-full max-sm:text-center sm:mr-auto">
+            Step {step + 1} of {STEPS.length}
+          </p>
+          {step > 0 ? (
+            <Button variant="secondary" onClick={() => goTo(step - 1)}>
+              Back
+            </Button>
+          ) : null}
           {last ? (
-            <Button variant="ghost" asChild>
+            <Button variant="secondary" asChild>
               <Link href="/guide" onClick={onClose}>
-                Read the full guide
+                Full guide
               </Link>
             </Button>
-          ) : (
-            <span aria-hidden className="hidden sm:block" />
-          )}
-          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-            {step > 0 ? (
-              <Button variant="outline" onClick={() => goTo(step - 1)}>
-                Back
+          ) : null}
+          {needsAgent ? (
+            <>
+              <Button variant="secondary" onClick={() => goTo(step + 1)}>
+                Next
               </Button>
-            ) : null}
-            {needsAgent ? (
-              <>
-                <Button variant="outline" onClick={() => goTo(step + 1)}>
-                  Next
-                </Button>
-                <Button onClick={connectAgent}>Connect an agent</Button>
-              </>
-            ) : !last ? (
-              <Button onClick={() => goTo(step + 1)}>Next</Button>
-            ) : libraryEmpty ? (
-              <Button onClick={createProject}>Create project</Button>
-            ) : (
-              <Button onClick={onClose}>Done</Button>
-            )}
-          </div>
+              <Button variant="brand" onClick={connectAgent}>
+                Connect an agent
+              </Button>
+            </>
+          ) : !last ? (
+            <Button variant="brand" onClick={() => goTo(step + 1)}>
+              Next
+            </Button>
+          ) : libraryEmpty ? (
+            <Button variant="brand" onClick={createProject}>
+              Create project
+            </Button>
+          ) : (
+            <Button variant="brand" onClick={onClose}>
+              Done
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -427,8 +427,8 @@ function AgentStatus({ onChecked }: { onChecked: (ready: boolean) => void }) {
 
   if (check.state === "failed")
     return (
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        Couldn&apos;t check your agents. Settings › AI settings shows each one.
+      <p className="text-[15px] text-muted-foreground" aria-live="polite">
+        Your agents couldn&apos;t be checked. Settings › AI shows each one.
       </p>
     )
 
@@ -437,25 +437,28 @@ function AgentStatus({ onChecked }: { onChecked: (ready: boolean) => void }) {
 
   return (
     <div className="space-y-3">
-      <ul className="divide-y rounded-lg ring-1 ring-foreground/10" aria-busy={check.state === "checking"}>
+      <ul className="divide-y divide-border" aria-busy={check.state === "checking"}>
         {AI_PROVIDER_OPTIONS.map((option) => {
           const provider = providers.find((item) => item.providerId === option.id)
-          const badge = provider ? connectionBadge(provider) : null
+          const status = provider ? providerStatus(provider) : null
           return (
-            <li key={option.id} className="flex items-center gap-2 px-3 py-2.5 text-sm">
-              <ProviderIcon provider={option.id} className="size-4" />
-              <span className="flex-1">{option.label}</span>
-              {badge ? (
-                <Badge variant={badge.variant}>{badge.label}</Badge>
-              ) : (
-                <span className="text-xs text-muted-foreground">Checking</span>
-              )}
+            <li key={option.id} className="flex min-h-12 items-center gap-3 text-base">
+              <ProviderIcon provider={option.id} className="size-4.5" />
+              <span className="flex-1 font-medium">{option.label}</span>
+              <span
+                className={cn(
+                  "text-[15px]",
+                  status?.tone === "ready" ? "text-success" : "text-muted-foreground"
+                )}
+              >
+                {status?.label ?? "Checking"}
+              </span>
             </li>
           )
         })}
       </ul>
       {check.state === "done" ? (
-        <p className="text-sm text-muted-foreground" aria-live="polite">
+        <p className="text-[15px] text-muted-foreground" aria-live="polite">
           {ready
             ? "You're ready to learn."
             : "None is signed in yet. Connect one, then come back to the Library."}

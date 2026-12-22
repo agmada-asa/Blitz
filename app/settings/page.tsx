@@ -1,111 +1,65 @@
-/** Presents application-wide appearance and AI settings for Blitz, and the way back to its walkthrough and guide. */
+/**
+ * Settings, in four tabs: General, Audio, AI and Guide. The open tab is in the
+ * address (`/settings?tab=ai`), so a link or a reload lands on it.
+ */
 
-import Link from "next/link"
+import type { Metadata } from "next"
 
 import { PageContainer } from "@/components/page-container"
-import { Button } from "@/components/ui/button"
-import { ShowWalkthroughButton } from "@/components/walkthrough"
+import { HeaderTabs, PageHeader } from "@/components/page-header"
 import { AppearanceSettings } from "@/components/settings/appearance-settings"
 import { DesktopLinkSettings } from "@/components/settings/desktop-link-settings"
+import { GuideSummary } from "@/components/settings/guide-summary"
 import { KokoroVoiceSettings } from "@/components/settings/kokoro-voice-settings"
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
 
-/** Renders the settings route and groups appearance choices above AI settings. */
-export default function SettingsPage() {
+/** The tabs in order. General has no query, so `/settings` opens it. */
+const TABS = [
+  { value: "general", label: "General", href: "/settings" },
+  { value: "audio", label: "Audio", href: "/settings?tab=audio" },
+  { value: "ai", label: "AI", href: "/settings?tab=ai" },
+  { value: "guide", label: "Guide", href: "/settings?tab=guide" },
+] as const
+
+/** Titles the browser tab. */
+export const metadata: Metadata = { title: "Settings | Blitz" }
+
+/** Renders the header's tabs and the open tab's sections; an unknown tab opens General. */
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>
+}) {
+  const { tab } = await searchParams
+  const current = TABS.find((item) => item.value === tab)?.value ?? "general"
+
   return (
-    <PageContainer>
-      <div className="mb-8 max-w-2xl">
-        <h1 className="font-heading text-3xl font-medium tracking-tight sm:text-4xl">
-          Settings
-        </h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Customize how Blitz looks, sounds, and helps you study.
-        </p>
-      </div>
-      <div className="space-y-10">
-        <section aria-labelledby="study-heading" className="space-y-4">
-          <div>
-            <h2
-              id="study-heading"
-              className="font-heading text-xl font-medium tracking-tight"
-            >
-              Daily goal
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              Reaching your goal keeps your streak going. Correct answers earn
-              10 XP, wrong answers 4, and each taught section 25.
-            </p>
-          </div>
-          <StudyGoalSettings />
-        </section>
-        <section aria-labelledby="appearance-heading" className="space-y-4">
-          <div>
-            <h2
-              id="appearance-heading"
-              className="font-heading text-xl font-medium tracking-tight"
-            >
-              Appearance
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              Choose the theme and accent colour for Blitz.
-            </p>
-          </div>
-          <AppearanceSettings />
-        </section>
-        <DesktopLinkSettings />
-        <section aria-labelledby="audio-settings-heading" className="space-y-4">
-          <div>
-            <h2
-              id="audio-settings-heading"
-              className="font-heading text-xl font-medium tracking-tight"
-            >
-              Audio
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              Choose the voices for narrated study material and podcasts.
-            </p>
-          </div>
+    <>
+      <PageHeader
+        title="Settings"
+        titleAsHeading
+        center={<HeaderTabs label="Settings" tabs={TABS} current={current} />}
+      />
+      <PageContainer width="narrow">
+        {current === "general" ? (
+          <>
+            <StudyGoalSettings />
+            <AppearanceSettings />
+            <DesktopLinkSettings />
+          </>
+        ) : current === "audio" ? (
           <KokoroVoiceSettings />
-        </section>
-        <section aria-labelledby="ai-settings-heading" className="space-y-4">
-          <div>
-            <h2
-              id="ai-settings-heading"
-              className="font-heading text-xl font-medium tracking-tight"
-            >
-              AI settings
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              Choose the models and reasoning levels Blitz uses for research,
-              teaching and chat, and practice questions.
-            </p>
-          </div>
-          <ProviderConnections />
-          <ModelSettingsForm />
-        </section>
-        <section aria-labelledby="guide-heading" className="space-y-4">
-          <div>
-            <h2
-              id="guide-heading"
-              className="font-heading text-xl font-medium tracking-tight"
-            >
-              How Blitz works
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              Take the short tour again, or read the full guide. You can also ask
-              in Chat.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <ShowWalkthroughButton />
-            <Button variant="ghost" asChild>
-              <Link href="/guide">Read the guide</Link>
-            </Button>
-          </div>
-        </section>
-      </div>
-    </PageContainer>
+        ) : current === "ai" ? (
+          <>
+            <ProviderConnections />
+            <ModelSettingsForm />
+          </>
+        ) : (
+          <GuideSummary />
+        )}
+      </PageContainer>
+    </>
   )
 }

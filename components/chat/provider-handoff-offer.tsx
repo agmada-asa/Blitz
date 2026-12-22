@@ -139,7 +139,7 @@ export function ProviderHandoffOffer({
         ))}
         {candidates.state !== "checking" && !first ? (
           <Button asChild type="button" size="sm" variant="outline">
-            <Link href="/settings">Open Settings</Link>
+            <Link href="/settings?tab=ai">Open Settings</Link>
           </Button>
         ) : null}
         <Button

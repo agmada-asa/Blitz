@@ -1,6 +1,6 @@
 "use client"
 
-/** Speaks one reply or learning item with the user's first saved Kokoro voice. */
+/** Speaks one reply or learning item with the learner's chosen narrator. */
 import { PauseIcon, PlayIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "convex/react"
@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
+import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
 import { spokenMarkdownText } from "@/lib/spoken-markdown"
 import { splitSpeechText } from "@/lib/speech-text"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
@@ -54,7 +55,7 @@ export function ReadAloudButton({
   compact?: boolean
 }) {
   const savedSettings = useQuery(api.audioSettings.get)
-  const voiceId = savedSettings?.voiceIds?.[0] ?? "af_heart"
+  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
   const chunks = useMemo(
     () => splitSpeechText(spokenMarkdownText(text)),
     [text]

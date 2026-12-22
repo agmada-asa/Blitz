@@ -63,7 +63,7 @@ export function AppShell({ children }: AppShellProps) {
       href: "/settings",
       label: "Settings",
       icon: Settings02Icon,
-      active: pathname === "/settings",
+      active: pathname === "/settings" || pathname === "/guide",
     },
   ]
 

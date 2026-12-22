@@ -3,13 +3,35 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { connectionBadge, hasConnectedProvider } from "../lib/provider-status.ts"
+import { hasConnectedProvider, providerStatus } from "../lib/provider-status.ts"
 
 test("each probe gets the label Settings and the walkthrough show", () => {
-  assert.equal(connectionBadge({ available: false, authenticated: null }).label, "Not installed")
-  assert.equal(connectionBadge({ available: true, authenticated: true }).label, "Connected")
-  assert.equal(connectionBadge({ available: true, authenticated: false }).label, "Needs sign in")
-  assert.equal(connectionBadge({ available: true, authenticated: null }).label, "Check required")
+  assert.equal(providerStatus({ available: false, authenticated: null }).label, "Not installed")
+  assert.equal(providerStatus({ available: true, authenticated: false }).label, "Sign in needed")
+  assert.equal(providerStatus({ available: true, authenticated: null }).label, "Couldn’t check")
+  assert.deepEqual(providerStatus({ available: true, authenticated: true }), {
+    label: "Connected",
+    tone: "ready",
+  })
+})
+
+test("a status says what to do when its label doesn't", () => {
+  const outdated = providerStatus({
+    available: false,
+    authenticated: null,
+    reason: "unsupported",
+    message: "Version 2 or later is needed.",
+  })
+  assert.equal(outdated.label, "Update needed")
+  assert.equal(outdated.detail, "Version 2 or later is needed.")
+  assert.equal(
+    providerStatus({ available: false, authenticated: null, reason: "probe-failed", message: "It didn't start." }).label,
+    "Couldn’t check"
+  )
+  assert.match(
+    providerStatus({ available: true, authenticated: true, billing: "api-key" }).detail ?? "",
+    /billed per token/
+  )
 })
 
 test("only an installed, signed-in agent counts as connected", () => {

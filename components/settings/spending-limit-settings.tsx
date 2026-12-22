@@ -2,24 +2,27 @@
 
 /**
  * Spending limits for background tasks while Claude Code is signed in with an
- * API key. Shown inside Provider connections under the Claude Code row, and
- * only when that sign-in bills per token; a subscription never sees it. The
- * limits are enforced per background turn by Claude Code itself, through the
- * server in `lib/server/spending-limits.ts`.
+ * API key. Shown under the Claude Code row in Settings' AI tab, and only when
+ * that sign-in bills per token; a subscription never sees it. The limits are
+ * enforced per background turn by Claude Code itself, through the server in
+ * `lib/server/spending-limits.ts`.
  */
 
 import { useMutation, useQuery } from "convex/react"
 import { useState } from "react"
 
+import { SettingList, SettingRow } from "@/components/settings/setting-row"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { api } from "@/convex/_generated/api"
 import {
   TASK_STEPS_RANGE,
   TASK_USD_RANGE,
   validateSpendingLimits,
 } from "@/lib/spending-limits"
+
+/** Look of the two number fields, matching the page's selects. */
+const FIELD = "h-11 w-26 rounded-xl border-0 bg-muted px-3.5 text-base md:text-base dark:bg-muted"
 
 /** Form for the per-task dollar and step limits, saved together. */
 export function SpendingLimitSettings() {
@@ -62,7 +65,7 @@ export function SpendingLimitSettings() {
     } catch {
       setFeedback({
         tone: "error",
-        message: "The limits could not be saved. Try again.",
+        message: "The limits couldn't be saved. Try again.",
       })
     } finally {
       setBusy(false)
@@ -70,56 +73,34 @@ export function SpendingLimitSettings() {
   }
 
   return (
-    <section
-      aria-labelledby="spending-limit-title"
-      className="space-y-4 px-4 py-5"
-    >
-      <div>
-        <h3 id="spending-limit-title" className="text-sm font-medium">
-          Spending limit
-        </h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Claude Code is on an API key, so mock exams, question banks and
-          podcasts cost money per run. A task that goes over these limits is
-          stopped.
-        </p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="spending-limit-usd">Most one task can spend</Label>
-          <p
-            id="spending-limit-usd-help"
-            className="text-xs text-muted-foreground"
-          >
-            Applies to background tasks, not your chats
-          </p>
-          <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="text-sm text-muted-foreground">
-              $
-            </span>
-            <Input
-              id="spending-limit-usd"
-              type="number"
-              inputMode="decimal"
-              min={TASK_USD_RANGE.min}
-              max={TASK_USD_RANGE.max}
-              step={0.5}
-              value={usd}
-              disabled={saved === undefined || busy}
-              aria-describedby="spending-limit-usd-help"
-              className="max-w-32"
-              onChange={(event) => setUsdDraft(event.target.value)}
-            />
-          </div>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="spending-limit-steps">Most steps per task</Label>
-          <p
-            id="spending-limit-steps-help"
-            className="text-xs text-muted-foreground"
-          >
-            Stops a task that keeps going round in circles
-          </p>
+    <section aria-labelledby="spending-limit-title" className="mb-4 rounded-2xl bg-card px-4.5 pt-4 pb-4.5">
+      <h3 id="spending-limit-title" className="text-base font-medium">
+        Spending limit
+      </h3>
+      <p className="mt-0.5 text-[15px] leading-snug text-pretty text-muted-foreground">
+        Exams, questions, cards and podcasts cost money each time on an API key. A task that goes
+        over a limit is stopped. Chats aren’t limited, and other agents can’t be.
+      </p>
+      <SettingList className="mt-1">
+        <SettingRow title="Most one task can spend" detail="In US dollars" htmlFor="spending-limit-usd">
+          <Input
+            id="spending-limit-usd"
+            type="number"
+            inputMode="decimal"
+            min={TASK_USD_RANGE.min}
+            max={TASK_USD_RANGE.max}
+            step={0.5}
+            value={usd}
+            disabled={saved === undefined || busy}
+            className={FIELD}
+            onChange={(event) => setUsdDraft(event.target.value)}
+          />
+        </SettingRow>
+        <SettingRow
+          title="Most steps per task"
+          detail="Stops a task that keeps repeating itself"
+          htmlFor="spending-limit-steps"
+        >
           <Input
             id="spending-limit-steps"
             type="number"
@@ -129,23 +110,22 @@ export function SpendingLimitSettings() {
             step={1}
             value={steps}
             disabled={saved === undefined || busy}
-            aria-describedby="spending-limit-steps-help"
-            className="max-w-32"
+            className={FIELD}
             onChange={(event) => setStepsDraft(event.target.value)}
           />
-        </div>
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        </SettingRow>
+      </SettingList>
+      <div className="mt-1 flex items-center justify-between gap-3">
         <p
           aria-live="polite"
-          className={`text-sm ${feedback?.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}
+          className={`text-[15px] ${feedback?.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}
         >
-          {feedback?.message ??
-            "Codex and OpenCode can't enforce a limit, so this applies to Claude Code only."}
+          {feedback?.message}
         </p>
         <Button
           type="button"
-          size="sm"
+          variant="secondary"
+          size="pill-sm"
           disabled={!changed || busy || saved === undefined}
           onClick={() => void saveLimits()}
         >
