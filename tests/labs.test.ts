@@ -143,12 +143,12 @@ test("short answers match on what they say, not how they are typed", () => {
     ["−5", "-5"], ["Don't", "dont"], ["U.S.", "US"], ["well-known", "well known"], ["Café", "cafe"], ["1,000", "1000"],
     ["x>5", "x > 5"], ["x ≥ 3", "x >= 3"], ["1914–1918", "1914-1918"], ["mitochondria (organelle)", "mitochondria organelle"],
     ["the students' union", "the students union"], [" Yes. ", "yes"], ["C♯", "C#"], ["3.14", "3.14."], ["Why?", "why"],
-    ["COVID-19", "covid 19"], ["carbon-14", "Carbon 14"], ["άλφα", "αλφα"],
+    ["COVID-19", "covid 19"], ["carbon-14", "Carbon 14"], ["2xy-3", "2xy - 3"], ["profit = TR-TC", "profit = TR - TC"], ["MC-1", "MC - 1"], ["άλφα", "αλφα"],
   ]
   const different = [
     ["−5", "5"], ["x > 5", "x < 5"], ["≥3", "≤3"], ["A ∪ B", "A ∩ B"], ["C#", "C"], ["¬p", "p"], ["√2", "2"], ["£5", "$5"],
     ["x = 1", "x ≠ 1"], ["f'(x)", "f(x)"], ["(a+b)*c", "a+b*c"], ["5!", "5"], ["3.14", "314"], ["cat", "cats"], ["3:2", "32"],
-    ["かぎ", "かき"], ["कि", "की"], ["x-1", "x 1"],
+    ["かぎ", "かき"], ["कि", "की"], ["x-1", "x 1"], ["sin-1", "sin 1"], ["2xy-3", "2xy 3"],
   ]
   for (const [a, b] of same) assert.ok(sameText(a, b), `${a} should match ${b}`)
   for (const [a, b] of different) assert.ok(!sameText(a, b), `${a} shouldn't match ${b}`)
