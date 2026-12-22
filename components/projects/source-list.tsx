@@ -688,7 +688,7 @@ function SourceDialog({ projectId, source, units, dialog, onClose }: SourceDialo
                         })}
                       </div>
                     ) : (
-                      <p className="px-2 text-sm text-muted-foreground">This module has no units yet.</p>
+                      <p className="px-2 text-sm text-muted-foreground">This project has no units yet.</p>
                     )}
                   </fieldset>
                 ) : null}

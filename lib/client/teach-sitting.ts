@@ -1,6 +1,6 @@
 /**
  * Remembers when the learner sat down with a unit's Teach session, so the
- * "Finish for now" summary covers this sitting even across reloads. A sitting
+ * "End session" summary covers this sitting even across reloads. A sitting
  * ends after a long gap, and the next visit starts a new one.
  */
 

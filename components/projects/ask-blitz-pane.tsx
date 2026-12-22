@@ -7,8 +7,8 @@
  *
  * `useAskBlitz` holds which subject is open and the chats already started, so
  * asking twice about the same thing reopens its chat. `AskBlitzLayout` puts
- * the pane beside the page on a computer and over it on a phone. Drills,
- * Practice, exam results, Review and Refresh all use this pair.
+ * the pane beside the page on a computer and over it on a phone. Every
+ * page of a project uses this pair, and so does Review.
  */
 
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
@@ -365,38 +365,38 @@ export function AskBlitzLayout({
             : ({ "--side-pane-width": `${paneWidth.width}px` } as CSSProperties)
         }
       >
-      <div
-        ref={pageRef}
-        className={cn("min-w-0", fill ? "h-full min-h-0" : "lg:h-full lg:overflow-y-auto")}
-      >
-        {children}
-      </div>
-      {open ? (
-        <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
-          {/* Only the desktop pane resizes; on smaller screens it is a full-screen dialog. */}
-          <ResizeHandle
-            label="Resize side panel"
-            min={PANE_MIN_WIDTH}
-            max={() => (layoutRef.current?.clientWidth ?? window.innerWidth) - PAGE_MIN_WIDTH}
-            onResize={paneWidth.resize}
-            onResizeEnd={paneWidth.save}
-            onReset={paneWidth.reset}
-            className="hidden lg:block"
-          />
-          <LearningSidePane
-            key={open.pane}
-            sourceSelection={ask.source}
-            chatOpen
-            chatCard={open.subject.card ? { ...open.subject.card, ...chat } : undefined}
-            chatPassage={open.subject.passage ? { ...open.subject.passage, ...chat } : undefined}
-            activeTab={ask.tab}
-            onTabChange={ask.setTab}
-            onCloseTab={ask.closeTab}
-            onClose={ask.close}
-            onOpenSource={ask.openSource}
-          />
+        <div
+          ref={pageRef}
+          className={cn("min-w-0", fill ? "h-full min-h-0" : "lg:h-full lg:overflow-y-auto")}
+        >
+          {children}
         </div>
-      ) : null}
+        {open ? (
+          <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
+            {/* Only the desktop pane resizes; on smaller screens it is a full-screen dialog. */}
+            <ResizeHandle
+              label="Resize side panel"
+              min={PANE_MIN_WIDTH}
+              max={() => (layoutRef.current?.clientWidth ?? window.innerWidth) - PAGE_MIN_WIDTH}
+              onResize={paneWidth.resize}
+              onResizeEnd={paneWidth.save}
+              onReset={paneWidth.reset}
+              className="hidden lg:block"
+            />
+            <LearningSidePane
+              key={open.pane}
+              sourceSelection={ask.source}
+              chatOpen
+              chatCard={open.subject.card ? { ...open.subject.card, ...chat } : undefined}
+              chatPassage={open.subject.passage ? { ...open.subject.passage, ...chat } : undefined}
+              activeTab={ask.tab}
+              onTabChange={ask.setTab}
+              onCloseTab={ask.closeTab}
+              onClose={ask.close}
+              onOpenSource={ask.openSource}
+            />
+          </div>
+        ) : null}
       </div>
     </div>
   )

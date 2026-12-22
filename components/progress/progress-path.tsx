@@ -1,9 +1,9 @@
 /**
- * The progress visuals the Teach screen introduced, shared by every screen
- * that shows a learner's way through material: a segmented bar (one segment
- * per section, unit, or concept) and a path of numbered markers joined by a
- * line. Teach's outline, the module page, Practice, the Library, and Home all
- * draw progress with these so the app reads as one system.
+ * The progress visuals shared by every screen that shows a learner's way
+ * through material: a segmented bar (one segment per section or unit) and a
+ * path of numbered markers joined by a line. A lesson's contents, the project
+ * page and the Library all draw progress with these so the app reads as one
+ * system.
  *
  * Both are decorative: callers always state the same progress in text.
  */

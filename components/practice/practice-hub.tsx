@@ -274,7 +274,7 @@ function Summary({
             <>
               <StrengthBar counts={counts} className="mt-5 mb-3" />
               <ul aria-label="Topics by strength" className="flex flex-wrap gap-x-5 gap-y-1 text-[15px] text-muted-foreground">
-                {STRENGTH_ORDER.map((strength) => (
+                {STRENGTH_ORDER.filter((strength) => counts[strength]).map((strength) => (
                   <li key={strength} className="flex items-center gap-2">
                     <span aria-hidden="true" className={cn("size-2 rounded-full", strengthStyle[strength].dot)} />
                     {strengthStyle[strength].label}

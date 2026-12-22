@@ -1,23 +1,20 @@
-# Refresh
+# Cards
 
-Refresh replays a unit the learner has already been taught as flashcards, for going back over it before an exam. The cards come from the learner's own Teach lesson, not the source files, so they say things the way the learner first learnt them.
+A unit's cards replay what the learner has already been taught, for going back over it before an exam. They come from the learner's own Teach lesson, not the source files, so they say things the way the learner first learnt them. The code calls them a refresher, or `refresh`.
 
 ## The screen
 
-`/projects/[projectId]/refresh/[unitId]` renders `RefreshSession` (`components/refresh/refresh-session.tsx`), which loads `refresh.forUnit` and hands a ready deck to `RefreshPlayer` (`components/refresh/refresh-player.tsx`).
+Cards are a tab of the unit's page, at `/projects/[projectId]/learn/[unitId]?tab=cards`. `UnitCards` (`components/learn/unit-cards.tsx`) loads `refresh.forUnit` and hands a ready deck to `CardDeck` (`components/learn/card-deck.tsx`). The old address, `/projects/[projectId]/refresh/[unitId]`, redirects there.
 
-- The deck is an intro card (what the unit covers and the thread through it), then for each part a divider card (its title and why it comes there) followed by that part's cards.
-- A card shows a term on the front. **Flip** (or a tap) shows the idea, an optional example, an optional line from the lesson, and an optional **Watch out**. **Got it** moves on.
-- **Ask Blitz** turns the card over, marks it, and opens a chat about it in the side pane (see [Ask Blitz](practice.md#ask-blitz)). The chat gets both sides of the card, the lesson passage the card points at and the names of the sources that passage cites (`refreshCardContext` in `lib/ask-blitz.ts`), along with the module. Moving to another card closes the pane, and asking about the same card again reopens its chat. The done screen lists marked cards and links **Practise these** to `practice/drill?unit=…&concepts=…`, with only concepts that have practice questions. When none do, it drills the whole unit.
-- **Missed in practice** is live: a card is tagged when its concept's strength (`conceptStrength` in `lib/drill.ts`) is `weak`. Cards match practice concepts by name, normalised by `refreshConceptKey`.
-- Keys: Space or Enter does the main action when no button has focus, A opens **Ask Blitz**, and the arrow keys go back and forward. They do nothing while the chat is open. On touch, swiping left does the main action and swiping right goes back. With reduced motion, the flip and card entrances are instant.
-- Only the chats are saved while playing. Refreshing isn't scored and doesn't move Teach progress.
-
-Entry points are the unit menu on the project page (for any unit with a taught section) and the **Every unit is taught** card, which offers the most recently studied unit.
+- A card shows a term on the front. **Flip** (or a tap) shows the idea, an optional example, an optional line from the lesson, and an optional **Watch out**. **Next** moves on. The deck's intro and part titles are saved with it but aren't shown as cards.
+- **Ask Blitz** flips the card, marks it, and opens a chat about it in the side pane (see [Ask Blitz](practice.md#ask-blitz)). The chat gets both sides of the card, the lesson passage the card points at and the names of the sources that passage cites (`refreshCardContext` in `lib/ask-blitz.ts`), along with the module. Moving to another card closes the pane, and asking about the same card again reopens its chat. At the end, **Review cards** goes through the marked ones again; with none marked, **Start test** opens the unit's Test tab.
+- **Needs work** is live: a card says so when its concept's strength (`conceptStrength` in `lib/drill.ts`) is `weak`. Cards match practice concepts by name, normalised by `refreshConceptKey`.
+- Keys: Space or Enter does the main action when no button has focus, A opens **Ask Blitz**, and the arrow keys go back and forward. They do nothing while the chat is open or another tab is showing. On touch, swiping left does the main action and swiping right goes back. With reduced motion, the flip is instant.
+- Only the chats are saved while going through cards. They aren't scored and don't move Teach progress.
 
 ## Writing a deck
 
-Runs are rows in `refreshDecks`. `refresh.start` holds a ten-minute lease per unit, like question banks. `POST /api/refresh/generate` starts a run and writes it with `after()`. `finishTeachTurn` also starts one, when the tutor's `done` marker finishes a unit and the unit has never had a deck. The Refresh screen starts one by itself the first time a taught unit without a deck is opened.
+Runs are rows in `refreshDecks`. `refresh.start` holds a ten-minute lease per unit, like question banks. `POST /api/refresh/generate` starts a run and writes it with `after()`. `finishTeachTurn` also starts one, when the tutor's `done` marker finishes a unit and the unit has never had a deck. The Cards tab starts one by itself the first time it's opened on a finished lesson without a deck. Part way through a lesson it offers **Create cards** instead.
 
 `runRefreshDeck` (`lib/server/refresh-deck.ts`):
 
@@ -33,7 +30,7 @@ Only lesson text goes to the provider, never the source files.
 
 ## Out of date decks
 
-A deck records its Teach session and `lessonKey`, a hash of the lesson replies `taughtReplies` picked when the run began, with their lengths (`refreshLessonKey`). `refresh.forUnit` reports it `outdated` when the unit has a different Teach session or the lesson's key has changed: a section taught, taught again, updated or continued. Comparing the replies rather than times catches a redo that finishes with its original creation time. The screen keeps showing the old deck with **Write new cards**. `forUnit` looks up the latest ready deck on its own (`by_unit_status_startedAt`), so failed or running attempts since never hide it.
+A deck records its Teach session and `lessonKey`, a hash of the lesson replies `taughtReplies` picked when the run began, with their lengths (`refreshLessonKey`). `refresh.forUnit` reports it `outdated` when the unit has a different Teach session or the lesson's key has changed: a section taught, taught again, updated or continued. Comparing the replies rather than times catches a redo that finishes with its original creation time. The screen keeps showing the old deck with **Create new cards**. `forUnit` looks up the latest ready deck on its own (`by_unit_status_startedAt`), so failed or running attempts since never hide it.
 
 `forUnit` takes no clock, so it reruns only when its data changes and the player is never unmounted by a new argument. It returns a running run's `staleAt`; the screen compares it with its minute clock and shows a run still running past it as failed, with **Try again**.
 

@@ -25,7 +25,7 @@ A host stops by itself 3 hours after it was last started, reused or photographed
 
 ## The sample module
 
-"Sample module: Computer Networks" has a lesson two sections into three with refresher cards, a unit with material but no lesson, an empty unit, weak and strong topics, reviews due, a marked mock exam and a chat. A second module is empty. `scripts/test-host/sample-module.mjs` makes them with the app's own Convex functions. If a change adds a state worth testing, add it there. CI makes the module on every pull request, so a change that breaks it fails the Starts on Linux and Windows checks.
+"Sample module: Computer Networks" has a lesson two sections into three with cards, a unit with material but no lesson, an empty unit, weak and strong topics, reviews due, a marked mock exam and a chat. A second module is empty. `scripts/test-host/sample-module.mjs` makes them with the app's own Convex functions. If a change adds a state worth testing, add it there. CI makes the module on every pull request, so a change that breaks it fails the Starts on Linux and Windows checks.
 
 The AI providers are your real ones:
 

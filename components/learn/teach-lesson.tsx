@@ -4,8 +4,8 @@
  * Renders a Teach session as a lesson: tutor replies follow one another as
  * plain sections with citations and interactive blocks, the messages that move
  * the lesson along are left out, and questions the learner asked here before
- * the side chat existed stay visible as chat bubbles. Compactions show
- * and lesson updates as dividers where they happened, a section taught again
+ * the side chat existed stay visible as chat bubbles. Compactions
+ * and lesson updates show as dividers where they happened, a section taught again
  * from the outline replaces its earlier reply in place and says how it was
  * redone, a section taught again after an update says so and keeps the
  * earlier version above it, and a reply that stopped short because of a refusal

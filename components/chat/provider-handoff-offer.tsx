@@ -112,12 +112,12 @@ export function ProviderHandoffOffer({
   return (
     <section
       aria-labelledby={`handoff-${messageId}`}
-      className="mt-3 rounded-xl border border-border bg-muted/40 p-4 text-foreground"
+      className="mt-3 rounded-2xl border border-border p-4 text-foreground"
     >
-      <h3 id={`handoff-${messageId}`} className="text-sm font-medium">
+      <h3 id={`handoff-${messageId}`} className="font-medium">
         {current} has hit its usage limit
       </h3>
-      <p className="mt-1 text-sm text-muted-foreground" role="status">
+      <p className="mt-1 text-[15px] text-muted-foreground" role="status">
         {candidates.state === "checking"
           ? "Checking which other providers are signed in…"
           : first
@@ -129,8 +129,8 @@ export function ProviderHandoffOffer({
           <Button
             key={next}
             type="button"
-            size="sm"
-            variant={index === 0 ? "default" : "outline"}
+            size="pill-sm"
+            variant={index === 0 ? "brand" : "secondary"}
             disabled={disabled || pending !== undefined}
             onClick={() => void continueWith(next)}
           >
@@ -138,13 +138,13 @@ export function ProviderHandoffOffer({
           </Button>
         ))}
         {candidates.state !== "checking" && !first ? (
-          <Button asChild type="button" size="sm" variant="outline">
+          <Button asChild type="button" size="pill-sm" variant="secondary">
             <Link href="/settings?tab=ai">Open Settings</Link>
           </Button>
         ) : null}
         <Button
           type="button"
-          size="sm"
+          size="pill-sm"
           variant="ghost"
           disabled={pending !== undefined}
           onClick={() => setDismissed(true)}
