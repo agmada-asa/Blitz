@@ -7,7 +7,7 @@
  *
  * Run it after changing `components/labs/kit`, `app/theme.css` or an app
  * component the kit uses. The output is committed, so an installed Blitz
- * doesn't need the build tools, and `tests/lab-kit.test.ts` runs the check.
+ * doesn't need the build tools, and `tests/labs.test.ts` runs the check.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
