@@ -8,6 +8,7 @@
  * From here they can also ask Blitz about what is on screen, have the lab
  * changed, go back a version, or start over.
  */
+import { ConvexHttpClient } from "convex/browser"
 import { useConvex, useMutation, useQuery } from "convex/react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -138,10 +139,14 @@ function useLabProgress(labId: Id<"labs">, restart: () => void) {
   useEffect(() => {
     if (!started) return
     let active = true
-    /** Carries on here when the learner comes back. Asks afresh, as a phone waking up may not have heard yet. */
+    /**
+     * Carries on here when the learner comes back. The live connection of a
+     * phone waking up can be dead for up to a minute without knowing it, and
+     * would answer from what it last heard, so this asks with its own request.
+     */
     async function returned() {
       if (document.hidden) return
-      const now = await convex.query(api.labs.usedOn, { labId }).catch(() => page)
+      const now = await new ConvexHttpClient(convex.url).query(api.labs.usedOn, { labId }).catch(() => page)
       if (active && now !== page) resume()
     }
     document.addEventListener("visibilitychange", returned)
