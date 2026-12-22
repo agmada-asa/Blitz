@@ -248,7 +248,7 @@ export function ExamResults({
           </div>
         ) : null}
 
-        <div className="mt-6 flex gap-2.5 max-sm:*:flex-1">
+        <div className="mt-6 flex flex-wrap gap-2.5 max-sm:*:flex-1">
           <Button variant="brand" size="pill" disabled={starting} onClick={onRetake}>
             {starting ? "Starting…" : "Retake exam"}
           </Button>

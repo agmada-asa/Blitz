@@ -102,8 +102,8 @@ export function TodayPanel() {
         />
       </div>
 
-      <div className="mt-5.5 grid gap-3 md:mt-7.5 md:grid-cols-[minmax(0,1fr)_272px]">
-        <div className="flex flex-col gap-3">
+      <div className="mt-5.5 grid grid-cols-1 gap-3 md:mt-7.5 md:grid-cols-[minmax(0,1fr)_272px]">
+        <div className="flex min-w-0 flex-col gap-3">
           {resume ? (
             <Link
               href={`/projects/${encodeURIComponent(resume.projectId)}/learn/${encodeURIComponent(resume.unitId)}`}

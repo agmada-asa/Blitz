@@ -54,20 +54,40 @@ function DialogOverlay({
   )
 }
 
-/** Renders modal content with an optional accessible close button. */
+/**
+ * Renders modal content with an optional accessible close button. Closing gives
+ * focus back to whatever had it before, which Radix only does for a dialog
+ * opened by its own trigger.
+ */
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  const openerRef = React.useRef<Element | null>(null)
   return (
     <DialogPortal>
       <DialogOverlay />
       <DialogPrimitive.Content
         data-slot="dialog-content"
+        onOpenAutoFocus={(event) => {
+          openerRef.current = document.activeElement
+          onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          onCloseAutoFocus?.(event)
+          const opener = openerRef.current
+          if (event.defaultPrevented || !(opener instanceof HTMLElement)) return
+          // An opener that has gone, such as a closed menu's item, is left to Radix.
+          if (!opener.isConnected || opener === document.body) return
+          event.preventDefault()
+          opener.focus()
+        }}
         className={cn(
           "fixed z-50 grid w-full gap-5 overflow-y-auto bg-popover p-5 text-[15px] text-popover-foreground ring-1 ring-foreground/10 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
           // A sheet from the bottom on a phone, within reach of a thumb.

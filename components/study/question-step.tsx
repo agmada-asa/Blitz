@@ -293,6 +293,11 @@ export function QuestionStep({
           >
             {pending ? "Checking…" : "Check answer"}
           </StudyButton>
+        ) : error ? (
+          // Choosing an option usually checks it; this sends the same one again.
+          <StudyButton variant="brand" onClick={() => submit(answer)}>
+            Try again
+          </StudyButton>
         ) : undefined
       }
     >
