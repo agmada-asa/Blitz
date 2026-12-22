@@ -189,7 +189,8 @@ export function RefreshSession({ projectId, unitId }: { projectId: string; unitI
     <RefreshPlayer
       // Another unit or a newly written deck starts again from the intro card.
       key={`${unitId}:${data.deck.writtenAt}`}
-      projectId={projectId}
+      // The unit's own module, so a chat about a card is saved there even if the address names another.
+      projectId={data.projectId}
       unitId={unitId}
       projectTitle={data.projectTitle}
       unitTitle={data.unitTitle}
