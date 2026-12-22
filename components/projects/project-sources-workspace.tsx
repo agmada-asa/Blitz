@@ -1,67 +1,43 @@
 "use client"
 
 /**
- * Connects a module's sources, their management actions, and source research
- * in one page. The file list fills the page; research opens from the
- * "Ask Blitz to find sources" button in a dialog.
+ * A project's Sources tab: search, Find sources and Add material in one row,
+ * then every file grouped by unit. Research has its own page, `FindSources`.
  */
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
+
 import { AddMaterial } from "@/components/learn/add-material"
-import { PageContainer } from "@/components/page-container"
+import { PageContainer, PageLead, PageTitle } from "@/components/page-container"
+import { PageHeader } from "@/components/page-header"
+import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { ProjectFiles } from "@/components/projects/project-files"
+import { ProjectNotFound, ProjectPage, projectHref } from "@/components/projects/project-page"
 import { ResearchPanel } from "@/components/projects/research-panel"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { ArrowLeftIcon, PlusIcon, SparklesIcon } from "@/components/ui/icon"
+import { PlusIcon, SearchIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type {} from "@/lib/client/desktop"
 
-/** Props for the Sources route after its promise based parameters are resolved. */
-type ProjectSourcesWorkspaceProps = {
-  projectId: string
-  initialResearchRequestId?: string
-  /** Unit the learner opened Find sources from, picked for imports by default. */
-  initialResearchUnitId?: string
-}
-
-/** Shows current project sources, existing add methods, and source detail previews. */
-export function ProjectSourcesWorkspace({
-  projectId,
-  initialResearchRequestId,
-  initialResearchUnitId,
-}: ProjectSourcesWorkspaceProps) {
+/** Shows a project's sources with search, import and management actions. */
+export function ProjectSourcesWorkspace({ projectId }: { projectId: string }) {
   const convexProjectId = projectId as Id<"projects">
-  const project = useQuery(api.projects.getProject, {
-    projectId: convexProjectId,
-  })
+  const project = useQuery(api.projects.getProject, { projectId: convexProjectId })
+  // An unknown project has nothing else to read, so the other queries wait for the first.
+  const args = project ? { projectId: convexProjectId } : "skip"
   // Each row carries its own preparation state, so status covers every file.
-  const managedSources = useQuery(api.sources.listForManager, {
-    projectId: convexProjectId,
-  })
-  const unitData = useQuery(api.units.listForProject, {
-    projectId: convexProjectId,
-  })
+  const managedSources = useQuery(api.sources.listForManager, args)
+  const unitData = useQuery(api.units.listForProject, args)
+  const artifacts = useQuery(api.projectAgents.listArtifacts, args)
   const [adding, setAdding] = useState(false)
-  // Links from a unit's Find sources or a research notification open research straight away.
-  const [researchOpen, setResearchOpen] = useState(
-    Boolean(initialResearchRequestId || initialResearchUnitId)
-  )
+  const [filter, setFilter] = useState("")
   const [agentWorkspaceDirectory, setAgentWorkspaceDirectory] = useState("")
   const [desktopAvailable, setDesktopAvailable] = useState(false)
-  const artifacts = useQuery(api.projectAgents.listArtifacts, {
-    projectId: convexProjectId,
-  })
+  const ask = useAskBlitz()
 
   useEffect(() => {
     let active = true
@@ -69,10 +45,7 @@ export function ProjectSourcesWorkspace({
       if (active) setDesktopAvailable(Boolean(window.blitzDesktop))
     })
     fetch(`/api/projects/${encodeURIComponent(projectId)}/agent`)
-      .then(
-        async (response) =>
-          (await response.json()) as { workspaceDirectory?: string }
-      )
+      .then(async (response) => (await response.json()) as { workspaceDirectory?: string })
       .then((result) => {
         if (active) setAgentWorkspaceDirectory(result.workspaceDirectory ?? "")
       })
@@ -84,13 +57,17 @@ export function ProjectSourcesWorkspace({
     }
   }, [projectId])
 
+  /** Returns where a generated file sits on this computer. */
+  function artifactPath(relativeKey: string): string {
+    return agentWorkspaceDirectory
+      ? `${agentWorkspaceDirectory.replace(/[\\/]$/, "")}/${relativeKey}`
+      : relativeKey
+  }
+
   /** Opens one generated file through the project's existing artifact endpoint. */
   function openArtifact(artifact: { relativeKey: string }): void {
     if (window.blitzDesktop) {
-      const absolutePath = agentWorkspaceDirectory
-        ? `${agentWorkspaceDirectory.replace(/[\\/]$/, "")}/${artifact.relativeKey}`
-        : artifact.relativeKey
-      void window.blitzDesktop.openFile(projectId, absolutePath)
+      void window.blitzDesktop.openFile(projectId, artifactPath(artifact.relativeKey))
       return
     }
     window.open(
@@ -102,28 +79,18 @@ export function ProjectSourcesWorkspace({
 
   /** Reveals one generated artifact in the desktop file browser when available. */
   function revealArtifact(artifact: { relativeKey: string }): void {
-    if (!window.blitzDesktop) return
-    const absolutePath = agentWorkspaceDirectory
-      ? `${agentWorkspaceDirectory.replace(/[\\/]$/, "")}/${artifact.relativeKey}`
-      : artifact.relativeKey
-    void window.blitzDesktop.revealFile(projectId, absolutePath)
+    void window.blitzDesktop?.revealFile(projectId, artifactPath(artifact.relativeKey))
   }
 
   /** Adds one project artifact through the existing explicit promotion endpoint. */
-  async function addArtifactToSources(artifact: {
-    relativeKey: string
-  }): Promise<void> {
-    const response = await fetch(
-      `/api/projects/${encodeURIComponent(projectId)}/agent/promote`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ relativeKey: artifact.relativeKey }),
-      }
-    )
+  async function addArtifactToSources(artifact: { relativeKey: string }): Promise<void> {
+    const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/agent/promote`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ relativeKey: artifact.relativeKey }),
+    })
     const payload = (await response.json()) as { error?: string }
-    if (!response.ok)
-      throw new Error(payload.error || "File could not be added to sources.")
+    if (!response.ok) throw new Error(payload.error || "File could not be added to sources.")
   }
 
   /** Retries source ingestion through the existing project-scoped recovery route. */
@@ -139,132 +106,80 @@ export function ProjectSourcesWorkspace({
     }
   }
 
-  if (project === undefined) return <SourcesLoadingState />
-  if (!project) return <SourcesNotFoundState />
-
-  const unitOptions = (unitData?.units ?? []).map((unit) => ({
-    id: unit.id,
-    title: unit.title,
-  }))
-  const unitCount = unitOptions.length
+  const unitOptions = (unitData?.units ?? []).map((unit) => ({ id: unit.id, title: unit.title }))
 
   return (
-    <PageContainer className="space-y-6">
-      <header className="space-y-3">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="-ml-3 min-h-9 max-w-full text-muted-foreground"
-        >
-          <Link href={`/projects/${encodeURIComponent(projectId)}`}>
-            <ArrowLeftIcon aria-hidden="true" className="size-4" />
-            <span className="truncate">{project.title}</span>
-          </Link>
-        </Button>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="font-heading text-3xl font-medium tracking-tight">
-              Sources
-            </h1>
-            {managedSources?.length ? (
-              <p className="mt-1 text-sm text-pretty text-muted-foreground">
-                {managedSources.length}{" "}
-                {managedSources.length === 1 ? "file" : "files"}
-                {unitCount
-                  ? ` across ${unitCount} ${unitCount === 1 ? "unit" : "units"}`
-                  : ""}
-                . Open one to read the original.
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setResearchOpen(true)}
-              className="min-h-10 rounded-full px-4"
-            >
-              <SparklesIcon aria-hidden="true" className="size-4" />
-              Ask Blitz to find sources
-            </Button>
-            <Button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="min-h-10 rounded-full px-4"
-            >
-              <PlusIcon aria-hidden="true" className="size-4" />
-              Add material
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      <div className="min-w-0">
-        <section className="min-w-0" aria-label="Project sources">
-          {managedSources === undefined ? (
-            <p className="py-5 text-sm text-muted-foreground" role="status">
-              Loading sources…
-            </p>
-          ) : (
-            <ProjectFiles
-              projectId={convexProjectId}
-              sources={managedSources}
-              units={unitOptions}
-              artifacts={artifacts?.map((artifact) => ({
-                id: String(artifact._id),
-                relativeKey: artifact.relativeKey,
-                kind: artifact.kind,
-                mimeType: artifact.mimeType,
-                sizeBytes: artifact.sizeBytes,
-                status: artifact.status,
-                updatedAt: artifact.updatedAt,
-              }))}
-              actions={{
-                onOpenArtifact: openArtifact,
-                onRevealArtifact: desktopAvailable ? revealArtifact : undefined,
-                onOpenCreatedFilesFolder:
-                  desktopAvailable && agentWorkspaceDirectory
-                    ? () =>
-                        void window.blitzDesktop?.openFile(
-                          projectId,
-                          agentWorkspaceDirectory
-                        )
-                    : undefined,
-                onAddArtifactToSources: addArtifactToSources,
-                onRetryIngestion: retrySource,
-              }}
+    <ProjectPage projectId={projectId} tab="sources" ask={ask}>
+      <PageContainer>
+        <h1 className="sr-only">Sources</h1>
+        <div className="mb-4 flex flex-wrap items-center gap-2 md:mb-5">
+          <div className="relative min-w-0 basis-full md:flex-1 md:basis-0">
+            <label htmlFor="source-filter" className="sr-only">
+              Search sources
+            </label>
+            <SearchIcon
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-4 size-4.5 -translate-y-1/2 text-muted-foreground"
             />
-          )}
-        </section>
-      </div>
+            <input
+              id="source-filter"
+              type="search"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Search sources"
+              className="h-11 w-full rounded-full bg-muted pr-4 pl-11 text-base outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+          <Button asChild variant="secondary" size="pill" className="max-md:flex-1">
+            <Link href={`${projectHref(projectId, "sources")}/find`}>
+              <SearchIcon aria-hidden="true" /> Find sources
+            </Link>
+          </Button>
+          <Button
+            type="button"
+            variant="brand"
+            size="pill"
+            className="max-md:flex-1"
+            onClick={() => setAdding(true)}
+          >
+            <PlusIcon aria-hidden="true" /> Add material
+          </Button>
+        </div>
 
-      {/* Research lives in a dialog so the file list keeps the page. The panel
-          reloads the latest request whenever it opens, so closing it never
-          loses research in progress. */}
-      <Dialog open={researchOpen} onOpenChange={setResearchOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Ask Blitz to find sources</DialogTitle>
-            <DialogDescription>
-              Describe what you want to learn. Blitz suggests sources to add,
-              and you choose which ones go into the module.
-            </DialogDescription>
-          </DialogHeader>
-          <ResearchPanel
-            projectId={String(projectId)}
-            initialRequestId={initialResearchRequestId}
-            active={researchOpen}
-            units={unitOptions.map((unit) => ({
-              id: String(unit.id),
-              title: unit.title,
+        {managedSources === undefined || unitData === undefined ? (
+          <div role="status" aria-label="Loading sources" className="space-y-3 pt-2">
+            <Skeleton className="h-14 w-full rounded-xl" />
+            <Skeleton className="h-14 w-full rounded-xl" />
+            <Skeleton className="h-14 w-full rounded-xl" />
+          </div>
+        ) : (
+          <ProjectFiles
+            projectId={convexProjectId}
+            sources={managedSources}
+            units={unitOptions}
+            filter={filter}
+            artifacts={artifacts?.map((artifact) => ({
+              id: String(artifact._id),
+              relativeKey: artifact.relativeKey,
+              kind: artifact.kind,
+              mimeType: artifact.mimeType,
+              sizeBytes: artifact.sizeBytes,
+              status: artifact.status,
+              updatedAt: artifact.updatedAt,
             }))}
-            {...(initialResearchUnitId
-              ? { defaultUnitId: initialResearchUnitId }
-              : {})}
+            actions={{
+              onOpenArtifact: openArtifact,
+              onRevealArtifact: desktopAvailable ? revealArtifact : undefined,
+              onOpenCreatedFilesFolder:
+                desktopAvailable && agentWorkspaceDirectory
+                  ? () => void window.blitzDesktop?.openFile(projectId, agentWorkspaceDirectory)
+                  : undefined,
+              onAddArtifactToSources: addArtifactToSources,
+              onRetryIngestion: retrySource,
+            }}
           />
-        </DialogContent>
-      </Dialog>
+        )}
+      </PageContainer>
       {adding ? (
         <AddMaterial
           projectId={convexProjectId}
@@ -275,35 +190,50 @@ export function ProjectSourcesWorkspace({
           }}
         />
       ) : null}
-    </PageContainer>
+    </ProjectPage>
   )
 }
 
-/** Keeps source navigation visible while the project query is pending. */
-function SourcesLoadingState() {
-  return (
-    <PageContainer>
-      <div role="status" aria-label="Loading sources" className="space-y-5">
-        <span className="sr-only">Loading sources</span>
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-56 w-full rounded-xl" />
-      </div>
-    </PageContainer>
-  )
+/** Props for the Find sources page. */
+type FindSourcesProps = {
+  projectId: string
+  /** A research request to reopen, from a notification. */
+  requestId?: string
+  /** The unit the learner opened the page from, picked for imports by default. */
+  unitId?: string
 }
 
-/** Offers a simple return path when the requested project no longer exists. */
-function SourcesNotFoundState() {
+/**
+ * The Find sources page: describe what to learn, tick the suggestions worth
+ * having, and add them to a unit. Leaving never loses a search, because the
+ * latest one loads again here.
+ */
+export function FindSources({ projectId, requestId, unitId }: FindSourcesProps) {
+  const convexProjectId = projectId as Id<"projects">
+  const project = useQuery(api.projects.getProject, { projectId: convexProjectId })
+  const units = useQuery(api.units.listForProject, project ? { projectId: convexProjectId } : "skip")
+  if (project === null) return <ProjectNotFound />
   return (
-    <PageContainer className="flex min-h-[55svh] flex-col items-center justify-center text-center">
-      <div role="alert">
-        <h1 className="font-heading text-2xl font-semibold">
-          Project not found
-        </h1>
-        <Button asChild variant="outline" className="mt-5 min-h-10 rounded-full px-4">
-          <Link href="/">Back to projects</Link>
-        </Button>
-      </div>
-    </PageContainer>
+    <>
+      <PageHeader
+        back={{ href: projectHref(projectId, "sources"), label: "Sources" }}
+        title={project?.title ?? <span aria-hidden="true">&nbsp;</span>}
+      />
+      <PageContainer width="narrow">
+        <PageTitle>Find sources</PageTitle>
+        <PageLead className="mb-7">Blitz searches the web. You choose what to add.</PageLead>
+        {units ? (
+          <ResearchPanel
+            projectId={projectId}
+            initialRequestId={requestId}
+            active
+            units={units.units.map((unit) => ({ id: String(unit.id), title: unit.title }))}
+            {...(unitId ? { defaultUnitId: unitId } : {})}
+          />
+        ) : (
+          <Skeleton className="h-28 w-full rounded-2xl" aria-label="Loading" />
+        )}
+      </PageContainer>
+    </>
   )
 }

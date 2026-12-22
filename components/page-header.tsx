@@ -1,0 +1,199 @@
+/**
+ * The one header every page inside a project, a unit or Settings has: a way
+ * back, the page's title, its tabs or clock in the middle, and Ask Blitz and
+ * the page's menu on the right, over a single thin progress line. On a phone
+ * the middle drops to its own row. Sharing it keeps leaving, asking and moving
+ * between a page's parts in the same place everywhere.
+ */
+
+import Link from "next/link"
+import type { MouseEvent, ReactNode } from "react"
+
+import { BlitzLogo } from "@/components/blitz-logo"
+import type { BarSegment } from "@/components/progress/progress-path"
+import { Button } from "@/components/ui/button"
+import { ArrowLeftIcon } from "@/components/ui/icon"
+import { cn } from "@/lib/utils"
+
+/** Where the header's back arrow goes, and what it says to screen readers. */
+export type HeaderBack = { href: string; label: string }
+
+/** Props for the page header. */
+type PageHeaderProps = {
+  /** Where the arrow leads; omit on a top-level page such as Settings. */
+  back?: HeaderBack
+  title: ReactNode
+  /** Makes the title the page's `<h1>`, for pages with no larger heading of their own. */
+  titleAsHeading?: boolean
+  /** A short quiet note after the title, such as today's XP. */
+  meta?: ReactNode
+  /** Tabs, a filter or a clock, centred on a computer and on its own row on a phone. */
+  center?: ReactNode
+  /** Keeps a small centre item, such as a clock, on the first row on a phone too. */
+  centerInline?: boolean
+  /** Buttons on the right: Ask Blitz, then the page's menu. */
+  actions?: ReactNode
+  /** The progress line's segments; an empty line is drawn without any. */
+  progress?: BarSegment[]
+}
+
+/** Renders the header, which stays at the top while the page scrolls. */
+export function PageHeader({
+  back,
+  title,
+  titleAsHeading = false,
+  meta,
+  center,
+  centerInline = false,
+  actions,
+  progress = [],
+}: PageHeaderProps) {
+  const Title = titleAsHeading ? "h1" : "p"
+  return (
+    <header className="sticky top-0 z-30 shrink-0 bg-background text-foreground">
+      <div
+        className={cn(
+          "grid min-h-14 items-center gap-x-2 pr-2 pl-1 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 md:pr-4 md:pl-2.5",
+          centerInline
+            ? "grid-cols-[minmax(0,1fr)_auto_auto]"
+            : "grid-cols-[minmax(0,1fr)_auto]"
+        )}
+      >
+        <div className={cn("flex min-w-0 items-center gap-1", !back && "pl-3.5")}>
+          {back ? (
+            <Button asChild variant="ghost" className="size-11 shrink-0 rounded-full">
+              <Link href={back.href} aria-label={`Back to ${back.label}`} title={back.label}>
+                <ArrowLeftIcon aria-hidden="true" className="size-5" />
+              </Link>
+            </Button>
+          ) : null}
+          <Title className="min-w-0 truncate text-[17px] font-semibold md:text-base">{title}</Title>
+          {meta ? <div className="ml-1.5 shrink-0 text-sm text-muted-foreground">{meta}</div> : null}
+        </div>
+        {center ? (
+          <div
+            className={cn(
+              "flex min-w-0 justify-center",
+              !centerInline && "order-last col-span-full px-2.5 pb-2.5 md:order-none md:col-span-1 md:p-0"
+            )}
+          >
+            {center}
+          </div>
+        ) : (
+          <span aria-hidden="true" className="hidden md:block" />
+        )}
+        <div className="flex shrink-0 items-center justify-end gap-1">{actions}</div>
+      </div>
+      <ProgressLine segments={progress} />
+    </header>
+  )
+}
+
+/** The thin line under a header, one segment per unit, section, question or card. Decorative. */
+function ProgressLine({ segments }: { segments: BarSegment[] }) {
+  return (
+    <div aria-hidden="true" className={cn("flex h-[3px]", segments.length > 24 ? "gap-px" : "gap-1")}>
+      {(segments.length ? segments : [{ key: "none", fill: 0 }]).map((segment: BarSegment) => (
+        <span key={segment.key} className="relative flex-1 bg-muted">
+          <span
+            className={cn(
+              "absolute inset-y-0 left-0 transition-[width,background-color] duration-300 motion-reduce:transition-none",
+              segment.tone ?? "bg-brand"
+            )}
+            style={{ width: `${Math.round(Math.min(1, Math.max(0, segment.fill)) * 100)}%` }}
+          />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** One tab in a header. */
+export type HeaderTab = {
+  value: string
+  label: string
+  href: string
+  /** A small mark after the label, such as a playing indicator. */
+  mark?: ReactNode
+}
+
+/**
+ * The pill of tabs in a header. Each tab is a link, so the browser's back
+ * button works and a reload stays on the same tab.
+ * @param label What the tabs belong to, for screen readers.
+ * @param current The selected tab's value.
+ * @param shallow Changes the address without asking the server for the page
+ *   again, for tabs whose page is already loaded.
+ */
+export function HeaderTabs({
+  label,
+  tabs,
+  current,
+  shallow = false,
+}: {
+  label: string
+  tabs: readonly HeaderTab[]
+  current: string
+  shallow?: boolean
+}) {
+  /** Switches tab in place, leaving modified clicks to the browser. */
+  function onClick(event: MouseEvent<HTMLAnchorElement>, href: string): void {
+    if (!shallow || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    window.history.pushState(null, "", href)
+  }
+  return (
+    <nav aria-label={label} className="flex w-full rounded-full bg-muted p-1 md:w-auto">
+      {tabs.map((tab) => (
+        <Link
+          key={tab.value}
+          href={tab.href}
+          scroll={false}
+          aria-current={tab.value === current ? "page" : undefined}
+          onClick={(event) => onClick(event, tab.href)}
+          className={cn(
+            "flex h-9.5 min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-1 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:min-w-22 md:flex-none md:px-4.5",
+            tab.value === current
+              ? "bg-background text-foreground"
+              : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {tab.label}
+          {tab.mark}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
+/**
+ * The header's Ask Blitz button, lit while its pane is open.
+ * @param open Whether the pane is open.
+ * @param onClick Opens or closes the pane; receives the button, which takes focus back.
+ */
+export function AskBlitzButton({
+  open,
+  onClick,
+}: {
+  open: boolean
+  onClick: (trigger: HTMLElement) => void
+}) {
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      aria-label="Ask Blitz"
+      aria-pressed={open}
+      onClick={(event) => onClick(event.currentTarget)}
+      className={cn(
+        "size-11 rounded-full p-0 text-[15px] md:h-10 md:w-auto md:gap-2 md:px-4",
+        open
+          ? "bg-brand/18 text-brand hover:bg-brand/25 aria-pressed:text-brand"
+          : "max-md:bg-transparent"
+      )}
+    >
+      <BlitzLogo mono size={18} className="size-4.5 text-brand" />
+      <span className="hidden md:inline">Ask Blitz</span>
+    </Button>
+  )
+}

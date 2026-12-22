@@ -1,29 +1,26 @@
-"use client"
-
 /**
- * Resolves the project URL before rendering its live Sources workspace.
- * `?research=` reopens a research request; `?unit=` picks the unit approved
- * research is added to, when Find sources was opened from a unit.
+ * Shows a project's Sources tab. Older links that opened research here, with
+ * `?research=` or `?unit=`, go to Find sources.
  */
 
-import { use } from "react"
+import { redirect } from "next/navigation"
+
 import { ProjectSourcesWorkspace } from "@/components/projects/project-sources-workspace"
 
 /** Renders Sources for the project identified by this dynamic route. */
-export default function ProjectSourcesPage({
+export default async function ProjectSourcesPage({
   params,
   searchParams,
 }: {
   params: Promise<{ projectId: string }>
   searchParams: Promise<{ research?: string; unit?: string }>
 }) {
-  const { projectId } = use(params)
-  const { research, unit } = use(searchParams)
-  return (
-    <ProjectSourcesWorkspace
-      projectId={projectId}
-      initialResearchRequestId={research}
-      initialResearchUnitId={unit}
-    />
-  )
+  const [{ projectId }, { research, unit }] = await Promise.all([params, searchParams])
+  if (research || unit) {
+    const query = new URLSearchParams()
+    if (research) query.set("research", research)
+    if (unit) query.set("unit", unit)
+    redirect(`/projects/${encodeURIComponent(projectId)}/sources/find?${query}`)
+  }
+  return <ProjectSourcesWorkspace projectId={projectId} />
 }

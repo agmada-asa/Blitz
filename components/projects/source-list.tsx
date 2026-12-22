@@ -14,8 +14,8 @@ import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
 import { useState } from "react"
 
+import { EmptyNote } from "@/components/page-container"
 import type { ProjectFileSource, ProjectFileUnit } from "@/components/projects/project-files"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Collapsible,
@@ -43,21 +43,18 @@ import {
   LayersIcon,
   LinkIcon,
   LoadingIcon,
-  RotateLeftIcon,
-  SearchIcon,
 } from "@/components/ui/icon"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { Progress } from "@/components/ui/progress"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { SourceReadiness } from "@/convex/preparation"
 import { sourceDisplayName, sourceTypeLabel } from "@/lib/source-display"
 import { PLACEMENT_CHANGED } from "@/lib/source-placement"
+import { cn } from "@/lib/utils"
 
-/** Files listed before the filter box appears; short lists are easy to scan. */
-const FILTER_THRESHOLD = 6
+/** Files listed before units start folded; short lists are easy to scan. */
+const FOLD_THRESHOLD = 12
 
 /** Group key and units dialog choice for the module's reference books. */
 const REFERENCE = "reference"
@@ -70,6 +67,8 @@ type SourceListProps = {
   projectId: string
   sources: ProjectFileSource[]
   units: ProjectFileUnit[]
+  /** What the learner typed in the page's search box; empty lists every file. */
+  filter: string
   onRetryIngestion?: (sourceId: string) => void | Promise<void>
 }
 
@@ -87,32 +86,18 @@ export function formatSize(sizeBytes?: number): string | undefined {
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-/**
- * Badge for each readiness. Ready is the normal state and gets none, so only
- * files that need a look stand out. The source page uses the same labels.
- */
-export const READINESS_BADGE: Record<
-  SourceReadiness,
-  { label: string; variant: "outline" | "destructive" } | undefined
-> = {
-  ready: undefined,
-  pending: { label: "Preparing", variant: "outline" },
-  unsupported: { label: "Original saved", variant: "outline" },
-  failed: { label: "Needs attention", variant: "destructive" },
-}
-
 /** Describes a file's type, size, and upload date in one short line. */
 function sourceDetails(source: ProjectFileSource): string {
   const added = source.createdAt
-    ? `Added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
+    ? `added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
     : undefined
-  return [sourceTypeLabel(source), formatSize(source.sizeBytes), added].filter(Boolean).join(" · ")
+  return [sourceTypeLabel(source), formatSize(source.sizeBytes), added].filter(Boolean).join(", ")
 }
 
 /** Draws the row icon for a file's type: slides, links and web pages, or a plain file. */
 function SourceTypeIcon({ source }: { source: ProjectFileSource }) {
   const type = sourceTypeLabel(source)
-  const props = { className: "shrink-0 text-muted-foreground", size: 18, "aria-hidden": true } as const
+  const props = { className: "shrink-0", size: 18, "aria-hidden": true } as const
   if (type === "Slides") return <LayersIcon {...props} />
   if (type === "Link" || type === "Web page") return <LinkIcon {...props} />
   return <FileIcon {...props} />
@@ -167,17 +152,17 @@ function groupSources(sources: ProjectFileSource[], units: ProjectFileUnit[]): S
 }
 
 /**
- * Renders the module's files grouped by unit, with a filter for long lists.
- * In a long list every group starts folded, so the page reads as an index of
+ * Renders the project's files grouped by unit, narrowed by the page's search
+ * box. In a long list every group starts folded, so the page reads as an index of
  * units; a search opens every group with a match.
  */
 export function SourceList({
   projectId,
   sources,
   units,
+  filter,
   onRetryIngestion,
 }: SourceListProps) {
-  const [filter, setFilter] = useState("")
   // Groups the learner has opened or closed; untouched groups use the default.
   const [toggled, setToggled] = useState<Record<string, boolean>>({})
   // The open management dialog lives here, not in a row, so it stays open
@@ -192,9 +177,10 @@ export function SourceList({
       )
     : sources
   const groups = groupSources(shown, units)
-  const long = sources.length > FILTER_THRESHOLD
+  const long = sources.length > FOLD_THRESHOLD
 
-  if (!sources.length) return <p className="text-sm text-muted-foreground">No sources yet.</p>
+  if (!sources.length)
+    return <EmptyNote>No sources yet. Add the slides, transcripts and notes for a week or topic.</EmptyNote>
 
   /**
    * Whether a group's files are showing: short lists stay open, and a search
@@ -211,28 +197,9 @@ export function SourceList({
     found && !(active?.dialog === "move" && found.placement?.kind === "exam") ? found : undefined
 
   return (
-    <div className="space-y-4">
-      {long ? (
-        <div className="relative sm:max-w-sm">
-          <label htmlFor="source-filter" className="sr-only">
-            Find a file
-          </label>
-          <SearchIcon
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            id="source-filter"
-            type="search"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Find a file"
-            className="min-h-11 rounded-full pl-10"
-          />
-        </div>
-      ) : null}
+    <>
       {groups.length ? (
-        <div className="space-y-2">
+        <div className="divide-y divide-border">
           {groups.map((group) => (
             <Collapsible
               key={group.key}
@@ -241,27 +208,26 @@ export function SourceList({
               onOpenChange={(open) => setToggled((current) => ({ ...current, [group.key]: open }))}
               disabled={Boolean(query)}
             >
-              <section
-                aria-labelledby={`source-group-${group.key}`}
-                className="rounded-xl border border-border bg-card"
-              >
-                <h3 id={`source-group-${group.key}`}>
-                  <CollapsibleTrigger className="group flex min-h-12 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent sm:px-4">
+              <section aria-labelledby={`source-group-${group.key}`}>
+                <h2 id={`source-group-${group.key}`}>
+                  <CollapsibleTrigger className="group flex min-h-15 w-full items-center gap-3 py-2.5 text-left focus-visible:rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-default">
                     <ArrowRightIcon
                       aria-hidden="true"
                       className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none"
                     />
-                    <span className="min-w-0 flex-1 font-medium break-words">{group.title}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <span className="min-w-0 flex-1 text-base font-medium break-words md:text-[17px]">
+                      {group.title}
+                    </span>
+                    <span className="shrink-0 text-[15px] text-muted-foreground tabular-nums">
                       {group.sources.length} {group.sources.length === 1 ? "file" : "files"}
                     </span>
                   </CollapsibleTrigger>
-                </h3>
-                <CollapsibleContent className="border-t border-border/70">
+                </h2>
+                <CollapsibleContent className="pb-4 md:pl-7">
                   {group.note ? (
-                    <p className="px-3 pt-2.5 text-xs text-muted-foreground sm:px-4">{group.note}</p>
+                    <p className="pb-1 text-[15px] text-muted-foreground">{group.note}</p>
                   ) : null}
-                  <ul className="divide-y divide-border/70">
+                  <ul>
                     {group.sources.map((source) => (
                       <SourceRow
                         key={String(source._id)}
@@ -286,7 +252,7 @@ export function SourceList({
           ))}
         </div>
       ) : (
-        <p className="text-sm text-muted-foreground">No files match “{filter.trim()}”.</p>
+        <EmptyNote>No files match “{filter.trim()}”.</EmptyNote>
       )}
       {active && activeSource ? (
         <SourceDialog
@@ -298,7 +264,7 @@ export function SourceList({
           onClose={() => setActive(null)}
         />
       ) : null}
-    </div>
+    </>
   )
 }
 
@@ -363,7 +329,6 @@ function SourceRow({
   const sourceId = String(source._id)
   const isExam = source.placement?.kind === "exam"
   const { readiness, error, progress } = source.state
-  const badge = READINESS_BADGE[readiness]
   const href = `/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}`
   const downloadHref = `/api/sources/file?projectId=${encodeURIComponent(projectId)}&sourceId=${encodeURIComponent(sourceId)}`
 
@@ -391,33 +356,69 @@ function SourceRow({
     .map((unit) => unit.title)
 
   return (
-    <li className="relative px-3 py-2.5 transition-colors hover:bg-muted/40 sm:px-4">
-      <div className="flex items-center gap-3">
-        <SourceTypeIcon source={source} />
+    <li className="relative -mx-2.5 rounded-xl px-2.5 py-2 transition-colors hover:bg-muted/40">
+      <div className="flex items-center gap-3.5">
+        <span
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground",
+            readiness === "failed" && "bg-destructive/15 text-destructive"
+          )}
+        >
+          <SourceTypeIcon source={source} />
+        </span>
         <div className="min-w-0 flex-1">
           {/* The link's hit area covers the whole row; the menu sits above it. */}
           <Link
             href={href}
             title={source.filename === name ? undefined : source.filename}
-            className="line-clamp-2 text-sm font-medium break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+            className="line-clamp-2 text-base font-medium break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           >
             {name}
           </Link>
-          <p className="mt-0.5 text-xs text-muted-foreground">{sourceDetails(source)}</p>
+          {readiness === "failed" ? (
+            <p role="alert" className="mt-0.5 text-[15px] text-destructive">
+              {retryError || error || "This file could not be read."}
+            </p>
+          ) : (
+            <p className="mt-0.5 text-[15px] text-muted-foreground">
+              {readiness === "pending"
+                ? `Reading file${progress === undefined ? "" : `, ${Math.round(progress)}%`}`
+                : sourceDetails(source)}
+            </p>
+          )}
+          {readiness === "unsupported" ? (
+            <p className="mt-0.5 text-[15px] text-muted-foreground">
+              Blitz can&apos;t read this file type yet, so lessons don&apos;t use it.
+            </p>
+          ) : null}
           {alsoIn.length ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">Also in {alsoIn.join(", ")}</p>
+            <p className="mt-0.5 text-[15px] text-muted-foreground">Also in {alsoIn.join(", ")}</p>
           ) : null}
         </div>
-        {badge ? (
-          <Badge variant={badge.variant} className="shrink-0">
-            {badge.label}
-          </Badge>
+        {readiness === "pending" ? (
+          <LoadingIcon
+            aria-hidden="true"
+            className="size-5 shrink-0 animate-spin text-brand motion-reduce:animate-none"
+          />
+        ) : null}
+        {readiness === "failed" && onRetryIngestion ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="pill-sm"
+            className="relative z-10"
+            disabled={retrying}
+            onClick={() => void retry()}
+          >
+            {retrying ? "Starting…" : "Try again"}
+          </Button>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
-              className="relative z-10 -my-1.5 min-h-10 min-w-10 shrink-0 rounded-full"
+              size="icon-pill"
+              className="relative z-10 -mr-1.5 text-xl leading-none text-muted-foreground"
               aria-label={`Actions for ${name}`}
             >
               ⋯
@@ -448,42 +449,6 @@ function SourceRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-
-      {progress !== undefined ? (
-        <div className="mt-3 space-y-1.5">
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>Preparing study material</span>
-            <span>{Math.round(progress)}%</span>
-          </div>
-          <Progress value={progress} aria-label={`Preparation ${Math.round(progress)} percent complete`} />
-        </div>
-      ) : null}
-      {readiness === "unsupported" ? (
-        <p className="mt-1 pl-[30px] text-xs text-muted-foreground">
-          Blitz cannot read this file type yet, so it is not used for teaching.
-        </p>
-      ) : null}
-      {readiness === "failed" ? (
-        <div className="relative z-10 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          <span>{error || "This file could not be prepared for retrieval."}</span>
-          {retryError ? <span className="basis-full text-xs">{retryError}</span> : null}
-          {onRetryIngestion ? (
-            <Button
-              variant="outline"
-              className="min-h-9 rounded-full px-4"
-              disabled={retrying}
-              onClick={() => void retry()}
-            >
-              {retrying ? (
-                <LoadingIcon className="animate-spin motion-reduce:animate-none" size={14} />
-              ) : (
-                <RotateLeftIcon size={14} />
-              )}
-              {retrying ? "Starting…" : "Try again"}
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
     </li>
   )
 }

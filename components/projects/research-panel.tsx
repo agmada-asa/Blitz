@@ -20,7 +20,6 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 
 /** Value of the unit picker that files imports into a new unit for this research. */
 const NEW_UNIT = "new"
@@ -237,11 +236,20 @@ function activityStageLabel(stage: ResearchActivityStage): string {
   return "Queued"
 }
 
+/** Returns a web address's site, such as "en.wikipedia.org", or the address itself when it can't be read. */
+function siteName(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "")
+  } catch {
+    return url
+  }
+}
+
 /** Renders the bounded server activity trace without exposing worker internals. */
 function ActivityDetails({ activity }: { activity: ResearchActivity[] }) {
   return (
-    <details className="rounded-xl border border-border bg-muted/30 px-3">
-      <summary className="flex min-h-11 cursor-pointer items-center text-sm text-muted-foreground">
+    <details>
+      <summary className="flex min-h-11 cursor-pointer items-center text-[15px] text-muted-foreground">
         Activity details
       </summary>
       <ol className="space-y-2 pb-3">
@@ -833,54 +841,59 @@ export function ResearchPanel({
     applyState.status !== "pending"
 
   const latestProposalActivity = latestActivity(proposal?.activity)
+  const canSearch =
+    Boolean(requestText.trim()) && !requestPending && applyState.status !== "pending"
+  /** Ticked sources that can still be imported, as the import button counts them. */
+  const chosenCount = [...selectedSources].filter(
+    (sourceIndex) => !isImportLocked(importsBySource.get(sourceIndex)?.status)
+  ).length
 
   return (
     <div className="min-w-0 space-y-5">
-      <div className="space-y-2">
-        <Label htmlFor="research-request">What do you want to learn?</Label>
-        <Textarea
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (canSearch) void proposeSources()
+        }}
+        className="flex items-end gap-2 rounded-2xl bg-muted p-2 pl-4 focus-within:ring-2 focus-within:ring-ring"
+      >
+        <label htmlFor="research-request" className="sr-only">
+          What do you want to learn?
+        </label>
+        <textarea
           id="research-request"
           value={requestText}
           onChange={(event) => {
             setRequestText(event.target.value)
             setRequestError("")
           }}
+          // Enter searches, as in a search box; Shift and Enter adds a line.
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return
+            event.preventDefault()
+            event.currentTarget.form?.requestSubmit()
+          }}
           maxLength={2_000}
-          rows={4}
-          placeholder="e.g. Learn the basics of sound design"
-          className="resize-none"
+          rows={1}
+          placeholder="What do you want to learn?"
+          className="field-sizing-content max-h-48 min-w-0 flex-1 resize-none self-center bg-transparent py-2 text-[17px] leading-relaxed outline-none placeholder:text-muted-foreground"
         />
-      </div>
-
-      <div className="flex items-center justify-between gap-3">
-        <Button
-          type="button"
-          onClick={() => void proposeSources()}
-          disabled={
-            !requestText.trim() ||
-            requestPending ||
-            applyState.status === "pending"
-          }
-          className="h-11 bg-brand text-brand-foreground hover:bg-brand/85"
-        >
-          {requestPending ? "Searching…" : "Find sources"}
+        <Button type="submit" variant="brand" size="pill" disabled={!canSearch}>
+          {requestPending ? "Searching…" : "Search"}
         </Button>
-        {proposal?.status === "queued" || proposal?.status === "running" ? (
-          <p className="text-sm text-muted-foreground" role="status">
-            {activityStageLabel(
-              latestProposalActivity?.stage ?? proposal.status
-            )}
-            {latestProposalActivity
-              ? ` · ${formatElapsed(
-                  activityElapsed(latestProposalActivity, now)
-                )}`
-              : null}
-          </p>
-        ) : null}
-      </div>
+      </form>
+
+      {proposal?.status === "queued" || proposal?.status === "running" ? (
+        <p className="text-base text-muted-foreground" role="status">
+          {activityStageLabel(latestProposalActivity?.stage ?? proposal.status)}
+          {latestProposalActivity
+            ? `, ${formatElapsed(activityElapsed(latestProposalActivity, now))}`
+            : null}
+        </p>
+      ) : null}
 
       {requestError ? (
-        <p className="text-sm text-destructive" role="alert">
+        <p className="text-base text-destructive" role="alert">
           {requestError}
         </p>
       ) : null}
@@ -890,26 +903,27 @@ export function ResearchPanel({
       ) : null}
 
       {proposal?.status === "failed" ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3">
-          <p className="min-w-0 flex-1 basis-48 text-sm text-destructive">
-            {proposal.error || "Research could not be prepared."}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-48 text-base text-destructive">
+            {proposal.error || "The search could not be finished."}
           </p>
           <div className="flex shrink-0 items-center gap-2">
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
+              size="pill-sm"
               onClick={() => void retryProposal()}
               disabled={requestPending}
-              className="min-h-10 rounded-full px-4"
             >
               Try again
             </Button>
             <Button
               type="button"
               variant="ghost"
+              size="pill-sm"
               onClick={() => void deleteProposal()}
               disabled={requestPending}
-              className="min-h-10 rounded-full px-4 text-muted-foreground"
+              className="text-muted-foreground"
             >
               Delete
             </Button>
@@ -918,53 +932,44 @@ export function ResearchPanel({
       ) : null}
 
       {activeProposal && activePlan ? (
-        <div className="space-y-6 border-t border-border pt-5">
-          <section className="space-y-2">
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {activePlan.scope}
-            </p>
-            {activePlan.topics.length ? (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {activePlan.topics.join(" · ")}
-              </p>
-            ) : null}
-          </section>
-
-          <section className="space-y-3">
-            <p className="text-sm font-medium text-foreground">
-              Suggested sources
-            </p>
-            <div className="space-y-2">
+        <div className="space-y-8 pt-2">
+          <section>
+            <h2 className="sr-only">Suggested sources</h2>
+            <p className="text-base leading-relaxed text-muted-foreground">{activePlan.scope}</p>
+            <ul className="mt-2 divide-y divide-border">
               {activePlan.sources.map((source, sourceIndex) => {
                 const importRow = importsBySource.get(sourceIndex)
                 const locked = isImportLocked(importRow?.status)
                 return (
-                  <div
+                  <li
                     key={`${source.url}-${sourceIndex}`}
-                    className="flex gap-3 rounded-xl border border-border bg-muted/30 p-3"
+                    className="flex items-start gap-4 py-4"
                   >
                     <Checkbox
                       checked={selectedSources.has(sourceIndex) && !locked}
                       disabled={locked || applyState.status === "pending"}
                       onCheckedChange={() => toggleSource(sourceIndex)}
                       aria-label={`Select ${source.title}`}
-                      className="mt-1 data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=checked]:text-brand-foreground"
+                      className="mt-0.5 size-5.5 rounded-md data-[state=checked]:border-brand data-[state=checked]:bg-brand data-[state=checked]:text-brand-foreground"
                     />
-                    <span className="min-w-0 flex-1 space-y-1">
+                    <span className="min-w-0 flex-1 space-y-0.5">
                       <a
                         href={source.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="block text-sm text-foreground underline-offset-2 hover:underline"
+                        className="block text-base leading-snug font-medium break-words underline-offset-4 hover:underline md:text-[17px]"
                       >
                         {source.title}
                       </a>
-                      <span className="block text-xs leading-relaxed text-muted-foreground">
+                      <span className="block text-[15px] leading-snug text-muted-foreground">
                         {source.reason}
+                      </span>
+                      <span className="block truncate text-[15px] text-muted-foreground">
+                        {siteName(source.url)}
                       </span>
                       {importRow ? (
                         <span
-                          className={`block text-xs ${
+                          className={`block text-[15px] ${
                             importRow.status === "failed"
                               ? "text-destructive"
                               : "text-muted-foreground"
@@ -992,32 +997,30 @@ export function ResearchPanel({
                     {importRow?.status === "failed" ? (
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="secondary"
+                        size="pill-sm"
                         onClick={() => void retryFailedImport(sourceIndex)}
                         disabled={applyState.status === "pending"}
-                        className="min-h-10 shrink-0 rounded-full px-4"
                       >
                         {retryingSourceIndex === sourceIndex
                           ? "Starting…"
                           : "Try again"}
                       </Button>
                     ) : null}
-                  </div>
+                  </li>
                 )
               })}
-            </div>
+            </ul>
           </section>
 
           {activePlan.generatedNotes.length ? (
-            <section className="space-y-3">
-              <h3 className="text-sm font-medium text-foreground">
-                Planned notes
-              </h3>
-              <ul className="space-y-3">
+            <section>
+              <h2 className="text-lg font-semibold">Planned notes</h2>
+              <ul className="mt-1 divide-y divide-border">
                 {activePlan.generatedNotes.map((note) => (
-                  <li key={note.title} className="space-y-1">
-                    <p className="text-sm text-foreground">{note.title}</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
+                  <li key={note.title} className="space-y-0.5 py-3">
+                    <p className="text-base font-medium">{note.title}</p>
+                    <p className="text-[15px] leading-snug text-muted-foreground">
                       {note.description}
                     </p>
                   </li>
@@ -1039,7 +1042,7 @@ export function ResearchPanel({
                 onValueChange={setUnitTarget}
                 disabled={applyState.status === "pending"}
               >
-                <SelectTrigger id="research-unit" className="min-h-11 w-full">
+                <SelectTrigger id="research-unit" className="min-h-11 w-full px-3.5 text-[15px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1054,13 +1057,16 @@ export function ResearchPanel({
             </div>
             <Button
               type="button"
+              variant="brand"
+              size="pill"
               onClick={() => void importSelected()}
               disabled={!canApply}
-              className="h-11 shrink-0 bg-brand text-brand-foreground hover:bg-brand/85"
             >
               {applyState.status === "pending"
                 ? "Starting…"
-                : "Import selected"}
+                : chosenCount
+                  ? `Import ${chosenCount} ${chosenCount === 1 ? "source" : "sources"}`
+                  : "Import"}
             </Button>
           </div>
         </div>

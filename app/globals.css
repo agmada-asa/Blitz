@@ -31,6 +31,8 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -58,6 +60,9 @@
   --accent: #e9f1ff;
   --accent-foreground: #174ea6;
   --destructive: #d92d20;
+  /* A correct answer, and a topic or answer to come back to. */
+  --success: #047857;
+  --warning: #b45309;
   --border: #dedede;
   --input: #dedede;
   --ring: #3b82f6;
@@ -89,6 +94,8 @@
   --accent: #152746;
   --accent-foreground: #b9d2ff;
   --destructive: #ff6b61;
+  --success: #6ee7b7;
+  --warning: #f0b04a;
   --border: #303030;
   --input: #3a3a3a;
   --ring: #60a5fa;

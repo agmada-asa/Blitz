@@ -2152,7 +2152,7 @@ export function ChatWorkspace({
                   embedded ? "text-sm" : "text-xl tracking-tight"
                 )}
               >
-                {activeChat?.title ?? "New chat"}
+                {activeChat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
               </h1>
               <DropdownMenu>
                 {activeChat ? (
