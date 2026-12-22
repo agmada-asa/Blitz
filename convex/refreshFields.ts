@@ -15,7 +15,7 @@ export const refreshCardFields = v.object({
   example: v.optional(v.string()),
   fromLesson: v.optional(v.string()),
   watchOut: v.optional(v.string()),
-  /** The lesson's own explanation, shown by "Remind me". */
+  /** The lesson's own explanation, given to Ask Blitz with the card. */
   passage: v.string(),
   citations: v.array(citationFields),
 })

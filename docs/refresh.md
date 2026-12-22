@@ -8,10 +8,10 @@ Refresh replays a unit the learner has already been taught as flashcards, for go
 
 - The deck is an intro card (what the unit covers and the thread through it), then for each part a divider card (its title and why it comes there) followed by that part's cards.
 - A card shows a term on the front. **Flip** (or a tap) shows the idea, an optional example, an optional line from the lesson, and an optional **Watch out**. **Got it** moves on.
-- **Remind me** opens the passage the card points at and marks the card. A citation chip in it shows the cited source text stored with the citation, and links to the source page when the citation names a source. The done screen lists marked cards and links **Practise these** to `practice/drill?unit=…&concepts=…`, with only concepts that have practice questions. When none do, it drills the whole unit.
+- **Ask Blitz** turns the card over, marks it, and opens a chat about it in the side pane (see [Ask Blitz](practice.md#ask-blitz)). The chat gets both sides of the card, the lesson passage the card points at and the names of the sources that passage cites (`refreshCardContext` in `lib/ask-blitz.ts`), along with the module. Moving to another card closes the pane, and asking about the same card again reopens its chat. The done screen lists marked cards and links **Practise these** to `practice/drill?unit=…&concepts=…`, with only concepts that have practice questions. When none do, it drills the whole unit.
 - **Missed in practice** is live: a card is tagged when its concept's strength (`conceptStrength` in `lib/drill.ts`) is `weak`. Cards match practice concepts by name, normalised by `refreshConceptKey`.
-- Keys: Space or Enter does the main action when no button has focus, R opens **Remind me**, and the arrow keys go back and forward. On touch, swiping left does the main action and swiping right goes back. With reduced motion, the flip and card entrances are instant.
-- Nothing is saved while playing. Refreshing isn't scored and doesn't move Teach progress.
+- Keys: Space or Enter does the main action when no button has focus, A opens **Ask Blitz**, and the arrow keys go back and forward. They do nothing while the chat is open. On touch, swiping left does the main action and swiping right goes back. With reduced motion, the flip and card entrances are instant.
+- Only the chats are saved while playing. Refreshing isn't scored and doesn't move Teach progress.
 
 Entry points are the unit menu on the project page (for any unit with a taught section) and the **Every unit is taught** card, which offers the most recently studied unit.
 

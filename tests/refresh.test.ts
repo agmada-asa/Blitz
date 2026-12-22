@@ -269,7 +269,7 @@ function card(overrides: Record<string, unknown> = {}) {
   }
 }
 
-test("builds each card's Remind me passage from its own section's paragraphs", () => {
+test("builds each card's lesson passage from its own section's paragraphs", () => {
   const lesson = readTaughtLesson(outline, lessonMessages())
   const { deck, rejected } = parseRefreshDeck(
     JSON.stringify({

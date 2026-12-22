@@ -7,7 +7,7 @@ The Chat tab (`components/chat/chat-workspace.tsx`) is a general conversation wi
 The composer attaches context as chips above the message field:
 
 - **A study card**, from **Ask Blitz** on a question in a drill, exam results or Review, in the side pane beside it (see [Ask Blitz](practice.md#ask-blitz)). It's locked to the message, its first question always starts a new chat, and the card's module becomes the chat's module. `/chat?cardProjectId=…&cardId=…` opens the same thing as a full page.
-- **A passage**, from the listening room, or from **Ask Blitz** on a weak topic or a written exam answer, where the topic or answer is attached as text along with its module.
+- **A passage**, from the listening room, or from **Ask Blitz** on a weak topic, a written exam answer or a Refresh card, where the topic, answer or card is attached as text along with its module.
 - **Modules**: up to three, sharing 48,000 characters of material (`convex/chatContext.ts`).
 - **Public links**, fetched through the same pinned route as `Add material`.
 - **Files**: text and code are read into the message, images (up to 5 MB) go to the provider as images, and every file is saved as a chat document and copied into the turn's `attachments/` folder (see [chat citations](chat-citations.md#source-storage)).

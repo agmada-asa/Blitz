@@ -600,7 +600,7 @@ const drillArgs = {
   focus: v.optional(v.literal("weak")),
   /**
    * Keeps only questions on these concepts, for drilling the ideas a learner
-   * asked to be reminded of in a refresher. At most 30; an empty list means no limit.
+   * asked about in a refresher. At most 30; an empty list means no limit.
    */
   conceptIds: v.optional(v.array(v.id("concepts"))),
 }

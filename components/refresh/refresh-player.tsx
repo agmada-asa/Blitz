@@ -5,12 +5,13 @@
  * each part, then one flip card per idea, with the term on the front and the
  * idea, an example and a line from the lesson on the back.
  *
- * "Remind me" opens the lesson's own explanation of the idea and marks it; the
- * done screen lists the marked ideas and links to a drill on just those. Cards
- * whose concept the learner keeps getting wrong in practice say so. Nothing
- * here is saved: a refresher is a quick pass, and practice records the rest.
+ * Ask Blitz opens a chat about the card in the side pane and marks the card;
+ * the done screen lists the marked ideas and links to a drill on just those.
+ * Cards whose concept the learner keeps getting wrong in practice say so.
+ * Apart from those chats nothing here is saved: a refresher is a quick pass,
+ * and practice records the rest.
  *
- * Keys: Space or Enter flips and then moves on, R opens "Remind me", the arrow
+ * Keys: Space or Enter flips and then moves on, A opens Ask Blitz, the arrow
  * keys go back and forward. On a phone, swiping left does the same as the main
  * button and swiping right goes back. The flip is instant with reduced motion.
  */
@@ -19,19 +20,12 @@ import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { SegmentedBar } from "@/components/progress/progress-path"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { ArrowLeftIcon, ArrowRightIcon, CheckIcon, RotateLeftIcon } from "@/components/ui/icon"
 import { Markdown, plainMarkdownRenderer } from "@/components/ui/markdown"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { ChatCitation } from "@/lib/citations"
+import { refreshCardContext, refreshCardPrompt } from "@/lib/ask-blitz"
 import { inlineMathToText } from "@/lib/math-text"
 import { refreshConceptKey, type RefreshDeck } from "@/lib/refresh"
 import { cn } from "@/lib/utils"
@@ -85,9 +79,14 @@ export function RefreshPlayer({
   const base = `/projects/${encodeURIComponent(projectId)}`
   const [position, setPosition] = useState(0)
   const [flipped, setFlipped] = useState<ReadonlySet<number>>(new Set())
-  const [reminded, setReminded] = useState<ReadonlySet<number>>(new Set())
-  const [reminding, setReminding] = useState<number | null>(null)
+  /** Cards the learner opened Ask Blitz on, for the done screen. */
+  const [asked, setAsked] = useState<ReadonlySet<number>>(new Set())
   const [finished, setFinished] = useState(false)
+  const primaryRef = useRef<HTMLButtonElement>(null)
+  /** The card open in the side pane, and the chats started from this deck. */
+  const ask = useAskBlitz()
+  const { ask: openChat, dismiss } = ask
+  const asking = ask.open !== null
 
   // The intro, then each part's divider followed by its cards.
   const steps = useMemo<Step[]>(() => {
@@ -116,14 +115,27 @@ export function RefreshPlayer({
   const cardsIn = (part: number) =>
     deck.cards.flatMap((card, index) => (card.sectionId === deck.sections[part].id ? [index] : []))
 
+  // Moving off a card closes its chat, so the pane never sits beside a
+  // different card. Asking about the card again reopens the same chat.
+
+  /** Ends the deck and shows the done screen. */
+  const finish = useCallback(() => {
+    dismiss()
+    setFinished(true)
+  }, [dismiss])
+
   /** Moves to the next step, or to the done screen after the last card. */
   const next = useCallback(() => {
-    if (position >= steps.length - 1) setFinished(true)
-    else setPosition(position + 1)
-  }, [position, steps.length])
+    if (position >= steps.length - 1) return finish()
+    dismiss()
+    setPosition(position + 1)
+  }, [position, steps.length, dismiss, finish])
 
   /** Goes back one step; the intro has nothing before it. */
-  const back = useCallback(() => setPosition((value) => Math.max(0, value - 1)), [])
+  const back = useCallback(() => {
+    dismiss()
+    setPosition((value) => Math.max(0, value - 1))
+  }, [dismiss])
 
   /** Turns the current card over, either way. */
   const flip = useCallback(() => {
@@ -141,20 +153,45 @@ export function RefreshPlayer({
     else next()
   }, [step, flipped, flip, next])
 
-  /** Opens the lesson passage for the current card, marks it, and shows its back. */
-  const remind = useCallback(() => {
-    if (step.kind !== "card") return
-    setReminded((current) => new Set(current).add(step.card))
-    setFlipped((current) => new Set(current).add(step.card))
-    setReminding(step.card)
-  }, [step])
+  /**
+   * Opens a chat about the current card beside it, marks the card for the done
+   * screen, and shows its back. The chat gets both sides of the card and the
+   * lesson's own explanation, with the module attached so it can cite sources.
+   * @param trigger The control that takes focus back when the pane closes.
+   */
+  const askAbout = useCallback(
+    (trigger: HTMLElement) => {
+      if (step.kind !== "card") return
+      const card = deck.cards[step.card]
+      const about = { card, projectTitle, unitTitle, partTitle: deck.sections[step.part].title }
+      const key = `refresh:${unitId}:${step.card}`
+      setAsked((current) => new Set(current).add(step.card))
+      setFlipped((current) => new Set(current).add(step.card))
+      openChat(
+        {
+          key,
+          passage: {
+            id: key,
+            projectId: projectId as Id<"projects">,
+            projectTitle,
+            title: `Card: ${inlineMathToText(card.front)}`,
+            text: refreshCardContext(about),
+            prompt: refreshCardPrompt(about),
+          },
+        },
+        trigger
+      )
+    },
+    [step, deck, projectId, projectTitle, unitId, unitTitle, openChat]
+  )
 
-  // Keyboard shortcuts, ignored while typing or while the lesson passage is open.
+  // Keyboard shortcuts, ignored while typing or while the chat is open: a key
+  // pressed after clicking in a reply would otherwise move the deck on.
   useEffect(() => {
-    if (finished) return
+    if (finished || asking) return
     /** Maps a key press to a deck action. */
     function onKey(event: KeyboardEvent) {
-      if (reminding !== null || event.metaKey || event.ctrlKey || event.altKey) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
       // A key sent to the document or window has no element to look inside.
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest("input, textarea, select, [contenteditable=true], [role=dialog]")) return
@@ -165,11 +202,16 @@ export function RefreshPlayer({
         primary()
       } else if (event.key === "ArrowRight") next()
       else if (event.key === "ArrowLeft") back()
-      else if (event.key.toLowerCase() === "r") remind()
+      else if (event.key.toLowerCase() === "a" && primaryRef.current) {
+        // Keeps the letter out of the composer, which may take focus.
+        event.preventDefault()
+        // Focus comes back to the main button, so Space carries on from there.
+        askAbout(primaryRef.current)
+      }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [finished, reminding, primary, next, back, remind])
+  }, [finished, asking, primary, next, back, askAbout])
 
   // Swipes on the card: left does the main action, right goes back.
   const swipeStart = useRef<{ x: number; y: number } | null>(null)
@@ -197,7 +239,7 @@ export function RefreshPlayer({
   function restart() {
     setPosition(0)
     setFlipped(new Set())
-    setReminded(new Set())
+    setAsked(new Set())
     setFinished(false)
   }
 
@@ -222,7 +264,7 @@ export function RefreshPlayer({
         ? `Part ${step.part + 1} of ${deck.sections.length}`
         : `Card ${cardNumber} of ${deck.cards.length}`
 
-  return (
+  const player = (
     <main className="mx-auto flex min-h-[calc(100svh-84px)] w-full max-w-2xl flex-col px-4 py-6 text-foreground sm:px-6 sm:py-10 md:min-h-svh">
       <div className="flex items-center justify-between gap-3">
         <Button asChild variant="ghost" size="sm" className="-ml-2 min-h-9 min-w-0">
@@ -232,7 +274,7 @@ export function RefreshPlayer({
           </Link>
         </Button>
         {!finished ? (
-          <Button variant="ghost" size="sm" className="-mr-2 min-h-9 shrink-0" onClick={() => setFinished(true)}>
+          <Button variant="ghost" size="sm" className="-mr-2 min-h-9 shrink-0" onClick={finish}>
             Finish
           </Button>
         ) : null}
@@ -250,7 +292,7 @@ export function RefreshPlayer({
           unitId={unitId}
           unitTitle={unitTitle}
           deck={deck}
-          reminded={[...reminded].sort((a, b) => a - b)}
+          asked={[...asked].sort((a, b) => a - b)}
           conceptByKey={conceptByKey}
           nextUnit={nextUnit}
           onRestart={restart}
@@ -348,12 +390,17 @@ export function RefreshPlayer({
             ) : null}
             <div className="ml-auto flex items-center gap-2">
               {step.kind === "card" ? (
-                <Button variant="outline" className="min-h-11 rounded-full px-5" onClick={remind}>
-                  Remind me
+                <Button
+                  variant="outline"
+                  className="min-h-11 rounded-full px-5"
+                  onClick={(event) => askAbout(event.currentTarget)}
+                >
+                  Ask Blitz
                 </Button>
               ) : null}
               <Button
                 key="primary"
+                ref={primaryRef}
                 className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
                 onClick={primary}
               >
@@ -377,21 +424,16 @@ export function RefreshPlayer({
               </Button>
             </div>
           </div>
-          <p className="mt-3 hidden text-center text-xs text-muted-foreground sm:block">
-            Space flips, then moves on · R reminds you · arrow keys go back and forward
+          {/* The shortcuts pause while the chat is open, so the line goes too. */}
+          <p className={cn("mt-3 hidden text-center text-xs text-muted-foreground", !asking && "sm:block")}>
+            Space flips, then moves on · A asks Blitz · arrow keys go back and forward
           </p>
         </>
       )}
-
-      <RemindDialog
-        base={base}
-        unitId={unitId}
-        deck={deck}
-        card={reminding}
-        onClose={() => setReminding(null)}
-      />
     </main>
   )
+
+  return <AskBlitzLayout ask={ask}>{player}</AskBlitzLayout>
 }
 
 /** A plain intro or divider card that eases in when it appears. */
@@ -507,99 +549,15 @@ function FlipCard({
 }
 
 /**
- * Shows the lesson's own explanation of one card's idea. A citation chip in it
- * shows the source passage it points at, with a link to the source file.
- */
-function RemindDialog({
-  base,
-  unitId,
-  deck,
-  card,
-  onClose,
-}: {
-  base: string
-  unitId: string
-  deck: RefreshDeck
-  /** Card whose passage is open, or null when closed. */
-  card: number | null
-  onClose: () => void
-}) {
-  const entry = card === null ? null : deck.cards[card]
-  const part = entry ? deck.sections.find((section) => section.id === entry.sectionId) : undefined
-  // The source passage a tapped citation chip points at, shown under the explanation.
-  const [source, setSource] = useState<ChatCitation | null>(null)
-  return (
-    <Dialog
-      open={entry !== null}
-      onOpenChange={(open) => {
-        if (open) return
-        setSource(null)
-        onClose()
-      }}
-    >
-      <DialogContent className="gap-0 sm:max-w-xl">
-        {entry ? (
-          <>
-            <DialogHeader className="pr-8">
-              <DialogDescription>
-                <InlineText text={entry.front} />
-                {part ? ` · ${part.title}` : ""}
-              </DialogDescription>
-              <DialogTitle className="font-heading text-lg">How your lesson explained it</DialogTitle>
-            </DialogHeader>
-            <div className="mt-4 text-[15px]">
-              <Markdown text={entry.passage} citations={entry.citations} onCitation={setSource} />
-            </div>
-            {source ? (
-              <figure className="mt-4 rounded-xl bg-muted/60 px-4 py-3 text-sm">
-                <figcaption className="text-xs font-medium text-muted-foreground">
-                  {source.filename}, {source.label}
-                </figcaption>
-                <blockquote className="mt-1 whitespace-pre-line">{source.text}</blockquote>
-                {source.sourceId ? (
-                  <Link
-                    href={`${base}/sources/${encodeURIComponent(source.sourceId)}`}
-                    className="mt-2 inline-block text-xs font-medium text-brand underline-offset-4 hover:underline"
-                  >
-                    Open the source
-                  </Link>
-                ) : null}
-              </figure>
-            ) : null}
-            <p className="mt-4 text-xs text-muted-foreground">
-              Marked for practice at the end of this refresher.
-            </p>
-            <DialogFooter className="mt-4">
-              <Button asChild variant="outline" className="min-h-11 rounded-full px-5">
-                <Link href={`${base}/learn/${encodeURIComponent(unitId)}`}>Open the lesson</Link>
-              </Button>
-              <Button
-                className="min-h-11 rounded-full px-5"
-                onClick={() => {
-                  setSource(null)
-                  onClose()
-                }}
-              >
-                Back to the card
-              </Button>
-            </DialogFooter>
-          </>
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-/**
- * The end of a refresher: what the learner asked to be reminded of, a drill
- * on those ideas, the next unit to refresh, and going through again.
+ * The end of a refresher: what the learner asked Blitz about, a drill on those
+ * ideas, the next unit to refresh, and going through again.
  */
 function DoneScreen({
   base,
   unitId,
   unitTitle,
   deck,
-  reminded,
+  asked,
   conceptByKey,
   nextUnit,
   onRestart,
@@ -608,8 +566,8 @@ function DoneScreen({
   unitId: string
   unitTitle: string
   deck: RefreshDeck
-  /** Cards the learner opened "Remind me" on, in deck order. */
-  reminded: number[]
+  /** Cards the learner opened Ask Blitz on, in deck order. */
+  asked: number[]
   conceptByKey: Map<string, UnitConcept>
   nextUnit: { id: Id<"units">; title: string } | null
   onRestart: () => void
@@ -618,7 +576,7 @@ function DoneScreen({
   // Only concepts with practice questions can be drilled.
   const conceptIds = [
     ...new Set(
-      reminded.flatMap((card) => {
+      asked.flatMap((card) => {
         const concept = conceptByKey.get(refreshConceptKey(deck.cards[card].concept))
         return concept?.drillable ? [String(concept.id)] : []
       })
@@ -633,13 +591,13 @@ function DoneScreen({
         <CheckIcon aria-hidden="true" className="size-6" />
       </span>
       <h2 className="mt-4 font-heading text-2xl font-semibold break-words">{unitTitle} refreshed</h2>
-      {reminded.length ? (
+      {asked.length ? (
         <>
           <p className="mt-2 text-muted-foreground">
-            You asked to be reminded of {reminded.length} idea{reminded.length === 1 ? "" : "s"}.
+            You asked Blitz about {asked.length} idea{asked.length === 1 ? "" : "s"}.
           </p>
           <ul className="mt-4 space-y-2">
-            {reminded.map((card) => (
+            {asked.map((card) => (
               <li key={card} className="rounded-xl border border-border bg-card px-4 py-3">
                 <p className="font-medium break-words">
                   <InlineText text={deck.cards[card].front} />

@@ -8,7 +8,7 @@
  * `useAskBlitz` holds which subject is open and the chats already started, so
  * asking twice about the same thing reopens its chat. `AskBlitzLayout` puts
  * the pane beside the page on a computer and over it on a phone. Drills,
- * Practice, exam results and Review all use this pair.
+ * Practice, exam results, Review and Refresh all use this pair.
  */
 
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
