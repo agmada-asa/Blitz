@@ -151,6 +151,13 @@ function questionCounts(questions: ExamQuestionDoc[]) {
   return { choiceCount: questions.length - written, writtenCount: written }
 }
 
+/** Lists the units a paper's questions come from, each once, leaving out deleted ones. */
+async function unitsCovered(ctx: Pick<QueryCtx, "db">, questions: ExamQuestionDoc[]) {
+  const ids = [...new Set(questions.flatMap((question) => question.unitId ?? []))]
+  const units = await Promise.all(ids.map((id) => ctx.db.get(id)))
+  return units.flatMap((unit) => (unit ? [{ id: unit._id, title: unit.title }] : []))
+}
+
 /** Shapes questions for scoring and the concept breakdown. */
 function scorable(questions: ExamQuestionDoc[]) {
   return questions.map((question) => ({
@@ -807,12 +814,9 @@ async function reviewShape(
   const resultById = new Map(results.map((result) => [result.questionId, result]))
   const questions = scorable(paper.questions)
   const grading = gradingStatus(attempt, now)
-  const unitTitles = new Map<string, string>()
-  for (const { unitId } of paper.questions) {
-    if (!unitId || unitTitles.has(unitId)) continue
-    const unit = await ctx.db.get(unitId)
-    if (unit) unitTitles.set(unitId, unit.title)
-  }
+  const unitTitles = new Map<string, string>(
+    (await unitsCovered(ctx, paper.questions)).map((unit) => [unit.id, unit.title])
+  )
   return {
     id: attempt._id,
     projectTitle: (await ctx.db.get(paper.projectId))?.title ?? "",
@@ -873,7 +877,8 @@ export const paperSession = query({
         durationMinutes: paper.durationMinutes ?? null,
         totalMarks: paper.totalMarks ?? null,
         questionCount: paper.questions.length,
-        ...questionCounts(paper.questions),
+        /** The units its questions come from, in question order, for the start page. */
+        units: status === "ready" ? await unitsCovered(ctx, paper.questions) : [],
         inferredAnswerCount: paper.questions.filter(
           (question) => question.answerSource === "inferred"
         ).length,

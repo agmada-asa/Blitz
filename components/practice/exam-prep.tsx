@@ -3,8 +3,8 @@
 /**
  * The Exams section of the Practice tab: the project's past papers and mock
  * exams as rows in one list, each with its best score and a menu for reviewing,
- * editing or deleting, plus the New exam menu that uploads a past paper or
- * generates a mock exam.
+ * editing or deleting, plus the New exam dialog that creates a mock exam or adds
+ * a past paper.
  */
 
 import Link from "next/link"
@@ -13,16 +13,10 @@ import type { FunctionReturnType } from "convex/server"
 import { useState } from "react"
 
 import { EmptyNote, PageList, PageRow, SectionHeading } from "@/components/page-container"
-import { AddPastPaperDialog, WriteMockExamDialog } from "@/components/practice/exam-dialogs"
+import { NewExamDialog } from "@/components/practice/exam-dialogs"
 import { ExamPaperActions } from "@/components/practice/exam-paper-actions"
 import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
 import { AddIcon, LoadingIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -42,8 +36,7 @@ export function ExamPrep({ projectId }: { projectId: string }) {
   const convexProjectId = projectId as Id<"projects">
   const papers = useQuery(api.exam.listPapers, { projectId: convexProjectId })
   const units = useQuery(api.units.listForProject, { projectId: convexProjectId })
-  const [pastOpen, setPastOpen] = useState(false)
-  const [mockOpen, setMockOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
   const unitsWithMaterial = (units?.units ?? [])
     .filter((unit) => unit.sources.some((source) => source.hasText))
     .map((unit) => ({ id: String(unit.id), title: unit.title }))
@@ -53,19 +46,9 @@ export function ExamPrep({ projectId }: { projectId: string }) {
       <SectionHeading
         id="exams-heading"
         actions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="secondary" size="pill-sm">
-                <AddIcon aria-hidden="true" /> New exam
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setPastOpen(true)}>Upload a past paper</DropdownMenuItem>
-              <DropdownMenuItem disabled={!unitsWithMaterial.length} onSelect={() => setMockOpen(true)}>
-                Generate a mock exam
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <Button type="button" variant="secondary" size="pill-sm" onClick={() => setCreating(true)}>
+            <AddIcon aria-hidden="true" /> New exam
+          </Button>
         }
       >
         Exams
@@ -80,19 +63,14 @@ export function ExamPrep({ projectId }: { projectId: string }) {
           ))}
         </PageList>
       ) : (
-        <EmptyNote>
-          {unitsWithMaterial.length
-            ? "No exams yet. Upload a past paper, or generate a mock exam from your units."
-            : "No exams yet. Upload a past paper, or add material to a unit to generate a mock exam."}
-        </EmptyNote>
+        <EmptyNote>No exams yet. Create a mock exam from your units, or add a past paper.</EmptyNote>
       )}
 
-      <AddPastPaperDialog projectId={projectId} open={pastOpen} onOpenChange={setPastOpen} />
-      <WriteMockExamDialog
+      <NewExamDialog
         projectId={projectId}
         units={unitsWithMaterial}
-        open={mockOpen}
-        onOpenChange={setMockOpen}
+        open={creating}
+        onOpenChange={setCreating}
       />
     </section>
   )

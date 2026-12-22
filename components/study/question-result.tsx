@@ -38,7 +38,8 @@ export function QuestionResult({
   onAsk,
   children,
 }: {
-  number: number
+  /** Its place in the list, or the number printed on the paper, such as "2b". */
+  number: number | string
   topic: string
   mark: string
   tone: ResultTone
@@ -49,7 +50,7 @@ export function QuestionResult({
     <li>
       <Collapsible>
         <CollapsibleTrigger className="group flex min-h-15 w-full items-center gap-3 rounded-lg py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="w-6 shrink-0 text-[17px] text-muted-foreground tabular-nums">{number}</span>
+          <span className="min-w-6 shrink-0 text-[17px] text-muted-foreground tabular-nums">{number}</span>
           <span className="min-w-0 flex-1 text-[17px] leading-snug font-medium break-words">{topic}</span>
           <span className={cn("shrink-0 text-[15px] tabular-nums", toneClass[tone])}>{mark}</span>
           <ArrowDownIcon

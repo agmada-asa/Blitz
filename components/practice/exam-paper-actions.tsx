@@ -150,25 +150,24 @@ export function ExamPaperActions({
             </DialogDescription>
           </DialogHeader>
           {paper.changeLock ? (
-            <p role="status" className="text-sm text-muted-foreground">
+            <p role="status" className="text-muted-foreground">
               {EXAM_CHANGE_LOCK_MESSAGES[paper.changeLock]}
             </p>
           ) : null}
           {error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-destructive">
               {error}
             </p>
           ) : null}
           <DialogFooter>
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               autoFocus
               disabled={deleting}
               onClick={() => setConfirming(false)}
-              className="min-h-11 rounded-full px-5"
             >
-              {paper.changeLock ? "Close" : "Keep paper"}
+              {paper.changeLock ? "Close" : "Cancel"}
             </Button>
             {paper.changeLock ? null : (
               <Button
@@ -176,7 +175,6 @@ export function ExamPaperActions({
                 variant="destructive"
                 disabled={deleting}
                 onClick={() => void confirmDelete()}
-                className="min-h-11 rounded-full px-5"
               >
                 {deleting ? (
                   <>

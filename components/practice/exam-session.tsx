@@ -1,49 +1,63 @@
 "use client"
 
 /**
- * The exam screen for one paper. It shows, in order of precedence: the
- * results of the attempt named in `?attempt=`, the attempt in progress (so a
- * reload resumes the timed paper), or a start screen with the paper's size,
- * time allowed, earlier attempts, and a menu to edit its questions or
- * delete it. Papers still being prepared or that failed point back to
- * Practice. The question editor lives in `exam-editor.tsx` at `?edit=1`.
+ * The exam page for one paper. It shows, in order of precedence: the results
+ * of the attempt named in `?attempt=`, the attempt in progress (so a reload
+ * resumes the timed paper), or the start page: the paper's size and time, what
+ * it covers and earlier attempts. Papers still being prepared, or that failed,
+ * say so there. The question editor lives in `exam-editor.tsx` at `?edit=1`.
  */
 
 import Link from "next/link"
 import { useMutation, useQuery } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
 import { useRouter } from "next/navigation"
-import { useCallback, useState } from "react"
+import { useCallback, useState, type ReactNode } from "react"
 
-import { LengthChoice } from "@/components/practice/exam-dialogs"
+import {
+  EmptyPage,
+  PageContainer,
+  PageLead,
+  PageList,
+  PageRow,
+  PageTitle,
+  SectionHeading,
+} from "@/components/page-container"
+import { PageHeader } from "@/components/page-header"
+import { LengthSelect } from "@/components/practice/exam-dialogs"
 import { ExamPaperActions } from "@/components/practice/exam-paper-actions"
 import { ExamPaper } from "@/components/practice/exam-paper"
 import { ExamResults } from "@/components/practice/exam-results"
+import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import { ArrowLeftIcon, ArrowRightIcon, LoadingIcon } from "@/components/ui/icon"
+import { ArrowRightIcon, LoadingIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { dayAndTime } from "@/lib/day-groups"
 import { DEFAULT_EXAM_MINUTES } from "@/lib/exam-scoring"
 
 /** Lengths offered when a past paper does not state its time. */
 const UNSTATED_LENGTHS = [30, 60, 90, 120] as const
+
+/** The exam page's data for one paper. */
+type Session = NonNullable<FunctionReturnType<typeof api.exam.paperSession>>
+
+/** One submitted attempt in the list of earlier ones. */
+type Attempt = Session["attempts"][number]
 
 /** Joins a count and a noun, adding "s" for anything but one. */
 function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
-/** Formats a submission time in the learner's locale. */
-function formatDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleString(undefined, {
-    day: "numeric",
-    month: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  })
+/** The exam pages' header, for every page without a clock or Ask Blitz. */
+function ExamHeader({ practiceHref, actions }: { practiceHref: string; actions?: ReactNode }) {
+  return <PageHeader back={{ href: practiceHref, label: "Practice" }} title="Exam" actions={actions} />
 }
 
-/** Renders the exam screen for one paper. */
+/** Renders the exam page for one paper. */
 export function ExamSession({
   projectId,
   paperId,
@@ -63,7 +77,7 @@ export function ExamSession({
   const [minutes, setMinutes] = useState(String(DEFAULT_EXAM_MINUTES))
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState("")
-  const practiceHref = `/projects/${encodeURIComponent(projectId)}/practice`
+  const practiceHref = projectHref(projectId, "practice")
   const paperHref = `${practiceHref}/exam/${encodeURIComponent(paperId)}`
 
   /** Starts a new attempt (or resumes the open one) and shows the paper. */
@@ -78,7 +92,7 @@ export function ExamSession({
       })
       if (attemptId) router.replace(paperHref)
     } catch {
-      setStartError("The paper could not be started. Try again.")
+      setStartError("The exam couldn't be started. Try again.")
     } finally {
       setStarting(false)
     }
@@ -91,35 +105,30 @@ export function ExamSession({
     [paperHref, router]
   )
 
-  const back = (
-    <Button asChild variant="ghost" size="sm" className="-ml-2 min-h-9">
-      <Link href={practiceHref}>
-        <ArrowLeftIcon aria-hidden="true" /> Practice
-      </Link>
-    </Button>
-  )
-
   if (session === undefined)
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        {back}
-        <div className="mt-8 space-y-3" aria-label="Loading paper">
-          <Skeleton className="h-8 w-2/3" />
-          <Skeleton className="h-5 w-1/3" />
-          <Skeleton className="h-40 w-full rounded-xl" />
-        </div>
-      </main>
+      <>
+        <ExamHeader practiceHref={practiceHref} />
+        <PageContainer width="narrow">
+          <div role="status" aria-label="Loading exam" className="space-y-3">
+            <Skeleton className="h-10 w-2/3" />
+            <Skeleton className="h-6 w-1/3" />
+            <Skeleton className="mt-6 h-11 w-60 rounded-full" />
+          </div>
+        </PageContainer>
+      </>
     )
 
   if (session === null)
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        {back}
-        <h1 className="mt-8 font-heading text-2xl font-semibold">Paper not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          It may have been removed. Your other papers are on the Practice screen.
-        </p>
-      </main>
+      <>
+        <ExamHeader practiceHref={practiceHref} />
+        <EmptyPage title="Exam not found" detail="It may have been deleted.">
+          <Button asChild variant="brand" size="pill">
+            <Link href={practiceHref}>Back to Practice</Link>
+          </Button>
+        </EmptyPage>
+      </>
     )
 
   const { paper } = session
@@ -134,163 +143,154 @@ export function ExamSession({
         title={paper.title}
         review={session.review}
         practiceHref={practiceHref}
-        back={back}
-        onTakeAgain={() => void start()}
-        startingAgain={starting}
+        onRetake={() => void start()}
+        starting={starting}
         startError={startError}
       />
     )
 
   if (session.active && session.questions.length)
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 pb-10 sm:px-6">
-        <h1 className="sr-only">{paper.title}</h1>
-        <ExamPaper
-          key={session.active.id}
-          title={paper.title}
-          questions={session.questions}
-          attempt={session.active}
-          onSubmitted={showResults}
-        />
-      </main>
+      <ExamPaper
+        key={session.active.id}
+        title={paper.title}
+        practiceHref={practiceHref}
+        questions={session.questions}
+        attempt={session.active}
+        onSubmitted={showResults}
+      />
     )
 
-  const details = [
-    paper.kind === "past" ? "Past paper" : "Mock exam",
-    plural(paper.questionCount, "question"),
+  const size = [
+    paper.questionCount ? plural(paper.questionCount, "question") : "",
     paper.totalMarks ? plural(paper.totalMarks, "mark") : "",
-    paper.durationMinutes ? `${paper.durationMinutes} minutes` : "",
+    paper.durationMinutes ? plural(paper.durationMinutes, "minute") : "",
   ].filter(Boolean)
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-      {back}
-      <div className="mt-6 flex items-start justify-between gap-3">
-        <h1 className="min-w-0 font-heading text-3xl font-semibold tracking-tight break-words sm:text-4xl">
-          {paper.title}
-        </h1>
-        <ExamPaperActions
-          paper={{
-            id: paper.id,
-            title: paper.title,
-            status: paper.status,
-            changeLock: paper.changeLock,
-            hasOpenAttempt: Boolean(session.active),
-          }}
-          editHref={`${paperHref}?edit=1`}
-          onDeleted={() => router.replace(practiceHref)}
-        />
-      </div>
-
-      {paper.status === "processing" ? (
-        <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-          <LoadingIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" />
-          {paper.kind === "past"
-            ? "Reading the paper's questions. This page updates when it is ready."
-            : "Generating the mock exam. This page updates when it is ready."}
-        </p>
-      ) : paper.status === "failed" ? (
-        <div role="alert" className="mt-4 text-sm">
-          <p className="text-destructive">{paper.error ?? "This paper could not be prepared."}</p>
-          <p className="mt-1 text-muted-foreground">Retry it from the Practice screen.</p>
-        </div>
-      ) : (
-        <>
-          <p className="mt-2 text-sm text-muted-foreground">{details.join(" · ")}</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {[
-              paper.choiceCount ? plural(paper.choiceCount, "choice question") : "",
-              paper.writtenCount ? plural(paper.writtenCount, "written question") : "",
-            ]
-              .filter(Boolean)
-              .join(", ")}
+    <>
+      <ExamHeader
+        practiceHref={practiceHref}
+        actions={
+          <ExamPaperActions
+            paper={{
+              id: paper.id,
+              title: paper.title,
+              status: paper.status,
+              changeLock: paper.changeLock,
+              hasOpenAttempt: Boolean(session.active),
+            }}
+            editHref={`${paperHref}?edit=1`}
+            onDeleted={() => router.replace(practiceHref)}
+          />
+        }
+      />
+      <PageContainer width="narrow">
+        <PageTitle>{paper.title}</PageTitle>
+        {paper.status === "processing" ? (
+          <p role="status" className="mt-4 flex items-center gap-2.5 text-base text-muted-foreground md:text-lg">
+            <LoadingIcon aria-hidden="true" className="size-5 shrink-0 motion-safe:animate-spin" />
+            {paper.kind === "past" ? "Reading the questions" : "Writing the questions"}
           </p>
-
-          <section aria-labelledby="start-heading" className="mt-8 rounded-2xl border border-brand/25 bg-brand/[0.05] p-5 sm:p-6">
-            <h2 id="start-heading" className="font-heading text-xl font-semibold">
-              Sit the paper
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              The timer starts when you start. Answers save as you go, so you can leave and come
-              back until time runs out; then the paper is submitted for you. Choice questions are
-              marked at once and written answers shortly after.
+        ) : paper.status === "failed" ? (
+          <div role="alert" className="mt-4">
+            <p className="text-base text-destructive md:text-lg">
+              {paper.error ?? "This exam couldn't be prepared."}
             </p>
-            {paper.inferredAnswerCount ? (
-              <p className="mt-2 text-sm text-muted-foreground">
-                {paper.inferredAnswerCount === paper.questionCount
-                  ? "No solutions came with this paper, so its answers were worked out for you."
-                  : `${plural(paper.inferredAnswerCount, "answer")} ${paper.inferredAnswerCount === 1 ? "was" : "were"} worked out without solutions.`}{" "}
-                Check any you doubt against your notes.
-              </p>
-            ) : null}
-            {!paper.durationMinutes ? (
-              <div className="mt-4">
-                <p className="mb-2 text-sm text-muted-foreground">
-                  The paper doesn&apos;t state a time. Choose one.
-                </p>
-                <LengthChoice
-                  idPrefix="paper-length"
-                  options={UNSTATED_LENGTHS}
-                  value={minutes}
-                  onChange={setMinutes}
-                  disabled={starting}
-                />
-              </div>
-            ) : null}
-            <Button
-              type="button"
-              disabled={starting}
-              onClick={() => void start()}
-              className="mt-5 min-h-11 w-full rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85 sm:w-auto"
-            >
-              {starting ? (
-                <>
-                  <LoadingIcon aria-hidden="true" className="motion-safe:animate-spin" /> Starting
-                </>
-              ) : (
-                <>
-                  Start exam <ArrowRightIcon aria-hidden="true" />
-                </>
-              )}
+            <Button asChild variant="secondary" size="pill" className="mt-5">
+              <Link href={practiceHref}>Back to Practice</Link>
             </Button>
+          </div>
+        ) : (
+          <>
+            {size.length ? <PageLead>{size.join(", ")}</PageLead> : null}
+            {!paper.durationMinutes ? (
+              <LengthSelect
+                id="paper-length"
+                className="mt-6 max-w-60"
+                options={UNSTATED_LENGTHS}
+                value={minutes}
+                onChange={setMinutes}
+                disabled={starting}
+              />
+            ) : null}
+            <div className="mt-6 flex gap-2.5 max-sm:*:flex-1">
+              <Button variant="brand" size="pill" disabled={starting} onClick={() => void start()}>
+                {starting ? "Starting…" : "Start exam"}
+              </Button>
+              <Button asChild variant="secondary" size="pill">
+                <Link href={`${paperHref}?edit=1`}>Edit questions</Link>
+              </Button>
+            </div>
             {startError ? (
-              <p role="alert" className="mt-3 text-sm text-destructive">
+              <p role="alert" className="mt-3 text-base text-destructive">
                 {startError}
               </p>
             ) : null}
-          </section>
-        </>
-      )}
+            <p className="mt-4 max-w-140 text-[15px] leading-relaxed text-pretty text-muted-foreground">
+              The timer starts straight away. Answers save as you go, and the paper is submitted when
+              the time runs out.
+              {paper.inferredAnswerCount
+                ? paper.inferredAnswerCount === paper.questionCount
+                  ? " This paper came without a mark scheme, so Blitz worked out the answers."
+                  : ` Blitz worked out ${plural(paper.inferredAnswerCount, "answer")} the mark scheme didn't cover.`
+                : ""}
+            </p>
+          </>
+        )}
 
-      {session.attempts.length ? (
-        <section aria-labelledby="attempts-heading" className="mt-10">
-          <h2 id="attempts-heading" className="font-heading text-lg font-semibold">
-            Earlier attempts
-          </h2>
-          <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
-            {session.attempts.map((attempt) => (
-              <li
-                key={attempt.id}
-                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium tabular-nums">
-                    {attempt.percentage !== null
-                      ? `${attempt.percentage}%`
-                      : attempt.gradingStatus === "running"
-                        ? "Marking written answers"
-                        : "Written answers not marked"}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{formatDate(attempt.submittedAt)}</p>
-                </div>
-                <Button asChild variant="outline" className="min-h-10 shrink-0 rounded-full px-4">
-                  <Link href={`${paperHref}?attempt=${encodeURIComponent(attempt.id)}`}>Review</Link>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </main>
+        {paper.units.length ? (
+          <section aria-labelledby="covers-heading">
+            <SectionHeading id="covers-heading">Covers</SectionHeading>
+            <PageList>
+              {paper.units.map((unit) => (
+                <li key={unit.id} className="py-3.5 text-base leading-snug font-medium break-words md:text-[17px]">
+                  {unit.title}
+                </li>
+              ))}
+            </PageList>
+          </section>
+        ) : null}
+
+        {session.attempts.length ? (
+          <section aria-labelledby="attempts-heading">
+            <SectionHeading id="attempts-heading">Earlier attempts</SectionHeading>
+            <PageList>
+              {session.attempts.map((attempt) => (
+                <AttemptRow
+                  key={attempt.id}
+                  attempt={attempt}
+                  href={`${paperHref}?attempt=${encodeURIComponent(attempt.id)}`}
+                />
+              ))}
+            </PageList>
+          </section>
+        ) : null}
+      </PageContainer>
+    </>
+  )
+}
+
+/** One earlier attempt, which opens its results. */
+function AttemptRow({ attempt, href }: { attempt: Attempt; href: string }) {
+  const now = useMinuteClock()
+  return (
+    <PageRow
+      className="relative transition-colors hover:bg-muted/40"
+      title={
+        <Link
+          href={href}
+          className="tabular-nums after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
+        >
+          {attempt.percentage !== null
+            ? `${attempt.awardedMarks} of ${plural(attempt.availableMarks, "mark")}`
+            : attempt.gradingStatus === "running"
+              ? "Marking written answers"
+              : "Written answers not marked"}
+        </Link>
+      }
+      detail={dayAndTime(attempt.submittedAt, now)}
+      actions={<ArrowRightIcon aria-hidden="true" className="size-4.5 text-muted-foreground" />}
+    />
   )
 }

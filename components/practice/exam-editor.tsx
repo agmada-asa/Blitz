@@ -1,11 +1,9 @@
 "use client"
 
 /**
- * The question editor for one exam paper, at `?edit=1` on the paper's page.
- * It lists every question with its answer, mark scheme, and concept, and
- * lets the learner fix what extraction or the mock writer got wrong: each
- * question opens in a dialog that saves through `POST
- * /api/practice/exam/questions`, and a single question can be deleted after
+ * The question editor for one exam paper, at `?edit=1` on the paper's page. It
+ * lists every question with its answer, and each opens in a dialog that saves
+ * through `POST /api/practice/exam/questions` or deletes the question after
  * confirming. Editing is blocked while the paper is being prepared or an
  * attempt is being marked; earlier attempts are marked again on the server.
  */
@@ -14,8 +12,13 @@ import Link from "next/link"
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { ConvexError } from "convex/values"
-import { useId, useRef, useState } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
 
+import { EmptyPage, PageContainer, PageLead, PageTitle } from "@/components/page-container"
+import { PageHeader } from "@/components/page-header"
+import { PaperQuestionHeading } from "@/components/practice/exam-paper"
+import { MarkScheme } from "@/components/practice/exam-results"
+import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -26,14 +29,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  ArrowLeftIcon,
-  CancelIcon,
-  CheckCircleIcon,
-  LoadingIcon,
-  PlusIcon,
-} from "@/components/ui/icon"
+import { CancelIcon, CheckIcon, PlusIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -77,9 +75,11 @@ type Draft = {
   markScheme: PointDraft[]
 }
 
-/** Shared pill style for radio choices, matching the paper length choice. */
-const pillClass =
-  "flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border px-4 text-sm has-[[data-state=checked]]:border-brand has-[[data-state=checked]]:bg-brand/10"
+/** One size and shape for every single-line field in the dialog. */
+const FIELD = "h-11 rounded-xl px-3.5 text-base md:text-base"
+
+/** The same for longer text. */
+const TEXT_FIELD = "rounded-xl px-3.5 py-2.5 text-base md:text-base"
 
 /** Joins a count and a noun, adding "s" for anything but one. */
 function plural(count: number, noun: string): string {
@@ -130,7 +130,8 @@ function draftFrom(question: EditorQuestion): Draft {
 /**
  * Converts form state into the edit the questions route validates. Blank
  * numbers become 0 and unreadable ones NaN (sent as null), which the server
- * rejects with a message saying what to fix.
+ * rejects with a message saying what to fix. How many options are ticked
+ * decides whether the question asks for one answer or several.
  */
 function toEdit(draft: Draft): ExamQuestionEditInput {
   const base = {
@@ -150,6 +151,7 @@ function toEdit(draft: Draft): ExamQuestionEditInput {
     return { ...base, answer: draft.answer === "true", explanation: draft.explanation }
   return {
     ...base,
+    type: draft.correct.length > 1 ? "multiple-answer" : "single-choice",
     options: draft.options.map((option) => ({ text: option.text, previousId: option.previousId })),
     correctIndices: draft.options.flatMap((option, index) =>
       draft.correct.includes(option.key) ? [index] : []
@@ -170,44 +172,34 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
   const [removeError, setRemoveError] = useState("")
   const [notice, setNotice] = useState("")
   const headingRef = useRef<HTMLHeadingElement>(null)
-  // Set when a question was deleted, so focus moves to the heading instead of its removed button.
-  const focusHeadingRef = useRef(false)
-  const practiceHref = `/projects/${encodeURIComponent(projectId)}/practice`
+  const practiceHref = projectHref(projectId, "practice")
   const paperHref = `${practiceHref}/exam/${encodeURIComponent(paperId)}`
-
-  const back = (
-    <Button asChild variant="ghost" size="sm" className="-ml-2 min-h-9">
-      <Link href={paperHref}>
-        <ArrowLeftIcon aria-hidden="true" /> Back to paper
-      </Link>
-    </Button>
-  )
 
   if (editor === undefined)
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        {back}
-        <div className="mt-8 space-y-3" aria-label="Loading questions">
-          <Skeleton className="h-8 w-1/2" />
-          <Skeleton className="h-32 w-full rounded-xl" />
-          <Skeleton className="h-32 w-full rounded-xl" />
-        </div>
-      </main>
+      <>
+        <PageHeader back={{ href: paperHref, label: "Exam" }} title="Exam" />
+        <PageContainer width="narrow">
+          <div role="status" aria-label="Loading questions" className="space-y-3">
+            <Skeleton className="h-10 w-1/2" />
+            <Skeleton className="mt-8 h-6 w-1/4" />
+            <Skeleton className="h-8 w-4/5" />
+            <Skeleton className="h-28 w-full rounded-2xl" />
+          </div>
+        </PageContainer>
+      </>
     )
 
   if (editor === null)
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 min-h-9">
-          <Link href={practiceHref}>
-            <ArrowLeftIcon aria-hidden="true" /> Practice
-          </Link>
-        </Button>
-        <h1 className="mt-8 font-heading text-2xl font-semibold">Paper not found</h1>
-        <p className="mt-2 text-sm text-muted-foreground">
-          It may have been deleted. Your other papers are on the Practice screen.
-        </p>
-      </main>
+      <>
+        <PageHeader back={{ href: practiceHref, label: "Practice" }} title="Exam" />
+        <EmptyPage title="Exam not found" detail="It may have been deleted.">
+          <Button asChild variant="brand" size="pill">
+            <Link href={practiceHref}>Back to Practice</Link>
+          </Button>
+        </EmptyPage>
+      </>
     )
 
   const { paper, questions } = editor
@@ -220,14 +212,13 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
     setRemoveError("")
     try {
       await deleteQuestion({ paperId: paper.id, questionId: removing.id })
-      setNotice(`Question ${removing.number} deleted.`)
-      focusHeadingRef.current = true
+      setNotice(`Question ${removing.number} deleted`)
       setRemoveOpen(false)
     } catch (cause) {
       setRemoveError(
         cause instanceof ConvexError && typeof cause.data === "string"
           ? cause.data
-          : "The question could not be deleted. Try again."
+          : "The question couldn't be deleted. Try again."
       )
     } finally {
       setRemovePending(false)
@@ -235,74 +226,43 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
   }
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-      {back}
-      <h1
-        ref={headingRef}
-        tabIndex={-1}
-        className="mt-6 font-heading text-3xl font-semibold tracking-tight outline-none sm:text-4xl"
-      >
-        Edit questions
-      </h1>
-      <p className="mt-2 text-sm break-words text-muted-foreground">{paper.title}</p>
-
-      {lock ? (
-        <p role="status" className="mt-4 rounded-xl border border-border bg-muted/50 p-4 text-sm">
-          {EXAM_CHANGE_LOCK_MESSAGES[lock]}
+    <>
+      <PageHeader back={{ href: paperHref, label: paper.title }} title={paper.title} />
+      <PageContainer width="narrow">
+        <PageTitle ref={headingRef} tabIndex={-1} className="outline-none">
+          Edit questions
+        </PageTitle>
+        {lock ? (
+          <PageLead role="status">{EXAM_CHANGE_LOCK_MESSAGES[lock]}</PageLead>
+        ) : paper.status !== "ready" ? (
+          <PageLead>This paper has no questions yet. Prepare it again in Practice.</PageLead>
+        ) : (
+          <PageLead>
+            Answers are shown on this page.
+            {paper.submittedAttemptCount ? " Changing one marks your earlier attempts again." : ""}
+          </PageLead>
+        )}
+        <p role="status" className="mt-3 text-base text-success empty:hidden">
+          {notice}
         </p>
-      ) : paper.status !== "ready" ? (
-        <p className="mt-4 text-sm text-muted-foreground">
-          This paper has no questions to edit. Try preparing it again from the Practice screen.
-        </p>
-      ) : (
-        <div className="mt-4 space-y-1 text-sm text-muted-foreground">
-          <p>Answers are shown here, so you may want to sit the paper first.</p>
-          {paper.submittedAttemptCount ? (
-            <p>
-              Changing an answer marks your earlier attempts again. Written answers keep the marks
-              they were given, up to the question&apos;s new marks.
-            </p>
-          ) : null}
-        </div>
-      )}
 
-      <div role="status" aria-live="polite">
-        {notice ? (
-          <p className="mt-4 flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300">
-            <CheckCircleIcon size={16} aria-hidden="true" /> {notice}
-          </p>
+        {questions.length ? (
+          <ol aria-label="Questions" className="mt-8 divide-y divide-border md:mt-11">
+            {questions.map((question) => (
+              <li key={question.id} className="py-8 first:pt-0 last:pb-0 md:py-9">
+                <QuestionSummary
+                  question={question}
+                  disabled={Boolean(lock)}
+                  onEdit={() => {
+                    setNotice("")
+                    setEditing(question)
+                  }}
+                />
+              </li>
+            ))}
+          </ol>
         ) : null}
-      </div>
-
-      {questions.length ? (
-        <ol className="mt-6 space-y-3">
-          {questions.map((question) => (
-            <li key={question.id}>
-              <QuestionSummary
-                question={question}
-                disabled={Boolean(lock)}
-                onEdit={() => {
-                  setNotice("")
-                  setEditing(question)
-                }}
-                onDelete={() => {
-                  setNotice("")
-                  setRemoveError("")
-                  setRemoving(question)
-                  setRemoveOpen(true)
-                }}
-              />
-            </li>
-          ))}
-        </ol>
-      ) : null}
-
-      <Button
-        asChild
-        className="mt-8 min-h-11 w-full rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85 sm:w-auto"
-      >
-        <Link href={paperHref}>Done editing</Link>
-      </Button>
+      </PageContainer>
 
       {editing ? (
         <QuestionEditDialog
@@ -312,7 +272,13 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
           onClose={() => setEditing(null)}
           onSaved={(number) => {
             setEditing(null)
-            setNotice(`Question ${number} saved.`)
+            setNotice(`Question ${number} saved`)
+          }}
+          onDelete={() => {
+            setRemoveError("")
+            setRemoving(editing)
+            setEditing(null)
+            setRemoveOpen(true)
           }}
         />
       ) : null}
@@ -326,8 +292,7 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
         <DialogContent
           showCloseButton={!removePending}
           onCloseAutoFocus={(event) => {
-            if (!focusHeadingRef.current) return
-            focusHeadingRef.current = false
+            // The dialog that opened this one is gone, and so may the question be.
             event.preventDefault()
             headingRef.current?.focus()
           }}
@@ -336,160 +301,140 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
             <DialogTitle>Delete question {removing?.number}?</DialogTitle>
             <DialogDescription>
               {questions.length > 1
-                ? "It's removed from the paper, and earlier attempts lose its marks. This can't be undone."
-                : "A paper needs at least one question. To remove it, delete the paper from its menu instead."}
+                ? "It is removed from the paper, and earlier attempts lose its marks. This can't be undone."
+                : "A paper needs at least one question. Delete the whole paper from its menu instead."}
             </DialogDescription>
           </DialogHeader>
           {removeError ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-destructive">
               {removeError}
             </p>
           ) : null}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              autoFocus
-              disabled={removePending}
-              onClick={() => setRemoveOpen(false)}
-              className="min-h-11 rounded-full px-5"
-            >
-              {questions.length > 1 ? "Keep question" : "Close"}
+            <Button variant="secondary" autoFocus disabled={removePending} onClick={() => setRemoveOpen(false)}>
+              {questions.length > 1 ? "Cancel" : "Close"}
             </Button>
             {questions.length > 1 ? (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={removePending}
-                onClick={() => void confirmRemove()}
-                className="min-h-11 rounded-full px-5"
-              >
-                {removePending ? (
-                  <>
-                    <LoadingIcon aria-hidden="true" className="motion-safe:animate-spin" /> Deleting
-                  </>
-                ) : (
-                  "Delete question"
-                )}
+              <Button variant="destructive" disabled={removePending} onClick={() => void confirmRemove()}>
+                {removePending ? "Deleting…" : "Delete question"}
               </Button>
             ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </main>
+    </>
   )
 }
 
-/** Shows one question with its answer and the buttons to edit or delete it. */
+/**
+ * Shows one question with its answer and the button to edit it.
+ * @param disabled Set while the paper is locked against changes.
+ */
 function QuestionSummary({
   question,
   disabled,
   onEdit,
-  onDelete,
 }: {
   question: EditorQuestion
-  /** True while the paper is locked against changes. */
   disabled: boolean
   onEdit: () => void
-  onDelete: () => void
 }) {
   const headingId = `edit-${question.id}`
   return (
-    <article aria-labelledby={headingId} className="rounded-xl border border-border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={headingId} className="min-w-0 text-sm font-semibold break-words">
-          Question {question.number}
-          <span className="ml-2 font-normal text-muted-foreground">{question.concept}</span>
-        </h2>
-        <span className="shrink-0 text-xs text-muted-foreground">{plural(question.marks, "mark")}</span>
-      </div>
-      <div className="mt-2 min-w-0 text-sm">{plainMarkdownRenderer(question.prompt)}</div>
+    // The number's line is as tall as the button, so the question starts below both.
+    <article aria-labelledby={headingId} className="relative [&>h2]:min-h-10 [&>h2]:pr-20">
+      <PaperQuestionHeading id={headingId} question={question} />
+      <Button
+        variant="secondary"
+        size="pill-sm"
+        disabled={disabled}
+        onClick={onEdit}
+        aria-label={`Edit question ${question.number}`}
+        className="absolute top-0 right-0"
+      >
+        Edit
+      </Button>
 
       {question.type === "written" ? (
-        <div className="mt-3 space-y-3 text-sm">
-          <div>
-            <h3 className="text-xs font-medium text-muted-foreground">Model answer</h3>
-            <div className="mt-1 min-w-0">{plainMarkdownRenderer(question.modelAnswer)}</div>
-          </div>
-          <div>
-            <h3 className="text-xs font-medium text-muted-foreground">Mark scheme</h3>
-            <ul className="mt-1 list-disc space-y-1 pl-5">
-              {question.markScheme.map((point, index) => (
-                <li key={index} className="break-words">
-                  {point.point}{" "}
-                  <span className="text-muted-foreground">({plural(point.marks, "mark")})</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
+        <>
+          <AnswerPart title="Model answer">{plainMarkdownRenderer(question.modelAnswer)}</AnswerPart>
+          {question.markScheme.length ? (
+            <AnswerPart title="Mark scheme">
+              <MarkScheme points={question.markScheme} />
+            </AnswerPart>
+          ) : null}
+        </>
       ) : (
         <>
-          <ul className="mt-3 grid gap-2">
-            {question.options.map((option, index) => {
+          <ul className="mt-4 grid gap-2.5 text-[17px] leading-snug">
+            {question.options.map((option) => {
               const correct = question.correctOptionIds.includes(option.id)
               return (
                 <li
                   key={option.id}
-                  className={cn(
-                    "flex min-h-11 items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5 text-sm",
-                    correct && "border-emerald-500/45 bg-emerald-500/[0.06]"
-                  )}
+                  className={cn("flex items-start gap-3 text-muted-foreground", correct && "text-success")}
                 >
-                  {question.type !== "true-false" ? (
-                    <span aria-hidden="true" className="text-xs text-muted-foreground">
-                      {letter(index)}
-                    </span>
-                  ) : null}
+                  <span className="flex h-[1.375em] w-4.5 shrink-0 items-center">
+                    {correct ? <CheckIcon aria-hidden="true" className="size-4.5" /> : null}
+                  </span>
                   <span className="min-w-0 flex-1 break-words">
                     {plainMarkdownRenderer(option.text, { inline: true })}
+                    {correct ? <span className="sr-only"> (correct)</span> : null}
                   </span>
-                  {correct ? (
-                    <span className="ml-auto flex shrink-0 items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                      <CheckCircleIcon size={14} aria-hidden="true" /> Correct
-                    </span>
-                  ) : null}
                 </li>
               )
             })}
           </ul>
           {question.explanation ? (
-            <div className="mt-3 min-w-0 text-sm text-muted-foreground">
-              {plainMarkdownRenderer(question.explanation)}
-            </div>
+            <div className="mt-4 min-w-0 text-base">{plainMarkdownRenderer(question.explanation)}</div>
           ) : null}
         </>
       )}
 
       {question.answerSource === "inferred" ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          This answer was worked out without solutions. Correct it if it&apos;s wrong.
+        <p className="mt-4 text-[15px] text-muted-foreground">
+          The mark scheme didn&apos;t cover this question, so Blitz worked out the answer.
         </p>
       ) : null}
-
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          disabled={disabled}
-          onClick={onEdit}
-          aria-label={`Edit question ${question.number}`}
-          className="min-h-10 rounded-full px-4"
-        >
-          Edit
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={disabled}
-          onClick={onDelete}
-          aria-label={`Delete question ${question.number}`}
-          className="min-h-10 rounded-full px-4 text-destructive hover:text-destructive"
-        >
-          Delete
-        </Button>
-      </div>
     </article>
+  )
+}
+
+/** A labelled part of a written question's answer. */
+function AnswerPart({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mt-5">
+      <h3 className="mb-1.5 text-[15px] font-medium text-muted-foreground">{title}</h3>
+      <div className="min-w-0 text-[17px] leading-relaxed">{children}</div>
+    </div>
+  )
+}
+
+/** One labelled field of the dialog, with an optional hint under it. */
+function Field({
+  id,
+  label,
+  hint,
+  children,
+}: {
+  /** The field's id; its hint is `${id}-hint`. */
+  id: string
+  label: string
+  hint?: string
+  children: ReactNode
+}) {
+  return (
+    <div className="grid content-start gap-2">
+      <Label htmlFor={id} className="text-[15px]">
+        {label}
+      </Label>
+      {children}
+      {hint ? (
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
   )
 }
 
@@ -497,73 +442,30 @@ function QuestionSummary({
  * Dialog that edits one question and saves it through the questions route.
  * It stays open with the server's message when the edit is refused.
  * @param onSaved Called with the saved question's number.
+ * @param onDelete Asks to delete the question instead.
  */
 function QuestionEditDialog({
   paperId,
   question,
   onClose,
   onSaved,
+  onDelete,
 }: {
   paperId: Id<"examPapers">
   question: EditorQuestion
   onClose: () => void
   onSaved: (number: string) => void
+  onDelete: () => void
 }) {
   const [draft, setDraft] = useState(() => draftFrom(question))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const id = useId()
   const isOptionList = draft.type === "single-choice" || draft.type === "multiple-answer"
-  const schemeTotal = draft.markScheme.reduce((sum, point) => sum + (Number(point.marks) || 0), 0)
 
   /** Merges changed fields into the draft. */
   function update(patch: Partial<Draft>) {
     setDraft((current) => ({ ...current, ...patch }))
-  }
-
-  /** Updates one option's text. */
-  function setOptionText(key: string, text: string) {
-    setDraft((current) => ({
-      ...current,
-      options: current.options.map((option) => (option.key === key ? { ...option, text } : option)),
-    }))
-  }
-
-  /** Removes an option and any correct mark on it. */
-  function removeOption(key: string) {
-    setDraft((current) => ({
-      ...current,
-      options: current.options.filter((option) => option.key !== key),
-      correct: current.correct.filter((entry) => entry !== key),
-    }))
-  }
-
-  /** Marks or unmarks an option as correct in a multiple-answer question. */
-  function toggleCorrect(key: string, checked: boolean) {
-    setDraft((current) => ({
-      ...current,
-      correct: checked
-        ? [...current.correct.filter((entry) => entry !== key), key]
-        : current.correct.filter((entry) => entry !== key),
-    }))
-  }
-
-  /** Switches between one and several correct options, keeping one mark when narrowing. */
-  function setFormat(type: string) {
-    if (type !== "single-choice" && type !== "multiple-answer") return
-    setDraft((current) => ({
-      ...current,
-      type,
-      correct: type === "single-choice" ? current.correct.slice(0, 1) : current.correct,
-    }))
-  }
-
-  /** Updates one mark scheme point. */
-  function setPoint(key: string, patch: Partial<PointDraft>) {
-    setDraft((current) => ({
-      ...current,
-      markScheme: current.markScheme.map((point) => (point.key === key ? { ...point, ...patch } : point)),
-    }))
   }
 
   /** Sends the edit; closes on success and shows the server's reason otherwise. */
@@ -580,7 +482,7 @@ function QuestionEditDialog({
     setSaving(false)
     if (!response?.ok) {
       setError(
-        typeof payload?.error === "string" ? payload.error : "The question could not be saved. Try again."
+        typeof payload?.error === "string" ? payload.error : "The question couldn't be saved. Try again."
       )
       return
     }
@@ -594,39 +496,74 @@ function QuestionEditDialog({
         if (!next && !saving) onClose()
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" showCloseButton={!saving}>
+      <DialogContent className="sm:max-w-xl" aria-describedby={undefined} showCloseButton={!saving}>
         <DialogHeader>
-          <DialogTitle>Edit question {question.number}</DialogTitle>
-          <DialogDescription>
-            {question.answerSource === "inferred"
-              ? "This answer was worked out without solutions. Correct anything that's wrong."
-              : "Correct the wording, answer, or marks."}
-          </DialogDescription>
+          <DialogTitle>Question {question.number}</DialogTitle>
         </DialogHeader>
         <form
-          className="grid gap-4"
+          className="grid min-w-0 gap-5"
           onSubmit={(event) => {
             event.preventDefault()
             void save()
           }}
         >
-          <div className="grid grid-cols-2 gap-3">
-            <div className="grid gap-1.5">
-              <label htmlFor={`${id}-number`} className="text-sm font-medium">
-                Number
-              </label>
-              <Input
-                id={`${id}-number`}
-                value={draft.number}
-                maxLength={EXAM_LIMITS.numberChars}
-                onChange={(event) => update({ number: event.target.value })}
-                className="min-h-11"
+          <Field id={`${id}-prompt`} label="Question">
+            <Textarea
+              id={`${id}-prompt`}
+              value={draft.prompt}
+              maxLength={EXAM_LIMITS.promptChars}
+              onChange={(event) => update({ prompt: event.target.value })}
+              className={cn(TEXT_FIELD, "min-h-24")}
+            />
+          </Field>
+
+          {isOptionList ? <OptionsEditor draft={draft} onChange={update} /> : null}
+
+          {draft.type === "true-false" ? (
+            <fieldset>
+              <legend className="mb-1 text-[15px] font-medium">Correct answer</legend>
+              <RadioGroup
+                value={draft.answer}
+                onValueChange={(value) => update({ answer: value === "false" ? "false" : "true" })}
+                className="gap-0"
+              >
+                {(["true", "false"] as const).map((value) => (
+                  <label key={value} className="flex min-h-11 cursor-pointer items-center gap-3 text-base">
+                    <RadioGroupItem value={value} />
+                    {value === "true" ? "True" : "False"}
+                  </label>
+                ))}
+              </RadioGroup>
+            </fieldset>
+          ) : null}
+
+          {draft.type === "written" ? (
+            <>
+              <Field id={`${id}-model`} label="Model answer">
+                <Textarea
+                  id={`${id}-model`}
+                  value={draft.modelAnswer}
+                  maxLength={EXAM_LIMITS.modelAnswerChars}
+                  onChange={(event) => update({ modelAnswer: event.target.value })}
+                  className={cn(TEXT_FIELD, "min-h-28")}
+                />
+              </Field>
+              <MarkSchemeEditor points={draft.markScheme} onChange={(markScheme) => update({ markScheme })} />
+            </>
+          ) : (
+            <Field id={`${id}-explanation`} label="Explanation">
+              <Textarea
+                id={`${id}-explanation`}
+                value={draft.explanation}
+                maxLength={EXAM_LIMITS.explanationChars}
+                onChange={(event) => update({ explanation: event.target.value })}
+                className={cn(TEXT_FIELD, "min-h-20")}
               />
-            </div>
-            <div className="grid gap-1.5">
-              <label htmlFor={`${id}-marks`} className="text-sm font-medium">
-                Marks
-              </label>
+            </Field>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field id={`${id}-marks`} label="Marks">
               <Input
                 id={`${id}-marks`}
                 type="number"
@@ -636,218 +573,45 @@ function QuestionEditDialog({
                 step={0.5}
                 value={draft.marks}
                 onChange={(event) => update({ marks: event.target.value })}
-                className="min-h-11"
+                className={FIELD}
               />
-            </div>
+            </Field>
+            <Field id={`${id}-number`} label="Number">
+              <Input
+                id={`${id}-number`}
+                value={draft.number}
+                maxLength={EXAM_LIMITS.numberChars}
+                onChange={(event) => update({ number: event.target.value })}
+                className={FIELD}
+              />
+            </Field>
           </div>
 
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-concept`} className="text-sm font-medium">
-              Topic
-            </label>
+          <Field id={`${id}-concept`} label="Topic" hint="Results group questions by topic.">
             <Input
               id={`${id}-concept`}
               value={draft.concept}
               maxLength={EXAM_LIMITS.conceptChars}
               aria-describedby={`${id}-concept-hint`}
               onChange={(event) => update({ concept: event.target.value })}
-              className="min-h-11"
+              className={FIELD}
             />
-            <p id={`${id}-concept-hint`} className="text-xs text-muted-foreground">
-              The idea the question tests. Results group questions by topic.
-            </p>
-          </div>
-
-          <div className="grid gap-1.5">
-            <label htmlFor={`${id}-prompt`} className="text-sm font-medium">
-              Question
-            </label>
-            <Textarea
-              id={`${id}-prompt`}
-              value={draft.prompt}
-              maxLength={EXAM_LIMITS.promptChars}
-              aria-describedby={`${id}-prompt-hint`}
-              onChange={(event) => update({ prompt: event.target.value })}
-              className="min-h-32"
-            />
-            <p id={`${id}-prompt-hint`} className="text-xs text-muted-foreground">
-              Markdown, with code blocks and LaTeX.
-            </p>
-          </div>
-
-          {isOptionList ? (
-            <>
-              <fieldset className="grid gap-2">
-                <legend className="mb-2 text-sm font-medium">Correct answers</legend>
-                <RadioGroup
-                  value={draft.type}
-                  onValueChange={setFormat}
-                  className="flex flex-wrap gap-2"
-                >
-                  <label htmlFor={`${id}-single`} className={pillClass}>
-                    <RadioGroupItem id={`${id}-single`} value="single-choice" />
-                    One
-                  </label>
-                  <label htmlFor={`${id}-multiple`} className={pillClass}>
-                    <RadioGroupItem id={`${id}-multiple`} value="multiple-answer" />
-                    More than one
-                  </label>
-                </RadioGroup>
-              </fieldset>
-              <OptionsEditor
-                idPrefix={id}
-                draft={draft}
-                onText={setOptionText}
-                onRemove={removeOption}
-                onChooseOne={(key) => update({ correct: [key] })}
-                onToggle={toggleCorrect}
-                onAdd={() =>
-                  update({
-                    options: [...draft.options, { key: draftKey(), text: "", previousId: null }],
-                  })
-                }
-              />
-            </>
-          ) : null}
-
-          {draft.type === "true-false" ? (
-            <fieldset className="grid gap-2">
-              <legend className="mb-2 text-sm font-medium">Answer</legend>
-              <RadioGroup
-                value={draft.answer}
-                onValueChange={(value) => update({ answer: value === "false" ? "false" : "true" })}
-                className="flex flex-wrap gap-2"
-              >
-                <label htmlFor={`${id}-true`} className={pillClass}>
-                  <RadioGroupItem id={`${id}-true`} value="true" />
-                  True
-                </label>
-                <label htmlFor={`${id}-false`} className={pillClass}>
-                  <RadioGroupItem id={`${id}-false`} value="false" />
-                  False
-                </label>
-              </RadioGroup>
-            </fieldset>
-          ) : null}
-
-          {draft.type !== "written" ? (
-            <div className="grid gap-1.5">
-              <label htmlFor={`${id}-explanation`} className="text-sm font-medium">
-                Explanation
-              </label>
-              <Textarea
-                id={`${id}-explanation`}
-                value={draft.explanation}
-                maxLength={EXAM_LIMITS.explanationChars}
-                aria-describedby={`${id}-explanation-hint`}
-                onChange={(event) => update({ explanation: event.target.value })}
-                className="min-h-24"
-              />
-              <p id={`${id}-explanation-hint`} className="text-xs text-muted-foreground">
-                Shown with your results: why the answer is right.
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="grid gap-1.5">
-                <label htmlFor={`${id}-model`} className="text-sm font-medium">
-                  Model answer
-                </label>
-                <Textarea
-                  id={`${id}-model`}
-                  value={draft.modelAnswer}
-                  maxLength={EXAM_LIMITS.modelAnswerChars}
-                  onChange={(event) => update({ modelAnswer: event.target.value })}
-                  className="min-h-32"
-                />
-              </div>
-              <fieldset className="grid gap-2">
-                <legend className="mb-1 text-sm font-medium">Mark scheme</legend>
-                <p id={`${id}-scheme-hint`} className="text-xs text-muted-foreground tabular-nums">
-                  Points add up to {plural(schemeTotal, "mark")}
-                  {draft.marks ? ` of the question's ${draft.marks}` : ""}.
-                </p>
-                <ol className="grid gap-2">
-                  {draft.markScheme.map((point, index) => (
-                    <li key={point.key} className="flex items-start gap-2">
-                      <Input
-                        aria-label={`Point ${index + 1}`}
-                        value={point.point}
-                        maxLength={EXAM_LIMITS.markPointChars}
-                        onChange={(event) => setPoint(point.key, { point: event.target.value })}
-                        className="min-h-11 min-w-0 flex-1"
-                      />
-                      <Input
-                        aria-label={`Marks for point ${index + 1}`}
-                        type="number"
-                        inputMode="decimal"
-                        min={EXAM_MARK_RANGE.min}
-                        max={EXAM_MARK_RANGE.max}
-                        step={0.5}
-                        value={point.marks}
-                        onChange={(event) => setPoint(point.key, { marks: event.target.value })}
-                        className="min-h-11 w-20 shrink-0"
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        disabled={draft.markScheme.length <= 1}
-                        onClick={() =>
-                          update({
-                            markScheme: draft.markScheme.filter((entry) => entry.key !== point.key),
-                          })
-                        }
-                        aria-label={`Remove point ${index + 1}`}
-                        className="size-11 shrink-0 rounded-full text-muted-foreground"
-                      >
-                        <CancelIcon aria-hidden="true" />
-                      </Button>
-                    </li>
-                  ))}
-                </ol>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={draft.markScheme.length >= EXAM_LIMITS.maxMarkPoints}
-                  onClick={() =>
-                    update({ markScheme: [...draft.markScheme, { key: draftKey(), point: "", marks: "1" }] })
-                  }
-                  className="min-h-10 w-fit rounded-full px-4"
-                >
-                  <PlusIcon aria-hidden="true" /> Add point
-                </Button>
-              </fieldset>
-            </>
-          )}
+          </Field>
 
           {error ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-destructive">
               {error}
             </p>
           ) : null}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={onClose}
-              className="min-h-11 rounded-full px-5"
-            >
+            <Button type="button" variant="destructive" disabled={saving} onClick={onDelete} className="sm:mr-auto">
+              Delete
+            </Button>
+            <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={saving}
-              className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-            >
-              {saving ? (
-                <>
-                  <LoadingIcon aria-hidden="true" className="motion-safe:animate-spin" /> Saving
-                </>
-              ) : (
-                "Save question"
-              )}
+            <Button type="submit" variant="brand" disabled={saving}>
+              {saving ? "Saving…" : "Save"}
             </Button>
           </DialogFooter>
         </form>
@@ -856,90 +620,149 @@ function QuestionEditDialog({
   )
 }
 
-/**
- * Edits a choice question's options and marks the correct ones: a radio per
- * option for one correct answer, a checkbox per option for several.
- */
-function OptionsEditor({
-  idPrefix,
-  draft,
-  onText,
-  onRemove,
-  onChooseOne,
-  onToggle,
-  onAdd,
-}: {
-  idPrefix: string
-  draft: Draft
-  onText: (key: string, text: string) => void
-  onRemove: (key: string) => void
-  onChooseOne: (key: string) => void
-  onToggle: (key: string, checked: boolean) => void
-  onAdd: () => void
-}) {
-  const single = draft.type === "single-choice"
-  const hintId = `${idPrefix}-options-hint`
-
-  const rows = draft.options.map((option, index) => (
-    <div key={option.key} className="flex items-center gap-2">
-      <span className="flex size-11 shrink-0 items-center justify-center">
-        {single ? (
-          <RadioGroupItem value={option.key} aria-label={`Option ${letter(index)} is correct`} />
-        ) : (
-          <Checkbox
-            checked={draft.correct.includes(option.key)}
-            onCheckedChange={(checked) => onToggle(option.key, checked === true)}
-            aria-label={`Option ${letter(index)} is correct`}
-          />
-        )}
-      </span>
-      <Input
-        aria-label={`Option ${letter(index)}`}
-        value={option.text}
-        maxLength={EXAM_LIMITS.optionChars}
-        onChange={(event) => onText(option.key, event.target.value)}
-        className="min-h-11 min-w-0 flex-1"
-      />
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        disabled={draft.options.length <= 2}
-        onClick={() => onRemove(option.key)}
-        aria-label={`Remove option ${letter(index)}`}
-        className="size-11 shrink-0 rounded-full text-muted-foreground"
-      >
-        <CancelIcon aria-hidden="true" />
-      </Button>
-    </div>
-  ))
-
+/** A small round button that removes one row of a list being edited. */
+function RemoveRowButton({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (
-    <fieldset className="grid gap-2" aria-describedby={hintId}>
-      <legend className="mb-1 text-sm font-medium">Options</legend>
-      <p id={hintId} className="text-xs text-muted-foreground">
-        {single ? "Mark the correct option." : "Mark every correct option, and leave at least one incorrect."}
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-pill"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={label}
+      className="text-muted-foreground"
+    >
+      <CancelIcon aria-hidden="true" />
+    </Button>
+  )
+}
+
+/** Edits a choice question's options, with a tick beside each correct one. */
+function OptionsEditor({ draft, onChange }: { draft: Draft; onChange: (patch: Partial<Draft>) => void }) {
+  const hintId = useId()
+  return (
+    <fieldset aria-describedby={hintId}>
+      <legend className="text-[15px] font-medium">Options</legend>
+      <p id={hintId} className="mt-1 mb-2 text-sm text-muted-foreground">
+        Tick the correct answer, or more than one.
       </p>
-      {single ? (
-        <RadioGroup
-          value={draft.correct[0] ?? ""}
-          onValueChange={onChooseOne}
-          aria-label="Correct option"
-          className="grid gap-2"
-        >
-          {rows}
-        </RadioGroup>
-      ) : (
-        <div className="grid gap-2">{rows}</div>
-      )}
+      <div className="grid gap-2">
+        {draft.options.map((option, index) => (
+          <div key={option.key} className="flex items-center gap-1.5">
+            <span className="flex size-9 shrink-0 items-center">
+              <Checkbox
+                checked={draft.correct.includes(option.key)}
+                onCheckedChange={(checked) =>
+                  onChange({
+                    correct: [
+                      ...draft.correct.filter((entry) => entry !== option.key),
+                      ...(checked === true ? [option.key] : []),
+                    ],
+                  })
+                }
+                aria-label={`Option ${letter(index)} is correct`}
+              />
+            </span>
+            <Input
+              aria-label={`Option ${letter(index)}`}
+              value={option.text}
+              maxLength={EXAM_LIMITS.optionChars}
+              onChange={(event) =>
+                onChange({
+                  options: draft.options.map((entry) =>
+                    entry.key === option.key ? { ...entry, text: event.target.value } : entry
+                  ),
+                })
+              }
+              className={cn(FIELD, "flex-1")}
+            />
+            <RemoveRowButton
+              label={`Remove option ${letter(index)}`}
+              disabled={draft.options.length <= 2}
+              onClick={() =>
+                onChange({
+                  options: draft.options.filter((entry) => entry.key !== option.key),
+                  correct: draft.correct.filter((entry) => entry !== option.key),
+                })
+              }
+            />
+          </div>
+        ))}
+      </div>
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
+        size="pill-sm"
         disabled={draft.options.length >= EXAM_LIMITS.maxOptions}
-        onClick={onAdd}
-        className="min-h-10 w-fit rounded-full px-4"
+        onClick={() => onChange({ options: [...draft.options, { key: draftKey(), text: "", previousId: null }] })}
+        className="mt-2.5"
       >
         <PlusIcon aria-hidden="true" /> Add option
+      </Button>
+    </fieldset>
+  )
+}
+
+/** Edits what earns marks in a written answer, and how many each point is worth. */
+function MarkSchemeEditor({
+  points,
+  onChange,
+}: {
+  points: PointDraft[]
+  onChange: (points: PointDraft[]) => void
+}) {
+  const hintId = useId()
+  const total = points.reduce((sum, point) => sum + (Number(point.marks) || 0), 0)
+
+  /** Updates one point. */
+  function change(key: string, patch: Partial<PointDraft>) {
+    onChange(points.map((point) => (point.key === key ? { ...point, ...patch } : point)))
+  }
+
+  return (
+    <fieldset aria-describedby={hintId}>
+      <legend className="text-[15px] font-medium">Mark scheme</legend>
+      <p id={hintId} className="mt-1 mb-2 text-sm text-muted-foreground tabular-nums">
+        {plural(total, "mark")} in total
+      </p>
+      <ol className="grid gap-2">
+        {points.map((point, index) => (
+          <li key={point.key} className="flex items-center gap-1.5">
+            <Input
+              aria-label={`Point ${index + 1}`}
+              value={point.point}
+              maxLength={EXAM_LIMITS.markPointChars}
+              onChange={(event) => change(point.key, { point: event.target.value })}
+              className={cn(FIELD, "flex-1")}
+            />
+            <Input
+              aria-label={`Marks for point ${index + 1}`}
+              type="number"
+              inputMode="decimal"
+              min={EXAM_MARK_RANGE.min}
+              max={EXAM_MARK_RANGE.max}
+              step={0.5}
+              value={point.marks}
+              onChange={(event) => change(point.key, { marks: event.target.value })}
+              className={cn(FIELD, "w-18 shrink-0")}
+            />
+            <RemoveRowButton
+              label={`Remove point ${index + 1}`}
+              disabled={points.length <= 1}
+              onClick={() => onChange(points.filter((entry) => entry.key !== point.key))}
+            />
+          </li>
+        ))}
+      </ol>
+      <Button
+        type="button"
+        variant="secondary"
+        size="pill-sm"
+        disabled={points.length >= EXAM_LIMITS.maxMarkPoints}
+        onClick={() => onChange([...points, { key: draftKey(), point: "", marks: "1" }])}
+        className="mt-2.5"
+      >
+        <PlusIcon aria-hidden="true" /> Add point
       </Button>
     </fieldset>
   )

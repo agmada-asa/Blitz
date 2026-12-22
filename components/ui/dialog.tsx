@@ -121,7 +121,8 @@ function DialogFooter({
       data-slot="dialog-footer"
       className={cn(
         // One size for every dialog's buttons, whichever button size the caller used.
-        "flex flex-col-reverse gap-2 sm:flex-row sm:justify-end [&_[data-slot=button]]:h-11 [&_[data-slot=button]]:rounded-full [&_[data-slot=button]]:px-5 [&_[data-slot=button]]:text-[15px]",
+        // On a phone they share the row evenly, and wrap when their words don't fit.
+        "flex flex-wrap gap-2 max-sm:[&_[data-slot=button]]:flex-1 sm:justify-end [&_[data-slot=button]]:h-11 [&_[data-slot=button]]:rounded-full [&_[data-slot=button]]:px-5 [&_[data-slot=button]]:text-[15px]",
         className
       )}
       {...props}

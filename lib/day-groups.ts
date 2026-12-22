@@ -44,6 +44,27 @@ export function dayGroupLabel(timestamp: number, now: number): DayGroupLabel {
 }
 
 /**
+ * Says when something happened, as "Today, 14:20", "Yesterday, 09:05" or "12 Dec, 14:20", with the
+ * year once it isn't this one.
+ * @param timestamp When it happened, in milliseconds.
+ * @param now The current time.
+ * @param locale Formats the date and time; the reader's own when left out.
+ */
+export function dayAndTime(timestamp: number, now: number, locale?: string): string {
+  const date = new Date(timestamp)
+  const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
+  const label = dayGroupLabel(timestamp, now)
+  if (label === "Today" || label === "Yesterday") return `${label}, ${time}`
+  const sameYear = date.getFullYear() === new Date(now).getFullYear()
+  const day = date.toLocaleDateString(locale, {
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  })
+  return `${day}, ${time}`
+}
+
+/**
  * Splits a list under day headings without reordering it. Items are expected newest first;
  * an item that is out of order joins the group it falls in rather than opening a repeat heading.
  * Empty groups are left out.
