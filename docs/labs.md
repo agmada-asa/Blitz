@@ -17,7 +17,7 @@ There are two kinds, listed together:
 
 ## App labs
 
-Each folder in a project's `Labs/` folder with a readable `lab.json` is a lab, whoever made it. The folder is the record: `syncLabApps` (`lib/server/labs/app-folders.ts`) copies what it finds to the `labs` table (`convex/labApps.ts`), where the screens read it. It runs every 15 seconds while an agent with full access works in the project, when that turn ends, and when the Labs page opens or gets focus. A lab leaves the page only when its folder has gone, not when its `lab.json` can't be read, because an agent may be part way through writing it. `material/` and `look/` are Blitz's own and never labs.
+Each folder in a project's `Labs/` folder with a readable `lab.json` is a lab, whoever made it. The folder is the record: `syncLabApps` (`lib/server/labs/app-folders.ts`) copies what it finds to the `labs` table (`convex/labApps.ts`), where the screens read it. It runs every 15 seconds while an agent with full access works in the project, when that turn ends, and when the Labs page opens or gets focus. A lab leaves the page only when its folder has gone, not when its `lab.json` can't be read, because an agent may be part way through writing it, and not while an agent is working on it. `material/` and `look/` are Blitz's own and never labs.
 
 When a turn ends, `fingerprint` sums up each lab's code by its content. If that has changed, the lab is stopped and its `revision` goes up, which has an open page start the new one. `data/` at the top of its folder, databases and logs anywhere, installed packages, `lab.json` and pictures at the top don't count, so using a lab or changing its cover never restarts it.
 
@@ -31,7 +31,7 @@ A turn with full access to a project's folder may build labs. Before it starts, 
 - `material/`, the text of the project's material with a file per unit. Blitz writes it again when it is over five minutes old.
 - `look/`, Blitz's colours and font.
 
-The guide says what makes a good lab, how it has to run, and to check it with `scripts/check-lab.ts`, which starts it the way Blitz does, photographs it at phone and computer size, and reports errors, sideways scrolling, anything loaded from the internet and a server open to the network. It sets no stack and no list of components. To change how labs turn out, change the guide.
+The guide says what makes a good lab, how it has to run, and to check it with `scripts/check-lab.ts`, which starts it the way Blitz does, photographs it at phone and computer size, and reports errors, sideways scrolling, anything loaded from the internet and a server open to the network. It checks a copy (`app-copy.ts`), so it never runs beside the lab the learner has open or answers tasks in their saved work, and `--serve` leaves a copy running for the agent to use. It sets no stack and no list of components. To change how labs turn out, change the guide.
 
 ### Its cover
 
@@ -61,9 +61,9 @@ The first time in each browser that a button would give an agent full access, it
 
 ### Opening one
 
-`POST /api/labs/apps/open` starts the lab (`app-server.ts`) and returns a port and a key. The lab listens on this computer only. `openLabGateway` (`app-gateway.ts`) gives it a port of its own from 43000 to 43999, the same one each time when it is free, and passes requests and web sockets on. So the lab is an ordinary site at `/` with its own origin: any framework works, and it can't read Blitz's page. The gateway listens on the network only when Blitz does (`BLITZ_LAN_ADDRESS`), and passes nothing on without the key, which it keeps in a cookie. Cookies ignore ports, so it also refuses requests that a browser says come from another site's page, other than following a link.
+`POST /api/labs/apps/open` starts the lab (`app-server.ts`) and returns a port and a key. The lab listens on this computer only. `openLabGateway` (`app-gateway.ts`) gives it a port of its own from 43000 to 43999, the same one each time when it is free, and passes requests and web sockets on. So the lab is an ordinary site at `/` with its own origin: any framework works, and it can't read Blitz's page. The gateway listens on the network only when Blitz does (`BLITZ_LAN_ADDRESS`), and passes nothing on without the key, which it keeps in a cookie. Cookies ignore ports, so it also refuses requests that a browser says come from another site's page, other than following a link. Only a Blitz page that opened the lab can show it in a frame or hear from it. The browser sends no cookie from an iframe with `sandbox`, so one inside a lab has to carry everything it needs.
 
-The gateway adds a small script to the lab's pages (`LAB_BRIDGE`). It sets the theme (`dark` and `data-accent` on `<html>`), tells Ask Blitz what is on screen, offers `window.blitz.ask(question)`, and reports the lab as in use while it can be seen. A lab nobody has used for 20 minutes is stopped, and at most four run at once. The page starts it again when the learner comes back.
+The gateway adds a small script to the lab's pages (`labBridge`). It sets the theme (`dark` and `data-accent` on `<html>`), tells Ask Blitz what is on screen, offers `window.blitz.ask(question)`, and reports the lab as in use while it can be seen. A lab nobody has used for 20 minutes is stopped, and at most four run at once. The page starts it again when the learner comes back. Until it has, what was on screen stays, because a phone that was locked may only have lost its network for a moment.
 
 `scripts/run-lab.mjs` runs the start command and stops everything it started when Blitz stops the lab, quits or crashes. It ends once all of that has, and starting, stopping and deleting a lab take turns (`app-server.ts`), so two copies never use the same files. A program that turns itself into a daemon can't be found, so the guide tells agents not to use one.
 
