@@ -113,6 +113,8 @@ export function AudioPlayer({
   const [dragged, setDragged] = useState<number | null>(null)
   /** Whether a pointer is holding the seek bar. Its arrow keys move the recording straight away. */
   const holding = useRef(false)
+  /** The speed chosen here, which a longer copy has to be given again, or null to use the saved one. */
+  const chosenSpeed = useRef<number | null>(null)
   /** Whether the speed menu was opened with a pointer. */
   const speedByPointer = useRef(false)
   // The element may still have an earlier copy, so its own length only stands in for one not given.
@@ -150,6 +152,7 @@ export function AudioPlayer({
 
   /** Changes the speed and remembers it for the next recording. */
   function changeSpeed(next: number) {
+    chosenSpeed.current = next
     if (audioRef.current) audioRef.current.playbackRate = next
     try {
       window.localStorage.setItem(SPEED_KEY, String(next))
@@ -202,7 +205,7 @@ export function AudioPlayer({
         onLoadedMetadata={(event) => {
           const audio = event.currentTarget
           if (Number.isFinite(audio.duration)) setMeasured(audio.duration)
-          audio.playbackRate = savedSpeed()
+          audio.playbackRate = chosenSpeed.current ?? savedSpeed()
         }}
         onDurationChange={(event) => {
           if (Number.isFinite(event.currentTarget.duration)) setMeasured(event.currentTarget.duration)

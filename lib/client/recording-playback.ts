@@ -106,6 +106,12 @@ export class RecordingPlayback {
   /** Moves to a position, no further than has been made, without changing whether it is playing. */
   seek(seconds: number): void {
     const to = Math.max(0, Math.min(seconds, this.newest.seconds))
+    if (this.audio.error) {
+      // Nothing can move until play asks for the file again, which is then where it starts.
+      this.position = to
+      if (this.target !== null) this.target = to
+      return
+    }
     const playing = this.held || !this.audio.paused
     if (to > this.loaded.seconds || (this.hasMore && to >= this.loaded.seconds - SAME_PLACE_SECONDS))
       return this.moveTo(to, playing)

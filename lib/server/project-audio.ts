@@ -137,6 +137,7 @@ function publicItem(manifest: AudioManifest): ProjectAudioItem {
     ...(manifest.madeSeconds === undefined
       ? {}
       : { madeSeconds: manifest.madeSeconds }),
+    ...(manifest.retries ? { retries: manifest.retries } : {}),
     ...(manifest.sourceId ? { sourceId: manifest.sourceId } : {}),
     ...(manifest.unitId ? { unitId: manifest.unitId } : {}),
     ...(manifest.stage ? { stage: manifest.stage } : {}),
@@ -982,6 +983,7 @@ export async function retryProjectAudio(
     // Clear the failed run's progress; undefined fields are left out of the saved JSON.
     Object.assign(manifest, {
       madeSeconds: undefined,
+      retries: (manifest.retries ?? 0) + 1,
       status: "queued",
       error: undefined,
       stage: undefined,

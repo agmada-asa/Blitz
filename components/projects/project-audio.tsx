@@ -261,7 +261,7 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
       deletedIds.current.add(target.id)
       setItems((current) => current.filter((entry) => entry.id !== target.id))
       try {
-        window.localStorage.removeItem(listeningProgressKey(projectId, target.id))
+        window.localStorage.removeItem(listeningProgressKey(projectId, target.id, target.retries))
       } catch {
         // Storage can be unavailable; a stale position for a deleted recording is harmless.
       }

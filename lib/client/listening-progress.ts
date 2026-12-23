@@ -10,12 +10,18 @@ export interface ListeningProgressStorage {
   removeItem(key: string): void
 }
 
-/** Builds a stable local key that keeps projects and recordings separate. */
+/**
+ * Builds a stable local key that keeps projects and recordings separate.
+ * @param retries How many times it was made again, each time as a different episode, so a place
+ *   in an earlier one isn't used.
+ */
 export function listeningProgressKey(
   projectId: string,
-  audioId: string
+  audioId: string,
+  retries = 0
 ): string {
-  return `blitz_listening_progress_v1:${JSON.stringify([projectId, audioId])}`
+  const parts = [projectId, audioId, ...(retries ? [retries] : [])]
+  return `blitz_listening_progress_v1:${JSON.stringify(parts)}`
 }
 
 /**
@@ -106,7 +112,8 @@ export function bindListeningProgress(options: {
 
   /** Removes an ended recording's saved time and shows its final position. More to come keeps it. */
   function finish(): void {
-    if (!endIsFinal()) return persist()
+    // Not steady means playback heard of this end first, and is already on its way into a longer copy.
+    if (!endIsFinal() || playback?.steady === false) return persist()
     if (!restored) restore()
     clearSavedPosition()
     onPosition(audio.currentTime)

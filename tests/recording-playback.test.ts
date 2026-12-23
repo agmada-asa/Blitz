@@ -190,10 +190,22 @@ test("play after an error goes back to where the listener was", () => {
   assert.equal(audio.currentTime, 42)
 })
 
-test("moving to a longer copy never loses the saved position", () => {
-  const { audio, playback } = setUp(copy(30))
-  const saved = new Map<string, string>([["key", "30"]])
-  const progress = bindListeningProgress({
+test("a seek after an error is where play starts again", () => {
+  const { audio, playback } = setUp(copy(600, true))
+  playback.play()
+  audio.currentTime = 42
+  audio.emit("timeupdate")
+  audio.error = { code: 2 }
+  playback.seek(300)
+  assert.equal(audio.src, "/file?through=600")
+  playback.play()
+  audio.load(600)
+  assert.equal(audio.currentTime, 300)
+})
+
+/** Saves the position of a playback under "key", starting from what is there. */
+function saveProgress(audio: FakeAudio, playback: RecordingPlayback, saved: Map<string, string>, seen: number[] = []) {
+  return bindListeningProgress({
     audio: audio as unknown as HTMLAudioElement,
     storage: {
       getItem: (key) => saved.get(key) ?? null,
@@ -201,9 +213,32 @@ test("moving to a longer copy never loses the saved position", () => {
       removeItem: (key) => void saved.delete(key),
     },
     key: "key",
-    onPosition: () => undefined,
+    onPosition: (seconds) => seen.push(seconds),
     playback,
   })
+}
+
+test("running off a copy into the finished file isn't finishing", () => {
+  const { audio, playback } = setUp(copy(300))
+  const saved = new Map<string, string>()
+  const seen: number[] = []
+  saveProgress(audio, playback, saved, seen)
+  playback.play()
+  playback.update(copy(900, true))
+  seen.length = 0
+  audio.end()
+  assert.equal(audio.src, "/file?through=900")
+  assert.equal(saved.get("key"), "300")
+  assert.deepEqual(seen, [], "the start of the new file isn't shown as the position")
+  audio.load(900)
+  audio.end()
+  assert.equal(saved.has("key"), false)
+})
+
+test("moving to a longer copy never loses the saved position", () => {
+  const { audio, playback } = setUp(copy(30))
+  const saved = new Map<string, string>([["key", "30"]])
+  const progress = saveProgress(audio, playback, saved)
   assert.equal(audio.currentTime, 30, "a place saved at the end of what there was is still a place")
   playback.play()
   assert.equal(saved.get("key"), "30")

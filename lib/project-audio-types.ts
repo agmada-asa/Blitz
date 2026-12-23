@@ -26,6 +26,8 @@ export type ProjectAudioItem = {
   audioUrl?: string
   /** Seconds in `audioUrl` while a podcast is being made, or if it stopped part-way. Unset once finished. */
   madeSeconds?: number
+  /** Times it was made again after failing. Each is a new episode under the same ID. */
+  retries?: number
   sourceId?: string
   /** Unit a podcast covers; unset when it covers the whole module. */
   unitId?: string

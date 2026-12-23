@@ -96,8 +96,11 @@ function speakerLabel(segment: ProjectAudioSegment): string {
 /** Fetches the transcript, follows playback, and asks about chosen lines. */
 export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   const [recording, setRecording] = useState<LoadedRecording | null>(null)
-  /** The copy the player opened with. Later ones are given to the playback, not to the element. */
-  const [firstCopy, setFirstCopy] = useState<RecordingCopy | null>(null)
+  /**
+   * The copy the player opened with, and where its position is saved. Later copies are given to
+   * the playback, not to the element.
+   */
+  const [opened, setOpened] = useState<{ copy: RecordingCopy; progressKey: string } | null>(null)
   /** Whether playback has caught up with a podcast that is still being made. */
   const [held, setHeld] = useState(false)
   /** Whether the listener asked for the audio file before it was finished. */
@@ -135,7 +138,10 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
         const loaded = await fetchRecording(signal)
         if (signal?.aborted) return
         setRecording(loaded)
-        setFirstCopy(playableCopy(loaded, baseUrl))
+        setOpened({
+          copy: playableCopy(loaded, baseUrl),
+          progressKey: listeningProgressKey(projectId, audioId, loaded.item.retries),
+        })
       } catch (cause) {
         if (!signal?.aborted)
           setError(cause instanceof Error ? cause.message : "This recording could not be loaded.")
@@ -143,7 +149,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
         if (!signal?.aborted) setLoading(false)
       }
     },
-    [baseUrl, fetchRecording]
+    [audioId, baseUrl, fetchRecording, projectId]
   )
 
   useEffect(() => {
@@ -196,8 +202,8 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
 
   useEffect(() => {
     const audio = audioRef.current
-    if (!firstCopy || !audio) return
-    const playback = new RecordingPlayback(audio, firstCopy, setHeld)
+    if (!opened || !audio) return
+    const playback = new RecordingPlayback(audio, opened.copy, setHeld)
     playbackRef.current = playback
 
     let storage: ListeningProgressStorage | null = null
@@ -209,7 +215,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     const progress = bindListeningProgress({
       audio,
       storage,
-      key: listeningProgressKey(projectId, audioId),
+      key: opened.progressKey,
       onPosition: setCurrentTime,
       playback,
     })
@@ -226,7 +232,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       playback.dispose()
       playbackRef.current = null
     }
-  }, [audioId, firstCopy, projectId])
+  }, [opened])
 
   const activeIndex = segments.length ? passageAtTime(segments, currentTime) : -1
   const selection = useMemo(
@@ -306,7 +312,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       </>
     )
 
-  if (!recording || !firstCopy || error)
+  if (!recording || !opened || error)
     return (
       <>
         <PageHeader back={back} title="Recording" />
@@ -470,7 +476,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
             <AudioPlayer
               audioRef={audioRef}
               playbackRef={playbackRef}
-              src={firstCopy.url}
+              src={opened.copy.url}
               currentTime={currentTime}
               onTimeChange={setCurrentTime}
               length={length}
