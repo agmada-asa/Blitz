@@ -19,6 +19,7 @@ import {
 } from "./teach-limits.ts"
 import {
   parseTeachSectionMarker,
+  TEACH_QUICK_REPLIES,
   type TeachOutline,
   type TeachSection,
   type TeachSectionMarker,
@@ -135,6 +136,9 @@ export type TeachReplyMarker = {
    */
   inPlace?: boolean
 }
+
+/** `Skip the check` as it is compared, which asks for the first section. */
+const SKIP_CHECK = TEACH_QUICK_REPLIES.skipPrecheck.toLowerCase()
 
 /** Longest note kept for one changed section. */
 const MAX_NOTE = 500
@@ -539,6 +543,43 @@ export function teachTurnInstruction(
     message: sectionInstruction(index, { kind: "section", index, section, pending }, modes.get(section.id)),
     focus: section.title,
   }
+}
+
+/**
+ * Chooses which written section of a shared lesson answers a message, so it can
+ * be shown at once instead of being written again.
+ *
+ * It follows the same rules as `teachTurnInstruction`. Nothing is chosen for a
+ * section the lesson came without, one that new files changed, one already
+ * taught (asking again means wanting it explained differently), or a question.
+ *
+ * @param message The learner's message.
+ * @param state The lesson's outline, plan, progress and queue.
+ * @param received The sections the lesson came with, and `done` for its recap.
+ * @param writtenHere Sections taught here that the lesson came without. The
+ *   sender's recap doesn't cover those, so it isn't used once there are any.
+ * @returns The section's ID, `done` for the recap, or undefined when the tutor has to reply.
+ */
+export function receivedTeachTarget(
+  message: string,
+  state: Parameters<typeof nextTeachTarget>[0],
+  received: ReadonlySet<string>,
+  writtenHere: boolean
+): string | undefined {
+  const asked = message.trim().toLowerCase()
+  const jump = /^teach section (\d+):/.exec(asked)
+  let target: TeachNextTarget
+  if (asked === NEXT_SECTION) target = nextTeachTarget(state)
+  else if (jump || asked === SKIP_CHECK) {
+    const index = jump ? Number(jump[1]) - 1 : 0
+    const section = state.outline.sections[index]
+    if (!section) return undefined
+    const pending = state.pending.find((entry) => entry.id === section.id)
+    target = { kind: "section", index, section, ...(pending ? { pending } : {}) }
+  } else return undefined
+  if (target.kind === "done") return received.has("done") && !writtenHere ? "done" : undefined
+  const { section, pending } = target
+  return !pending && received.has(section.id) && !state.taughtSectionIds.has(section.id) ? section.id : undefined
 }
 
 /**
