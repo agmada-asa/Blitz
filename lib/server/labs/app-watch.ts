@@ -126,6 +126,18 @@ export function watchLabs(
   }
 
   return {
+    /** Finds the folder of a lab this reply was asked to make from the Labs page that isn't there yet. */
+    async unmade(): Promise<string | undefined> {
+      try {
+        const known = await client.query(api.labApps.known, { projectId })
+        const asked = known.find((lab) => lab.askedIn === reply.messageId && !lab.ready)
+        const made = asked && (await findLabFolders(projectId))?.some(({ folder }) => folder === asked.folder)
+        return made ? undefined : asked?.folder
+      } catch (error) {
+        console.warn("A project's labs could not be read", error)
+        return undefined
+      }
+    },
     /**
      * Opens each lab the agent has made or changed, and returns those that don't
      * open. Called again, it tries those and any changed since.

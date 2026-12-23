@@ -3,9 +3,10 @@
  *
  * Blitz opens each one itself. The agent is sent back to any that don't, in
  * the same reply, so the learner never hears that a lab is ready when it isn't.
+ * It is also sent back, once, when it stops without making the lab at all.
  */
 
-import { labRetryMessage, labStillFailingNote, MAX_LAB_RETRIES } from "../../labs/app.ts"
+import { labRetryMessage, labStillFailingNote, labUnmadeMessage, MAX_LAB_RETRIES } from "../../labs/app.ts"
 import type { ProviderActivityEvent } from "../../provider-activity.ts"
 import { CardChatError, type CardChatResult } from "../card-chat.ts"
 import type { FailingLab, watchLabs } from "../labs/app-watch.ts"
@@ -33,7 +34,7 @@ function joined(before: string | undefined, after: string | undefined): string |
  * @throws When the turn is stopped or runs out of time.
  */
 export async function openTurnLabs(options: {
-  labs: Pick<ReturnType<typeof watchLabs>, "failing">
+  labs: Pick<ReturnType<typeof watchLabs>, "failing" | "unmade">
   result: CardChatResult
   signal: AbortSignal
   carryOn: (message: string, threadId: string) => Promise<CardChatResult>
@@ -66,27 +67,37 @@ export async function openTurnLabs(options: {
     return failing
   }
 
-  let failing = await tryLabs(0)
-  for (let round = 1; failing.length && round <= MAX_LAB_RETRIES; round += 1) {
+  /** Sends the agent back with a message, adding what it writes to the reply. Returns whether it could be. */
+  const sendBack = async (message: string): Promise<boolean> => {
     const before = result
     write(BREAK)
     try {
-      const after = await options.carryOn(labRetryMessage(failing), before.threadId)
+      const after = await options.carryOn(message, before.threadId)
       result = {
         ...after,
         text: `${before.text}${BREAK}${after.text}`,
         thought: joined(before.thought, after.thought),
         durationMs: (before.durationMs ?? 0) + (after.durationMs ?? 0),
       }
+      return true
     } catch (error) {
       if (signal.aborted) throw error
-      // The reply before this one is whole, so it is kept and says what is wrong.
-      console.warn("An agent could not go back to a lab that didn't open", error)
+      // The reply before this one is whole, so it is kept.
+      console.warn("An agent could not be sent back to a lab", error)
       result = { ...before, text: `${before.text}${BREAK}${options.partial()}` }
-      failing = await tryLabs(round)
-      break
+      return false
     }
+  }
+
+  // An agent that ends by asking something is waiting for the learner.
+  const unmade = result.text.trimEnd().endsWith("?") ? undefined : await labs.unmade()
+  if (unmade) await sendBack(labUnmadeMessage(unmade))
+
+  let failing = await tryLabs(0)
+  for (let round = 1; failing.length && round <= MAX_LAB_RETRIES; round += 1) {
+    const sent = await sendBack(labRetryMessage(failing))
     failing = await tryLabs(round)
+    if (!sent) break
   }
   if (failing.length) {
     const note = `${BREAK}${labStillFailingNote(failing)}`

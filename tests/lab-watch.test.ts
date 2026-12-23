@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import test, { type TestContext } from "node:test"
 import { getFunctionName, type FunctionReference } from "convex/server"
 
-import { LAB_NOT_OPENING, labRetryMessage, labStillFailingNote, MAX_LAB_RETRIES } from "../lib/labs/app.ts"
+import { LAB_NOT_OPENING, labRetryMessage, labStillFailingNote, labUnmadeMessage, MAX_LAB_RETRIES } from "../lib/labs/app.ts"
 import type { CardChatResult } from "../lib/server/card-chat.ts"
 import { openTurnLabs } from "../lib/server/chat-turn/labs.ts"
 import { tryLab, watchLabs, type FailingLab } from "../lib/server/labs/app-watch.ts"
@@ -46,7 +46,7 @@ async function project(context: TestContext) {
 }
 
 /** Stands in for Convex. It knows a row for every folder named, and keeps what it is told. */
-function fakeClient(rows: Record<string, { workingIn?: string; askedIn?: string }>) {
+function fakeClient(rows: Record<string, { workingIn?: string; askedIn?: string; ready?: boolean }>) {
   const calls: { name: string; args: Record<string, unknown> }[] = []
   const client = {
     query: async () =>
@@ -54,7 +54,7 @@ function fakeClient(rows: Record<string, { workingIn?: string; askedIn?: string 
         labId: folder,
         folder,
         code: "x",
-        ready: true,
+        ready: row.ready ?? true,
         workingIn: row.workingIn ?? null,
         askedIn: row.askedIn ?? null,
       })),
@@ -145,14 +145,14 @@ test("a lab that can't be tried hides nothing about the others", { skip: process
 const failed = { labId: "a", folder: "joins", title: "Joins", error: "It stopped as soon as it started.", log: "boom" } as unknown as FailingLab
 
 /** Runs `openTurnLabs` where each try of the labs gives the next of `tries`, and the agent answers with `answers`. */
-async function open(tries: FailingLab[][], answers: (string | Error)[] = [], signal = new AbortController().signal) {
+async function open(tries: FailingLab[][], answers: (string | Error)[] = [], { said = "Made it.", unmade }: { said?: string; unmade?: string } = {}) {
   const sent: { message: string; threadId: string }[] = []
   const activity: string[] = []
-  let streamed = "Made it."
+  let streamed = said
   const outcome = await openTurnLabs({
-    labs: { failing: async () => tries.shift() ?? [] },
-    result: { threadId: "thread", turnId: "0", text: "Made it.", durationMs: 5 } as CardChatResult,
-    signal,
+    labs: { failing: async () => tries.shift() ?? [], unmade: async () => unmade },
+    result: { threadId: "thread", turnId: "0", text: said, durationMs: 5 } as CardChatResult,
+    signal: new AbortController().signal,
     carryOn: async (message, threadId) => {
       sent.push({ message, threadId })
       const answer = answers.shift() ?? ""
@@ -186,6 +186,25 @@ test("an agent is sent back to a lab that doesn't open, in the same reply", asyn
   assert.deepEqual(activity, ['Open the lab "Joins": failed'])
 })
 
+test("an agent that stops without making the lab is sent back once, unless it asked something", async () => {
+  const made = await open([[]], ["Here it is."], { said: "I'll build it next.", unmade: "joins" })
+  assert.deepEqual(made.sent, [{ message: labUnmadeMessage("joins"), threadId: "thread" }])
+  assert.equal(made.result.text, "I'll build it next.\n\nHere it is.")
+  assert.equal(made.streamed, made.result.text)
+  const asked = await open([[]], [], { said: "Which unit is it for?\n", unmade: "joins" })
+  assert.deepEqual(asked.sent, [])
+})
+
+test("a lab asked for from the Labs page counts as unmade until its folder has a lab.json", async (context) => {
+  const { projectId, lab } = await project(context)
+  const { client } = fakeClient({ joins: { askedIn: "message", ready: false }, other: { ready: false } })
+  const watching = watchLabs(client, projectId, REPLY)
+  assert.equal(await watching.unmade(), "joins")
+  await lab("joins", WORKS)
+  assert.equal(await watching.unmade(), undefined)
+  await watching.finish()
+})
+
 test("a lab that never opens is said so at the end, whatever the agent wrote", async () => {
   const { result, failing, sent, streamed } = await open([[failed], [failed], [failed]], ["Fixed.", "Fixed again."])
   assert.equal(sent.length, MAX_LAB_RETRIES)
@@ -214,6 +233,7 @@ test("a turn stopped while its labs are tried ends as stopped or out of time", a
         signal.throwIfAborted()
         return []
       },
+      unmade: async () => undefined,
     }
     const nothing = () => undefined
     await assert.rejects(

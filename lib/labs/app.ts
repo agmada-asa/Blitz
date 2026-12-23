@@ -153,6 +153,11 @@ export function labRetryMessage(labs: readonly FailedLab[]): string {
     .join("\n\n")
 }
 
+/** Tells an agent that ended its turn without making the lab it was asked for to make it. The learner doesn't see this. */
+export function labUnmadeMessage(folder: string): string {
+  return `This is from Blitz, not the student. You finished without making the lab: ${LABS_DIRECTORY}/${folder} has no ${LAB_MANIFEST}. Make it now, following ${LABS_DIRECTORY}/AGENTS.md to the end, and don't stop to say what you are going to do. Only if you can't start without an answer from the student, ask that one question instead. What you write goes after your reply so far.`
+}
+
 /** Says at the end of a reply that labs still don't open, whatever the agent wrote. */
 export function labStillFailingNote(labs: readonly FailedLab[]): string {
   const titles = labs.map((lab) => `"${lab.title}"`).join(" and ")
