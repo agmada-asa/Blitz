@@ -231,14 +231,11 @@ export function ChatManagementDialogs({
         }}
       >
         <DialogContent
-          aria-describedby="rename-chat-description"
+          aria-describedby={undefined}
           showCloseButton={!rename.pending}
         >
           <DialogHeader>
             <DialogTitle>Rename chat</DialogTitle>
-            <DialogDescription id="rename-chat-description">
-              Choose a name that will be easy to find later.
-            </DialogDescription>
           </DialogHeader>
           <form
             className="grid gap-4"
@@ -248,9 +245,12 @@ export function ChatManagementDialogs({
             }}
           >
             <div className="grid gap-2">
-              <Label htmlFor="rename-chat">Chat name</Label>
+              <Label htmlFor="rename-chat" className="text-[15px]">
+                Name
+              </Label>
               <Input
                 id="rename-chat"
+                className="h-11 rounded-xl px-3.5 text-base md:text-base"
                 autoFocus
                 maxLength={64}
                 value={rename.draft}
@@ -266,8 +266,7 @@ export function ChatManagementDialogs({
             <DialogFooter>
               <Button
                 type="button"
-                variant="outline"
-                className="h-11"
+                variant="secondary"
                 disabled={rename.pending}
                 onClick={rename.close}
               >
@@ -275,14 +274,14 @@ export function ChatManagementDialogs({
               </Button>
               <Button
                 type="submit"
-                className="h-11"
+                variant="brand"
                 disabled={
                   rename.pending ||
                   !rename.draft.trim() ||
                   rename.draft.trim() === rename.currentTitle
                 }
               >
-                {rename.pending ? "Saving…" : "Save name"}
+                {rename.pending ? "Saving…" : "Rename"}
               </Button>
             </DialogFooter>
           </form>
@@ -303,8 +302,8 @@ export function ChatManagementDialogs({
             <DialogTitle>Delete chat?</DialogTitle>
             <DialogDescription id="delete-chat-description">
               {deletion.title
-                ? `This permanently deletes “${deletion.title}” and its messages. This cannot be undone.`
-                : "This permanently deletes this chat and its messages. This cannot be undone."}
+                ? `“${deletion.title}” and its messages will be deleted. This can’t be undone.`
+                : "This chat and its messages will be deleted. This can’t be undone."}
             </DialogDescription>
           </DialogHeader>
           {deletion.error ? (
@@ -315,8 +314,7 @@ export function ChatManagementDialogs({
           <DialogFooter>
             <Button
               type="button"
-              variant="outline"
-              className="h-11"
+              variant="secondary"
               disabled={deletion.pending}
               onClick={deletion.close}
             >
@@ -325,7 +323,6 @@ export function ChatManagementDialogs({
             <Button
               type="button"
               variant="destructive"
-              className="h-11"
               disabled={deletion.pending}
               onClick={() => void deletion.confirm()}
             >

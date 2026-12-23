@@ -294,6 +294,23 @@ test("Claude's reply is everything it streamed", async () => {
   )
 })
 
+test("Claude's notes between tools are paragraphs of their own", async () => {
+  const tool = { kind: "command", name: "shell", input: { command: "ls" } } as const
+  const engine = new FakeEngine("claude", (turn) => {
+    turn.push({ type: "turn.started" })
+    turn.push({ type: "tool.started", itemId: "t1", tool })
+    turn.push({ type: "text.delta", itemId: "m1", delta: "Installing " })
+    // A tool left running can end while Claude writes, which mustn't split the sentence.
+    turn.push({ type: "tool.completed", itemId: "t1", tool, isError: false })
+    turn.push({ type: "text.delta", itemId: "m1", delta: "packages." })
+    turn.push({ type: "tool.started", itemId: "t2", tool })
+    turn.push({ type: "text.delta", itemId: "m2", delta: "All " })
+    turn.push({ type: "text.delta", itemId: "m2", delta: "done." })
+    turn.finish({ status: "completed", text: "All done." })
+  })
+  assert.equal((await (await run(engine)).result).text, "Installing packages.\n\nAll done.")
+})
+
 test("tool, tool progress and file events become activity frames, subagents' included", async () => {
   const engine = new FakeEngine("codex", (turn) => {
     turn.push({

@@ -602,6 +602,12 @@ export const remove = mutation({
       .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unitId))
       .collect()
     for (const deck of decks) await ctx.db.delete(deck._id)
+    // Labs made from this unit stay with the module, for the destination's material if there is one.
+    const labs = await ctx.db
+      .query("labs")
+      .withIndex("by_project_createdAt", (q) => q.eq("projectId", unit.projectId))
+      .collect()
+    for (const lab of labs) if (lab.unitId === unitId) await ctx.db.patch(lab._id, { unitId: destination })
     const chats = await ctx.db
       .query("workspaceChats")
       .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unitId))

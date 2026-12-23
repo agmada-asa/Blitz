@@ -1,7 +1,7 @@
 /**
  * Runs an adaptive drill for a project, for one unit with `?unit=`, only on
  * weak topics with `?focus=weak`, or only on chosen concepts with
- * `?concepts=<id>,<id>` (what a refresher flagged for practice).
+ * `?concepts=<id>,<id>`.
  */
 
 import { DrillSession } from "@/components/practice/drill-session"

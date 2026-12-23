@@ -33,6 +33,9 @@ export type StudyQuestion = {
   projectId: Id<"projects">
   conceptId: Id<"concepts">
   topicId?: Id<"topics">
+  /** The unit whose lesson teaches it, so clients can link back there. */
+  unitId?: Id<"units">
+  unitTitle?: string
   type: "single-choice" | "multiple-answer" | "true-false"
   title: string
   prompt: string
@@ -70,7 +73,8 @@ async function requireTopic(
 /** Converts a stored question to a safe session payload without answer keys. */
 function toStudyQuestion(
   item: Doc<"learningItems">,
-  topicId: Id<"topics"> | undefined
+  topicId: Id<"topics"> | undefined,
+  unit: Doc<"units"> | null
 ): StudyQuestion | null {
   if (!questionTypes.has(item.type as StudyQuestion["type"])) return null
   if (!item.question?.trim()) return null
@@ -80,6 +84,7 @@ function toStudyQuestion(
     projectId: item.projectId,
     conceptId: item.conceptId,
     ...(topicId ? { topicId } : {}),
+    ...(unit ? { unitId: unit._id, unitTitle: unit.title } : {}),
     type: item.type as StudyQuestion["type"],
     title: item.title,
     prompt: item.question,
@@ -132,7 +137,11 @@ export const listStudyQuestions = query({
         (args.topicId !== undefined && concept.topicId !== args.topicId)
       )
         continue
-      const safeQuestion = toStudyQuestion(item, concept.topicId)
+      const safeQuestion = toStudyQuestion(
+        item,
+        concept.topicId,
+        item.unitId ? await ctx.db.get(item.unitId) : null
+      )
       if (safeQuestion) items.push(safeQuestion)
     }
 

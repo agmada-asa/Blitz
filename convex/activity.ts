@@ -251,7 +251,7 @@ export const list = query({
           status === "completed"
             ? `Practice questions ready for ${compact(unit.title, 64)}`
             : status === "failed"
-              ? `Practice questions for ${compact(unit.title, 64)} need attention`
+              ? `Practice questions for ${compact(unit.title, 64)} couldn't be written`
               : `Writing practice questions for ${compact(unit.title, 64)}`,
         detail:
           status === "completed"
@@ -304,7 +304,7 @@ export const list = query({
           status === "completed"
             ? `${title} is ready`
             : status === "failed"
-              ? `${title} needs attention`
+              ? `${title} couldn't be prepared`
               : paper.kind === "past"
                 ? `Reading ${title}`
                 : `Writing ${title}`,
@@ -312,7 +312,7 @@ export const list = query({
           status === "completed"
             ? `${paper.questions.length} ${paper.questions.length === 1 ? "question" : "questions"}${paper.totalMarks ? `, ${paper.totalMarks} marks` : ""}`
             : status === "failed"
-              ? "Open exam prep to try again"
+              ? "Open Practice to try again"
               : paper.kind === "past"
                 ? "Finding the questions in your past paper"
                 : "Writing a mock exam from your units",
@@ -366,7 +366,7 @@ export const list = query({
           status === "completed"
             ? `${title} is marked`
             : status === "failed"
-              ? `Marking ${title} needs attention`
+              ? `${title} couldn't be marked`
               : `Marking ${title}`,
         detail:
           status === "completed" && attempt.availableMarks
@@ -407,10 +407,10 @@ export const list = query({
         kind: "research",
         title:
           status === "completed"
-            ? "Research plan is ready"
+            ? "Sources found"
             : status === "failed"
-              ? "Research needs attention"
-              : "Research in progress",
+              ? "Sources couldn't be found"
+              : "Finding sources",
         detail: compact(proposal.request),
         context: project.title,
         status,
@@ -424,7 +424,7 @@ export const list = query({
                 : compact(
                     proposal.activity?.at(-1)?.label || "Finding sources"
                   ),
-        href: `/projects/${proposal.projectId}?research=${encodeURIComponent(proposal.requestId)}`,
+        href: `/projects/${proposal.projectId}/sources/find?research=${encodeURIComponent(proposal.requestId)}`,
         createdAt: proposal.createdAt,
         updatedAt: proposal.updatedAt,
         ...timing(status, proposal.createdAt, proposal.updatedAt),
@@ -451,13 +451,13 @@ export const list = query({
           status === "completed"
             ? `${sourceTitle} was added`
             : status === "failed"
-              ? `${sourceTitle} could not be added`
+              ? `${sourceTitle} couldn't be added`
               : `Importing ${sourceTitle}`,
         detail:
           status === "completed"
             ? "Added to your sources"
             : status === "failed"
-              ? "Open the research plan to try again"
+              ? "Open Find sources to try again"
               : status === "queued"
                 ? "Waiting to download"
                 : "Downloading source",
@@ -471,7 +471,7 @@ export const list = query({
               : status === "queued"
                 ? "Queued"
                 : "Importing",
-        href: `/projects/${importRow.projectId}?research=${encodeURIComponent(proposal.requestId)}`,
+        href: `/projects/${importRow.projectId}/sources/find?research=${encodeURIComponent(proposal.requestId)}`,
         createdAt: importRow.createdAt,
         updatedAt: importRow.updatedAt,
         ...timing(status, importRow.createdAt, importRow.updatedAt),
@@ -490,12 +490,12 @@ export const list = query({
         kind: "workspace-reply",
         title:
           status === "completed"
-            ? "Chat reply is ready"
+            ? "Blitz replied"
             : status === "failed"
-              ? "Chat reply failed"
-              : "Chat reply in progress",
+              ? "Blitz couldn't reply"
+              : "Blitz is replying",
         detail: compact(chat.title),
-        context: "Workspace chat",
+        context: null,
         status,
         stage:
           status === "completed"

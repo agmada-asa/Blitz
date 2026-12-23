@@ -1,4 +1,5 @@
 /** Connects browser microphone packets to the local voice service with explicit lifecycle ownership. */
+import type { PlaybackMonitor } from "./speech-playback.ts"
 import { openMic, type Mic } from "./voice-mic.ts"
 
 /** Protocol events consumed by dictation and continuous conversation controls. */
@@ -17,6 +18,8 @@ export class VoiceConnection {
   private closed = false
   private hidden = false
   private muted = false
+  /** Pieces of replies announced to the service so far. */
+  private pieces = 0
   private readyTimer?: ReturnType<typeof setTimeout>
   private receive: (event: VoiceEvent) => void
   private open: MicOpener
@@ -98,7 +101,16 @@ export class VoiceConnection {
   /** Stops capture for tap-to-stop dictation and requests its final transcript. */
   finish(): void { this.mic?.stop(); this.mic = undefined; this.send({ type: "stop" }) }
   /** Stops sending microphone packets while muted; the service discards any turn still being transcribed. */
-  mute(value: boolean): void { this.mic?.mute(value); this.muted = value; this.send({ type: "reset" }) }
+  mute(value: boolean): void { this.mic?.mute(value); this.muted = value; this.send({ type: "reset", muted: value }) }
+  /**
+   * Tells the service what the speaker is playing, so it can tell the reply coming back through the microphone
+   * from the learner. Pieces are numbered through the whole connection.
+   */
+  readonly playback: PlaybackMonitor = {
+    piece: (text, voiceId) => { this.send({ type: "piece", id: ++this.pieces, text, voiceId }); return this.pieces },
+    playing: id => this.send({ type: "playing", id }),
+    stopped: () => this.send({ type: "quiet", through: this.pieces }),
+  }
   /** Sends bounded reply text for the user's local diagnostics log. */
   send(value: object): void { if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(value)) }
   /** Closes all resources, including a start still waiting for model readiness. */

@@ -4,6 +4,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
+import { labAppFields } from "./labFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
@@ -313,6 +314,21 @@ export default defineSchema({
     .index("by_unit_startedAt", ["unitId", "startedAt"])
     .index("by_unit_status_startedAt", ["unitId", "status", "startedAt"])
     .index("by_project", ["projectId"]),
+
+  /** An app an agent built in a project's `Labs/` folder; see `labApps.ts`. */
+  labs: defineTable({
+    projectId: v.id("projects"),
+    /** The unit whose material it was made from; unset for the whole module. */
+    unitId: v.optional(v.id("units")),
+    /** What the learner first asked for. */
+    request: v.string(),
+    /** From its `lab.json`; unset until that has been written, which is when it can be opened. */
+    title: v.optional(v.string()),
+    summary: v.optional(v.string()),
+    app: labAppFields,
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_project_createdAt", ["projectId", "createdAt"]),
 
   /**
    * A past paper imported from an upload, or a mock paper written from a
@@ -686,10 +702,20 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_scope", ["scope"]),
 
-  /** One global record for the ordered Kokoro voices used as podcast hosts. */
+  /** One global record for the Kokoro voices: podcast hosts in order, and the narrator. */
   audioVoiceSettings: defineTable({
     scope: v.literal("global"),
     voiceIds: v.array(
+      v.union(
+        v.literal("af_heart"),
+        v.literal("af_bella"),
+        v.literal("af_nicole"),
+        v.literal("am_fenrir"),
+        v.literal("am_puck")
+      )
+    ),
+    /** Reads audiobooks, lessons and replies. Absent until chosen, when the first host reads them. */
+    narratorVoiceId: v.optional(
       v.union(
         v.literal("af_heart"),
         v.literal("af_bella"),

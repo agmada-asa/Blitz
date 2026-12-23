@@ -10,6 +10,7 @@ import {
 import type { Doc, Id, TableNames } from "./_generated/dataModel"
 import { ConvexError, v } from "convex/values"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
+import { isChatFolderId } from "../lib/chat-folder"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
@@ -777,6 +778,38 @@ export const assistantReply = query({
 })
 
 /**
+ * Says which saved runtime session an ordinary chat's next message will
+ * resume, so it can be opened while the learner types or a call starts.
+ *
+ * @returns The session, its folder and provider choices, or null when the next
+ *   turn won't simply resume it: a Teach session, a reply still running, a
+ *   branch or provider handoff to carry over, or a context to replay.
+ */
+export const openTarget = query({
+  args: { chatId: v.id("workspaceChats") },
+  handler: async (ctx, { chatId }) => {
+    const chat = await ctx.db.get(chatId)
+    const threadId = chat?.providerSessionId ?? chat?.codexThreadId
+    if (
+      !chat ||
+      !threadId ||
+      chat.purpose === "teach" ||
+      chat.status === "running" ||
+      chat.codexContextReady !== true ||
+      chat.providerHandoff
+    )
+      return null
+    return {
+      threadId,
+      folderId: chat.workspaceFolderId ?? chat._id,
+      providerId: persistedChatProvider(chat) ?? null,
+      providerModel: chat.providerModel ?? null,
+      providerEffort: chat.providerEffort ?? null,
+    }
+  },
+})
+
+/**
  * Says whether a Teach session's first turn can still use a prewarmed
  * runtime: a Teach chat in a project, with no runtime session yet, and at most
  * its first request and a running placeholder reply. Reads at most three
@@ -976,6 +1009,11 @@ export const startTurn = mutation({
   args: {
     chatId: v.optional(v.id("workspaceChats")),
     projectId: v.optional(v.id("projects")),
+    /**
+     * Folder a new chat's agent works in, when its agent was opened before this
+     * first message. Refused on an existing chat.
+     */
+    folderId: v.optional(v.string()),
     continuationOf: v.optional(v.id("workspaceChatMessages")),
     steeringPrompt: v.optional(v.string()),
     providerId: v.optional(v.string()),
@@ -1017,6 +1055,9 @@ export const startTurn = mutation({
     if (args.redoOf && !args.redoStyle)
       throw new Error("Choose how to explain it again")
     if (rawMessage.length > 4_000) throw new Error("Message is too long")
+    const folderId = args.folderId
+    if (folderId !== undefined && (args.chatId || !isChatFolderId(folderId)))
+      throw new Error("Chat folder is invalid")
     const message = rawMessage
     if (args.continuationOf && args.attachments.length)
       throw new Error("A continued response cannot add context")
@@ -1430,6 +1471,7 @@ export const startTurn = mutation({
         title: initialTitle,
         isUnread: false,
         isPinned: false,
+        ...(folderId ? { workspaceFolderId: folderId } : {}),
         status: "idle",
         providerId: selectedProvider,
         ...(selectedInstance ? { providerInstanceId: selectedInstance } : {}),
@@ -1570,7 +1612,7 @@ export const startTurn = mutation({
         Boolean(chat) &&
         (!(chat?.providerSessionId ?? chat?.codexThreadId) ||
           chat?.codexContextReady !== true),
-      workspaceFolderId: chat?.workspaceFolderId ?? null,
+      workspaceFolderId: chat?.workspaceFolderId ?? folderId ?? null,
       // A branch copies its source's runtime session on its first turn.
       fork:
         chat?.forkSource && !(chat.providerSessionId ?? chat.codexThreadId)

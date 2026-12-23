@@ -26,7 +26,28 @@ import {
 } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 
-/** Renders one persisted or removable attachment with hover-revealed removal controls. */
+/** The look every chip shares. */
+const CHIP =
+  "flex h-9 max-w-full min-w-0 items-center gap-2 rounded-xl bg-muted px-3 text-[15px] text-foreground"
+
+/** The cross at the end of a chip that can be taken off. */
+function RemoveChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Remove ${label}`}
+      className="-mr-2 flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={(event) => {
+        event.stopPropagation()
+        onRemove()
+      }}
+    >
+      <CancelIcon aria-hidden="true" className="size-3.5" />
+    </button>
+  )
+}
+
+/** Renders one attachment, with a way to take it off while it hasn't been sent. */
 export function AttachmentChip({
   kind,
   label,
@@ -62,31 +83,16 @@ export function AttachmentChip({
                   ? Link02Icon
                   : File01Icon
           }
-          size={14}
+          size={16}
           strokeWidth={1.8}
           className="shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
       )}
-      <span className="max-w-52 truncate">{label}</span>
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label={`Remove ${label}`}
-          className="pointer-events-none absolute top-1/2 right-1 z-10 flex size-5 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-secondary text-muted-foreground opacity-0 shadow-xs transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:border-border hover:bg-card hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(pointer:coarse)]:pointer-events-auto [@media(pointer:coarse)]:opacity-100"
-          onClick={(event) => {
-            event.stopPropagation()
-            onRemove()
-          }}
-        >
-          <CancelIcon className="size-3" />
-        </button>
-      ) : null}
+      <span className="max-w-60 min-w-0 truncate">{label}</span>
+      {onRemove ? <RemoveChip label={label} onRemove={onRemove} /> : null}
     </>
   )
-
-  const chipClassName =
-    "group relative flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/30 px-2.5 text-xs text-foreground backdrop-blur-xs transition-colors hover:border-border hover:bg-muted/60"
 
   if (href && !onRemove) {
     return (
@@ -96,8 +102,8 @@ export function AttachmentChip({
           target="_blank"
           rel="noreferrer"
           className={cn(
-            chipClassName,
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            CHIP,
+            "transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:ring-ring"
           )}
         >
           {content}
@@ -106,7 +112,7 @@ export function AttachmentChip({
     )
   }
 
-  return <li className={chipClassName}>{content}</li>
+  return <li className={CHIP}>{content}</li>
 }
 
 /**
@@ -133,16 +139,16 @@ export function AnnotationAttachmentChip({
   const label = `${count} ${count === 1 ? "annotation" : "annotations"}`
 
   return (
-    <li className="group relative flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-brand/40 bg-brand/10 px-2.5 text-xs text-foreground backdrop-blur-xs transition-colors hover:border-brand/60 hover:bg-brand/15">
+    <li className={cn(CHIP, "bg-brand/15")}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
-            className="flex items-center gap-1.5 text-xs font-medium text-brand outline-none hover:underline"
+            className="flex items-center gap-2 rounded font-medium text-brand outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
             <HugeiconsIcon
               icon={QuoteUpIcon}
-              size={14}
+              size={16}
               strokeWidth={1.8}
               className="shrink-0 text-brand"
               aria-hidden="true"
@@ -153,14 +159,14 @@ export function AnnotationAttachmentChip({
         <PopoverContent
           align="start"
           side="top"
-          className="max-h-72 w-80 space-y-2.5 overflow-y-auto p-3 text-xs"
+          className="max-h-72 w-80 space-y-2.5 overflow-y-auto p-3 text-sm"
         >
           <div className="flex items-center justify-between border-b border-border/50 pb-1 font-medium text-muted-foreground">
             <span>{label}</span>
             {onRemove ? (
               <button
                 type="button"
-                className="text-[11px] text-destructive hover:underline"
+                className="cursor-pointer text-destructive hover:underline"
                 onClick={() => {
                   setOpen(false)
                   onRemove()
@@ -192,7 +198,7 @@ export function AnnotationAttachmentChip({
                   }}
                 >
                   <div className="flex items-center gap-1.5 font-medium text-brand">
-                    <span className="rounded bg-brand/20 px-1 py-0.5 text-[10px] font-bold">
+                    <span className="rounded bg-brand/20 px-1 py-0.5 text-[13px]">
                       [{num}]
                     </span>
                     <span className="truncate font-normal text-foreground/80 italic">
@@ -214,19 +220,7 @@ export function AnnotationAttachmentChip({
           </div>
         </PopoverContent>
       </Popover>
-      {onRemove ? (
-        <button
-          type="button"
-          aria-label={`Remove ${label}`}
-          className="pointer-events-none absolute top-1/2 right-1 z-10 flex size-5 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-secondary text-muted-foreground opacity-0 shadow-xs transition-opacity duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:border-border hover:bg-card hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [@media(pointer:coarse)]:pointer-events-auto [@media(pointer:coarse)]:opacity-100"
-          onClick={(event) => {
-            event.stopPropagation()
-            onRemove()
-          }}
-        >
-          <CancelIcon className="size-3" />
-        </button>
-      ) : null}
+      {onRemove ? <RemoveChip label={label} onRemove={onRemove} /> : null}
     </li>
   )
 }
@@ -264,7 +258,7 @@ export function UserMessageBody({
       {quotes.map((quote) => (
         <blockquote
           key={quote.id}
-          className="mb-1.5 line-clamp-4 border-l-2 border-current/40 pl-2 text-xs whitespace-pre-line opacity-80"
+          className="mb-2 line-clamp-4 border-l-2 border-brand pl-3 text-sm font-normal whitespace-pre-line text-muted-foreground"
         >
           <QuotedPassage text={quote.selectedText} />
         </blockquote>
@@ -302,13 +296,13 @@ function UserMessageAnnotationsBadge({
         <button
           type="button"
           aria-label={`View ${label}`}
-          className="inline-flex items-center gap-1 rounded-full border border-brand-foreground/30 bg-brand-foreground/10 px-2 py-0.5 text-[11px] font-medium text-brand-foreground transition-colors hover:bg-brand-foreground/20"
+          className="inline-flex min-h-7 cursor-pointer items-center gap-1.5 rounded-full bg-foreground/8 px-2.5 text-[13px] font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
         >
           <HugeiconsIcon
             icon={QuoteUpIcon}
-            size={12}
+            size={14}
             strokeWidth={2}
-            className="shrink-0 text-brand-foreground/90"
+            className="shrink-0"
             aria-hidden="true"
           />
           <span>{label}</span>
@@ -317,7 +311,7 @@ function UserMessageAnnotationsBadge({
       <PopoverContent
         align="end"
         side="top"
-        className="max-h-72 w-80 space-y-2 overflow-y-auto p-3 text-xs text-foreground"
+        className="max-h-72 w-80 space-y-2 overflow-y-auto p-3 text-sm text-foreground"
       >
         <div className="border-b border-border/50 pb-1 font-medium text-muted-foreground">
           Attached {label}
@@ -331,7 +325,7 @@ function UserMessageAnnotationsBadge({
                 className="rounded-lg border border-border/60 bg-muted/40 p-2 text-left"
               >
                 <div className="flex items-center gap-1.5 font-medium text-brand">
-                  <span className="rounded bg-brand/20 px-1 py-0.5 text-[10px] font-bold">
+                  <span className="rounded bg-brand/20 px-1 py-0.5 text-[13px]">
                     [{num}]
                   </span>
                   <span className="truncate font-normal text-foreground/80 italic">

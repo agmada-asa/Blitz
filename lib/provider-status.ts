@@ -1,27 +1,40 @@
 /**
  * Turns a provider probe from `/api/providers` into what learners see: a short
  * status label, and whether Blitz has any agent it can teach with. Shared by
- * Settings › AI settings and the walkthrough's agent step so both say the same.
+ * the AI tab in Settings and the walkthrough's agent step so both say the same.
  */
 
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 
-/** A provider's status as a badge: its label and the badge style that carries its tone. */
-export type ProviderStatusBadge = {
-  label: "Connected" | "Needs sign in" | "Not installed" | "Check required"
-  variant: "default" | "secondary" | "destructive" | "outline"
+/** A provider's status in a couple of words, and how it should read. */
+export type ProviderStatus = {
+  label: "Connected" | "Sign in needed" | "Not installed" | "Update needed" | "Couldn’t check"
+  /** `ready` is shown in green; everything else stays quiet. */
+  tone: "ready" | "quiet"
+  /** What to do about it, when the label alone doesn't say. */
+  detail?: string
 }
 
-/** Returns the short status label and badge style for one provider probe. */
-export function connectionBadge(
-  provider: Pick<ProviderAvailability, "available" | "authenticated">
-): ProviderStatusBadge {
-  if (!provider.available) return { label: "Not installed", variant: "outline" }
+/** Returns the short status for one provider probe. */
+export function providerStatus(
+  provider: Pick<ProviderAvailability, "available" | "authenticated"> &
+    Partial<Pick<ProviderAvailability, "reason" | "message" | "billing">>
+): ProviderStatus {
+  if (!provider.available) {
+    if (provider.reason === "unsupported")
+      return { label: "Update needed", tone: "quiet", detail: provider.message }
+    if (provider.reason === "probe-failed")
+      return { label: "Couldn’t check", tone: "quiet", detail: provider.message }
+    return { label: "Not installed", tone: "quiet" }
+  }
   if (provider.authenticated === true)
-    return { label: "Connected", variant: "secondary" }
-  if (provider.authenticated === false)
-    return { label: "Needs sign in", variant: "destructive" }
-  return { label: "Check required", variant: "outline" }
+    return {
+      label: "Connected",
+      tone: "ready",
+      ...(provider.billing === "api-key" ? { detail: "Uses an API key, billed per token." } : {}),
+    }
+  if (provider.authenticated === false) return { label: "Sign in needed", tone: "quiet" }
+  return { label: "Couldn’t check", tone: "quiet", detail: provider.message }
 }
 
 /** Whether at least one provider is installed and signed in, so lessons and chat can run. */

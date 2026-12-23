@@ -7,6 +7,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+  findPhrase,
   MAX_PASSAGE_CHARACTERS,
   normalizePassage,
   sentenceBoundsAt,
@@ -47,6 +48,19 @@ test("tidies captured text while keeping its line breaks", () => {
     "Operation | Purpose\nT() | Create"
   )
   assert.equal(normalizePassage(" \n \n"), "")
+})
+
+test("finds the passage a question's topic is about", () => {
+  const passages = [
+    "A message is broken into packets.",
+    "Transmission delays are the time to push every bit onto the link.",
+    "Propagation delay is the time one bit takes to cross it.",
+  ]
+  assert.equal(findPhrase(passages, "Transmission delay"), 1)
+  assert.equal(findPhrase(passages, "Propagation of a delay"), 2)
+  assert.equal(findPhrase(passages, "Congestion windows"), -1)
+  assert.equal(findPhrase(passages, " "), -1)
+  assert.equal(findPhrase([], "Transmission delay"), -1)
 })
 
 test("cuts a long passage to what a saved annotation accepts", () => {

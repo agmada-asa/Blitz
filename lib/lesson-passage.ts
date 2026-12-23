@@ -46,6 +46,48 @@ export function sentenceBoundsAt(
   return { start, end }
 }
 
+/** Words too common to say what a phrase is about. */
+const COMMON_WORDS = new Set(["a", "an", "and", "as", "at", "by", "for", "from", "in", "is", "of", "on", "or", "the", "to", "vs", "with"])
+
+/** Share of a phrase's words a passage needs before it counts as being about the phrase. */
+const ENOUGH_WORDS = 0.6
+
+/** Splits text into lower-case words, dropping punctuation and a plural `s`. */
+function plainWords(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((word) =>
+    word.length > 3 ? word.replace(/s$/, "") : word
+  )
+}
+
+/**
+ * Picks the passage a phrase, such as a question's topic, is most about.
+ *
+ * @param passages Blocks of lesson text, in reading order.
+ * @param phrase What to look for.
+ * @returns The position of the first block holding the whole phrase, otherwise
+ *   of the one sharing most of its words, or -1 when none shares enough.
+ */
+export function findPhrase(passages: readonly string[], phrase: string): number {
+  const wanted = plainWords(phrase)
+  if (!wanted.length) return -1
+  const whole = ` ${wanted.join(" ")} `
+  const read = passages.map(plainWords)
+  const exact = read.findIndex((words) => ` ${words.join(" ")} `.includes(whole))
+  if (exact >= 0) return exact
+  const telling = new Set(wanted.filter((word) => !COMMON_WORDS.has(word)))
+  if (!telling.size) return -1
+  let best = -1
+  let bestShare = 0
+  read.forEach((words, index) => {
+    const share = new Set(words.filter((word) => telling.has(word))).size / telling.size
+    if (share >= ENOUGH_WORDS && share > bestShare) {
+      best = index
+      bestShare = share
+    }
+  })
+  return best
+}
+
 /**
  * Tidies captured lesson text for quoting: collapses runs of spaces and blank
  * lines, and cuts anything too long to save with a trailing ellipsis.

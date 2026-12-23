@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * Renders original source content, summary, and extracted text as a full page.
+ * A source's own page: its summary, then the original or its extracted text.
  * PDFs, slides and Word documents are drawn as the original; Markdown and text
  * are formatted from the extracted text. A file that could not be prepared can
  * be tried again or deleted from here.
@@ -9,12 +9,14 @@
 
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
-import { PageContainer } from "@/components/page-container"
-import { formatSize, READINESS_BADGE } from "@/components/projects/source-list"
-import { Badge } from "@/components/ui/badge"
+import { EmptyNote, EmptyPage, PageContainer } from "@/components/page-container"
+import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { projectHref } from "@/components/projects/project-page"
+import { formatSize } from "@/components/projects/source-list"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,15 +26,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { PdfReader } from "@/components/ui/pdf-reader"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Markdown } from "@/components/ui/markdown"
 import {
-  ArrowDownIcon,
-  ArrowLeftIcon,
-  LoadingIcon,
-  RotateLeftIcon,
-} from "@/components/ui/icon"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { PdfReader } from "@/components/ui/pdf-reader"
+import { Markdown } from "@/components/ui/markdown"
+import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type {} from "@/lib/client/desktop"
@@ -84,6 +86,8 @@ export function ProjectSourceDetail({
     sourceIds: [sourceIdValue],
   })
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const ask = useAskBlitz()
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -181,10 +185,9 @@ export function ProjectSourceDetail({
       <SourceDetailNotFound projectId={projectId} />
     )
 
-  // Until the state loads no badge shows, as for a ready file.
+  // Until the state loads nothing about it shows, as for a ready file.
   const state = states?.[0]
   const needsAttention = state?.readiness === "failed"
-  const badge = state ? READINESS_BADGE[state.readiness] : undefined
   const downloadUrl = `/api/sources/file?projectId=${encodeURIComponent(projectId)}&sourceId=${encodeURIComponent(sourceId)}`
   const inlineUrl = `${downloadUrl}&inline=1`
   const isPdf = source.kind === "pdf" || source.mimeType === "application/pdf"
@@ -211,108 +214,135 @@ export function ProjectSourceDetail({
     sourceTypeLabel(source),
     formatSize(source.sizeBytes),
     source.createdAt
-      ? `Added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
+      ? `added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
       : undefined,
   ]
     .filter(Boolean)
-    .join(" · ")
+    .join(", ")
+  const showText = searchParams.get("view") === "text"
+  const page = `${projectHref(projectId, "sources")}/${encodeURIComponent(sourceId)}`
+  const askKey = `source:${sourceId}`
 
   return (
-    <PageContainer>
-      <header className="mb-6 space-y-3">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="-ml-3 min-h-9 max-w-full text-muted-foreground"
-        >
-          <Link href={`/projects/${encodeURIComponent(projectId)}/sources`}>
-            <ArrowLeftIcon aria-hidden="true" className="size-4" />
-            <span className="truncate">Sources</span>
-          </Link>
-        </Button>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1
-              title={name === source.filename ? undefined : source.filename}
-              className="font-heading text-2xl font-medium tracking-tight break-words sm:text-3xl"
-            >
-              {name}
-            </h1>
-            {details ? (
-              <p className="mt-1 text-sm text-muted-foreground">{details}</p>
-            ) : null}
-          </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {badge ? <Badge variant={badge.variant}>{badge.label}</Badge> : null}
-          <Button asChild variant="outline" size="sm">
-            <a href={downloadUrl} download={source.filename}>
-              <ArrowDownIcon size={15} className="mr-1" />
-              Download
-            </a>
-          </Button>
-          {desktopAvailable && relativeKey ? (
+    <AskBlitzLayout
+      ask={ask}
+      header={
+        <PageHeader
+          back={{ href: projectHref(projectId, "sources"), label: "Sources" }}
+          title={name}
+          titleAsHeading
+          center={
+            <HeaderTabs
+              label="Views of this file"
+              shallow
+              current={showText ? "text" : "original"}
+              tabs={[
+                { value: "original", label: viewer === "slides" ? "Slides" : "Original", href: page },
+                { value: "text", label: "Text", href: `${page}?view=text` },
+              ]}
+            />
+          }
+          actions={
             <>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void window.blitzDesktop?.openFile(projectId, relativeKey)
+              <AskBlitzButton
+                open={ask.open !== null}
+                onClick={(trigger) =>
+                  ask.toggle(
+                    {
+                      key: askKey,
+                      passage: {
+                        id: askKey,
+                        projectId: projectIdValue,
+                        projectTitle: project.title,
+                        title: name,
+                        text: [
+                          `The learner is reading the source file "${source.filename}" in the project "${project.title}".`,
+                          source.summary ? `Summary: ${source.summary}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join("\n"),
+                      },
+                    },
+                    trigger
+                  )
                 }
-              >
-                Open in app
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  const path = workspaceDirectory
-                    ? `${workspaceDirectory.replace(/[\\/]$/, "")}/${relativeKey}`
-                    : relativeKey
-                  void window.blitzDesktop?.revealFile(projectId, path)
-                }}
-              >
-                {revealLabel}
-              </Button>
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-pill"
+                    className="text-xl leading-none text-muted-foreground"
+                    aria-label={`Actions for ${name}`}
+                  >
+                    ⋯
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem asChild>
+                    <a href={downloadUrl} download={source.filename}>
+                      Download
+                    </a>
+                  </DropdownMenuItem>
+                  {desktopAvailable && relativeKey ? (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => void window.blitzDesktop?.openFile(projectId, relativeKey)}
+                      >
+                        Open in app
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onSelect={() => {
+                          const path = workspaceDirectory
+                            ? `${workspaceDirectory.replace(/[\\/]$/, "")}/${relativeKey}`
+                            : relativeKey
+                          void window.blitzDesktop?.revealFile(projectId, path)
+                        }}
+                      >
+                        {revealLabel}
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                  <DropdownMenuItem
+                    className="text-destructive data-[highlighted]:text-destructive"
+                    disabled={retrying || deleting}
+                    onSelect={() => {
+                      setDeleteError("")
+                      setDeleteOpen(true)
+                    }}
+                  >
+                    Delete…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </>
-          ) : null}
-        </div>
-        </div>
-      </header>
+          }
+        />
+      }
+    >
+    <PageContainer className="md:pt-9">
+      {source.summary ? (
+        <p className="mx-auto mb-6 max-w-[720px] text-lg leading-relaxed text-pretty">{source.summary}</p>
+      ) : null}
+      {details ? (
+        <p className="mx-auto mb-5 max-w-[720px] text-[15px] text-muted-foreground">{details}</p>
+      ) : null}
 
       {needsAttention ? (
-        <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
-          <p role="alert" className="text-sm">
-            {retryError || state?.error || "This file could not be prepared."}
+        <div className="mx-auto mb-6 flex max-w-[720px] flex-wrap items-center justify-between gap-3">
+          <p role="alert" className="min-w-0 flex-1 basis-56 text-base text-destructive">
+            {retryError || state?.error || "This file could not be read."}
           </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button
-              className="min-h-10 rounded-full px-4"
-              disabled={retrying || deleting}
-              onClick={() => void retrySource()}
-            >
-              {retrying ? (
-                <LoadingIcon
-                  className="animate-spin motion-reduce:animate-none"
-                  size={15}
-                />
-              ) : (
-                <RotateLeftIcon size={15} />
-              )}
-              Try again
-            </Button>
-            <Button
-              variant="ghost"
-              className="min-h-10 rounded-full px-4 text-muted-foreground"
-              disabled={retrying || deleting}
-              onClick={() => {
-                setDeleteError("")
-                setDeleteOpen(true)
-              }}
-            >
-              Delete
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="pill-sm"
+            disabled={retrying || deleting}
+            onClick={() => void retrySource()}
+          >
+            {retrying ? "Starting…" : "Try again"}
+          </Button>
         </div>
       ) : null}
       <Dialog
@@ -358,18 +388,25 @@ export function ProjectSourceDetail({
         </DialogContent>
       </Dialog>
       {source.unsupported ? (
-        <p className="mb-4 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
-          The original is saved. Ask an agent to work with this file.
+        <p className="mx-auto mb-5 max-w-[720px] text-[15px] text-muted-foreground">
+          Blitz can&apos;t read this file type yet, so lessons don&apos;t use it. The original is saved.
         </p>
       ) : null}
 
-      <Tabs defaultValue="original" className="min-w-0">
-        <TabsList className="grid h-auto w-full max-w-lg grid-cols-3">
-          <TabsTrigger value="original">Original</TabsTrigger>
-          <TabsTrigger value="summary">Summary</TabsTrigger>
-          <TabsTrigger value="text">Extracted text</TabsTrigger>
-        </TabsList>
-        <TabsContent value="original" className="mt-4 min-w-0">
+      {showText ? (
+        <article className="mx-auto max-w-[720px]">
+          {source.extractedText ? (
+            <pre className="font-sans text-[17px] leading-relaxed break-words whitespace-pre-wrap">
+              {source.extractedText}
+            </pre>
+          ) : (
+            <EmptyNote>
+              {state?.readiness === "pending" ? "Blitz is still reading this file." : "This file has no text."}
+            </EmptyNote>
+          )}
+        </article>
+      ) : (
+        <div className="min-w-0">
           {isPdf && source.relativeKey ? (
             <PdfReader url={inlineUrl} initialPage={1} quote="" />
           ) : viewer === "slides" || viewer === "document" ? (
@@ -382,12 +419,12 @@ export function ProjectSourceDetail({
               )}
             </div>
           ) : isMarkdown && source.extractedText ? (
-            <article className="max-w-4xl rounded-xl border border-border bg-card p-4 sm:p-7">
+            <article className="mx-auto max-w-[720px]">
               <Markdown text={source.extractedText} />
             </article>
           ) : isPlainText && source.extractedText ? (
-            <article className="max-w-4xl rounded-xl border border-border bg-card p-4 sm:p-7">
-              <pre className="font-sans text-sm leading-7 break-words whitespace-pre-wrap">
+            <article className="mx-auto max-w-[720px]">
+              <pre className="font-sans text-[17px] leading-relaxed break-words whitespace-pre-wrap">
                 {source.extractedText}
               </pre>
             </article>
@@ -407,49 +444,21 @@ export function ProjectSourceDetail({
               Open original link
             </a>
           ) : (
-            <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">
-              Original preview is unavailable.
-            </p>
+            <EmptyNote className="text-center">The original can&apos;t be shown here.</EmptyNote>
           )}
-        </TabsContent>
-        <TabsContent value="summary" className="mt-4">
-          <div className="max-w-4xl rounded-xl border border-border bg-card p-4 sm:p-7">
-            {source.summary ? (
-              <p className="text-sm leading-7 whitespace-pre-wrap">
-                {source.summary}
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                No summary is available.
-              </p>
-            )}
-          </div>
-        </TabsContent>
-        <TabsContent value="text" className="mt-4">
-          <article className="max-w-4xl rounded-xl border border-border bg-card p-4 sm:p-7">
-            {source.extractedText ? (
-              <pre className="overflow-x-auto font-sans text-sm leading-7 break-words whitespace-pre-wrap">
-                {source.extractedText}
-              </pre>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                {state?.readiness === "pending"
-                  ? "Text is being extracted."
-                  : "No extracted text is available."}
-              </p>
-            )}
-          </article>
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </PageContainer>
+    </AskBlitzLayout>
   )
 }
 
-/** Keeps project context visible while the source query is loading. */
+/** Holds the page's place while the file loads. */
 function SourceDetailLoading() {
   return (
-    <PageContainer role="status">
-      Loading source…
+    <PageContainer role="status" aria-label="Loading source">
+      <Skeleton className="mx-auto h-24 w-full max-w-[720px] rounded-2xl" />
+      <Skeleton className="mt-8 h-96 w-full rounded-2xl" />
     </PageContainer>
   )
 }
@@ -457,13 +466,12 @@ function SourceDetailLoading() {
 /** Offers a return path if this project or source no longer exists. */
 function SourceDetailNotFound({ projectId }: { projectId: string }) {
   return (
-    <PageContainer>
-      <h1 className="font-heading text-2xl font-semibold">Source not found</h1>
-      <Button asChild variant="outline" className="mt-4">
-        <Link href={`/projects/${encodeURIComponent(projectId)}/sources`}>
-          Back to sources
-        </Link>
-      </Button>
-    </PageContainer>
+    <main>
+      <EmptyPage title="Source not found" detail="It may have been deleted.">
+        <Button asChild variant="secondary" size="pill">
+          <Link href={projectHref(projectId, "sources")}>Back to Sources</Link>
+        </Button>
+      </EmptyPage>
+    </main>
   )
 }

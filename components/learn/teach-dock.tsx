@@ -1,30 +1,28 @@
 "use client"
 
 /**
- * The bottom of the Teach screen: one bar, centred and floating over the
- * bottom of the slightly wider lesson text, that moves the lesson along. It
- * says `Next section` while the lesson waits for the learner and shows a
- * disabled spinner while the tutor works. After the
- * opening pre-check it offers to plan the lesson around the answers or skip
- * the check; after the recap it offers practice and the next unit. N sends the
- * next section from the keyboard. Questions go to the side chat instead, which
- * leaves the lesson undisturbed, and Pause is in Unit options.
+ * The one button floating over the bottom of a lesson, which moves it along.
+ * It names the section that comes next while the lesson waits for the learner,
+ * and the section being written while the tutor works. On the opening quick
+ * check it starts the lesson or skips the check. N does the same as Next from
+ * the keyboard. Questions go to Ask Blitz instead, which leaves the lesson
+ * undisturbed, and Pause is in the unit's menu.
  */
 
-import Link from "next/link"
 import { useEffect, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { ArrowRightIcon, LoadingIcon } from "@/components/ui/icon"
 import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
 import { TEACH_QUICK_REPLIES } from "@/lib/teach"
-import { cn } from "@/lib/utils"
 
 /** What the dock should offer for the session's current state. */
 export type TeachDockState =
-  | { kind: "no-material" }
+  /** Nothing to do: no material yet, or the lesson is complete. */
+  | { kind: "none" }
   | { kind: "starting" }
-  | { kind: "writing" }
+  /** `section` names what is being written, once it is known. */
+  | { kind: "writing"; section?: string }
   /** Compact now is running; nothing can be sent until it finishes. */
   | { kind: "compacting" }
   /** A lesson update is revising the outline; nothing can be sent until it finishes. */
@@ -32,32 +30,38 @@ export type TeachDockState =
   | { kind: "paused"; hasText: boolean }
   /** The opening check is on screen; `answered` counts its answered quizzes. */
   | { kind: "precheck"; answered: number }
-  | { kind: "ready"; isLastSection: boolean }
-  | {
-      kind: "complete"
-      practiceHref: string
-      nextUnit: { href: string; title: string } | null
-    }
+  /** Waiting for the learner; `next` is the section to come, or null when only the recap is left. */
+  | { kind: "ready"; next: string | null }
 
 /** Props for the dock. */
 type TeachDockProps = {
   state: TeachDockState
   error: string
+  /** Whether the lesson is on screen, so N is only its key there. */
+  active: boolean
   onSend: (message: string) => void
   onResume: () => void
 }
 
-/** Shape of the dock's main bar, and of any button sharing the row with it. */
-const BAR_CLASS = "min-h-12 rounded-full text-[15px]"
+/** Says what the tutor is doing while nothing can be pressed. */
+function busyLabel(state: TeachDockState): string {
+  switch (state.kind) {
+    case "starting":
+      return "Preparing your lesson"
+    case "compacting":
+      return "Compacting the session"
+    case "updating":
+      return "Updating the lesson"
+    default:
+      return state.kind === "writing" && state.section ? `Writing ${state.section}` : "Writing"
+  }
+}
 
-/** The main bar's colours. */
-const PRIMARY_BAR_CLASS = `${BAR_CLASS} min-w-0 flex-1 bg-brand px-5 text-brand-foreground hover:bg-brand/85`
+/** Renders the lesson's current action as a single button. */
+export function TeachDock({ state, error, active, onSend, onResume }: TeachDockProps) {
+  const ready = active && state.kind === "ready"
 
-/** Renders the lesson's current action as a single bar. */
-export function TeachDock({ state, error, onSend, onResume }: TeachDockProps) {
-  const ready = state.kind === "ready"
-
-  // While the lesson waits for the learner, N sends "Next section" unless they are typing or hold a modifier.
+  // While the lesson waits for the learner, N moves it on unless they are typing or hold a modifier.
   useEffect(() => {
     if (!ready) return
     const onKeyDown = (event: WindowEventMap["keydown"]) => {
@@ -78,116 +82,84 @@ export function TeachDock({ state, error, onSend, onResume }: TeachDockProps) {
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [ready, onSend])
 
-  if (state.kind === "no-material" && !error) return null
+  if (state.kind === "none" && !error) return null
 
-  /** Chooses the bar for the session's current state. */
+  /** Chooses the button for the session's current state. */
   function bar(): ReactNode {
     switch (state.kind) {
-      case "no-material":
+      case "none":
         return null
-      case "complete":
+      case "precheck":
         return (
-          <div className="flex gap-2">
-            <Button asChild className={PRIMARY_BAR_CLASS}>
-              <Link href={state.practiceHref}>Practice this unit</Link>
+          <div className="flex gap-2.5">
+            <Button
+              type="button"
+              variant="secondary"
+              size="pill-lg"
+              onClick={() => onSend(TEACH_QUICK_REPLIES.skipPrecheck)}
+              className="min-w-0 flex-1"
+            >
+              Skip
             </Button>
-            {state.nextUnit ? (
+            {/* With nothing answered there is nothing to go on, so Skip is the only choice. */}
+            {state.answered ? (
               <Button
-                asChild
-                variant="outline"
-                className={cn(BAR_CLASS, "min-w-0 flex-1 px-5")}
+                type="button"
+                variant="brand"
+                size="pill-lg"
+                onClick={() => onSend(TEACH_QUICK_REPLIES.precheckDone)}
+                className="min-w-0 flex-1"
               >
-                <Link href={state.nextUnit.href}>
-                  <span className="truncate">Next: {state.nextUnit.title}</span>
-                  <ArrowRightIcon aria-hidden="true" />
-                </Link>
+                Start lesson
               </Button>
             ) : null}
           </div>
         )
-      case "precheck":
-        return (
-          <>
-            <p className="mb-2 text-center text-sm text-muted-foreground" role="status">
-              {state.answered
-                ? `${state.answered} answered. Anything you leave gets taught.`
-                : "Answer what you can. Anything you leave gets taught."}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                onClick={() => onSend(TEACH_QUICK_REPLIES.precheckDone)}
-                className={PRIMARY_BAR_CLASS}
-              >
-                Plan my lesson
-                <ArrowRightIcon aria-hidden="true" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onSend(TEACH_QUICK_REPLIES.skipPrecheck)}
-                className={cn(BAR_CLASS, "shrink-0 px-5")}
-              >
-                Skip the check
-              </Button>
-            </div>
-          </>
-        )
       case "ready":
         return (
-          <div className="flex">
-            <Button
-              type="button"
-              onClick={() => onSend(TEACH_QUICK_REPLIES.next)}
-              className={PRIMARY_BAR_CLASS}
-            >
-              {state.isLastSection ? "Finish unit" : "Next section"}
-              <kbd
-                aria-hidden="true"
-                className="hidden rounded border border-current/25 px-1 font-sans text-[11px] leading-4 font-normal opacity-70 pointer-fine:inline"
-              >
-                N
-              </kbd>
-              <ArrowRightIcon aria-hidden="true" />
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="brand"
+            size="pill-lg"
+            aria-keyshortcuts="N"
+            onClick={() => onSend(TEACH_QUICK_REPLIES.next)}
+            className="w-full min-w-0"
+          >
+            {state.next === null ? (
+              "Finish lesson"
+            ) : (
+              <>
+                <span className="min-w-0 truncate">Next: {state.next}</span>
+                <ArrowRightIcon aria-hidden="true" className="size-4.5" />
+              </>
+            )}
+          </Button>
         )
       case "paused":
         return (
-          <div className="flex">
-            <Button type="button" onClick={onResume} className={PRIMARY_BAR_CLASS}>
-              {state.hasText ? "Continue writing" : "Try again"}
-            </Button>
-          </div>
+          <Button type="button" variant="brand" size="pill-lg" onClick={onResume} className="w-full">
+            {state.hasText ? "Continue writing" : "Try again"}
+          </Button>
         )
       default:
         return (
-          <div className="flex">
-            <Button type="button" disabled className={PRIMARY_BAR_CLASS}>
-              <LoadingIcon
-                aria-hidden="true"
-                className="size-4 animate-spin motion-reduce:animate-none"
-              />
-              <span role="status">
-                {state.kind === "starting"
-                  ? "Preparing your lesson…"
-                  : state.kind === "compacting"
-                    ? "Compacting the session…"
-                    : state.kind === "updating"
-                      ? "Updating the lesson…"
-                      : "Working…"}
-              </span>
-            </Button>
-          </div>
+          <Button type="button" variant="brand" size="pill-lg" disabled className="w-full min-w-0">
+            <LoadingIcon
+              aria-hidden="true"
+              className="size-4.5 animate-spin motion-reduce:animate-none"
+            />
+            <span role="status" className="min-w-0 truncate">
+              {busyLabel(state)}
+            </span>
+          </Button>
         )
     }
   }
 
   return (
-    // A comfortable reading width, centred; the lesson text runs a little wider underneath.
-    <div className="mx-auto w-full max-w-3xl px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
+    <div className="mx-auto w-full max-w-[480px] px-4 pt-2 pb-[max(1.125rem,env(safe-area-inset-bottom))] md:px-5 md:pb-6">
       {error ? (
-        <p role="alert" className="mb-2 text-sm text-destructive">
+        <p role="alert" className="mb-2 text-center text-[15px] text-destructive">
           {error}
         </p>
       ) : null}

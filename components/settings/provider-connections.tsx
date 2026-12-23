@@ -2,19 +2,12 @@
 
 /** Lets people inspect, connect, refresh, and disconnect every local AI provider. */
 
-import { Fragment, useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
-import { ProviderIcon } from "@/components/ai/provider-icons"
+import { PageList, SectionHeading } from "@/components/page-container"
+import { SETTING_SELECT } from "@/components/settings/setting-row"
 import { SpendingLimitSettings } from "@/components/settings/spending-limit-settings"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import {
   Dialog,
   DialogClose,
@@ -34,93 +27,71 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AI_PROVIDER_OPTIONS, type AiProviderId } from "@/lib/ai-model-settings"
-import { connectionBadge } from "@/lib/provider-status"
+import { providerStatus } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
+import { cn } from "@/lib/utils"
 
+/** The latest result of checking, connecting or disconnecting. */
 type ConnectionFeedback = { tone: "error" | "success"; message: string } | null
 
-/** Renders provider account controls above the task-specific model settings. */
+/** Shown when the check itself fails without saying why. */
+const CHECK_FAILED = "Your agents couldn't be checked. Try again."
+
+/** Reads every provider's installation and sign-in state, never from a cache. */
+async function fetchProviders(signal?: AbortSignal): Promise<ProviderAvailability[]> {
+  const response = await fetch("/api/providers", { cache: "no-store", signal })
+  if (!response.ok) throw new Error(CHECK_FAILED)
+  return (await response.json()) as ProviderAvailability[]
+}
+
+/** Renders the AI agents section: one row per provider, with its status and account action. */
 export function ProviderConnections() {
-  const [providers, setProviders] = useState<ProviderAvailability[] | null>(
-    null
-  )
+  const [providers, setProviders] = useState<ProviderAvailability[] | null>(null)
   const [isRefreshing, setIsRefreshing] = useState(true)
   const [busyProvider, setBusyProvider] = useState<AiProviderId | null>(null)
   const [feedback, setFeedback] = useState<ConnectionFeedback>(null)
-  const [disconnecting, setDisconnecting] =
-    useState<ProviderAvailability | null>(null)
-  const [selectedMethods, setSelectedMethods] = useState<
-    Partial<Record<AiProviderId, string>>
-  >({})
+  const [disconnecting, setDisconnecting] = useState<ProviderAvailability | null>(null)
+  const [selectedMethods, setSelectedMethods] = useState<Partial<Record<AiProviderId, string>>>({})
   const [selectedAccount, setSelectedAccount] = useState("")
 
-  /** Refreshes all provider installation and credential states without caching them. */
+  /** Shows a fresh probe, choosing each provider's first sign-in method unless one was picked. */
+  const showProviders = useCallback((next: ProviderAvailability[]): void => {
+    setProviders(next)
+    setSelectedMethods((current) => {
+      const updated = { ...current }
+      for (const provider of next)
+        if (!updated[provider.providerId] && provider.authMethods?.[0])
+          updated[provider.providerId] = provider.authMethods[0].id
+      return updated
+    })
+  }, [])
+
+  /** Checks every provider again. */
   const refresh = useCallback(async (): Promise<void> => {
     setIsRefreshing(true)
     try {
-      const response = await fetch("/api/providers", { cache: "no-store" })
-      if (!response.ok) throw new Error("Could not check provider connections.")
-      const next = (await response.json()) as ProviderAvailability[]
-      setProviders(next)
-      setSelectedMethods((current) => {
-        const updated = { ...current }
-        for (const provider of next)
-          if (!updated[provider.providerId] && provider.authMethods?.[0])
-            updated[provider.providerId] = provider.authMethods[0].id
-        return updated
-      })
+      showProviders(await fetchProviders())
       setFeedback(null)
     } catch (error) {
-      setFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Could not check provider connections.",
-      })
+      setFeedback({ tone: "error", message: error instanceof Error ? error.message : CHECK_FAILED })
     } finally {
       setIsRefreshing(false)
     }
-  }, [])
+  }, [showProviders])
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch("/api/providers", {
-      cache: "no-store",
-      signal: controller.signal,
-    })
-      .then(async (response) => {
-        if (!response.ok)
-          throw new Error("Could not check provider connections.")
-        return (await response.json()) as ProviderAvailability[]
-      })
-      .then((next) => {
-        setProviders(next)
-        setSelectedMethods(
-          Object.fromEntries(
-            next.flatMap((provider) =>
-              provider.authMethods?.[0]
-                ? [[provider.providerId, provider.authMethods[0].id]]
-                : []
-            )
-          )
-        )
-      })
+    fetchProviders(controller.signal)
+      .then(showProviders)
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
-        setFeedback({
-          tone: "error",
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not check provider connections.",
-        })
+        setFeedback({ tone: "error", message: error instanceof Error ? error.message : CHECK_FAILED })
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsRefreshing(false)
       })
     return () => controller.abort()
-  }, [])
+  }, [showProviders])
 
   /** Sends a connect or disconnect request, then reads the provider state again. */
   const changeConnection = async (
@@ -146,9 +117,7 @@ export function ProviderConnections() {
       })
       const result = (await response.json()) as { error?: string }
       if (!response.ok)
-        throw new Error(
-          result.error ?? "The provider could not complete the request."
-        )
+        throw new Error(result.error ?? "The agent couldn't complete the request.")
       setDisconnecting(null)
       setSelectedAccount("")
       await refresh()
@@ -156,16 +125,13 @@ export function ProviderConnections() {
         tone: "success",
         message:
           action === "connect"
-            ? "Finish the provider sign in, then check again."
-            : "Provider disconnected.",
+            ? "Finish signing in, then check again."
+            : "Disconnected.",
       })
     } catch (error) {
       setFeedback({
         tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "The provider could not complete the request.",
+        message: error instanceof Error ? error.message : "The agent couldn't complete the request.",
       })
     } finally {
       setBusyProvider(null)
@@ -173,143 +139,122 @@ export function ProviderConnections() {
   }
 
   return (
-    <>
-      <Card className="gap-0 py-0">
-        <CardHeader className="flex-row items-start justify-between gap-4 border-b py-5">
-          <div>
-            <CardTitle>Provider connections</CardTitle>
-            <CardDescription className="mt-1">
-              Blitz checks the account used by each local provider runtime.
-            </CardDescription>
-          </div>
+    <section aria-labelledby="ai-agents-heading">
+      <SectionHeading
+        id="ai-agents-heading"
+        first
+        actions={
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="ghost"
+            size="pill-sm"
             disabled={isRefreshing || busyProvider !== null}
             onClick={() => void refresh()}
+            className="-mr-3"
           >
-            <RefreshIcon
-              className={isRefreshing ? "animate-spin" : undefined}
-            />
-            Check again
+            <RefreshIcon className={cn(isRefreshing && "animate-spin motion-reduce:animate-none")} />
+            {isRefreshing ? "Checking" : "Check again"}
           </Button>
-        </CardHeader>
-        <CardContent className="divide-y px-0">
-          {providers === null
-            ? AI_PROVIDER_OPTIONS.map((provider) => (
-                <div key={provider.id} className="space-y-2 px-4 py-5">
-                  <Skeleton className="h-5 w-32" />
-                  <Skeleton className="h-4 w-full max-w-md" />
+        }
+      >
+        AI agents
+      </SectionHeading>
+      <PageList aria-busy={providers === null && isRefreshing}>
+        {AI_PROVIDER_OPTIONS.map((option) => {
+          const provider = providers?.find((item) => item.providerId === option.id)
+          // Before the first check every provider has a placeholder; one the check leaves out is not offered.
+          if (providers && !provider) return null
+          const status = provider ? providerStatus(provider) : null
+          const methods = provider?.authMethods ?? []
+          const busy = busyProvider === option.id
+          const canConnect = provider?.available === true && provider.authenticated !== true
+          return (
+            <li key={option.id}>
+              <div className="flex min-h-17 flex-wrap items-center gap-x-3.5 gap-y-3 py-2.5">
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="text-base font-medium md:text-[17px]">{option.label}</p>
+                  {status ? (
+                    <p className="mt-0.5 text-[15px] leading-snug text-muted-foreground">
+                      <span className={cn(status.tone === "ready" && "text-success")}>{status.label}</span>
+                      {status.detail ? <span className="block">{status.detail}</span> : null}
+                    </p>
+                  ) : isRefreshing ? (
+                    <Skeleton className="mt-1.5 h-4 w-28" />
+                  ) : (
+                    <p className="mt-0.5 text-[15px] text-muted-foreground">Couldn’t check</p>
+                  )}
                 </div>
-              ))
-            : AI_PROVIDER_OPTIONS.map((option) => {
-                const provider = providers.find(
-                  (item) => item.providerId === option.id
-                )
-                if (!provider) return null
-                const badge = connectionBadge(provider)
-                const methods = provider.authMethods ?? []
-                const busy = busyProvider === provider.providerId
-                const row = (
-                  <div
-                    key={provider.providerId}
-                    className="grid gap-4 px-4 py-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                {provider && canConnect && methods.length > 1 ? (
+                  <Select
+                    value={selectedMethods[option.id]}
+                    disabled={busy}
+                    onValueChange={(value) =>
+                      setSelectedMethods((current) => ({ ...current, [option.id]: value }))
+                    }
                   >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <ProviderIcon
-                          provider={provider.providerId}
-                          className="size-4"
-                        />
-                        <h3 className="text-sm font-medium">{option.label}</h3>
-                        <Badge variant={badge.variant}>{badge.label}</Badge>
-                      </div>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {provider.message}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      {provider.available &&
-                      provider.authenticated !== true &&
-                      methods.length > 1 ? (
-                        <Select
-                          value={selectedMethods[provider.providerId]}
-                          disabled={busy}
-                          onValueChange={(value) =>
-                            setSelectedMethods((current) => ({
-                              ...current,
-                              [provider.providerId]: value,
-                            }))
-                          }
-                        >
-                          <SelectTrigger
-                            className="h-9 min-w-48"
-                            aria-label={`${option.label} sign-in method`}
-                          >
-                            <SelectValue placeholder="Choose sign-in method" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {methods.map((method) => (
-                              <SelectItem key={method.id} value={method.id}>
-                                {method.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : null}
-                      {provider.available && provider.authenticated !== true ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={busy || methods.length === 0}
-                          onClick={() =>
-                            void changeConnection(provider, "connect")
-                          }
-                        >
-                          {busy ? "Connecting" : "Connect"}
-                        </Button>
-                      ) : null}
-                      {provider.available &&
-                      provider.authenticated === true &&
-                      provider.canDisconnect ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => {
-                            setSelectedAccount(provider.accounts?.[0] ?? "")
-                            setDisconnecting(provider)
-                          }}
-                        >
-                          Disconnect
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                )
-                // Only a per-token Claude Code sign-in can be capped.
-                return provider.providerId === "claude-code" &&
-                  provider.authenticated === true &&
-                  provider.billing === "api-key" ? (
-                  <Fragment key={provider.providerId}>
-                    {row}
-                    <SpendingLimitSettings />
-                  </Fragment>
-                ) : (
-                  row
-                )
-              })}
-        </CardContent>
-        <p
-          aria-live="polite"
-          className={`border-t px-4 py-3 text-sm ${feedback?.tone === "error" ? "text-destructive" : "text-muted-foreground"}`}
-        >
-          {feedback?.message ??
-            "Connections stay on this device and are managed by each provider."}
-        </p>
-      </Card>
+                    <SelectTrigger
+                      className={cn(SETTING_SELECT, "w-52 max-w-full")}
+                      aria-label={`${option.label} sign-in method`}
+                    >
+                      <SelectValue placeholder="Choose how to sign in" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {methods.map((method) => (
+                        <SelectItem key={method.id} value={method.id}>
+                          {method.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+                {provider && canConnect ? (
+                  <Button
+                    type="button"
+                    variant="brand"
+                    size="pill-sm"
+                    aria-label={`Connect ${option.label}`}
+                    disabled={busy || methods.length === 0}
+                    onClick={() => void changeConnection(provider, "connect")}
+                  >
+                    {busy ? "Connecting" : "Connect"}
+                  </Button>
+                ) : null}
+                {provider?.available && provider.authenticated === true && provider.canDisconnect ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="pill-sm"
+                    aria-label={`Disconnect ${option.label}`}
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectedAccount(provider.accounts?.[0] ?? "")
+                      setDisconnecting(provider)
+                    }}
+                  >
+                    Disconnect
+                  </Button>
+                ) : null}
+              </div>
+              {/* Only a per-token Claude Code sign-in can be capped. */}
+              {provider?.providerId === "claude-code" &&
+              provider.authenticated === true &&
+              provider.billing === "api-key" ? (
+                <SpendingLimitSettings />
+              ) : null}
+            </li>
+          )
+        })}
+      </PageList>
+      <p
+        aria-live="polite"
+        className={cn(
+          "text-[15px]",
+          feedback && "mt-3",
+          feedback?.tone === "error" ? "text-destructive" : "text-muted-foreground"
+        )}
+      >
+        {feedback?.message}
+      </p>
 
       <Dialog
         open={disconnecting !== null}
@@ -324,16 +269,17 @@ export function ProviderConnections() {
                   (item) => item.id === disconnecting?.providerId
                 )?.label
               }
+              ?
             </DialogTitle>
             <DialogDescription>
-              This clears the provider&apos;s local credentials. Blitz will not
-              be able to use it until you connect again.
+              This signs it out on this computer. Blitz can’t use it until you
+              connect it again.
             </DialogDescription>
           </DialogHeader>
           {disconnecting?.providerId === "opencode" &&
           (disconnecting.accounts?.length ?? 0) > 1 ? (
             <Select value={selectedAccount} onValueChange={setSelectedAccount}>
-              <SelectTrigger aria-label="OpenCode account to disconnect">
+              <SelectTrigger className={SETTING_SELECT} aria-label="OpenCode account to disconnect">
                 <SelectValue placeholder="Choose an account" />
               </SelectTrigger>
               <SelectContent>
@@ -347,7 +293,7 @@ export function ProviderConnections() {
           ) : null}
           <DialogFooter>
             <DialogClose asChild>
-              <Button type="button" variant="outline">
+              <Button type="button" variant="secondary">
                 Cancel
               </Button>
             </DialogClose>
@@ -365,6 +311,6 @@ export function ProviderConnections() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </>
+    </section>
   )
 }

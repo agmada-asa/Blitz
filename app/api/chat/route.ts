@@ -6,7 +6,8 @@
  * reply in place by rewinding its turn, compacts a long Teach session before
  * it overflows (and restates the unit material, outline, and plan after), and
  * finishes a reply cut off by a full context once compaction frees room.
- * Refusals, denied tools, and safety checks are saved beside the reply.
+ * Refusals, denied tools, and safety checks are saved beside the reply. A lab
+ * the agent made or changed is opened before the reply finishes.
  *
  * The pieces live in `lib/server/chat-turn/`: the Convex functions a turn
  * calls, its files and images, its access settings, the handling of each
@@ -24,12 +25,12 @@ import {
   TEACH_QUICK_REPLIES,
   teachRedoMessage,
 } from "@/lib/teach"
+import { LAB_BUILD_TIMEOUT_MS } from "@/lib/labs/app"
 import { TEACH_MOVED_ON } from "@/lib/teach-focus"
 import type { AiProviderId } from "@/lib/ai-model-settings"
 import { createChatAgentSession } from "@/lib/server/chat-agent"
 import {
   prepareProjectAgentWorkspace,
-  projectAgentInstructions,
   scanProjectArtifacts,
 } from "@/lib/server/project-agent"
 import type { ConvexHttpClient } from "convex/browser"
@@ -42,6 +43,7 @@ import {
   workspaceChatFailure,
   workspaceChatFailureDetail,
 } from "@/lib/server/workspace-chat-failure"
+import { claimOpenThread } from "@/lib/server/providers/open-threads"
 import { runProviderTextTurn } from "@/lib/server/providers/run-text-turn"
 import {
   handoffPrompt,
@@ -49,6 +51,8 @@ import {
 } from "@/lib/server/provider-handoff"
 import { getCodexModelCatalog } from "@/lib/server/providers/codex-models"
 import type { ProviderImageAttachment } from "@/lib/server/providers/types"
+import { prepareLabsFolder } from "@/lib/server/labs/app-folders"
+import { watchLabs } from "@/lib/server/labs/app-watch"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import { generateChatTitle } from "@/lib/server/chat-title"
 import {
@@ -85,12 +89,14 @@ import {
   startWorkspaceTurn,
   type PersistedAttachment,
 } from "@/lib/server/chat-turn/functions"
+import { openTurnLabs } from "@/lib/server/chat-turn/labs"
 import { replayedChatPrompt } from "@/lib/server/chat-turn/replay"
 import {
+  chatThreadSettings,
+  mayBuildLabs,
   spokenPrompt,
   turnAgentSettings,
   turnApprovalPolicy,
-  turnSandbox,
   applySpokenModel,
 } from "@/lib/server/chat-turn/settings"
 import { finishTeachTurn, teachTurnPrompt } from "@/lib/server/chat-turn/teach"
@@ -181,10 +187,12 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
+  // An agent with full access to a project's folder can build labs there, which takes far longer than an answer.
+  const turnTimeoutMs = mayBuildLabs(input.autonomy, input.workingProjectId) ? LAB_BUILD_TIMEOUT_MS : WORKSPACE_CHAT_TIMEOUT_MS
   const turnAbort = new AbortController()
   const turnSignal = AbortSignal.any([
     turnAbort.signal,
-    AbortSignal.timeout(WORKSPACE_CHAT_TIMEOUT_MS),
+    AbortSignal.timeout(turnTimeoutMs),
   ])
   let deliveryCancelled = false
   const stream = new ReadableStream<Uint8Array>({
@@ -202,6 +210,7 @@ export async function POST(request: Request): Promise<Response> {
       let events: ReturnType<typeof createTurnEvents> | undefined
       let titlePromise: Promise<void> | undefined
       let unregisterRun: (() => void) | undefined
+      let labs: ReturnType<typeof watchLabs> | undefined
       /** Writes one event while tolerating a browser that has left the page. */
       const send = (value: unknown): void => {
         if (closed || deliveryCancelled) return
@@ -273,6 +282,7 @@ export async function POST(request: Request): Promise<Response> {
           .mutation(startWorkspaceTurn, {
           ...(input.chatId ? { chatId: input.chatId } : {}),
           ...(input.projectId ? { projectId: input.projectId } : {}),
+          ...(input.folderId ? { folderId: input.folderId } : {}),
           providerId: requestedSelection.providerId,
           providerModel: requestedSelection.model,
           providerEffort: requestedSelection.effort,
@@ -311,7 +321,7 @@ export async function POST(request: Request): Promise<Response> {
           turn.chatId,
           turn.assistantMessageId,
           turnAbort,
-          Date.now() + WORKSPACE_CHAT_TIMEOUT_MS
+          Date.now() + turnTimeoutMs
         )
         // A continued reply that stopped before any text resends its request
         // in place of the continue instruction.
@@ -416,15 +426,15 @@ export async function POST(request: Request): Promise<Response> {
               : { planFirst: input.planFirst }),
           }
         )
+        const chatFolderId = turn.workspaceFolderId ?? turn.chatId
+        if (!teach) await claimOpenThread(chatFolderId)
         const workspaceDirectory = teach
           ? (await prepareProjectAgentWorkspace(teach.projectId))
               .projectDirectory
           : workingProjectId
             ? (await prepareProjectAgentWorkspace(workingProjectId))
                 .projectDirectory
-            : await chatWorkspaceDirectory(
-                turn.workspaceFolderId ?? turn.chatId
-              )
+            : await chatWorkspaceDirectory(chatFolderId)
         const owners = {
           ...(ownerProjectId ? { ownerProjectId } : {}),
           chatId: turn.chatId,
@@ -442,6 +452,16 @@ export async function POST(request: Request): Promise<Response> {
             turn.replayContext.attachments,
             owners
           )
+        }
+        // A lesson never has a working project, so it never builds labs.
+        if (mayBuildLabs(autonomy, workingProjectId)) {
+          // An unwritable folder must not stop a chat that isn't about labs.
+          // Labs aren't made in calls, so those don't wait for it.
+          if (!input.spoken)
+            await prepareLabsFolder(client, workingProjectId).catch((error: unknown) =>
+              console.warn("A project's Labs folder could not be prepared", error)
+            )
+          labs = watchLabs(client, workingProjectId, replyIds)
         }
         const selection = savedChatReplySelection(configuredSelection, turn)
         if (input.spoken && !teach) await applySpokenModel(selection)
@@ -538,6 +558,8 @@ export async function POST(request: Request): Promise<Response> {
             compactFirst?: boolean
             compactedPrompt?: string
             rewindBeforeTurnId?: string
+            /** Carries on with work already agreed, so a Plan first chat doesn't plan again. */
+            carryOn?: boolean
             /** Another provider's conversation, carried into a new session after a handoff. */
             seed?: PortableTranscript
           } = {}
@@ -562,29 +584,23 @@ export async function POST(request: Request): Promise<Response> {
               ...(around.seed ? { seed: around.seed } : {}),
               model: selection.model,
               effort: selection.effort,
-              sandbox: turnSandbox(
-                Boolean(teach),
-                selection.providerId,
-                approvalPolicy,
-                autonomy
-              ),
               ...(teach
                 ? teachTurnSettings(selection.providerId, workspaceDirectory)
-                : {
-                    developerInstructions: projectAgentInstructions(
-                      workspaceDirectory,
-                      additionalInstructions,
-                      selection.providerId === "codex"
-                    ),
+                : chatThreadSettings({
+                    providerId: selection.providerId,
+                    workspaceDirectory,
                     approvalPolicy,
-                  }),
+                    autonomy,
+                    additionalInstructions,
+                    workingProjectId,
+                  })),
               // The chat keeps its Plan first choice when it moves to a
               // provider without plan mode, so it applies again on return.
-              ...(planFirst && features.planMode
+              ...(planFirst && features.planMode && !around.carryOn
                 ? { mode: "plan" as const }
                 : {}),
               signal: turnSignal,
-              timeoutMs: WORKSPACE_CHAT_TIMEOUT_MS,
+              timeoutMs: turnTimeoutMs,
               ...(around.fork
                 ? {
                     fork: {
@@ -609,6 +625,9 @@ export async function POST(request: Request): Promise<Response> {
                 ? { codex: agentSession.codex }
                 : {}),
               ...(codexModelCatalog ? { codexModelCatalog } : {}),
+              // A chat's thread stays open for its next message. Teach
+              // sessions compact and update theirs outside a turn, so not theirs.
+              ...(teach ? {} : { openThreadKey: chatFolderId }),
               onRequest: agentSession?.handleRequest,
               onEvent: turnEvents.onEvent,
             }
@@ -812,6 +831,21 @@ export async function POST(request: Request): Promise<Response> {
               : continuation,
           })
         }
+        const opened = labs
+          ? await openTurnLabs({
+              labs,
+              result,
+              signal: turnSignal,
+              carryOn: (message, threadId) => runTurn(message, threadId, [], { carryOn: true }),
+              partial: () => attempt.text,
+              write: (text) => {
+                progress?.append(text)
+                send({ type: "delta", text })
+              },
+              activity: activity.append,
+            })
+          : undefined
+        if (opened) result = opened.result
         if (workingProjectId) {
           // The reply already exists at this point. Artifact listing is
           // bookkeeping, so an unreadable project folder must not discard it.
@@ -827,6 +861,8 @@ export async function POST(request: Request): Promise<Response> {
             })
           }
         }
+        // Before the reply is marked finished, so a lab it made is listed by then.
+        await labs?.finish(opened?.failing)
         await progress.finish()
         await activity.flush()
         await events.settle()
@@ -900,6 +936,7 @@ export async function POST(request: Request): Promise<Response> {
         })
       } finally {
         unregisterRun?.()
+        await labs?.finish()
         await agentSession?.close()
         if (titlePromise) {
           await Promise.race([

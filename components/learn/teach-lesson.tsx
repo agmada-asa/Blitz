@@ -1,10 +1,11 @@
 "use client"
 
 /**
- * Renders a Teach session as a lesson: tutor replies become section pages with
- * citations and interactive blocks, quick replies become quiet dividers, and
- * the learner's own questions stay visible as chat bubbles. Compactions show
- * and lesson updates as dividers where they happened, a section taught again
+ * Renders a Teach session as a lesson: tutor replies follow one another as
+ * plain sections with citations and interactive blocks, the messages that move
+ * the lesson along are left out, and questions the learner asked here before
+ * the side chat existed stay visible as chat bubbles. Compactions
+ * and lesson updates show as dividers where they happened, a section taught again
  * from the outline replaces its earlier reply in place and says how it was
  * redone, a section taught again after an update says so and keeps the
  * earlier version above it, and a reply that stopped short because of a refusal
@@ -18,7 +19,7 @@ import { ReadAloudButton } from "@/components/chat/read-aloud-button"
 import { ContinuedWithNote } from "@/components/chat/provider-handoff-offer"
 import { TurnNotices } from "@/components/chat/turn-notices"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
-import { LoadingIcon, SparklesIcon } from "@/components/ui/icon"
+import { LoadingIcon } from "@/components/ui/icon"
 import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
 import { Markdown } from "@/components/ui/markdown"
 import type { api } from "@/convex/_generated/api"
@@ -26,7 +27,6 @@ import type { ChatCitation } from "@/lib/citations"
 import type { QuizBlock } from "@/lib/interactive-blocks"
 import {
   isTeachPrecheck,
-  parseTeachOutline,
   parseTeachSectionMarker,
   stripTeachMarkers,
   TEACH_QUICK_REPLIES,
@@ -48,7 +48,6 @@ import {
   type TeachReplyUpdateLabel,
   type TeachUpdateRecord,
 } from "@/lib/teach-updates"
-import { cn } from "@/lib/utils"
 
 /** One saved message from the Teach session. */
 export type TeachMessage = NonNullable<
@@ -58,19 +57,23 @@ export type TeachMessage = NonNullable<
 /** Latest answers keyed by message ID, then quiz ID. */
 export type AnsweredQuizzes = FunctionReturnType<typeof api.teach.answeredQuizzes>
 
-/** Quick replies shown as dividers rather than chat bubbles. */
-const QUICK_REPLY_TEXT = new Set<string>(Object.values(TEACH_QUICK_REPLIES))
+/** Messages that only move the lesson along. */
+const NAVIGATION_TEXT = new Set<string>([
+  TEACH_QUICK_REPLIES.start,
+  TEACH_QUICK_REPLIES.next,
+  TEACH_QUICK_REPLIES.precheckDone,
+  TEACH_QUICK_REPLIES.skipPrecheck,
+])
 
-/** Returns whether a learner message is a quick reply or an outline jump. */
-export function isNavigationMessage(content: string): boolean {
-  return QUICK_REPLY_TEXT.has(content.trim()) || /^Teach section \d+:/i.test(content.trim())
+/** Returns whether a learner message moved the lesson along or jumped to a section. */
+function isNavigationMessage(content: string): boolean {
+  return NAVIGATION_TEXT.has(content.trim()) || /^Teach section \d+:/i.test(content.trim())
 }
 
 /** Props for the lesson stream. */
 type TeachLessonProps = {
   messages: TeachMessage[]
   outline: TeachOutline | null
-  unitTitle: string
   answered: AnsweredQuizzes | undefined
   onCitation: (messageId: string, citation: ChatCitation) => void
   onQuizAnswer: (
@@ -84,8 +87,6 @@ type TeachLessonProps = {
    * so the lesson itself holds only lesson content.
    */
   onFollowUp: (messageId: string, text: string) => void
-  /** True while a source is open; the outline rail then appears only on the widest screens. */
-  sourceOpen: boolean
   /** The session's compactions, shown as dividers where they happened. */
   compactions: readonly TeachCompactionRecord[]
   /** The session's finished lesson updates, shown as dividers where they happened. */
@@ -99,10 +100,7 @@ function LessonDivider({ text }: { text: string }) {
   return (
     <div className="flex items-center gap-3" role="note">
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
-      <span className="flex max-w-[85%] items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs text-muted-foreground">
-        <SparklesIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        {text}
-      </span>
+      <span className="max-w-[85%] text-center text-[15px] text-balance text-muted-foreground">{text}</span>
       <span aria-hidden="true" className="h-px flex-1 bg-border" />
     </div>
   )
@@ -113,15 +111,15 @@ function UpdateDivider({ update }: { update: TeachUpdateRecord }) {
   return (
     <div className="space-y-2">
       <LessonDivider text={teachUpdateDividerText(update)} />
-      <p className="text-center text-sm text-balance text-muted-foreground">{update.summary}</p>
+      <p className="text-center text-base text-balance text-muted-foreground">{update.summary}</p>
     </div>
   )
 }
 
 /** The wording beside a section heading for each update label. */
 const UPDATE_LABEL_TEXT: Record<TeachReplyUpdateLabel, string> = {
-  updated: "Updated with new material",
-  added: "New section",
+  updated: "Updated with new material.",
+  added: "Added from new material.",
   superseded: "Earlier version. The updated one is further down.",
 }
 
@@ -132,12 +130,10 @@ const UPDATE_LABEL_TEXT: Record<TeachReplyUpdateLabel, string> = {
 export function TeachLesson({
   messages,
   outline,
-  unitTitle,
   answered,
   onCitation,
   onQuizAnswer,
   onFollowUp,
-  sourceOpen,
   compactions,
   updates,
   replyMarkers,
@@ -210,13 +206,13 @@ export function TeachLesson({
     ).values()
   )
   return (
-    <div className="space-y-10">
-      {arranged.flatMap(({ message: slot, show: message }, index) => [
+    <div className="space-y-14 text-[17px] md:space-y-18 md:text-lg">
+      {arranged.flatMap(({ message: slot, show: message }) => [
         ...dividers(slot.id),
         ...(message ? movedDividers(message.id, true) : []),
         !message ? null : message.role === "user" ? (
-          // The opening request is implied by the screen itself.
-          index === 0 && message.content.trim() === TEACH_QUICK_REPLIES.start ? null : (
+          // Moving through the lesson shows as the section that follows, not as a message.
+          isNavigationMessage(message.content) ? null : (
             <LearnerMessage key={message.id} content={message.content} />
           )
         ) : (
@@ -224,12 +220,10 @@ export function TeachLesson({
             key={message.id}
             message={message}
             outline={outline}
-            unitTitle={unitTitle}
             answered={answered?.[message.id]}
             onCitation={onCitation}
             onQuizAnswer={onQuizAnswer}
             onFollowUp={onFollowUp}
-            sourceOpen={sourceOpen}
             finishingAfterOverflow={finishing.has(message.id)}
             updateLabel={updateLabels.get(message.id)}
             anchored={anchoredReplies.has(message.id)}
@@ -242,19 +236,11 @@ export function TeachLesson({
   )
 }
 
-/** Shows a learner turn: a divider for quick replies, a bubble for questions. */
+/** Shows a question the learner once asked in the lesson itself; newer ones go to the side chat. */
 function LearnerMessage({ content }: { content: string }) {
-  if (isNavigationMessage(content))
-    return (
-      <div className="flex items-center gap-3 text-xs text-muted-foreground" role="note">
-        <span aria-hidden="true" className="h-px flex-1 bg-border" />
-        <span>{content.trim()}</span>
-        <span aria-hidden="true" className="h-px flex-1 bg-border" />
-      </div>
-    )
   return (
     <div className="flex justify-end">
-      <p className="max-w-[85%] rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-[15px] whitespace-pre-wrap break-words">
+      <p className="max-w-[85%] rounded-2xl rounded-br-md bg-muted px-4 py-2.5 text-base whitespace-pre-wrap break-words">
         <span className="sr-only">You asked: </span>
         {content}
       </p>
@@ -266,12 +252,10 @@ function LearnerMessage({ content }: { content: string }) {
 type TutorReplyProps = {
   message: TeachMessage
   outline: TeachOutline | null
-  unitTitle: string
   answered: Record<string, { selectedOptionIds: string[]; correct: boolean }> | undefined
   onCitation: TeachLessonProps["onCitation"]
   onQuizAnswer: TeachLessonProps["onQuizAnswer"]
   onFollowUp: TeachLessonProps["onFollowUp"]
-  sourceOpen: boolean
   /** The reply ran out of room and is being finished after a compaction. */
   finishingAfterOverflow: boolean
   /** How a lesson update affected this reply, when it did. */
@@ -281,26 +265,23 @@ type TutorReplyProps = {
 }
 
 /**
- * Renders one tutor reply with its section heading and read aloud control, the plan on the first
- * reply, the lesson body, and a waiting state before the first words arrive.
+ * Renders one tutor reply with its section heading and read aloud control, the lesson body, and a
+ * waiting state before the first words arrive. A reply that only planned the lesson shows nothing.
  * Memoised because a streaming reply re-renders several times a second.
  */
 const TutorReply = memo(function TutorReply({
   message,
   outline,
-  unitTitle,
   answered,
   onCitation,
   onQuizAnswer,
   onFollowUp,
-  sourceOpen,
   finishingAfterOverflow,
   updateLabel,
   anchored,
 }: TutorReplyProps) {
   const streaming = message.status === "running"
   const marker = useMemo(() => parseTeachSectionMarker(message.content), [message.content])
-  const plan = useMemo(() => parseTeachOutline(message.content), [message.content])
   const precheck = useMemo(() => isTeachPrecheck(message.content), [message.content])
   const body = useMemo(() => stripTeachMarkers(message.content), [message.content])
   const sectionNumber =
@@ -339,73 +320,28 @@ const TutorReply = memo(function TutorReply({
             : "Tutor reply"
       }
       data-message-id={message.id}
-      className="scroll-mt-6"
+      className="scroll-mt-6 empty:hidden md:scroll-mt-12"
     >
-      {/* The saved outline, so a lesson update's new sections show here too. */}
-      {plan ? <LessonPlan outline={outline ?? plan} sourceOpen={sourceOpen} /> : null}
       {sectionNumber >= 0 ? (
-        <header className="mb-5 flex items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-brand/10 font-heading text-sm font-semibold text-brand tabular-nums"
-          >
-            {sectionNumber + 1}
-          </span>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">
-              Section {sectionNumber + 1} of {outline!.sections.length}
-            </p>
-            <h2 className="mt-0.5 font-heading text-2xl font-semibold tracking-tight text-balance">
-              {outline!.sections[sectionNumber].title}
-            </h2>
-            {body.trim() || message.redoStyle || updateLabel ? (
-              <div className="mt-2 -ml-2.5 flex flex-wrap items-center gap-2 sm:-ml-2">
-                {body.trim() ? (
-                  <ReadAloudButton
-                    streaming={streaming}
-                    text={`${outline!.sections[sectionNumber].title}\n\n${body}`}
-                  />
-                ) : null}
-                {message.redoStyle ? (
-                  <span className="rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-medium text-brand">
-                    {TEACH_REDO_STYLES[message.redoStyle].eyebrow}
-                  </span>
-                ) : null}
-                {updateLabel ? (
-                  <span
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-xs font-medium",
-                      updateLabel === "superseded"
-                        ? "bg-muted text-muted-foreground"
-                        : "bg-brand/10 text-brand"
-                    )}
-                  >
-                    {UPDATE_LABEL_TEXT[updateLabel]}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </header>
+        <ReplyHeading
+          title={outline!.sections[sectionNumber].title}
+          note={[
+            message.redoStyle ? `${TEACH_REDO_STYLES[message.redoStyle].eyebrow}.` : "",
+            updateLabel ? UPDATE_LABEL_TEXT[updateLabel] : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          spoken={body.trim() && `${outline!.sections[sectionNumber].title}\n\n${body}`}
+          streaming={streaming}
+        />
       ) : precheck ? (
-        <header className="mb-4">
-          <p className="text-xs font-medium text-brand">Before we start</p>
-          <h2 className="mt-1 font-heading text-2xl font-semibold tracking-tight">
-            Quick check
-          </h2>
-        </header>
+        <ReplyHeading
+          title="Quick check"
+          note="Answer what you can. Sections you already know will be shorter."
+          streaming={streaming}
+        />
       ) : marker?.kind === "done" ? (
-        <header className="mb-4">
-          <p className="text-xs font-medium text-brand">Unit recap</p>
-          <h2 className="mt-1 font-heading text-2xl font-semibold tracking-tight">
-            {outline?.title ?? unitTitle}
-          </h2>
-          {body.trim() ? (
-            <div className="mt-2 -ml-2.5 sm:-ml-2">
-              <ReadAloudButton text={body} streaming={streaming} />
-            </div>
-          ) : null}
-        </header>
+        <ReplyHeading title="Recap" spoken={body.trim()} streaming={streaming} />
       ) : null}
       {message.continuedWith ? (
         <ContinuedWithNote providerId={message.continuedWith.providerId} />
@@ -421,58 +357,53 @@ const TutorReply = memo(function TutorReply({
           />
         </InteractiveBlocksProvider>
       ) : streaming ? (
-        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <p role="status" className="flex items-center gap-2 text-base text-muted-foreground">
           <span aria-hidden="true" className="size-2 rounded-full bg-brand motion-safe:animate-pulse" />
           Reading your material…
           <ElapsedTime since={message.createdAt} />
         </p>
       ) : null}
       {finishingAfterOverflow ? (
-        <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+        <p role="status" className="mt-4 flex items-center gap-2 text-base text-muted-foreground">
           <LoadingIcon aria-hidden="true" className="size-4 shrink-0 motion-safe:animate-spin" />
           The session ran out of room. Blitz compacted it and is finishing this reply.
         </p>
       ) : null}
       {message.status === "failed" && !streaming ? (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {body.trim() ? "This reply stopped early." : "The tutor could not reply."}
+        <p className="mt-3 text-base text-muted-foreground">
+          {body.trim() ? "This reply stopped early." : "Stopped before anything was written."}
         </p>
       ) : null}
     </article>
   )
 })
 
-/**
- * Shows the plan the tutor proposed at the start of the unit. On wide screens
- * the session's outline rail already lists it, so the card hides wherever the
- * rail is visible. The breakpoints mirror the rail's in teach-session.tsx: the
- * rail shows at `lg`, or at `2xl` while a source is open beside the lesson.
- */
-function LessonPlan({
-  outline,
-  sourceOpen,
+/** A reply's heading, with its read aloud control and any quiet note about it. */
+function ReplyHeading({
+  title,
+  note,
+  spoken,
+  streaming,
 }: {
-  outline: TeachOutline
-  /** Matches the rail's breakpoint, which moves wider while a source is open. */
-  sourceOpen: boolean
+  title: string
+  note?: string
+  /** The text to read aloud; the control waits until there is some. */
+  spoken?: string
+  streaming: boolean
 }) {
   return (
-    <section
-      aria-label="Lesson plan"
-      className={cn(
-        "mb-8 rounded-2xl border border-border bg-card p-5",
-        sourceOpen ? "2xl:hidden" : "lg:hidden"
-      )}
-    >
-      <h2 className="font-heading text-lg font-semibold">{outline.title}</h2>
-      <ol className="mt-3 grid gap-1.5 text-sm text-muted-foreground sm:grid-cols-2">
-        {outline.sections.map((section, index) => (
-          <li key={section.id} className="flex gap-2">
-            <span className="w-5 shrink-0 text-right tabular-nums">{index + 1}.</span>
-            <span className="min-w-0 break-words">{section.title}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <header className="mb-4 md:mb-5">
+      <div className="flex items-start gap-2">
+        <h2 className="min-w-0 flex-1 font-heading text-[26px] leading-[1.18] font-semibold tracking-[-0.022em] text-balance break-words md:text-[32px]">
+          {title}
+        </h2>
+        {spoken ? (
+          <div className="-mt-1.5 -mr-2.5 shrink-0 md:-mt-0.5">
+            <ReadAloudButton compact text={spoken} streaming={streaming} />
+          </div>
+        ) : null}
+      </div>
+      {note ? <p className="mt-1.5 text-[15px] text-pretty text-muted-foreground md:text-base">{note}</p> : null}
+    </header>
   )
 }

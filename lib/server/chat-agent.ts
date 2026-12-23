@@ -30,6 +30,29 @@ import {
 import type { CodexTurnOverrides } from "./providers/run-text-turn.ts"
 import type { TurnProviderId } from "./providers/engine-turn.ts"
 
+/**
+ * The Codex thread settings for a chat's autonomy: its approval policy and
+ * sandbox, Blitz's own question and checkpoint tools, and live web search.
+ * Shared with opening a thread before its turn, which must match exactly.
+ *
+ * @param autonomy - The chat's access mode.
+ * @param approvalPolicy - Provider setting for the chat approval mode.
+ */
+export function chatCodexThread(
+  autonomy: ProjectAgentAutonomy,
+  approvalPolicy?: AiApprovalPolicy
+) {
+  const runtime = projectAgentRuntimePolicy(autonomy)
+  if (autonomy === "approval" && approvalPolicy)
+    runtime.approvalPolicy =
+      approvalPolicy === "full-access" ? "never" : approvalPolicy
+  return {
+    ...runtime,
+    dynamicTools: codexAgentRequestTools(),
+    config: { web_search: "live" },
+  } satisfies CodexTurnOverrides["thread"]
+}
+
 /** Builds a turn-scoped approval bridge and Codex policy; callers close it on every exit path. */
 export function createChatAgentSession(options: {
   client: ConvexHttpClient
@@ -44,12 +67,7 @@ export function createChatAgentSession(options: {
   const abort = new AbortController()
   const signal = AbortSignal.any([options.signal, abort.signal])
   const identity = { chatId: options.chatId, messageId: options.messageId }
-  const runtime = projectAgentRuntimePolicy(options.autonomy)
-  if (options.autonomy === "approval" && options.approvalPolicy)
-    runtime.approvalPolicy =
-      options.approvalPolicy === "full-access"
-        ? "never"
-        : options.approvalPolicy
+  const thread = chatCodexThread(options.autonomy, options.approvalPolicy)
   let queue: Promise<unknown> = Promise.resolve()
 
   /** Runs one review after any earlier one, so requests are shown one at a time. */
@@ -71,7 +89,7 @@ export function createChatAgentSession(options: {
       signal.throwIfAborted()
       const neverAsk =
         providerId === "codex"
-          ? runtime.approvalPolicy === "never"
+          ? thread.approvalPolicy === "never"
           : options.approvalPolicy === "never"
       // A plan is always shown: the learner asked for it with Plan first.
       const spec =
@@ -174,11 +192,7 @@ export function createChatAgentSession(options: {
 
   /** Codex thread policy and Blitz's own tools for this chat's autonomy. */
   const codex: CodexTurnOverrides = {
-    thread: {
-      ...runtime,
-      dynamicTools: codexAgentRequestTools(),
-      config: { web_search: "live" },
-    },
+    thread,
     onToolCall: handleToolCall,
   }
 

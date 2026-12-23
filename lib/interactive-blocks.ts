@@ -30,6 +30,7 @@ export const INTERACTIVE_BLOCK_LANGUAGES = [
   "graph",
   "viz",
   "followups",
+  "lab",
 ] as const
 
 /** One of the fence languages listed in `INTERACTIVE_BLOCK_LANGUAGES`. */
@@ -122,9 +123,12 @@ export type GraphBlock = {
 /** Suggested follow-up prompts the learner can send with one click. */
 export type FollowupsBlock = { kind: "followups"; items: string[] }
 
+/** A lab the chat has worked out with the learner, for them to start with a button. */
+export type LabBlock = { kind: "lab"; title: string; request: string }
+
 /** Any validated interactive block. */
 export type InteractiveBlock =
-  QuizBlock | StepsBlock | GraphBlock | VizBlock | FollowupsBlock
+  QuizBlock | StepsBlock | GraphBlock | VizBlock | FollowupsBlock | LabBlock
 
 /** Parse result; `error` explains the first validation failure for logs and debugging. */
 export type ParsedInteractiveBlock =
@@ -148,6 +152,7 @@ export const INTERACTIVE_BLOCK_LIMITS = {
   titleChars: 200,
   maxFollowups: 4,
   followupChars: 120,
+  labRequestChars: 2000,
   minOrderItems: 3,
   maxOrderItems: 8,
   /** Two pairs still make an answerable question, so they are accepted; prompts ask for 3 to 6. */
@@ -964,6 +969,25 @@ function parseFollowups(source: string): FollowupsBlock {
 }
 
 /**
+ * Validates a lab offer.
+ * @param source Raw JSON fence body.
+ * @returns The lab block.
+ * @throws BlockValidationError when the title or request is missing or too long.
+ */
+function parseLab(source: string): LabBlock {
+  const limits = INTERACTIVE_BLOCK_LIMITS
+  const data = parseJson(source)
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new BlockValidationError("lab must be a JSON object")
+  const { title, request } = data as Record<string, unknown>
+  return {
+    kind: "lab",
+    title: requiredText(title, "title", limits.titleChars),
+    request: requiredText(request, "request", limits.labRequestChars),
+  }
+}
+
+/**
  * Parses and validates one fenced interactive block. Never throws.
  * @param infoString Full fence info string (e.g. "viz Recursion tree"); the first word is the language
  * and the remainder is an optional title used by `steps`, `graph`, and `viz`.
@@ -987,6 +1011,8 @@ export function parseInteractiveBlock(
         return { ok: true, block: parseViz(source, title) }
       case "followups":
         return { ok: true, block: parseFollowups(source) }
+      case "lab":
+        return { ok: true, block: parseLab(source) }
       default:
         return {
           ok: false,
@@ -1229,6 +1255,8 @@ export function interactiveBlockSpeechText(block: InteractiveBlock): string {
         : "[Interactive visualisation]"
     case "followups":
       return ""
+    case "lab":
+      return `[Lab to make: ${block.title}. ${block.request}]`
   }
 }
 
@@ -1527,15 +1555,21 @@ Optionally end a reply with up to 3 short follow-up questions the learner might 
 \`\`\``
 
 /**
- * When a chat reply should use interactive blocks. Teach's protocol already requires quizzes and a
- * concrete example in every section, a visual where the idea has a shape, and follow-ups when the
- * section leaves questions open; ordinary chat sends this instead so its replies use the
- * same blocks whenever the learner is learning, rather than only when they ask for a quiz by name.
+ * When a typed chat reply should use interactive blocks: only when the learner asks for one, asks to
+ * be taught a topic, or the answer needs it. Teach's protocol requires them in every section, so
+ * this follows {@link INTERACTIVE_BLOCKS_PROMPT} in chat and overrides its "use whenever" advice.
+ * Spoken chat sends neither.
  */
 export const CHAT_INTERACTIVE_BLOCKS_GUIDANCE = [
-  "Chat replies render the same interactive blocks as Teach sessions. Use them whenever the user wants to learn, understand, or revise something: explaining a concept, working through a problem, teaching part of their material, or checking what they know.",
-  "In those replies: show a worked problem, derivation, proof, or code trace as a steps block; include a visual whenever the idea has a shape, choosing as the Visuals section describes (a graph for functions and data, a ```mermaid diagram for structure and flow, a viz for a process to step through or control); check each key idea with one or two quiz blocks after it is explained, setting each quiz's concept to the idea's name; and end with a followups block of two or three short questions the learner might ask next.",
-  "When the user asks to be taught a section, chapter, or topic, teach it the way a Teach section does: the intuition and why it matters, precise definitions, a worked example, then quizzes and followups. Cover a long request across several replies rather than skipping the blocks.",
-  "When the user asks for a quiz, worked example, graph, diagram, or visualisation, always use the matching block.",
-  "Leave blocks out of greetings, short factual answers, and replies about changing files, running commands, or other project tasks.",
-].join(" ")
+  "## Blocks in this chat",
+  "This is a conversation, not a lesson, so the rules here override the advice above on when to use blocks. Most replies need none: answer in ordinary Markdown, at the length the question needs, then stop. Asking what something is, how it works, or to explain it is an ordinary question, not a request for a lesson.",
+  "- quiz: only when the user asks to be tested or quizzed, or asks to be taught a whole topic. Never add one to check they understood an answer.",
+  "- steps: only when they ask for a worked example or for help with a problem, derivation, or trace that has several dependent steps.",
+  "- Visuals: when they ask for one, or when the answer would be hard to follow without it. At most one.",
+  "- followups: only when they ask what to do or study next.",
+  "When they ask to be taught a section, chapter, or topic, teach it: the intuition, precise definitions, a worked example, then one or two quizzes. When they ask for a quiz, worked example, graph, diagram, or visualisation by name, use the matching block.",
+].join("\n")
+
+/** The block rule restated beside the message, because attached sources and earlier replies outweigh the full guidance. */
+export const CHAT_INTERACTIVE_BLOCKS_REMINDER =
+  "Answer the message below directly, in ordinary Markdown, and stop when it is answered. Add an interactive block only if the message asks for one, asks to be taught a topic, or can't be answered clearly without it, even if earlier replies in this chat used them."

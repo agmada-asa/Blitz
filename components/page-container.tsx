@@ -1,26 +1,164 @@
 /**
- * The one content column every browse page sits in: the Library, project
- * pages, Notifications and Settings. Sharing it keeps titles, crumbs and
- * actions at the same position as the learner moves between pages, rather
- * than each page picking its own width and padding. Full-screen modes such
- * as Teach, exams, drills, Review and Chat keep their own focused layouts.
+ * The one content column every page sits in: the Library, project pages,
+ * exams, Notifications and Settings. Sharing it keeps titles, lists and
+ * actions at the same position and size as the learner moves between pages.
+ * Lists use `PageList` rows divided by lines, never cards inside cards.
  */
 
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
 
-/**
- * Width and padding of the browse page column. The extra bottom padding on
- * phones clears the bottom navigation bar.
- */
-export const PAGE_CONTAINER_CLASS =
-  "mx-auto w-full max-w-5xl px-5 py-10 pb-28 sm:px-8 sm:py-14"
+/** Width of the column: `wide` for browsing, `narrow` for reading and forms. */
+type PageWidth = "wide" | "narrow"
 
 /**
- * Renders a page's `<main>` landmark in the shared browse column. Extra
- * classes add to the column, for example spacing between sections.
+ * Renders a page's `<main>` landmark in the shared column. Extra classes add
+ * to the column, for example spacing between sections.
  */
-export function PageContainer({ className, ...props }: ComponentProps<"main">) {
-  return <main className={cn(PAGE_CONTAINER_CLASS, className)} {...props} />
+export function PageContainer({
+  className,
+  width = "wide",
+  ...props
+}: ComponentProps<"main"> & { width?: PageWidth }) {
+  return (
+    <main
+      className={cn(
+        "mx-auto w-full px-5 pt-7 pb-12 text-foreground md:px-8 md:pt-13 md:pb-22",
+        width === "narrow" ? "max-w-[784px]" : "max-w-[960px]",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/** The page's own title, at the one size every page uses. */
+export function PageTitle({ className, ...props }: ComponentProps<"h1">) {
+  return (
+    <h1
+      className={cn(
+        "font-heading text-[30px] leading-[1.1] font-semibold tracking-[-0.028em] text-balance break-words md:text-[40px]",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+/** The quieter line under a page title. */
+export function PageLead({ className, ...props }: ComponentProps<"p">) {
+  return (
+    <p
+      className={cn("mt-2.5 text-base leading-normal text-pretty text-muted-foreground md:text-lg", className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * A section's heading with its actions on the right.
+ * @param first Drops the space above, for a section at the top of the page.
+ */
+export function SectionHeading({
+  id,
+  children,
+  actions,
+  first = false,
+  className,
+}: {
+  id?: string
+  children: ReactNode
+  actions?: ReactNode
+  first?: boolean
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        "mb-2.5 flex min-h-11 items-center gap-2",
+        first ? "mt-0" : "mt-9.5 md:mt-13",
+        className
+      )}
+    >
+      <h2
+        id={id}
+        className="mr-auto min-w-0 font-heading text-xl font-semibold tracking-[-0.015em] md:text-[22px]"
+      >
+        {children}
+      </h2>
+      {actions}
+    </div>
+  )
+}
+
+/** A list whose rows are divided by thin lines. */
+export function PageList({ className, ...props }: ComponentProps<"ul">) {
+  return <ul className={cn("divide-y divide-border", className)} {...props} />
+}
+
+/**
+ * One row of a `PageList`: a title and a quieter line under it, between an
+ * optional leading mark and the row's own actions.
+ */
+export function PageRow({
+  lead,
+  title,
+  detail,
+  actions,
+  children,
+  className,
+}: {
+  lead?: ReactNode
+  title: ReactNode
+  detail?: ReactNode
+  actions?: ReactNode
+  /** Extra content under the row's text, such as an error. */
+  children?: ReactNode
+  className?: string
+}) {
+  return (
+    <li className={cn("flex min-h-17 items-center gap-3 py-2.5 md:gap-3.5", className)}>
+      {lead}
+      <div className="min-w-0 flex-1">
+        <div className="text-base leading-snug font-medium break-words md:text-[17px]">{title}</div>
+        {detail ? (
+          <div className="mt-0.5 text-[15px] leading-snug break-words text-muted-foreground">{detail}</div>
+        ) : null}
+        {children}
+      </div>
+      {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+    </li>
+  )
+}
+
+/** One quiet sentence where a list would be, when it has nothing in it. */
+export function EmptyNote({ className, ...props }: ComponentProps<"p">) {
+  return <p className={cn("py-5 text-base text-muted-foreground", className)} {...props} />
+}
+
+/** A centred message with its next action, for a page that has nothing to show yet. */
+export function EmptyPage({
+  title,
+  detail,
+  children,
+  headingLevel = "h1",
+}: {
+  title: string
+  detail?: ReactNode
+  children?: ReactNode
+  headingLevel?: "h1" | "h2"
+}) {
+  const Heading = headingLevel
+  return (
+    <div className="flex min-h-[55svh] flex-col items-center justify-center px-5 py-12 text-center text-foreground">
+      <Heading className="font-heading text-[26px] leading-tight font-semibold tracking-[-0.024em] text-balance md:text-4xl">
+        {title}
+      </Heading>
+      {detail ? (
+        <div className="mt-3 max-w-md text-[17px] leading-relaxed text-pretty text-muted-foreground">{detail}</div>
+      ) : null}
+      {children ? <div className="mt-7 flex flex-wrap justify-center gap-2">{children}</div> : null}
+    </div>
+  )
 }

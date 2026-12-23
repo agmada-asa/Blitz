@@ -1,9 +1,8 @@
 /**
- * Drafts what an Ask Blitz chat starts with on the Practice, exam results,
- * Review and Refresh screens: the unsent message in the composer and, where
- * there is no learning item to attach, the text attached beside it. The drill
- * drafts its own message with `missedQuestionPrompt` in `lib/drill.ts`, which
- * the question prompts here build on.
+ * Drafts what an Ask Blitz chat starts with on every screen that has one: the
+ * unsent message in the composer and, where there is no learning item to
+ * attach, the text attached beside it. The question messages build on
+ * `missedQuestionPrompt` in `lib/drill.ts`.
  *
  * Messages name their topic early, because a chat searches the project's
  * material with the first few words of the message. Pure, so every draft can
@@ -11,7 +10,6 @@
  */
 
 import { missedQuestionPrompt, quizAnswerText, type QuizAnswerKey } from "./drill.ts"
-import type { AnswerFeedback, FeedCard, LearningAnswer } from "./learning/client-contracts.ts"
 import { inlineMathToText } from "./math-text.ts"
 import { withoutCitationLabels, type RefreshCard } from "./refresh.ts"
 
@@ -184,62 +182,59 @@ export function examQuestionContext(question: AskExamQuestion): string {
     .join("\n\n")
 }
 
-/** How far the learner has got with a Review card when they ask about it. */
-export type ReviewCardProgress =
-  /** Not answered yet, or a recap, which has no answer. */
-  | { step: "open" }
-  /** Answered and scored; `feedback` carries the answer key. */
-  | { step: "answered"; answer: LearningAnswer; correct: boolean; feedback?: AnswerFeedback }
-  /** Recalled from memory; `knewIt` is unset until they say whether they knew it. */
-  | { step: "recalled"; answer: string; knewIt?: boolean }
-
-/** The answer key of a Review question, from the feedback its answer revealed. */
-function reviewAnswerKey(
-  card: Exclude<FeedCard, { type: "explain" }>,
-  feedback: AnswerFeedback | undefined
-): QuizAnswerKey {
-  const correct =
-    feedback?.correctOptionIds ??
-    (feedback?.correctOptionId !== undefined
-      ? [feedback.correctOptionId]
-      : feedback?.correctAnswer !== undefined
-        ? [String(feedback.correctAnswer)]
-        : [])
-  return {
-    type: card.type,
-    options:
-      card.type === "true-false"
-        ? [
-            { id: "true", text: "True" },
-            { id: "false", text: "False" },
-          ]
-        : (card.options ?? []),
-    prompts: card.prompts,
-    correctOptionIds: correct,
-    acceptedAnswers: feedback?.acceptedAnswers,
-  }
-}
+/** Drafted before an answer, so asking never gives the answer away. */
+export const HINT_PROMPT = "Give me a hint for this question without telling me the answer."
 
 /**
- * Drafts the unsent message for a Review card, for where the learner is with
- * it. Before an answer it asks for a hint, so asking never gives the answer away.
+ * Drafts the unsent message for a question that has been answered: why the
+ * right answer is right, and where a wrong one went astray.
+ * @param key The question with the answer key its scored answer revealed.
+ * @param answer Option ids, or the typed text, as the question submitted it.
  */
-export function reviewCardPrompt(card: FeedCard, progress: ReviewCardProgress): string {
-  if (card.type === "explain")
-    return `Explain "${oneLine(card.title)}" another way, with a fresh example.`
-  if (progress.step === "open") return "Give me a hint for this question without telling me the answer."
-  if (progress.step === "recalled") {
-    const answer = oneLine(progress.answer, MAX_QUOTE_CHARACTERS)
-    if (progress.knewIt === false)
-      return `I couldn't remember the answer, "${answer}". Explain it, and help me make it stick.`
-    return progress.knewIt
-      ? `I remembered the answer, "${answer}". Explain why it's right, and what could catch me out.`
-      : `The answer is "${answer}". Explain why, with an example.`
-  }
-  const key = reviewAnswerKey(card, progress.feedback)
-  const answer = Array.isArray(progress.answer) ? progress.answer : [String(progress.answer)]
-  if (!progress.correct) return missedQuestionPrompt(key, answer)
+export function answeredQuestionPrompt(
+  key: QuizAnswerKey,
+  answer: readonly string[],
+  correct: boolean
+): string {
+  if (!correct) return missedQuestionPrompt(key, answer)
   return `I answered "${quizAnswerText(key, answer)}", which is right. Explain why, and what could catch me out.`
+}
+
+/** Drafts the unsent message for an answer shown after the learner thought of their own. */
+export function shownAnswerPrompt(answer: string): string {
+  return `The answer is "${oneLine(answer, MAX_QUOTE_CHARACTERS)}". Explain why, with an example.`
+}
+
+/** Drafted for a question a test ended without an answer to. */
+export const UNANSWERED_PROMPT = "I didn't answer this question. Explain how to work it out."
+
+/**
+ * Drafts the unsent message for a written answer that has been compared with
+ * the model answer: what it left out, and what it got wrong.
+ */
+export function writtenAnswerPrompt(answer: string): string {
+  return `I wrote: "${oneLine(answer, MAX_QUOTE_CHARACTERS)}". What did I leave out or get wrong, compared with the model answer?`
+}
+
+/** Most topics named in the message about a finished round. */
+const MAX_NAMED_TOPICS = 5
+
+/**
+ * Drafts the unsent message for a finished drill or test: help with what was
+ * answered incorrectly, naming each topic once.
+ * @returns Undefined when everything was right, so the learner starts from an empty box.
+ */
+export function roundPrompt(concepts: readonly string[]): string | undefined {
+  const topics = [...new Set(concepts.map((concept) => oneLine(concept, 80)))]
+  if (!topics.length) return undefined
+  const others = topics.length - MAX_NAMED_TOPICS
+  const named = topics.slice(0, MAX_NAMED_TOPICS).join("; ")
+  return `I answered these incorrectly: ${named}${others > 0 ? `; and ${others} more` : ""}. Explain each one briefly, then check me with a new question.`
+}
+
+/** Drafts the unsent message for a recap in Review, which has nothing to answer. */
+export function recapPrompt(title: string): string {
+  return `Explain "${oneLine(title)}" another way, with a fresh example.`
 }
 
 /** A Refresh card the learner asks about, with where in the module it comes from. */
@@ -275,4 +270,25 @@ export function refreshCardContext({ card, projectTitle, unitTitle, partTitle }:
   ]
     .filter(Boolean)
     .join("\n\n")
+}
+
+/** A lab as it stands when the learner asks about it. */
+export type AskLab = {
+  title: string
+  summary: string
+  /** Text on the lab's screen, as the lab reported it; empty when it didn't answer. */
+  screen: string
+}
+
+/** Describes a lab for the chat to read: what it is, and what the learner is looking at in it. */
+export function labContext(lab: AskLab): string {
+  return [
+    `Lab: ${oneLine(lab.title)}`,
+    lab.summary ? `What it is: ${oneLine(lab.summary, 300)}` : "",
+    lab.screen.trim()
+      ? `On the lab's screen now:\n${lab.screen.trim().slice(0, MAX_TOPIC_CHARACTERS)}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
 }

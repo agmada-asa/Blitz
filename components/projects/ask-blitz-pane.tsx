@@ -7,8 +7,8 @@
  *
  * `useAskBlitz` holds which subject is open and the chats already started, so
  * asking twice about the same thing reopens its chat. `AskBlitzLayout` puts
- * the pane beside the page on a computer and over it on a phone. Drills,
- * Practice, exam results, Review and Refresh all use this pair.
+ * the pane beside the page on a computer and over it on a phone. Every
+ * page of a project uses this pair, and so does Review.
  */
 
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
@@ -230,6 +230,15 @@ export function useAskBlitz() {
     window.requestAnimationFrame(() => triggerRef.current?.focus())
   }, [dismiss])
 
+  /** Closes the pane when it is open, or opens it on a subject; for the header's button. */
+  const toggle = useCallback(
+    (subject: AskSubject, trigger: HTMLElement): void => {
+      if (open) return close()
+      ask(subject, trigger)
+    },
+    [open, close, ask]
+  )
+
   /** Closes the tab that is showing, going back to the chat from a source. */
   const closeTab = useCallback((): void => {
     if (!source || tab === "chat") return close()
@@ -275,6 +284,7 @@ export function useAskBlitz() {
     tab,
     setTab,
     ask,
+    toggle,
     rememberStarting,
     rememberChat,
     forgetDeletedChat,
@@ -289,18 +299,25 @@ export function useAskBlitz() {
 }
 
 /**
- * Lays out a study screen with the Ask Blitz pane beside it. On a computer
- * the page scrolls in its own column, so a long reply never moves it; on
- * smaller screens the page scrolls as usual and the pane covers it.
+ * Lays out a page with its header on top and the Ask Blitz pane beside it. On a
+ * computer the page scrolls in its own column, so a long reply never moves it;
+ * on smaller screens the page scrolls as usual and the pane rises over it.
  * @param ask The page's `useAskBlitz` state.
+ * @param header The page's `PageHeader`, above both the page and the pane.
+ * @param fill Fits the page to the screen at every size, for screens that keep
+ *   their buttons at the bottom and scroll their own content.
  * @param pageRef The page's scrolling column on a computer.
  */
 export function AskBlitzLayout({
   ask,
+  header,
+  fill = false,
   pageRef,
   children,
 }: {
   ask: AskBlitz
+  header?: ReactNode
+  fill?: boolean
   pageRef?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
@@ -325,50 +342,91 @@ export function AskBlitzLayout({
 
   return (
     <div
-      ref={layoutRef}
       className={cn(
-        // The row can't outgrow the screen, or a long reply would scroll the page's header away.
-        "grid min-w-0 grid-cols-1 lg:h-svh lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
-        // The pane's column follows a dragged width, but never leaves the
-        // page less than 30rem, even after the window shrinks.
-        open &&
-          "lg:grid-cols-[minmax(0,1fr)_min(var(--side-pane-width,min(42vw,620px)),calc(100%-30rem))]"
+        "flex min-w-0 flex-col lg:h-svh lg:overflow-hidden",
+        fill && "h-dvh overflow-hidden"
       )}
-      style={
-        paneWidth.width === null
-          ? undefined
-          : ({ "--side-pane-width": `${paneWidth.width}px` } as CSSProperties)
-      }
     >
-      <div ref={pageRef} className="min-w-0 lg:h-full lg:overflow-y-auto">
-        {children}
-      </div>
-      {open ? (
-        <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
-          {/* Only the desktop pane resizes; on smaller screens it is a full-screen dialog. */}
-          <ResizeHandle
-            label="Resize side panel"
-            min={PANE_MIN_WIDTH}
-            max={() => (layoutRef.current?.clientWidth ?? window.innerWidth) - PAGE_MIN_WIDTH}
-            onResize={paneWidth.resize}
-            onResizeEnd={paneWidth.save}
-            onReset={paneWidth.reset}
-            className="hidden lg:block"
-          />
-          <LearningSidePane
-            key={open.pane}
-            sourceSelection={ask.source}
-            chatOpen
-            chatCard={open.subject.card ? { ...open.subject.card, ...chat } : undefined}
-            chatPassage={open.subject.passage ? { ...open.subject.passage, ...chat } : undefined}
-            activeTab={ask.tab}
-            onTabChange={ask.setTab}
-            onCloseTab={ask.closeTab}
-            onClose={ask.close}
-            onOpenSource={ask.openSource}
-          />
+      {header}
+      <div
+        ref={layoutRef}
+        className={cn(
+          // The row can't outgrow the screen, or a long reply would scroll the page's header away.
+          "grid min-w-0 flex-1 grid-cols-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]",
+          fill && "min-h-0 grid-rows-[minmax(0,1fr)]",
+          // The pane's column follows a dragged width, but never leaves the
+          // page less than 30rem, even after the window shrinks.
+          open &&
+            "lg:grid-cols-[minmax(0,1fr)_min(var(--side-pane-width,min(36vw,480px)),calc(100%-30rem))]"
+        )}
+        style={
+          paneWidth.width === null
+            ? undefined
+            : ({ "--side-pane-width": `${paneWidth.width}px` } as CSSProperties)
+        }
+      >
+        <div
+          ref={pageRef}
+          className={cn("min-w-0", fill ? "h-full min-h-0" : "lg:h-full lg:overflow-y-auto")}
+        >
+          {children}
         </div>
-      ) : null}
+        {open ? (
+          <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
+            {/* Only the desktop pane resizes; on smaller screens it is a full-screen dialog. */}
+            <ResizeHandle
+              label="Resize side panel"
+              min={PANE_MIN_WIDTH}
+              max={() => (layoutRef.current?.clientWidth ?? window.innerWidth) - PAGE_MIN_WIDTH}
+              onResize={paneWidth.resize}
+              onResizeEnd={paneWidth.save}
+              onReset={paneWidth.reset}
+              className="hidden lg:block"
+            />
+            <LearningSidePane
+              key={open.pane}
+              sourceSelection={ask.source}
+              chatOpen
+              chatCard={open.subject.card ? { ...open.subject.card, ...chat } : undefined}
+              chatPassage={open.subject.passage ? { ...open.subject.passage, ...chat } : undefined}
+              activeTab={ask.tab}
+              onTabChange={ask.setTab}
+              onCloseTab={ask.closeTab}
+              onClose={ask.close}
+              onOpenSource={ask.openSource}
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   )
+}
+
+/** What a page knows about its project when Ask Blitz is opened from its header. */
+type ProjectAskContext = {
+  id: Id<"projects">
+  title: string
+  /** The page the learner is on, such as "Practice". */
+  page: string
+  /** Lines about what is on the page, such as its units, for the chat to read. */
+  details?: readonly string[]
+}
+
+/**
+ * Describes a whole project as something to ask about, for the header's Ask
+ * Blitz button on pages with no question of their own. The project is
+ * attached, so answers search its material.
+ */
+export function projectAskSubject({ id, title, page, details = [] }: ProjectAskContext): AskSubject {
+  const key = `project:${id}`
+  return {
+    key,
+    passage: {
+      id: key,
+      projectId: id,
+      projectTitle: title,
+      title: page,
+      text: [`Project: ${title}`, `The learner is on the project's ${page} page.`, ...details].join("\n"),
+    },
+  }
 }

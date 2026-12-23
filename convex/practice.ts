@@ -150,6 +150,7 @@ function feedCard(item: Doc<"learningItems">, unitTitle: string, key?: string) {
     ...(key ? { key } : {}),
     projectId: String(item.projectId),
     conceptId: String(item.conceptId),
+    ...(item.unitId ? { unitId: String(item.unitId) } : {}),
     title: item.title,
     sourceLabel: unitTitle,
     sourceIds: item.sourceIds.map(String),

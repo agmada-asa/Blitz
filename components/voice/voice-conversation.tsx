@@ -12,10 +12,12 @@ import { AudioWave01Icon, Cancel01Icon, KeyboardIcon, Mic01Icon, MicOff01Icon, N
 import { api } from "@/convex/_generated/api"
 import { Button } from "@/components/ui/button"
 import { claimReadAloud } from "@/components/chat/read-aloud-button"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { VoiceBolt, type BoltState } from "@/components/voice/voice-bolt"
 import { VoiceConnection } from "@/lib/client/voice-connection"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { duckSpeech, speechOutputLevel, unlockSpeech } from "@/lib/client/speech-playback"
+import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
 import { cn } from "@/lib/utils"
 
 /** What a voice session is doing. */
@@ -69,7 +71,9 @@ function startError(error: unknown): string {
  * Runs one hands-free voice session: listens continuously, sends finished turns, reads the growing
  * reply sentence by sentence, and stops it when the learner talks over it.
  */
-export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart = false, onReplyDone }: {
+export function useVoiceSession({ onStart, onTurn, onInterrupt, reply, busy, readOnStart = false, onReplyDone }: {
+  /** Voice was just asked for, before the microphone opens: time to get the reply's side ready. */
+  onStart?: () => void
   /**
    * Sends the learner's words. `cut` is set when they talked over a reply: `heard` is how much of it
    * they heard, empty when they spoke again before any of it.
@@ -98,7 +102,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
   const readingId = useRef("")
   const loggedReply = useRef("")
   const pending = useRef<{ text: string; cut: VoiceCut | null } | null>(null)
-  const callbacks = useRef({ onTurn, onInterrupt, onReplyDone, busy, muted })
+  const callbacks = useRef({ onStart, onTurn, onInterrupt, onReplyDone, busy, muted })
   const release = useRef<(() => void) | null>(null)
   const mounted = useRef(true)
   const session = useRef(0)
@@ -114,7 +118,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
   const turnAt = useRef(0)
   const wakeLock = useRef<WakeLockSentinel | null>(null)
   // Event callbacks see the current turn state without reopening the microphone.
-  useEffect(() => { callbacks.current = { onTurn, onInterrupt, onReplyDone, busy, muted } })
+  useEffect(() => { callbacks.current = { onStart, onTurn, onInterrupt, onReplyDone, busy, muted } })
 
   /** Stops the reader, remembering how far it got so the same reply can resume later. */
   const stopReading = useCallback(() => {
@@ -186,13 +190,13 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
     if (readingId.current !== reply.id) {
       stopReading()
       const id = reply.id
-      const current = new StreamingSpeech(settings?.voiceIds?.[0] ?? "af_heart", next => {
+      const current = new StreamingSpeech(settings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE, next => {
         if (reader.current !== current) return
         if (next === "playing") awaiting.current = false
         setPhase(next === "playing" ? "speaking" : "thinking")
       }, caught => setError(caught instanceof Error ? caught.message : "Speech failed. Try again."), synthesisMs => {
         connection.current?.send({ type: "timing", heardMs: performance.now() - turnAt.current, synthesisMs })
-      }, progress.current.get(id) ?? 0)
+      }, progress.current.get(id) ?? 0, connection.current?.playback)
       current.onSpeaking = text => { if (reader.current === current) { setSpeaking(text); setCut(null) } }
       reader.current = current
       readingId.current = id
@@ -228,6 +232,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
   const start = useCallback(() => {
     setError(""); setPhase("starting"); setHeard(""); setSpeaking(""); setCut(null)
     unlockSpeech()
+    callbacks.current.onStart?.()
     readingId.current = readOnStart ? "" : reply?.id ?? ""
     const generation = ++session.current
     release.current = claimReadAloud(() => reader.current?.stop())
@@ -476,7 +481,7 @@ export function VoiceBar({ session, hint, onNext, nextLabel = "Next section", on
 export function VoiceError({ session, onTypeInstead }: { session: VoiceSession; onTypeInstead?: () => void }) {
   if (!session.error || session.phase !== "off") return null
   return (
-    <div role="alert" className="mb-2 rounded-2xl border border-destructive/40 bg-destructive/5 p-3 text-sm">
+    <div role="alert" className="mb-2 rounded-2xl border border-destructive/40 bg-background p-3 text-sm">
       <p className="text-foreground">{session.error}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" className="min-h-11 rounded-full" onClick={session.start}>Try again</Button>
@@ -488,23 +493,25 @@ export function VoiceError({ session, onTypeInstead }: { session: VoiceSession; 
   )
 }
 
-/** Starts a spoken conversation: a pill beside the composer's mic, or a header button in Teach. */
-export function TalkButton({ session, children = "Talk", disabled, className }: {
-  session: VoiceSession
-  children?: React.ReactNode
-  disabled?: boolean
-  className?: string
-}) {
+/**
+ * Starts a spoken conversation: the sound wave beside the composer's mic. Nothing where the computer
+ * running Blitz can't hear.
+ */
+export function TalkButton({ session, disabled }: { session: VoiceSession; disabled?: boolean }) {
+  const speech = useSpeech()
+  if (!speech.listen) return null
   return (
     <Button
       type="button"
-      variant="outline"
+      size="icon-pill"
+      variant="ghost"
+      aria-label="Talk"
+      title="Talk"
       disabled={disabled || session.phase !== "off"}
-      onClick={session.start}
-      className={cn("min-h-11 shrink-0 gap-1.5 rounded-full px-3.5", className)}
+      onClick={() => speech.whenReady(session.start)}
+      className="hover:bg-foreground/10 dark:hover:bg-foreground/10"
     >
-      <HugeiconsIcon icon={AudioWave01Icon} size={16} aria-hidden="true" />
-      {children}
+      <HugeiconsIcon icon={AudioWave01Icon} aria-hidden="true" />
     </Button>
   )
 }

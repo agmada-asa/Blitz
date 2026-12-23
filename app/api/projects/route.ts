@@ -6,6 +6,7 @@ import { ConvexError } from "convex/values"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { parseProjectOperation } from "@/lib/project-contracts"
+import { stopProjectLabs } from "@/lib/server/labs/app-remove"
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
 
 /** Runs the local Convex adapter on the Node.js server. */
@@ -90,7 +91,13 @@ export async function POST(request: Request) {
         projectId,
         title: input.title,
       })
-    else await convex.mutation(api.projects.deleteProject, { projectId })
+    else {
+      // Its labs can't be found once the project has gone. One that won't stop ends by itself later.
+      await stopProjectLabs(convex, projectId).catch((error: unknown) =>
+        console.warn("A project's labs could not be stopped", error)
+      )
+      await convex.mutation(api.projects.deleteProject, { projectId })
+    }
     return Response.json({ id: projectId })
   } catch (error) {
     return failure(error)

@@ -4,8 +4,9 @@
 question banks, exam papers (past paper reading and mock writing), exam
 marking, research planning, research imports, and chat replies (including
 chats about a card). The query is `activity.list` in `convex/activity.ts`. Each row links to where the result is used: the module's
-Practice page, the exam paper, the marked attempt, the research dialog, or the
-saved chat. Teach chats never notify; the lesson itself shows progress.
+Practice tab, the exam paper, the marked attempt, Find sources, or the
+saved chat. Rows sit under the day they last changed, with a dot on the unread
+ones. Teach chats never notify; the lesson itself shows progress.
 `/activity` redirects here so older links remain valid.
 
 The query reads a bounded number of records for each status and returns project

@@ -37,23 +37,32 @@ citations, interactive blocks, and quizzes that count as study evidence.
 
 ## The Teach screen
 
-The header carries the unit title, the current section, a segmented progress
-bar (one segment per section: taught, current, or ahead), the XP earned this
-sitting, and a three-dot **Unit options** menu. The menu holds **Pause
-writing** while the tutor is writing, **Session context** (on providers that
-report it), **Read replies aloud** (with **Stop reading** during playback;
-see [voice](voice.md)), **Finish for now**, and **Start this unit over**. On narrow screens the progress bar opens the
-outline; on wide ones the outline is a rail drawn as a path, with the unit's
-sources beneath it. Each section in the lesson opens with a numbered heading.
+A unit is one page with four tabs: **Lesson**, **Test** (a drill on the unit),
+**Cards** (see [cards](refresh.md)) and **Listen** (its
+[recordings](project-audio.md)). `?tab=` holds the tab, so back and reload
+work, and a tab stays loaded once opened, so moving between them never loses a
+place. Nothing is written until the Lesson tab is opened. `?find=<topic>` opens
+the lesson at the section covering a topic, which is how **Go to lesson** and
+**View in lesson** work from questions and results.
 
-A sitting starts when the learner opens the unit and lasts until a three hour
+The header (`components/learn/unit-header.tsx`) carries the unit title, the
+tabs, **Ask Blitz**, a thin line with one segment per section (taught, current,
+or ahead), and a three-dot **Unit options** menu. In the lesson the menu holds
+**Pause writing** while the tutor is writing, **Voice lesson**, **Read replies
+aloud** (with **Stop reading** during playback; see [voice](voice.md)),
+**Sources**, **Session context** (on providers that report it), **Restart
+lesson** and **End session**. The lesson opens with its contents: every section
+and its state, in two columns where there is room. Choosing one scrolls to it,
+and its own menu teaches it, or teaches it again.
+
+A sitting starts when the learner opens the lesson and lasts until a three hour
 gap (`lib/client/teach-sitting.ts`, kept in session storage so a reload keeps
-it). **Finish for now** opens the session summary for the sitting
+it). **End session** opens the summary for the sitting
 (`components/progress/session-summary.tsx`, backed by
-`progress.sessionSummary`): XP, sections, accuracy, time, each concept answered
-and its strength, and today's goal and streak, with Done for now, Keep
-learning, and Practice this unit. Once the unit is complete, the same summary
-for the whole unit appears after the recap.
+`progress.sessionSummary`): XP, sections, questions, time, each topic answered
+and its strength, and today's goal and streak, with **Continue lesson** and
+**End session**. A finished lesson ends with links to its Test, Cards and
+Listen tabs, then the next unit.
 
 ### The same look elsewhere
 
@@ -61,18 +70,19 @@ The Teach screen's progress visuals live in
 `components/progress/progress-path.tsx` and are reused across the app, so
 progress always reads the same way:
 
-- **Segmented bar** (`SegmentedBar`): one segment per section, unit, or
-  concept, filled as far as it has gone. Teach and the module page draw a
-  unit's sections; Home's Continue card draws the unit being resumed; Library
-  cards draw one segment per unit; Practice draws one per concept, grouped by
-  strength and filled by mastery.
+- **Segmented bar** (`SegmentedBar`): one segment per section or unit, filled
+  as far as it has gone. The Library's Continue card and the module page's next
+  lesson draw a unit's sections, and Library rows draw one segment per unit.
+  The page header (`components/page-header.tsx`) draws the same thing as the
+  thin line under it: sections in a lesson, questions in a drill, cards in a
+  deck.
 - **Path** (`PathMarker`, `PathConnector`): numbered markers joined by a line
-  that fills as steps are done. Teach's outline uses it for sections and the
-  module page's learning path for units (taught, up next, ahead).
+  that fills as steps are done. A lesson's contents uses it for sections, the
+  module page for units (taught, up next, ahead), and the Library's first steps
+  for a new learner.
 
 Concept strength is one colour fading out (strong, learning, needs work) with
-grey for not practised, so it stays readable in every accent theme. Home also
-keeps today's XP in a chip above the feed.
+grey for not practised, so it stays readable in every accent theme.
 
 ## Protocol
 
@@ -86,15 +96,16 @@ The tutor's rules live in `TEACH_RULES` in `lib/teach.ts`:
   to section titles.
 - The first reply then runs a **pre-check** instead of teaching: a ```precheck
   marker and 4–6 quizzes across the sections. The Teach screen shows it as
-  "Quick check" with **Plan my lesson** and **Skip the check**. Plan my lesson
-  sends the learner's saved answers (`teach.precheckResults`, never trusted
+  "Quick check" with **Skip**, and **Start lesson** once a question is
+  answered. Start lesson (sent as `Plan my lesson`) goes with the learner's
+  saved answers (`teach.precheckResults`, never trusted
   from the browser) and the tutor replies with a ```plan block marking each
   section `skip`, `skim`, or `teach`, and nothing else. Once the plan is
   saved, the Teach screen sends `Next section` itself, and from then on Blitz
   walks the outline (`teachTurnInstruction`): each turn names the section to
   teach and asks for a shorter one where the plan says skim, so the tutor never
   chooses where the lesson goes next. The plan is saved on the chat (`teachSectionPlan`); the outline
-  shows skipped sections as **Known** and skimmed ones as **Quick**, and a
+  shows skipped sections as **Known** and skimmed ones as **Shorter**, and a
   skipped section counts as covered in unit progress. Jumping to a skipped
   section teaches it in full. A first message that is a question skips the
   pre-check.
@@ -105,8 +116,8 @@ The tutor's rules live in `TEACH_RULES` in `lib/teach.ts`:
   section id; the recap after the last section uses `done`.
 - Quick replies (`TEACH_QUICK_REPLIES`) have fixed meanings: next section,
   deeper, another example, and re-explain. Any other message is a question. The
-  dock only sends `Next section` (labelled `Finish unit` on the last
-  section); the others stay for saved sessions, and for follow-up chips that
+  dock only sends `Next section` (labelled with the section's title, or
+  `Finish lesson` after the last one); the others stay for saved sessions, and for follow-up chips that
   still reach the lesson. Practice, exam results and Review never send anything
   here: [Ask Blitz](practice.md#ask-blitz) opens a chat beside them instead.
 - Interactive blocks (quiz, steps, viz, followups) follow
@@ -120,8 +131,8 @@ The tutor's rules live in `TEACH_RULES` in `lib/teach.ts`:
 
 ## Asking about the lesson
 
-The dock is one bar as wide as the lesson's text: `Next section`, or a disabled
-spinner while the tutor works (`Pause writing` is in Unit options). So questions go to a
+The dock is one button as wide as the lesson's text: the next section by name,
+or the one being written while the tutor works (`Pause writing` is in Unit options). Questions go to a
 side chat on the right
 (`LearningSidePane`, the same panel as source citations). It is an ordinary
 chat in the module, remembered on the session as `teachSideChatId`, and it keeps
@@ -135,7 +146,7 @@ There are three ways in (`teach-ask-overlay.tsx`):
   learner scrolls or moves the pointer. Hovering turns it accent and highlights
   what it would quote; pressing opens the chat with that quoted.
 - selecting text, which shows an **Ask Blitz** button under the selection.
-- the Blitz button in the header, which opens the chat with nothing quoted.
+- **Ask Blitz** in the header, which opens the chat with nothing quoted.
 
 The mark quotes one sentence of prose, or a whole component (table, code,
 diagram, displayed maths, quiz, and so on), because part of those means little.
@@ -148,10 +159,10 @@ offered for citation. Sending with no text asks `Explain this.`
 
 ## Redoing a section
 
-The dock no longer offers this, so nothing in the app starts a redo today. The
-server support stays, and replies redone earlier still show how they were redone.
+A taught section's menu in the lesson's contents offers this under **Teach
+again**, and a section redone earlier says how it was redone.
 
-Asking to redo the latest section reply replaces it in place: more simply, from
+Asking to redo a section replaces its reply in place: more simply, from
 a worked example, or shorter
 (`TEACH_REDO_STYLES` in `lib/teach.ts`). The route rewinds the runtime thread
 to before that reply's turn, sends the original request again with the chosen

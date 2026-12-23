@@ -46,10 +46,10 @@ function invalid(info: string, source: string): string {
   return parsed.ok ? "" : parsed.error
 }
 
-test("recognizes only the five interactive languages", () => {
+test("recognizes only the six interactive languages", () => {
   assert.deepEqual(
     [...INTERACTIVE_BLOCK_LANGUAGES],
-    ["quiz", "steps", "graph", "viz", "followups"]
+    ["quiz", "steps", "graph", "viz", "followups", "lab"]
   )
   for (const language of INTERACTIVE_BLOCK_LANGUAGES)
     assert.equal(isInteractiveBlockLanguage(language), true)
@@ -509,8 +509,11 @@ test("viz documents embed the app font only from a woff2 data URL", () => {
     assert.doesNotMatch(buildVizDocument("<p>Hi</p>", theme, unsafe), /@font-face/)
 })
 
-test("the prompt documents every block type with an example", () => {
-  for (const language of INTERACTIVE_BLOCK_LANGUAGES)
+test("the prompt documents every block type a lesson can use, with an example", () => {
+  // Lessons can't make labs, so only a chat's own instructions mention them.
+  const languages = INTERACTIVE_BLOCK_LANGUAGES.filter((language) => language !== "lab")
+  assert.doesNotMatch(INTERACTIVE_BLOCKS_PROMPT, /```lab/)
+  for (const language of languages)
     assert.match(INTERACTIVE_BLOCKS_PROMPT, new RegExp("```" + language))
   assert.match(INTERACTIVE_BLOCKS_PROMPT, /raw code/)
 
@@ -519,7 +522,7 @@ test("the prompt documents every block type with an example", () => {
     (token): token is Tokens.Code => token.type === "code"
   )
   // One example per language, plus one for the recall quiz formats.
-  assert.equal(examples.length, INTERACTIVE_BLOCK_LANGUAGES.length + 1)
+  assert.equal(examples.length, languages.length + 1)
   for (const example of examples)
     assert.ok(parseInteractiveBlock(example.lang ?? "", example.text).ok)
 })

@@ -1,6 +1,6 @@
 "use client"
 
-/** Speaks one reply or learning item with the user's first saved Kokoro voice. */
+/** Speaks one reply or learning item with the learner's chosen narrator. */
 import { PauseIcon, PlayIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "convex/react"
@@ -8,7 +8,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
+import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
 import { spokenMarkdownText } from "@/lib/spoken-markdown"
 import { splitSpeechText } from "@/lib/speech-text"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
@@ -45,13 +47,17 @@ export function ReadAloudButton({
   text,
   prepare = false,
   streaming = false,
+  compact = false,
 }: {
   text: string
   prepare?: boolean
   streaming?: boolean
+  /** Shows the icon alone, for beside a heading. */
+  compact?: boolean
 }) {
+  const speech = useSpeech()
   const savedSettings = useQuery(api.audioSettings.get)
-  const voiceId = savedSettings?.voiceIds?.[0] ?? "af_heart"
+  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
   const chunks = useMemo(
     () => splitSpeechText(spokenMarkdownText(text)),
     [text]
@@ -81,7 +87,7 @@ export function ReadAloudButton({
 
   /** Prepares only the opening, using the same text and voice as foreground playback. */
   const prepareOpening = useCallback(() => {
-    if (savedSettings === undefined || !chunks[0]) return
+    if (!speech.ready || savedSettings === undefined || !chunks[0]) return
     const key = JSON.stringify([voiceId, chunks[0]])
     if (preparationKeyRef.current === key) return
     releasePreparationRef.current?.()
@@ -91,7 +97,7 @@ export function ReadAloudButton({
       release()
       preparationKeyRef.current = undefined
     }
-  }, [chunks, savedSettings, voiceId])
+  }, [chunks, savedSettings, speech.ready, voiceId])
 
   useEffect(() => {
     if (!prepare || savedSettings === undefined) return
@@ -167,9 +173,10 @@ export function ReadAloudButton({
   /** Stops this item or starts it after releasing any other active read aloud control. */
   function togglePlayback() {
     if (requestRef.current) stopPlayback()
-    else void startPlayback()
+    else speech.whenReady(() => void startPlayback())
   }
 
+  if (!speech.speak) return null
   return (
     <span className="inline-flex flex-col items-start">
       <Button
@@ -177,12 +184,17 @@ export function ReadAloudButton({
         type="button"
         variant="ghost"
         size="sm"
-        className="h-10 gap-1.5 px-2.5 text-xs font-normal sm:h-7 sm:px-2"
+        className={
+          compact
+            ? "size-11 rounded-full p-0 text-muted-foreground hover:text-foreground md:size-10"
+            : "h-10 gap-2 rounded-full px-3 text-[15px] font-normal max-sm:gap-1.5 max-sm:px-2"
+        }
         aria-label={
           state === "playing" || state === "loading"
             ? "Stop read aloud"
             : "Read aloud"
         }
+        title={compact ? "Read aloud" : undefined}
         onPointerEnter={prepareOpening}
         onFocus={prepareOpening}
         onPointerLeave={() => releasePreparationRef.current?.()}
@@ -191,15 +203,17 @@ export function ReadAloudButton({
         onClick={togglePlayback}
       >
         {state === "loading" ? (
-          <LoadingIcon className="size-3.5 animate-spin motion-reduce:animate-none" />
+          <LoadingIcon
+            className={`${compact ? "size-4.5" : "size-4"} animate-spin motion-reduce:animate-none`}
+          />
         ) : (
           <HugeiconsIcon
             icon={state === "playing" ? PauseIcon : PlayIcon}
-            size={14}
+            className={compact ? "size-4.5" : "size-4"}
             aria-hidden="true"
           />
         )}
-        {state === "loading"
+        {compact ? null : state === "loading"
           ? "Preparing audio…"
           : state === "playing"
             ? "Stop reading"

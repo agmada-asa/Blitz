@@ -1,22 +1,14 @@
 "use client"
 
-/** Owns the editable, persisted model and reasoning choices for each AI task in Blitz. */
+/** Owns the saved model, reasoning and access choices for each AI task in Blitz. */
 
-import { providerAccessChoice } from "@/lib/provider-capabilities"
 import { useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 
+import { SectionHeading } from "@/components/page-container"
 import { ModelReasoningPicker } from "@/components/settings/model-reasoning-picker"
+import { SETTING_SELECT, SettingList, SettingRow } from "@/components/settings/setting-row"
 import { Button } from "@/components/ui/button"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -25,26 +17,26 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { api } from "@/convex/_generated/api"
 import {
-  AI_PROVIDER_OPTIONS,
   AI_PROVIDER_APPROVAL_POLICIES,
-  resolveProviderApprovalPolicy,
-  type AiApprovalPolicy,
+  AI_PROVIDER_OPTIONS,
   DEFAULT_AI_MODEL_SETTINGS,
   resolveAiProvider,
+  resolveProviderApprovalPolicy,
   validateAiModelSettings,
   validateAiTaskProviders,
-  type AiProviderModelCatalogs,
+  type AiApprovalPolicy,
   type AiModelField,
   type AiModelSettings,
   type AiProviderField,
-  type AiProviderId,
-  type AiReasoningEffort,
+  type AiProviderModelCatalogs,
   type AiReasoningField,
   type AiTask,
 } from "@/lib/ai-model-settings"
+import { providerAccessChoice } from "@/lib/provider-capabilities"
+import type { ProviderAvailability } from "@/lib/server/providers/types"
+import { cn } from "@/lib/utils"
 
 /** One user-facing AI setting and the task it controls. */
 const MODEL_FIELDS: Array<{
@@ -56,12 +48,12 @@ const MODEL_FIELDS: Array<{
   description: string
 }> = [
   {
-    task: "research",
-    providerField: "researchProvider",
-    modelField: "researchModel",
-    effortField: "researchEffort",
-    label: "Research",
-    description: "Plans research and looks for sources to learn from.",
+    task: "reply",
+    providerField: "replyProvider",
+    modelField: "replyModel",
+    effortField: "replyEffort",
+    label: "Lessons and chat",
+    description: "Teaches your units and answers questions.",
   },
   {
     task: "cardGeneration",
@@ -69,336 +61,206 @@ const MODEL_FIELDS: Array<{
     modelField: "cardGenerationModel",
     effortField: "cardGenerationEffort",
     label: "Practice questions",
-    description: "Writes practice questions and recaps from your units.",
+    description: "Writes questions, cards and exams.",
   },
   {
-    task: "reply",
-    providerField: "replyProvider",
-    modelField: "replyModel",
-    effortField: "replyEffort",
-    label: "Teaching and chat",
-    description: "Teaches your units and answers questions in chat.",
+    task: "research",
+    providerField: "researchProvider",
+    modelField: "researchModel",
+    effortField: "researchEffort",
+    label: "Finding sources",
+    description: "Searches the web, and writes audiobooks and podcasts.",
   },
 ]
 
-/** Copy and intent for the save result announced to assistive technology. */
-type SaveFeedback = { tone: "error" | "success"; message: string } | null
+/** The two sections of the form; a failed save is shown in the one that was changed. */
+type FormSection = "models" | "access"
 
-/**
- * Renders the saved model fields. Every change saves straight away as one
- * complete configuration, so there is no separate save step.
- */
+/** Renders the Models and Access in chat sections once the saved choices have loaded. */
 export function ModelSettingsForm() {
   const savedSettings = useQuery(api.settings.get)
-  // Held here because the editor remounts whenever a save changes the stored
-  // settings, and the "saved" confirmation must survive that remount.
-  const [feedback, setFeedback] = useState<SaveFeedback>(null)
   if (savedSettings === undefined) return <ModelSettingsLoading />
 
   return (
     <ModelSettingsEditor
       key={JSON.stringify(savedSettings ?? DEFAULT_AI_MODEL_SETTINGS)}
       initialSettings={{ ...(savedSettings ?? DEFAULT_AI_MODEL_SETTINGS) }}
-      feedback={feedback}
-      onFeedback={setFeedback}
     />
   )
 }
 
 /**
- * Edits one stable settings snapshot and saves each change as it is made.
- * Controls are disabled while a save runs, so changes never overlap. A failed
- * save keeps the learner's choice on screen with the reason and a retry.
+ * Edits one stable settings snapshot and saves each change as it is made, as
+ * one complete configuration. Controls are disabled while a save runs, so
+ * changes never overlap. A failed save keeps the learner's choice on screen
+ * with the reason and a retry.
  */
-function ModelSettingsEditor({
-  initialSettings,
-  feedback,
-  onFeedback,
-}: {
-  initialSettings: AiModelSettings
-  /** The latest save result, owned by the parent so it outlives a remount. */
-  feedback: SaveFeedback
-  onFeedback: (feedback: SaveFeedback) => void
-}) {
+function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSettings }) {
   const saveSettings = useMutation(api.settings.save)
   const [draft, setDraft] = useState<AiModelSettings>(initialSettings)
   const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState("")
+  const [changed, setChanged] = useState<FormSection>("models")
 
   /** Shows a change at once and saves it. */
-  const change = (next: AiModelSettings): void => {
+  const change = (section: FormSection, next: AiModelSettings): void => {
+    setChanged(section)
     setDraft(next)
     void save(next)
-  }
-
-  /** Updates one task's provider, model, and reasoning choice and saves it. */
-  const updateSelection = (
-    providerField: AiProviderField,
-    modelField: AiModelField,
-    effortField: AiReasoningField,
-    model: string,
-    reasoning: AiReasoningEffort,
-    provider: AiProviderId
-  ): void => {
-    change({
-      ...draft,
-      [providerField]: provider,
-      [modelField]: model,
-      [effortField]: reasoning,
-    })
   }
 
   /** Validates the complete configuration, then persists it in one Convex mutation. */
   const save = async (next: AiModelSettings): Promise<void> => {
     if (isSaving) return
-    let settings: AiModelSettings
-    try {
-      settings = validateAiModelSettings(next)
-      validateAiTaskProviders(settings)
-    } catch (error) {
-      onFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Choose a valid model and reasoning level for every task.",
-      })
-      return
-    }
     setIsSaving(true)
-    onFeedback(null)
+    setError("")
     try {
+      let settings = validateAiModelSettings(next)
+      validateAiTaskProviders(settings)
       const response = await fetch("/api/providers", { cache: "no-store" })
-      if (!response.ok)
-        throw new Error("Could not check provider setup. Try again.")
+      if (!response.ok) throw new Error("Your agents couldn't be checked. Try again.")
       const availability = (await response.json()) as ProviderAvailability[]
       for (const { providerField } of MODEL_FIELDS) {
-        const provider = availability.find(
-          (item) =>
-            item.providerId === resolveAiProvider(settings, providerField)
-        )
-        if (!provider?.available || provider.authenticated === false)
-          throw new Error(
-            provider?.message ?? "Could not check provider setup. Try again."
-          )
+        const providerId = resolveAiProvider(settings, providerField)
+        const provider = availability.find((item) => item.providerId === providerId)
+        if (!provider?.available || provider.authenticated === false) {
+          // Every task's agent is checked, so name the one that isn't ready.
+          const name = AI_PROVIDER_OPTIONS.find((option) => option.id === providerId)?.label ?? providerId
+          throw new Error(`${name}: ${provider?.message ?? "Couldn't be checked. Try again."}`)
+        }
       }
       const modelCatalogs: AiProviderModelCatalogs = {}
       for (const provider of availability) {
-        if (provider.models?.length)
-          modelCatalogs[provider.providerId] = provider.models
+        if (provider.models?.length) modelCatalogs[provider.providerId] = provider.models
       }
       settings = validateAiModelSettings(settings, modelCatalogs)
-      const saved = await saveSettings(settings)
-      setDraft(saved)
-      onFeedback({ tone: "success", message: "AI settings saved." })
-    } catch (error) {
-      onFeedback({
-        tone: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Could not save AI settings. Try again.",
-      })
+      setDraft(await saveSettings(settings))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "This couldn't be saved. Try again.")
     } finally {
       setIsSaving(false)
     }
   }
 
-  return (
-    <div>
-      <Card className="gap-0 py-0">
-        <CardHeader className="border-b py-5">
-          <CardTitle>Model and reasoning choices</CardTitle>
-          <CardDescription>
-            Pick a model and the amount of reasoning it should use for each
-            task.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="divide-y px-0">
-          {MODEL_FIELDS.map(
-            ({
-              task,
-              providerField,
-              modelField,
-              effortField,
-              label,
-              description,
-            }) => {
-              const inputId = `ai-model-${modelField}`
-              const descriptionId = `${inputId}-description`
-              const selectedModel = draft[modelField]
-              const selectedEffort = draft[effortField]
-              const selectedProvider = resolveAiProvider(draft, providerField)
-              return (
-                <div
-                  key={modelField}
-                  className="grid gap-4 px-4 py-5 sm:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] sm:items-center sm:gap-6"
-                >
-                  <div>
-                    <h3 className="text-sm font-medium">{label}</h3>
-                    <p
-                      id={descriptionId}
-                      className="mt-1 text-sm leading-5 text-muted-foreground"
-                    >
-                      {description}
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-xs font-medium">
-                      {task === "reply"
-                        ? "Model, reasoning, and access"
-                        : "Model and reasoning"}
-                    </p>
-                    <div>
-                      <ModelReasoningPicker
-                        task={task}
-                        provider={selectedProvider}
-                        model={selectedModel}
-                        reasoning={selectedEffort}
-                        accessPolicy={
-                          task === "reply"
-                            ? resolveProviderApprovalPolicy(
-                                draft,
-                                selectedProvider
-                              )
-                            : undefined
-                        }
-                        showAccessPolicy={task === "reply"}
-                        onAccessPolicyChange={
-                          task === "reply"
-                            ? (policy) =>
-                                change({
-                                  ...draft,
-                                  providerApprovalPolicies: {
-                                    ...draft.providerApprovalPolicies,
-                                    [selectedProvider]: policy,
-                                  },
-                                })
-                            : undefined
-                        }
-                        disabled={isSaving}
-                        labelPrefix={label}
-                        aria-describedby={descriptionId}
-                        className="h-9 w-fit"
-                        onChange={(model, reasoning, provider) =>
-                          updateSelection(
-                            providerField,
-                            modelField,
-                            effortField,
-                            model,
-                            reasoning,
-                            provider
-                          )
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-              )
-            }
-          )}
-          <div className="space-y-4 px-4 py-5">
-            <div>
-              <h3 className="text-sm font-medium">Provider access</h3>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Applies when chat uses Provider policy. Full access allows tools
-                without review. Background tasks always use restricted policies.
-              </p>
-            </div>
-            {AI_PROVIDER_OPTIONS.map((provider) => (
-              <div
-                key={provider.id}
-                className="grid gap-2 sm:grid-cols-2 sm:items-center"
-              >
-                <Label htmlFor={`approval-${provider.id}`} className="font-normal">
-                  {provider.label}
-                </Label>
-                <div>
-                  <Select
-                    value={resolveProviderApprovalPolicy(draft, provider.id)}
-                    disabled={
-                      isSaving ||
-                      AI_PROVIDER_APPROVAL_POLICIES[provider.id].length === 1
-                    }
-                    onValueChange={(value) =>
-                      change({
-                        ...draft,
-                        providerApprovalPolicies: {
-                          ...draft.providerApprovalPolicies,
-                          [provider.id]: value as AiApprovalPolicy,
-                        },
-                      })
-                    }
-                  >
-                    <SelectTrigger
-                      id={`approval-${provider.id}`}
-                      className="h-10"
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {AI_PROVIDER_APPROVAL_POLICIES[provider.id].map(
-                        (policy) => (
-                          <SelectItem key={policy} value={policy}>
-                            {providerAccessChoice(provider.id, policy).label}
-                          </SelectItem>
-                        )
-                      )}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-        <CardFooter className="flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-          <p
-            aria-live="polite"
-            className={
-              feedback?.tone === "error" && !isSaving
-                ? "text-sm text-destructive"
-                : "text-sm text-muted-foreground"
-            }
-          >
-            {isSaving
-              ? "Saving…"
-              : feedback?.tone === "error"
-                ? feedback.message
-                : feedback
-                  ? `${feedback.message} They apply when Blitz starts its next AI turn.`
-                  : "Changes save as you make them and apply when Blitz starts its next AI turn."}
-          </p>
-          {feedback?.tone === "error" && !isSaving ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void save(draft)}
-              className="h-10 rounded-xl px-4"
-            >
-              Try again
-            </Button>
-          ) : null}
-        </CardFooter>
-      </Card>
+  /** Shows a running or failed save in the section that was changed. */
+  const saveState = (section: FormSection) => (
+    <div aria-live="polite">
+      {changed !== section ? null : isSaving ? (
+        <p className="pt-3 text-[15px] text-muted-foreground">Saving</p>
+      ) : error ? (
+        <div className="flex flex-wrap items-center gap-3 pt-3">
+          <p className="min-w-0 flex-1 text-[15px] text-destructive">{error}</p>
+          <Button type="button" variant="secondary" size="pill-sm" onClick={() => void save(draft)}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
     </div>
+  )
+
+  return (
+    <>
+      <section aria-labelledby="models-heading">
+        <SectionHeading id="models-heading">Models</SectionHeading>
+        <SettingList>
+          {MODEL_FIELDS.map(({ task, providerField, modelField, effortField, label, description }) => {
+            const descriptionId = `ai-model-${modelField}-description`
+            return (
+              <SettingRow key={modelField} title={label} detail={description} detailId={descriptionId} stack>
+                <ModelReasoningPicker
+                  task={task}
+                  provider={resolveAiProvider(draft, providerField)}
+                  model={draft[modelField]}
+                  reasoning={draft[effortField]}
+                  disabled={isSaving}
+                  labelPrefix={label}
+                  aria-describedby={descriptionId}
+                  className="shrink-0"
+                  onChange={(model, reasoning, provider) =>
+                    change("models", {
+                      ...draft,
+                      [providerField]: provider,
+                      [modelField]: model,
+                      [effortField]: reasoning,
+                    })
+                  }
+                />
+              </SettingRow>
+            )
+          })}
+        </SettingList>
+        {saveState("models")}
+      </section>
+      <section aria-labelledby="access-heading">
+        <SectionHeading id="access-heading" className="mb-0">
+          Access in chat
+        </SectionHeading>
+        <p className="mb-1.5 text-base text-pretty text-muted-foreground">
+          What each agent may do in a chat. Its other work always has restricted access.
+        </p>
+        <SettingList>
+          {AI_PROVIDER_OPTIONS.map((provider) => {
+            const policy = resolveProviderApprovalPolicy(draft, provider.id)
+            const policies = AI_PROVIDER_APPROVAL_POLICIES[provider.id]
+            return (
+              <SettingRow
+                key={provider.id}
+                title={provider.label}
+                // The choice says enough on its own, except the one that removes every check.
+                detail={policy === "full-access" ? providerAccessChoice(provider.id, policy).description : null}
+                detailId={`access-${provider.id}-detail`}
+                stack
+              >
+                <Select
+                  value={policy}
+                  disabled={isSaving || policies.length === 1}
+                  onValueChange={(value) =>
+                    change("access", {
+                      ...draft,
+                      providerApprovalPolicies: {
+                        ...draft.providerApprovalPolicies,
+                        [provider.id]: value as AiApprovalPolicy,
+                      },
+                    })
+                  }
+                >
+                  <SelectTrigger
+                    aria-label={`Access for ${provider.label}`}
+                    aria-describedby={`access-${provider.id}-detail`}
+                    className={cn(SETTING_SELECT, "shrink-0 sm:w-56")}
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {policies.map((option) => (
+                      <SelectItem key={option} value={option}>
+                        {providerAccessChoice(provider.id, option).label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </SettingRow>
+            )
+          })}
+        </SettingList>
+        {saveState("access")}
+      </section>
+    </>
   )
 }
 
-/** Shows the settings form's structure while its persisted configuration loads. */
+/** Holds the Models section's place while the saved choices load. */
 function ModelSettingsLoading() {
   return (
-    <Card aria-busy="true" className="gap-0 py-0">
-      <CardHeader className="border-b py-5">
-        <Skeleton className="h-5 w-32" />
-        <Skeleton className="mt-2 h-4 w-full max-w-sm" />
-      </CardHeader>
-      <CardContent className="space-y-5 px-4 py-5">
-        {MODEL_FIELDS.map(({ modelField }) => (
-          <div key={modelField} className="space-y-3">
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-11 w-full" />
-          </div>
+    <section aria-busy="true" aria-label="Models">
+      <SectionHeading>Models</SectionHeading>
+      <SettingList>
+        {MODEL_FIELDS.map(({ modelField, label, description }) => (
+          <SettingRow key={modelField} title={label} detail={description} stack>
+            <Skeleton className="h-10.5 w-56 rounded-full" />
+          </SettingRow>
         ))}
-      </CardContent>
-    </Card>
+      </SettingList>
+    </section>
   )
 }

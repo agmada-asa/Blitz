@@ -1,17 +1,19 @@
 "use client"
 
 /**
- * Manages project audiobook and podcast creation, status, and playback on the Listen page:
- * a header with the one Create recording action, then the recordings, or an empty state once
- * loading finishes with none. A failed recording can be tried again, and any recording that
- * is not still being made can be deleted after a confirmation.
+ * The recordings made from a project or from one unit: a list with the one
+ * Create recording action, used by the project's Listen tab and by a unit's.
+ * A failed recording can be tried again, and any recording that is not still
+ * being made can be downloaded or deleted from its menu.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useQuery } from "convex/react"
 
-import { PageContainer } from "@/components/page-container"
+import { EmptyNote, PageContainer, PageList, PageRow, SectionHeading } from "@/components/page-container"
+import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { ProjectPage, projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -21,6 +23,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Select,
@@ -30,115 +38,103 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import { ArrowLeftIcon, HeadphonesIcon, PlusIcon } from "@/components/ui/icon"
+import { LoadingIcon, PlayIcon, PlusIcon } from "@/components/ui/icon"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { listeningProgressKey } from "@/lib/client/listening-progress"
 import type { ProjectAudioItem } from "@/lib/project-audio-types"
 import { sourceDisplayName } from "@/lib/source-display"
-import { cn } from "@/lib/utils"
 
-/** Select value for a podcast covering the whole module. */
-const WHOLE_MODULE = "module"
+/** Select value for a podcast covering the whole project. */
+const WHOLE_PROJECT = "project"
 
-/** Source metadata used to choose material for an audiobook. */
-type AudioSource = {
-  id: string
-  filename: string
-  status: "processing" | "ready" | "failed"
-}
-
-/** Props required to load and create audio for one project. */
-type ProjectAudioProps = {
-  projectId: string
-  projectTitle?: string
-  sources: AudioSource[]
-}
-
+/** Episode lengths offered for a podcast, in minutes. */
 const DURATIONS = [15, 30, 60, 90] as const
 
-/** Returns a human readable status for audio generation state. */
-function statusLabel(status: string): string {
-  if (status === "queued" || status === "pending") return "Waiting to start"
-  if (status === "processing" || status === "generating") return "Generating"
-  if (status === "completed" || status === "ready") return "Ready"
-  if (status === "failed" || status === "error") return "Failed"
-  return status
-}
+/** Recording states that are still being worked on. */
+const ACTIVE_STATES: readonly ProjectAudioItem["status"][] = ["queued", "generating"]
 
-/** Names the active step and shows progress through speech synthesis. */
+/** Names the step a recording is on while it is being made. */
 function generationLabel(item: ProjectAudioItem): string {
-  if (item.status !== "generating") return statusLabel(item.status)
+  if (item.status === "queued") return "Waiting to start"
   if (item.stage === "preparing") return "Preparing source"
   if (item.stage === "adapting") return "Preparing narration"
   if (item.stage === "writing") return "Writing script"
   if (item.stage === "finishing") return "Finishing audio"
-  if (item.stage === "recording") {
-    const progress =
-      item.totalChunks && item.completedChunks !== undefined
-        ? ` ${Math.round((item.completedChunks / item.totalChunks) * 100)}%`
-        : ""
-    return `Recording${progress}`
-  }
-  return "Generating"
+  if (item.stage === "recording" && item.totalChunks && item.completedChunks !== undefined)
+    return `Recording, ${Math.round((item.completedChunks / item.totalChunks) * 100)}%`
+  return item.stage === "recording" ? "Recording" : "Creating"
 }
 
-/** Formats a creation timestamp without assuming the API's date representation. */
-function formatCreatedAt(createdAt: number): string {
-  const timestamp = createdAt
-  if (!Number.isFinite(timestamp)) return ""
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
-    timestamp
+/** Renders the project's Listen tab. */
+export function ProjectListen({ projectId }: { projectId: string }) {
+  const ask = useAskBlitz()
+  const project = useQuery(api.projects.getProject, { projectId: projectId as Id<"projects"> })
+  return (
+    <ProjectPage projectId={projectId} tab="listen" ask={ask}>
+      <PageContainer>
+        <h1 className="sr-only">Listen</h1>
+        {/* An unknown project says so in the frame, so its recordings are never asked for. */}
+        {project ? <Recordings projectId={projectId} /> : null}
+      </PageContainer>
+    </ProjectPage>
   )
 }
 
-/** Loads project audio, creates requests, and presents playback and download links. */
-export function ProjectAudio({
-  projectId,
-  projectTitle = "Project",
-  sources,
-}: ProjectAudioProps) {
+/** Props for a list of recordings. */
+type RecordingsProps = {
+  projectId: string
+  /** Lists only this unit's recordings, and makes new ones from its material. */
+  unitId?: string
+}
+
+/** Loads recordings, starts new ones, and links each finished one to its player. */
+export function Recordings({ projectId, unitId }: RecordingsProps) {
+  const speech = useSpeech()
   const [items, setItems] = useState<ProjectAudioItem[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   const [sourceId, setSourceId] = useState("")
-  const [durationMinutes, setDurationMinutes] =
-    useState<(typeof DURATIONS)[number]>(15)
+  const [durationMinutes, setDurationMinutes] = useState<(typeof DURATIONS)[number]>(15)
   const [focus, setFocus] = useState("")
-  const [podcastScope, setPodcastScope] = useState(WHOLE_MODULE)
-  const unitData = useQuery(api.units.listForProject, {
-    projectId: projectId as Id<"projects">,
-  })
+  const [podcastScope, setPodcastScope] = useState(unitId ?? WHOLE_PROJECT)
+  const unitData = useQuery(api.units.listForProject, { projectId: projectId as Id<"projects"> })
+  const units = unitData?.units ?? []
   // Only units with readable material can be covered by a podcast.
-  const podcastUnits = (unitData?.units ?? []).filter((unit) =>
-    unit.sources.some((source) => source.hasText)
-  )
+  const podcastUnits = units.filter((unit) => unit.sources.some((source) => source.hasText))
+  const unitSources = units.find((unit) => unit.id === unitId)?.sources ?? []
+  // A file shared with several units is offered once.
+  const readySources = [
+    ...new Map(
+      (unitId
+        ? unitSources
+        : [
+            ...units.flatMap((unit) => unit.sources),
+            ...(unitData?.unsortedSources ?? []),
+            ...(unitData?.referenceSources ?? []),
+          ]
+      )
+        .filter((source) => source.status === "ready" && source.hasText)
+        .map((source) => [String(source.id), source])
+    ).values(),
+  ]
   const [createOpen, setCreateOpen] = useState(false)
-  const [submitting, setSubmitting] = useState<"audiobook" | "podcast" | null>(
-    null
-  )
+  const [submitting, setSubmitting] = useState<"audiobook" | "podcast" | null>(null)
   /** The failed recording whose Try again request is in flight. */
   const [retryingId, setRetryingId] = useState<string | null>(null)
-  /** A Try again failure, shown on the card it belongs to. */
-  const [retryError, setRetryError] = useState<{
-    id: string
-    message: string
-  } | null>(null)
+  /** A Try again failure, shown on the row it belongs to. */
+  const [retryError, setRetryError] = useState<{ id: string; message: string } | null>(null)
   /** The recording awaiting delete confirmation; null keeps the dialog closed. */
-  const [deleteTarget, setDeleteTarget] = useState<ProjectAudioItem | null>(
-    null
-  )
+  const [deleteTarget, setDeleteTarget] = useState<ProjectAudioItem | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   /** Recordings deleted in this visit; IDs are never reused, so they stay hidden. */
   const deletedIds = useRef(new Set<string>())
-  const readySources = useMemo(
-    () => sources.filter((source) => source.status === "ready"),
-    [sources]
-  )
-  const selectedSourceId = sourceId || readySources[0]?.id || ""
+  const selectedSourceId = sourceId || String(readySources[0]?.id ?? "")
   const apiUrl = `/api/projects/${encodeURIComponent(projectId)}/audio`
 
   /**
@@ -149,15 +145,9 @@ export function ProjectAudio({
   const refresh = useCallback(
     async (signal?: AbortSignal) => {
       const response = await fetch(apiUrl, { signal, cache: "no-store" })
-      const payload = (await response.json()) as {
-        items?: ProjectAudioItem[]
-        error?: string
-      }
-      if (!response.ok)
-        throw new Error(payload.error || "Audio could not be loaded.")
-      setItems(
-        (payload.items ?? []).filter((item) => !deletedIds.current.has(item.id))
-      )
+      const payload = (await response.json()) as { items?: ProjectAudioItem[]; error?: string }
+      if (!response.ok) throw new Error(payload.error || "Recordings could not be loaded.")
+      setItems((payload.items ?? []).filter((item) => !deletedIds.current.has(item.id)))
       setLoadError(null)
     },
     [apiUrl]
@@ -169,11 +159,7 @@ export function ProjectAudio({
       void refresh(controller.signal)
         .catch((cause: unknown) => {
           if (!controller.signal.aborted)
-            setLoadError(
-              cause instanceof Error
-                ? cause.message
-                : "Audio could not be loaded."
-            )
+            setLoadError(cause instanceof Error ? cause.message : "Recordings could not be loaded.")
         })
         .finally(() => {
           if (!controller.signal.aborted) setLoading(false)
@@ -185,24 +171,18 @@ export function ProjectAudio({
     }
   }, [refresh])
 
-  const hasActiveJobs = items.some((item) =>
-    ["queued", "pending", "processing", "generating"].includes(item.status)
-  )
+  const hasActiveJobs = items.some((item) => ACTIVE_STATES.includes(item.status))
   useEffect(() => {
     if (!hasActiveJobs) return
     const timer = window.setInterval(() => {
       void refresh().catch((cause: unknown) =>
-        setLoadError(
-          cause instanceof Error
-            ? cause.message
-            : "Audio status could not be refreshed."
-        )
+        setLoadError(cause instanceof Error ? cause.message : "Recordings could not be refreshed.")
       )
     }, 5000)
     return () => window.clearInterval(timer)
   }, [hasActiveJobs, refresh])
 
-  /** Submits a project audio generation request and refreshes the visible list. */
+  /** Submits a recording request and adds it to the list. */
   async function createAudio(kind: "audiobook" | "podcast"): Promise<void> {
     setSubmitting(kind)
     setCreateError(null)
@@ -217,26 +197,19 @@ export function ProjectAudio({
             : {
                 durationMinutes,
                 focus: focus.trim() || undefined,
-                ...(podcastScope !== WHOLE_MODULE ? { unitId: podcastScope } : {}),
+                ...(podcastScope !== WHOLE_PROJECT ? { unitId: podcastScope } : {}),
               }),
         }),
       })
-      const payload = (await response.json()) as {
-        item?: ProjectAudioItem
-        error?: string
-      }
+      const payload = (await response.json()) as { item?: ProjectAudioItem; error?: string }
       if (!response.ok || !payload.item)
-        throw new Error(payload.error || "Audio could not be created.")
-      setItems((current) => [
-        payload.item!,
-        ...current.filter((item) => item.id !== payload.item!.id),
-      ])
+        throw new Error(payload.error || "The recording could not be created.")
+      const created = payload.item
+      setItems((current) => [created, ...current.filter((item) => item.id !== created.id)])
       if (kind === "podcast") setFocus("")
       setCreateOpen(false)
     } catch (cause) {
-      setCreateError(
-        cause instanceof Error ? cause.message : "Audio could not be created."
-      )
+      setCreateError(cause instanceof Error ? cause.message : "The recording could not be created.")
     } finally {
       setSubmitting(null)
     }
@@ -245,33 +218,22 @@ export function ProjectAudio({
   /**
    * Starts a failed recording again with its original choices and swaps the
    * queued copy into the list, which then polls its progress. A refusal (such
-   * as another recording still running) stays on that recording's card.
+   * as another recording still running) stays on that recording's row.
    */
   async function retryAudio(item: ProjectAudioItem): Promise<void> {
     setRetryingId(item.id)
     setRetryError(null)
     try {
-      const response = await fetch(
-        `${apiUrl}/${encodeURIComponent(item.id)}/retry`,
-        { method: "POST" }
-      )
-      const payload = (await response.json()) as {
-        item?: ProjectAudioItem
-        error?: string
-      }
+      const response = await fetch(`${apiUrl}/${encodeURIComponent(item.id)}/retry`, { method: "POST" })
+      const payload = (await response.json()) as { item?: ProjectAudioItem; error?: string }
       if (!response.ok || !payload.item)
         throw new Error(payload.error || "The recording could not start again.")
       const restarted = payload.item
-      setItems((current) =>
-        current.map((entry) => (entry.id === restarted.id ? restarted : entry))
-      )
+      setItems((current) => current.map((entry) => (entry.id === restarted.id ? restarted : entry)))
     } catch (cause) {
       setRetryError({
         id: item.id,
-        message:
-          cause instanceof Error
-            ? cause.message
-            : "The recording could not start again.",
+        message: cause instanceof Error ? cause.message : "The recording could not start again.",
       })
     } finally {
       setRetryingId(null)
@@ -289,382 +251,329 @@ export function ProjectAudio({
     setDeleting(true)
     setDeleteError(null)
     try {
-      const response = await fetch(
-        `${apiUrl}/${encodeURIComponent(target.id)}`,
-        { method: "DELETE" }
-      )
+      const response = await fetch(`${apiUrl}/${encodeURIComponent(target.id)}`, { method: "DELETE" })
       if (!response.ok && response.status !== 404) {
-        const payload = (await response.json().catch(() => ({}))) as {
-          error?: string
-        }
-        throw new Error(
-          payload.error || "The recording could not be deleted. Try again."
-        )
+        const payload = (await response.json().catch(() => ({}))) as { error?: string }
+        throw new Error(payload.error || "The recording could not be deleted. Try again.")
       }
       deletedIds.current.add(target.id)
       setItems((current) => current.filter((entry) => entry.id !== target.id))
       try {
-        window.localStorage.removeItem(
-          listeningProgressKey(projectId, target.id)
-        )
+        window.localStorage.removeItem(listeningProgressKey(projectId, target.id))
       } catch {
         // Storage can be unavailable; a stale position for a deleted recording is harmless.
       }
       setDeleteTarget(null)
     } catch (cause) {
       setDeleteError(
-        cause instanceof Error
-          ? cause.message
-          : "The recording could not be deleted. Try again."
+        cause instanceof Error ? cause.message : "The recording could not be deleted. Try again."
       )
     } finally {
       setDeleting(false)
     }
   }
 
-  return (
-    <PageContainer className="space-y-6">
-      <header className="space-y-3">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="-ml-3 min-h-9 max-w-full text-muted-foreground"
-        >
-          <Link href={`/projects/${encodeURIComponent(projectId)}`}>
-            <ArrowLeftIcon aria-hidden="true" className="size-4" />
-            <span className="truncate">{projectTitle}</span>
-          </Link>
-        </Button>
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="font-heading text-3xl font-medium tracking-tight">
-              Listen
-            </h1>
-            <p className="mt-1 text-sm text-pretty text-muted-foreground">
-              {`Audiobooks and podcasts made from ${projectTitle}.`}
-            </p>
-          </div>
-          <Button
-            type="button"
-            className="min-h-10 rounded-full px-4"
-            onClick={() => {
-              setCreateError(null)
-              setCreateOpen(true)
-            }}
-          >
-            <PlusIcon aria-hidden="true" className="size-4" />
-            Create recording
-          </Button>
-        </div>
-      </header>
+  const sourceIds = new Set(unitSources.map((source) => String(source.id)))
+  const shown = unitId
+    ? items.filter((item) => item.unitId === unitId || (item.sourceId && sourceIds.has(item.sourceId)))
+    : items
 
-      <section aria-labelledby="audio-library-heading" className="space-y-3">
-        <h2
-          id="audio-library-heading"
-          className={cn(
-            "text-sm font-medium",
-            items.length ? null : "sr-only"
-          )}
-        >
-          Your recordings
-        </h2>
-        {loading ? (
-          <p className="text-sm text-muted-foreground" role="status">
-            Loading recordings…
-          </p>
-        ) : null}
-        {!loading && !items.length && !loadError ? (
-          <div className="rounded-2xl border bg-card px-5 py-12 text-center">
-            <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand/10 text-brand">
-              <HeadphonesIcon aria-hidden="true" className="size-6" />
-            </span>
-            <p className="mt-4 font-medium">No recordings yet</p>
-            <p className="mx-auto mt-1 max-w-sm text-sm text-pretty text-muted-foreground">
-              Choose a source or a unit, and Blitz turns it into an episode you
-              can play here.
-            </p>
-          </div>
-        ) : null}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {items.map((item) => (
-            <article
-              key={item.id}
-              className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border bg-card p-4 sm:p-5"
-            >
-              <div className="space-y-3">
-                <div className="min-w-0">
-                  <h3 className="line-clamp-3 font-heading text-lg font-medium break-words">
-                    {item.title}
-                  </h3>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    {item.kind === "audiobook" ? "Audiobook" : "Podcast"}
-                    {item.durationMinutes
-                      ? ` · ${Math.round(item.durationMinutes)} min`
-                      : ""}
-                    {formatCreatedAt(item.createdAt)
-                      ? ` · ${formatCreatedAt(item.createdAt)}`
-                      : ""}
-                  </p>
-                </div>
-                <span className="text-sm text-muted-foreground" role="status">
-                  {generationLabel(item)}
-                </span>
-                {item.error ? (
-                  <p
-                    className="line-clamp-3 text-sm text-destructive"
-                    role="alert"
-                  >
-                    {item.error}
-                  </p>
-                ) : null}
-              </div>
-              {retryError?.id === item.id ? (
-                <p className="text-sm text-destructive" role="alert">
-                  {retryError.message}
-                </p>
-              ) : null}
-              {item.status === "completed" && item.audioUrl ? (
-                <div className="flex flex-col gap-2">
-                  <Button asChild variant="outline" className="min-h-10 w-full rounded-full px-4">
-                    <Link
-                      href={`/projects/${encodeURIComponent(projectId)}/listen/${encodeURIComponent(item.id)}`}
-                    >
-                      Listen
-                    </Link>
-                  </Button>
-                  <div className="flex items-center justify-between gap-2">
-                    <a
-                      className="min-h-10 content-center px-1 text-sm font-medium text-brand underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
-                      href={`${item.audioUrl}?download=1`}
-                      download
-                    >
-                      Download audio
-                    </a>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="min-h-10 rounded-full px-4 text-muted-foreground"
-                      aria-label={`Delete ${item.title}`}
-                      onClick={() => {
-                        setDeleteError(null)
-                        setDeleteTarget(item)
-                      }}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              ) : null}
-              {item.status === "failed" ? (
-                <div className="flex items-center gap-2">
-                  {/* Another recording in progress blocks a retry, as it blocks Create recording. */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="min-h-10 flex-1 rounded-full px-4"
-                    disabled={retryingId !== null || hasActiveJobs}
-                    onClick={() => void retryAudio(item)}
-                  >
-                    {retryingId === item.id ? "Starting…" : "Try again"}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="min-h-10 rounded-full px-4 text-muted-foreground"
-                    aria-label={`Delete ${item.title}`}
-                    disabled={retryingId === item.id}
-                    onClick={() => {
-                      setDeleteError(null)
-                      setDeleteTarget(item)
-                    }}
-                  >
-                    Delete
-                  </Button>
-                </div>
-              ) : null}
-            </article>
-          ))}
-        </div>
-        {loadError ? (
-          <div className="flex flex-wrap items-center gap-3" role="alert">
-            <p className="text-sm text-destructive">{loadError}</p>
+  return (
+    <section aria-labelledby="recordings-heading">
+      <SectionHeading
+        id="recordings-heading"
+        first
+        actions={
+          speech.speak ? (
             <Button
               type="button"
-              variant="outline"
-              className="min-h-10 rounded-full px-4"
-              onClick={() => {
-                setLoading(true)
-                void refresh()
-                  .catch((cause: unknown) =>
-                    setLoadError(
-                      cause instanceof Error
-                        ? cause.message
-                        : "Audio could not be loaded."
-                    )
-                  )
-                  .finally(() => setLoading(false))
-              }}
+              variant="brand"
+              size="pill"
+              onClick={() =>
+                speech.whenReady(() => {
+                  setCreateError(null)
+                  setCreateOpen(true)
+                })
+              }
             >
-              Try again
+              <PlusIcon aria-hidden="true" /> Create recording
             </Button>
-          </div>
-        ) : null}
-      </section>
+          ) : null
+        }
+      >
+        Recordings
+      </SectionHeading>
+
+      {loading ? (
+        <div role="status" aria-label="Loading recordings">
+          <Skeleton className="h-16 w-full rounded-xl" />
+        </div>
+      ) : null}
+      {!loading && !shown.length && !loadError ? (
+        <EmptyNote>
+          {!speech.speak
+            ? "Recordings can't be made on this computer yet."
+            : unitId
+            ? "No recordings of this unit yet. A podcast talks through the whole unit, and an audiobook reads one file."
+            : "No recordings yet. A podcast talks through a unit or the project, and an audiobook reads one file."}
+        </EmptyNote>
+      ) : null}
+      {shown.length ? (
+        <PageList aria-labelledby="recordings-heading">
+          {shown.map((item) => {
+            const active = ACTIVE_STATES.includes(item.status)
+            const playable = item.status === "completed" && Boolean(item.audioUrl)
+            const failure = retryError?.id === item.id ? retryError.message : item.error
+            return (
+              <PageRow
+                key={item.id}
+                className={playable ? "relative transition-colors hover:bg-muted/40" : undefined}
+                lead={
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted">
+                    {active ? (
+                      <LoadingIcon
+                        aria-hidden="true"
+                        className="size-5 animate-spin text-brand motion-reduce:animate-none"
+                      />
+                    ) : (
+                      <PlayIcon aria-hidden="true" className="size-5" />
+                    )}
+                  </span>
+                }
+                title={
+                  playable ? (
+                    <Link
+                      href={`${projectHref(projectId, "listen")}/${encodeURIComponent(item.id)}`}
+                      className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                    >
+                      {item.title}
+                    </Link>
+                  ) : (
+                    item.title
+                  )
+                }
+                detail={
+                  <span className="flex flex-wrap gap-x-3.5" role={active ? "status" : undefined}>
+                    <span>{item.kind === "audiobook" ? "Audiobook" : "Podcast"}</span>
+                    {active ? (
+                      <span>{generationLabel(item)}</span>
+                    ) : item.durationMinutes ? (
+                      <span>{Math.max(1, Math.round(item.durationMinutes))} min</span>
+                    ) : null}
+                  </span>
+                }
+                actions={
+                  <>
+                    {item.status === "failed" && speech.speak ? (
+                      // Another recording in progress blocks a retry, as it blocks Create recording.
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="pill-sm"
+                        disabled={retryingId !== null || hasActiveJobs}
+                        onClick={() => speech.whenReady(() => void retryAudio(item))}
+                      >
+                        {retryingId === item.id ? "Starting…" : "Try again"}
+                      </Button>
+                    ) : null}
+                    {active ? null : (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-pill"
+                            className="relative z-10 text-xl leading-none text-muted-foreground"
+                            aria-label={`Actions for ${item.title}`}
+                          >
+                            ⋯
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {playable ? (
+                            <DropdownMenuItem asChild>
+                              <a href={`${item.audioUrl}?download=1`} download>
+                                Download audio
+                              </a>
+                            </DropdownMenuItem>
+                          ) : null}
+                          <DropdownMenuItem
+                            className="text-destructive data-[highlighted]:text-destructive"
+                            disabled={retryingId === item.id}
+                            onSelect={() => {
+                              setDeleteError(null)
+                              setDeleteTarget(item)
+                            }}
+                          >
+                            Delete…
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  </>
+                }
+              >
+                {failure ? (
+                  <p className="mt-1 line-clamp-3 text-[15px] text-destructive" role="alert">
+                    {failure}
+                  </p>
+                ) : null}
+              </PageRow>
+            )
+          })}
+        </PageList>
+      ) : null}
+      {loadError ? (
+        <div className="flex flex-wrap items-center gap-3 py-4" role="alert">
+          <p className="text-base text-destructive">{loadError}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="pill-sm"
+            onClick={() => {
+              setLoading(true)
+              void refresh()
+                .catch((cause: unknown) =>
+                  setLoadError(cause instanceof Error ? cause.message : "Recordings could not be loaded.")
+                )
+                .finally(() => setLoading(false))
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-xl">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Create recording</DialogTitle>
           </DialogHeader>
-          <Tabs defaultValue="audiobook" className="items-start">
-            <TabsList className="w-full max-w-sm">
-              <TabsTrigger value="audiobook" className="flex-1">
-                Audiobook
-              </TabsTrigger>
-              <TabsTrigger value="podcast" className="flex-1">
+          <Tabs defaultValue="podcast" className="items-start">
+            <TabsList className="h-11 w-full rounded-full">
+              <TabsTrigger value="podcast" className="h-9 flex-1 rounded-full text-[15px]">
                 Podcast
               </TabsTrigger>
+              <TabsTrigger value="audiobook" className="h-9 flex-1 rounded-full text-[15px]">
+                Audiobook
+              </TabsTrigger>
             </TabsList>
-            <TabsContent value="audiobook" className="w-full">
-              <div className="space-y-3">
+            <TabsContent value="podcast" className="mt-4 w-full space-y-4">
+              <p className="text-muted-foreground">Two hosts talk through the material.</p>
+              {podcastUnits.length && !unitId ? (
                 <div className="space-y-2">
-                  <Label htmlFor="audiobook-source">Source</Label>
-                  {readySources.length ? (
-                    <Select
-                      value={selectedSourceId}
-                      onValueChange={setSourceId}
-                    >
-                      <SelectTrigger
-                        id="audiobook-source"
-                        className="min-h-10"
-                      >
-                        <SelectValue placeholder="Choose a source" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {readySources.map((source) => (
-                          <SelectItem key={source.id} value={source.id}>
-                            {sourceDisplayName(source.filename)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <Select disabled>
-                      <SelectTrigger
-                        id="audiobook-source"
-                        className="min-h-10"
-                      >
-                        <SelectValue placeholder="Choose a source" />
-                      </SelectTrigger>
-                    </Select>
-                  )}
-                </div>
-                <Button
-                  className="min-h-10 w-full rounded-full px-4"
-                  disabled={
-                    submitting !== null || hasActiveJobs || !selectedSourceId
-                  }
-                  onClick={() => void createAudio("audiobook")}
-                >
-                  {submitting === "audiobook"
-                    ? "Starting…"
-                    : "Create audiobook"}
-                </Button>
-              </div>
-            </TabsContent>
-            <TabsContent value="podcast" className="w-full">
-              <div className="space-y-3">
-                {podcastUnits.length ? (
-                  <div className="space-y-2">
-                    <Label htmlFor="podcast-scope">Covers</Label>
-                    <Select value={podcastScope} onValueChange={setPodcastScope}>
-                      <SelectTrigger id="podcast-scope" className="min-h-10 w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={WHOLE_MODULE}>The whole project</SelectItem>
-                        {podcastUnits.map((unit) => (
-                          <SelectItem key={unit.id} value={unit.id}>
-                            {unit.title}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ) : null}
-                <div className="space-y-2">
-                  <Label htmlFor="podcast-length">Episode length</Label>
-                  <Select
-                    value={String(durationMinutes)}
-                    onValueChange={(value) =>
-                      setDurationMinutes(
-                        Number(value) as (typeof DURATIONS)[number]
-                      )
-                    }
-                  >
-                    <SelectTrigger
-                      id="podcast-length"
-                      className="min-h-10"
-                    >
+                  <Label htmlFor="podcast-scope">Covers</Label>
+                  <Select value={podcastScope} onValueChange={setPodcastScope}>
+                    <SelectTrigger id="podcast-scope" className="min-h-11 w-full text-[15px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {DURATIONS.map((duration) => (
-                        <SelectItem key={duration} value={String(duration)}>
-                          {duration} minutes
+                      <SelectItem value={WHOLE_PROJECT}>The whole project</SelectItem>
+                      {podcastUnits.map((unit) => (
+                        <SelectItem key={unit.id} value={unit.id}>
+                          {unit.title}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="podcast-focus">
-                    Focus
-                    <span className="font-normal text-muted-foreground">
-                      (optional)
-                    </span>
-                  </Label>
-                  <Textarea
-                    id="podcast-focus"
-                    value={focus}
-                    onChange={(event) => setFocus(event.target.value)}
-                    maxLength={500}
-                    placeholder="What should the hosts focus on?"
-                    className="min-h-20"
-                  />
-                </div>
-                <Button
-                  className="min-h-10 w-full rounded-full px-4"
-                  disabled={
-                    submitting !== null || hasActiveJobs || !readySources.length
+              ) : null}
+              <div className="space-y-2">
+                <Label htmlFor="podcast-length">Length</Label>
+                <Select
+                  value={String(durationMinutes)}
+                  onValueChange={(value) =>
+                    setDurationMinutes(Number(value) as (typeof DURATIONS)[number])
                   }
-                  onClick={() => void createAudio("podcast")}
                 >
-                  {submitting === "podcast" ? "Starting…" : "Create podcast"}
-                </Button>
+                  <SelectTrigger id="podcast-length" className="min-h-11 w-full text-[15px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DURATIONS.map((duration) => (
+                      <SelectItem key={duration} value={String(duration)}>
+                        {duration} minutes
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="podcast-focus">
+                  Focus <span className="font-normal text-muted-foreground">(optional)</span>
+                </Label>
+                <Textarea
+                  id="podcast-focus"
+                  value={focus}
+                  onChange={(event) => setFocus(event.target.value)}
+                  maxLength={500}
+                  placeholder="What should the hosts focus on?"
+                  className="min-h-20"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="brand"
+                size="pill"
+                className="w-full"
+                disabled={submitting !== null || hasActiveJobs || !readySources.length}
+                onClick={() => void createAudio("podcast")}
+              >
+                {submitting === "podcast" ? "Starting…" : "Create podcast"}
+              </Button>
+            </TabsContent>
+            <TabsContent value="audiobook" className="mt-4 w-full space-y-4">
+              <p className="text-muted-foreground">One voice reads a file from start to finish.</p>
+              <div className="space-y-2">
+                <Label htmlFor="audiobook-source">Source</Label>
+                <Select
+                  value={selectedSourceId}
+                  onValueChange={setSourceId}
+                  disabled={!readySources.length}
+                >
+                  <SelectTrigger id="audiobook-source" className="min-h-11 w-full text-[15px]">
+                    <SelectValue placeholder="Choose a source" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {readySources.map((source) => (
+                      <SelectItem key={source.id} value={String(source.id)}>
+                        {sourceDisplayName(source.filename)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                type="button"
+                variant="brand"
+                size="pill"
+                className="w-full"
+                disabled={submitting !== null || hasActiveJobs || !selectedSourceId}
+                onClick={() => void createAudio("audiobook")}
+              >
+                {submitting === "audiobook" ? "Starting…" : "Create audiobook"}
+              </Button>
             </TabsContent>
           </Tabs>
-          {!readySources.length ? (
-            <p className="text-sm text-muted-foreground">
-              Add a ready source in the{" "}
+          {unitData && !readySources.length ? (
+            <p className="text-muted-foreground">
+              Add material in{" "}
               <Link
                 className="font-medium text-brand underline-offset-4 hover:underline"
-                href={`/projects/${encodeURIComponent(projectId)}`}
+                href={projectHref(projectId, "sources")}
               >
-                project overview
+                Sources
               </Link>{" "}
               to create a recording.
             </p>
           ) : null}
           {hasActiveJobs ? (
-            <p className="text-sm text-muted-foreground" role="status">
-              Finish the current recording before starting another.
+            <p className="text-muted-foreground" role="status">
+              You can create another when the current recording is finished.
             </p>
           ) : null}
           {createError ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-destructive">
               {createError}
             </p>
           ) : null}
@@ -677,10 +586,7 @@ export function ProjectAudio({
           if (!open && !deleting) setDeleteTarget(null)
         }}
       >
-        <DialogContent
-          aria-describedby="delete-recording-description"
-          showCloseButton={!deleting}
-        >
+        <DialogContent aria-describedby="delete-recording-description" showCloseButton={!deleting}>
           <DialogHeader>
             <DialogTitle>Delete recording?</DialogTitle>
             <DialogDescription id="delete-recording-description">
@@ -690,7 +596,7 @@ export function ProjectAudio({
             </DialogDescription>
           </DialogHeader>
           {deleteError ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="text-destructive">
               {deleteError}
             </p>
           ) : null}
@@ -698,7 +604,6 @@ export function ProjectAudio({
             <Button
               type="button"
               variant="outline"
-              className="min-h-11 rounded-full px-5"
               disabled={deleting}
               onClick={() => setDeleteTarget(null)}
             >
@@ -707,7 +612,6 @@ export function ProjectAudio({
             <Button
               type="button"
               variant="destructive"
-              className="min-h-11 rounded-full px-5"
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >
@@ -716,6 +620,6 @@ export function ProjectAudio({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </PageContainer>
+    </section>
   )
 }

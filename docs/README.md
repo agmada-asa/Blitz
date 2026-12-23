@@ -37,9 +37,10 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 ## Practice
 
 - [Practice, the feed and progress](practice.md): question banks, drills, Review, XP and streaks
-- [Refresh](refresh.md): flashcards replaying a taught unit, and how they are written from the lesson
-- [Study and test sessions](study-sessions.md)
+- [Cards](refresh.md): flashcards replaying a taught unit, and how they are written from the lesson
+- [Questions and the timed test](study-sessions.md)
 - [Written practice](written-practice.md)
+- [Labs](labs.md): apps an agent builds for a project, and how Blitz runs them
 - [Exam mode](exam-mode.md): past papers, mock exams and marking
 - [Learning core](learning-core.md): scoring answers and scheduling reviews
 - [Learning HTTP API](learning-api.md)
@@ -54,5 +55,5 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 ## Audio
 
 - [Voice](voice.md): dictation, voice mode and phone access
-- [Local speech](local-kokoro.md): Kokoro and Whisper setup and workers
+- [Local speech](local-kokoro.md): the local speech models, their setup and workers
 - [Podcasts and audiobooks](project-audio.md)

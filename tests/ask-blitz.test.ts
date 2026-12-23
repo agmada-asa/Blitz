@@ -1,20 +1,21 @@
 /**
  * Verifies what Ask Blitz drafts and attaches for weak topics, exam questions,
- * Review cards and Refresh cards: that messages stay short and name their topic
- * early, that attached text fits a chat attachment, and that an unanswered
- * card's message never gives its answer away.
+ * answered questions and Refresh cards: that messages stay short and name their
+ * topic early, and that attached text fits a chat attachment.
  */
 
 import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+  answeredQuestionPrompt,
   examQuestionContext,
   examQuestionPrompt,
   lostMarks,
+  recapPrompt,
   refreshCardContext,
   refreshCardPrompt,
-  reviewCardPrompt,
+  shownAnswerPrompt,
   topicContext,
   topicPrompt,
   type AskExamQuestion,
@@ -22,6 +23,7 @@ import {
 import { conceptBreakdown, sameConcept } from "../lib/exam-scoring.ts"
 import type { QuestionFeedCard } from "../lib/learning/client-contracts.ts"
 import type { RefreshCard } from "../lib/refresh.ts"
+import { checkedAnswer, questionFromCard } from "../lib/study-question.ts"
 
 /** Characters a chat message may hold. */
 const MESSAGE_LIMIT = 4_000
@@ -95,6 +97,16 @@ function card(overrides: Partial<QuestionFeedCard> = {}): QuestionFeedCard {
   }
 }
 
+/** Drafts the message for a card answered with `answer`, as the question screen does. */
+function answeredPrompt(
+  from: QuestionFeedCard,
+  answer: string[],
+  result: Parameters<typeof checkedAnswer>[1]
+): string {
+  const checked = checkedAnswer(questionFromCard(from), result)
+  return answeredQuestionPrompt(checked.answerKey, answer, checked.correct)
+}
+
 /** Builds a Refresh card whose passage cites one source. */
 function refreshCard(overrides: Partial<RefreshCard> = {}): RefreshCard {
   return {
@@ -165,13 +177,11 @@ test("drafted messages fit the composer whatever the topic or answer holds", () 
     topicPrompt({ title: huge, unitTitles: Array.from({ length: 30 }, () => huge) }),
     examQuestionPrompt(writtenQuestion({ concept: huge, number: huge, text: huge })),
     examQuestionPrompt(examQuestion({ options: [{ id: "a", text: huge }, { id: "b", text: huge }] })),
-    reviewCardPrompt(card({ type: "code-output", options: undefined }), {
-      step: "answered",
-      answer: [huge],
-      correct: false,
-      feedback: { body: "", acceptedAnswers: [[huge]] },
+    answeredPrompt(card({ type: "code-output", options: undefined }), [huge], {
+      isCorrect: false,
+      feedback: { acceptedAnswers: [[huge]] },
     }),
-    reviewCardPrompt(card(), { step: "recalled", answer: huge, knewIt: false }),
+    shownAnswerPrompt(huge),
   ]
   for (const draft of drafts) assert.ok(draft.length < MESSAGE_LIMIT / 2, `${draft.length} characters`)
 })
@@ -235,43 +245,24 @@ test("a topic row finds its questions however their concept was typed", () => {
   )
 })
 
-test("asking about a Review card before answering never gives the answer away", () => {
-  assert.equal(
-    reviewCardPrompt(card(), { step: "open" }),
-    "Give me a hint for this question without telling me the answer."
-  )
-})
-
-test("a Review card's message quotes the learner's answer and the right one", () => {
+test("an answered question's message quotes the learner's answer and the right one", () => {
   assert.match(
-    reviewCardPrompt(card(), {
-      step: "answered",
-      answer: "b",
-      correct: false,
-      feedback: { body: "", correctOptionId: "a" },
-    }),
+    answeredPrompt(card(), ["b"], { isCorrect: false, feedback: { correctOptionId: "a" } }),
     /^I answered "O\(n\)"\. The right answer is "O\(log n\)"\./
   )
   assert.match(
-    reviewCardPrompt(card(), {
-      step: "answered",
-      answer: "a",
-      correct: true,
-      feedback: { body: "", correctOptionId: "a" },
-    }),
+    answeredPrompt(card(), ["a"], { isCorrect: true, feedback: { correctOptionId: "a" } }),
     /^I answered "O\(log n\)", which is right\./
   )
   assert.match(
-    reviewCardPrompt(card({ type: "true-false", options: undefined }), {
-      step: "answered",
-      answer: false,
-      correct: false,
-      feedback: { body: "", correctAnswer: true },
+    answeredPrompt(card({ type: "true-false", options: undefined }), ["false"], {
+      isCorrect: false,
+      feedback: { correctAnswer: true },
     }),
     /^I answered "False"\. The right answer is "True"\./
   )
   assert.match(
-    reviewCardPrompt(
+    answeredPrompt(
       card({
         type: "ordering",
         options: [
@@ -279,12 +270,8 @@ test("a Review card's message quotes the learner's answer and the right one", ()
           { id: "y", text: "Build" },
         ],
       }),
-      {
-        step: "answered",
-        answer: ["y", "x"],
-        correct: false,
-        feedback: { body: "", correctOptionIds: ["x", "y"] },
-      }
+      ["y", "x"],
+      { isCorrect: false, feedback: { correctOptionIds: ["x", "y"] } }
     ),
     /^I answered "Build → Plan"\. The right answer is "Plan → Build"\./
   )
@@ -331,19 +318,7 @@ test("the longest Refresh card still fits a chat attachment", () => {
   assert.ok(refreshCardContext({ card, projectTitle: long, unitTitle: long, partTitle: long }).length <= ATTACHMENT_LIMIT)
 })
 
-test("recalled answers and recaps get their own messages", () => {
-  assert.match(reviewCardPrompt(card(), { step: "recalled", answer: "O(log n)" }), /^The answer is "O\(log n\)"\./)
-  assert.match(
-    reviewCardPrompt(card(), { step: "recalled", answer: "O(log n)", knewIt: false }),
-    /^I couldn't remember the answer/
-  )
-  assert.match(
-    reviewCardPrompt(card(), { step: "recalled", answer: "O(log n)", knewIt: true }),
-    /^I remembered the answer/
-  )
-  const recap = { ...card(), type: "explain", body: "…", question: undefined, options: undefined, prompts: undefined }
-  assert.equal(
-    reviewCardPrompt(recap as never, { step: "open" }),
-    'Explain "Heaps" another way, with a fresh example.'
-  )
+test("shown answers and recaps get their own messages", () => {
+  assert.match(shownAnswerPrompt("O(log n)"), /^The answer is "O\(log n\)"\./)
+  assert.equal(recapPrompt("Heaps"), 'Explain "Heaps" another way, with a fresh example.')
 })

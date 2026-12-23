@@ -72,8 +72,8 @@ export function DesktopHandoff() {
       </p>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="secondary"
+        size="pill-sm"
         onClick={() => openInDesktopApp(link)}
       >
         Open again

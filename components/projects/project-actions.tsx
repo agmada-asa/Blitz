@@ -10,6 +10,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useBackgroundNotice } from "@/components/background-notices"
 import { Button } from "@/components/ui/button"
+import { stopLabApps } from "@/lib/client/labs"
 import { isArchived } from "@/lib/projects"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -75,7 +76,11 @@ export function ProjectActions({
     try {
       const projectId = project._id as Id<"projects">
       if (action === "rename") await rename({ projectId, title: title.trim() })
-      else await remove({ projectId })
+      else {
+        // Its labs run on their own, and can't be found once the project has gone. One that won't stop ends by itself later.
+        await stopLabApps(projectId)
+        await remove({ projectId })
+      }
       setAction(null)
       if (action === "delete" && returnToLibrary) router.replace("/")
     } catch (cause) {

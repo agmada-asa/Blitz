@@ -1,8 +1,9 @@
 "use client"
 
 /**
- * One panel that sits beside the page on wide screens and covers it, as a modal
- * dialog, on narrow ones.
+ * One panel that sits beside the page on wide screens and rises over it as a
+ * sheet, a modal dialog, on narrow ones. The sheet leaves the top of the page in
+ * view, so the question or line it is about can still be read.
  *
  * It is a single element in both layouts, so crossing the breakpoint restyles
  * it and never remounts what's inside: typed text, scroll positions and a
@@ -47,7 +48,8 @@ function isolate(panel: HTMLElement): () => void {
         sibling !== node &&
         sibling instanceof HTMLElement &&
         !sibling.inert &&
-        !sibling.hasAttribute("aria-live")
+        !sibling.hasAttribute("aria-live") &&
+        !sibling.hasAttribute("data-side-panel-backdrop")
       ) {
         sibling.inert = true
         blocked.push(sibling)
@@ -100,6 +102,16 @@ export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) 
   }, [modal, onEscape])
 
   return (
+    <>
+    {/* Shows the page the panel is about, dimmed, and closes the panel when tapped. */}
+    {modal ? (
+      <div
+        aria-hidden="true"
+        data-side-panel-backdrop=""
+        onClick={onEscape}
+        className="fixed inset-0 z-40 bg-black/40 duration-150 animate-in fade-in-0 motion-reduce:animate-none"
+      />
+    ) : null}
     <FocusScope.Root
       asChild
       trapped={modal}
@@ -117,7 +129,7 @@ export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) 
         className={cn(
           "flex min-h-0 min-w-0 flex-col outline-none",
           modal
-            ? "fixed inset-0 z-50 h-[100dvh] overflow-hidden bg-popover text-sm text-popover-foreground duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95"
+            ? "fixed inset-x-0 bottom-0 z-50 h-[82dvh] overflow-hidden rounded-t-3xl border-t bg-background text-sm text-foreground shadow-2xl duration-200 data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-10 motion-reduce:animate-none"
             : "h-full border-l bg-background"
         )}
         onKeyDown={(event) => {
@@ -129,5 +141,6 @@ export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) 
         {children}
       </div>
     </FocusScope.Root>
+    </>
   )
 }

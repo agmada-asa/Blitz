@@ -6,7 +6,8 @@
  * streaming, approvals, interrupts, and process lifetime. This adapter owns
  * Blitz's turn policy around it: the wall-clock deadline, caller cancellation,
  * output bounds, which text counts as the reply and which as thought, how
- * failures map to recovery copy, and that the engine is closed on every exit.
+ * failures map to recovery copy, and that the engine is closed on every exit
+ * unless the caller keeps a healthy thread open for its next turn.
  *
  * Around the turn itself it can also fork the thread from a saved one (a
  * branched or edited chat), compact the context before the turn, rewind the
@@ -92,10 +93,17 @@ const CONFIRMING_EVENTS: ReadonlySet<AgentEvent["type"]> = new Set([
 export interface EngineTurnRequest {
   /** Blitz provider the engine belongs to; decides which text is the reply. */
   readonly providerId: TurnProviderId
-  /** Engine created for this turn alone. It is closed when the turn ends. */
+  /** The turn's engine. It is closed when the turn ends, unless `keepOpen` takes it. */
   readonly engine: Engine
   /** Thread settings, applied on start and again on resume. */
   readonly thread: ThreadOptions
+  /** Thread already open on `engine` with these settings, used instead of starting or resuming one. */
+  readonly openThread?: Thread
+  /**
+   * Takes over the thread and engine, still open, once the turn has a reply or
+   * the learner stopped it. After any other failure both are closed as usual.
+   */
+  readonly keepOpen?: (thread: Thread) => void
   /** Saved thread to resume; omitted starts a new one. */
   readonly threadId?: string
   /**
@@ -303,6 +311,20 @@ function bounded(operation: Promise<unknown>): Promise<void> {
   ])
 }
 
+/** Whether an operation settles without failing within the cleanup bound. */
+function settles(operation: Promise<unknown>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    operation.then(
+      () => true,
+      () => false
+    ),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), CLEANUP_TIMEOUT_MS)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
 /**
  * Runs one turn and returns its reply.
  *
@@ -318,6 +340,8 @@ export async function runEngineTurn(
   options: EngineTurnOptions = {}
 ): Promise<CardChatResult> {
   const { engine } = request
+  /** Whether the caller took over the open thread, and with it the engine. */
+  let kept = false
   try {
     if (!request.thread.cwd || !isAbsolute(request.thread.cwd))
       throw new CardChatError(
@@ -337,13 +361,26 @@ export async function runEngineTurn(
         "invalid-input",
         "Provider timeout must be a positive integer"
       )
-    return await runTurn(request, options, timeoutMs)
+    const keepOpen = request.keepOpen
+    return await runTurn(
+      keepOpen
+        ? {
+            ...request,
+            keepOpen: (thread) => {
+              kept = true
+              keepOpen(thread)
+            },
+          }
+        : request,
+      options,
+      timeoutMs
+    )
   } finally {
-    await bounded(engine.close())
+    if (!kept) await bounded(engine.close())
   }
 }
 
-/** Runs a validated turn; the caller closes the engine afterwards. */
+/** Runs a validated turn; the caller closes the engine afterwards, unless the thread was kept open. */
 async function runTurn(
   request: EngineTurnRequest,
   options: EngineTurnOptions,
@@ -360,6 +397,8 @@ async function runTurn(
   )
   let confirmed = !awaitingConfirmation
   let text = ""
+  /** Whether a tool has run since the last reply text. */
+  let usedTool = false
   let thought = ""
   const answers: string[] = []
   const thoughts: string[] = []
@@ -371,6 +410,8 @@ async function runTurn(
   // Whether the runtime asked for an approval during the turn.
   let approvalAsked = false
   let finished = false
+  // Whether the turn ended with a reply, so its thread can take another.
+  let completed = false
   let cancelReason: CardChatError | undefined
   let rejectCancellation: ((error: CardChatError) => void) | undefined
   const cancellation = new Promise<never>((_, reject) => {
@@ -439,8 +480,11 @@ async function runTurn(
       )
       return
     }
-    text += delta
-    emit({ type: "text-delta", threadId: thread.id, turnId: id, delta })
+    // Claude writes a note between tools as a message of its own, with nothing to separate it from the last.
+    const apart = usedTool && text && !text.endsWith("\n\n") ? `\n\n${delta}` : delta
+    usedTool = false
+    text += apart
+    emit({ type: "text-delta", threadId: thread.id, turnId: id, delta: apart })
   }
 
   /** Routes one engine event into Blitz's event shapes. */
@@ -469,6 +513,8 @@ async function runTurn(
       event.type === "tool.completed" ||
       event.type === "file.changed"
     ) {
+      // Only a start: one that was running can finish in the middle of a sentence.
+      if (event.type === "tool.started" && !event.agentId) usedTool = true
       emit({
         type: "activity",
         notification: {
@@ -666,7 +712,7 @@ async function runTurn(
   try {
     if (cancelReason) throw cancelReason
     try {
-      thread = await race(
+      thread = request.openThread ?? await race(
         request.fork
           ? request.engine.forkThread(request.fork.threadId, {
               ...request.thread,
@@ -724,7 +770,17 @@ async function runTurn(
     clearTimeout(timer)
     request.signal?.removeEventListener("abort", onAbort)
     if (cancelReason && turn) await bounded(turn.interrupt())
-    if (thread) await bounded(thread.close())
+    if (thread) {
+      // A finished turn leaves its thread ready for the next one, and so does
+      // one the learner cut off, once the runtime has stopped writing it.
+      const ready =
+        completed ||
+        (cancelReason?.reason === "aborted" &&
+          turn !== undefined &&
+          (await settles(turn.result)))
+      if (request.keepOpen && ready) request.keepOpen(thread)
+      else await bounded(thread.close())
+    }
   }
 
   /** Builds the result of a settled turn, or throws its mapped failure. */
@@ -784,6 +840,7 @@ async function runTurn(
       ...(result.output === undefined ? {} : { output: result.output }),
     }
     finished = true
+    completed = true
     emit({ ...value, type: "completed", status: "completed" })
     return value
   }

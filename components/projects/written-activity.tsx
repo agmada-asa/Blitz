@@ -1,17 +1,41 @@
 "use client"
 
-/** Renders a project-scoped written-answer activity over existing explanations. */
+/**
+ * Written answers: up to five prompts from a project's explanations, each
+ * answered in the learner's own words and then compared with the model answer.
+ * Drafts save as the learner types, so an unfinished set resumes at the first
+ * prompt not yet compared. Shares the question screen's frame with drills.
+ */
 
+import { useMutation, useQuery } from "convex/react"
 import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { BlitzLogo } from "@/components/blitz-logo"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
+import {
+  AskBlitzLayout,
+  projectAskSubject,
+  useAskBlitz,
+  type AskSubject,
+} from "@/components/projects/ask-blitz-pane"
+import { projectHref } from "@/components/projects/project-page"
+import { QuestionHeading } from "@/components/study/question-view"
+import {
+  StudyButton,
+  StudyLink,
+  StudyLoading,
+  StudyMessage,
+  StudyScreen,
+} from "@/components/study/study-screen"
 import { Button } from "@/components/ui/button"
-import { Label } from "@/components/ui/label"
+import { FileIcon } from "@/components/ui/icon"
+import { plainMarkdownRenderer } from "@/components/ui/markdown"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { WritingActivity } from "@/convex/writing"
-import { useMutation, useQuery } from "convex/react"
+import type { WritingActivity, WritingActivityItem } from "@/convex/writing"
+import { HINT_PROMPT, writtenAnswerPrompt } from "@/lib/ask-blitz"
 
 /** Props for one project written-answer activity. */
 export type WrittenActivityProps = {
@@ -19,7 +43,11 @@ export type WrittenActivityProps = {
   topicId?: string
 }
 
-type ActivityAction = "draft" | "compare"
+/** Longest answer the server keeps. */
+const MAX_ANSWER_CHARACTERS = 10_000
+
+/** Delay after the last change before a draft saves. */
+const AUTOSAVE_DELAY_MS = 800
 
 /** Creates a stable request key used when starting or resuming an activity. */
 function createRequestId(): string {
@@ -34,114 +62,80 @@ function readActivityError(error: unknown, fallback: string): string {
   const knownErrors: Array<[string, string]> = [
     [
       "Written practice scan limit reached",
-      "This collection is too large to scan here. Choose a different topic.",
-    ],
-    [
-      "No explanation material is available",
-      "No explanation prompts are ready for this activity.",
+      "This project is too large to scan here. Choose a different topic.",
     ],
     ["Project not found", "This project could not be found."],
     [
       "Topic does not belong to project",
       "This topic is not part of the project.",
     ],
-    ["Request ID is required", "The activity could not start. Try again."],
-    ["Request ID is too long", "The activity could not start. Try again."],
-    [
-      "Written activity could not be created",
-      "The activity could not start. Try again.",
-    ],
-    [
-      "Written activity could not be saved",
-      "The answer could not be saved. Try again.",
-    ],
-    [
-      "Written activity does not belong to project",
-      "The answer could not be saved. Try again.",
-    ],
     [
       "Item does not belong to written activity",
-      "That prompt is no longer available.",
+      "That question is no longer available.",
     ],
     [
       "Written item is no longer available",
-      "That prompt is no longer available.",
+      "That question is no longer available.",
     ],
-    ["Answer is required", "Write an answer before saving it."],
     ["Answer is too long", "Keep your answer under 10,000 characters."],
-    [
-      "Revealed answers cannot be changed",
-      "This answer has already been compared.",
-    ],
   ]
   return knownErrors.find(([known]) => message.includes(known))?.[1] ?? fallback
 }
 
-/** Renders one bounded written-answer activity and its server-backed review. */
+/** Renders one set of written answers, from its first prompt to its end. */
 export function WrittenActivity({ projectId, topicId }: WrittenActivityProps) {
   const projectKey = projectId as Id<"projects">
   const topicKey = topicId as Id<"topics"> | undefined
   const scope = useMemo(
-    () =>
-      topicKey
-        ? { projectId: projectKey, topicId: topicKey }
-        : { projectId: projectKey },
+    () => (topicKey ? { projectId: projectKey, topicId: topicKey } : { projectId: projectKey }),
     [projectKey, topicKey]
   )
+  const project = useQuery(api.projects.getProject, { projectId: projectKey })
   const loadedActivity = useQuery(api.writing.getLatest, scope)
   const startActivity = useMutation(api.writing.start)
   const saveAnswer = useMutation(api.writing.saveAnswer)
+  const ask = useAskBlitz()
   const [requestId, setRequestId] = useState(createRequestId)
   const [activityOverride, setActivityOverride] = useState<WritingActivity>()
-  const [currentIndex, setCurrentIndex] = useState(0)
-  const [draftAnswers, setDraftAnswers] = useState<Record<string, string>>({})
+  /** The prompt on screen; one past the last shows the end. */
+  const [index, setIndex] = useState<number>()
   const [startPending, setStartPending] = useState(false)
-  const [pendingAction, setPendingAction] = useState<ActivityAction>()
+  /** Whether the project turned out to have no prompts. */
+  const [empty, setEmpty] = useState(false)
   const [error, setError] = useState("")
-  const [draftSaved, setDraftSaved] = useState(false)
+  /** The message Ask Blitz starts with for the prompt on screen. */
+  const [draftPrompt, setDraftPrompt] = useState(HINT_PROMPT)
+  /**
+   * What has been written for each prompt since the page opened. Going back to
+   * a prompt shows this, as its save may still be on the way.
+   */
+  const [written, setWritten] = useState<Record<string, string>>({})
   const startAttempted = useRef(false)
-  const positionedActivityId = useRef<string | null>(null)
 
   const activity =
     activityOverride &&
-    (loadedActivity === null ||
-      loadedActivity === undefined ||
-      loadedActivity.updatedAt < activityOverride.updatedAt)
+    (!loadedActivity || loadedActivity.updatedAt < activityOverride.updatedAt)
       ? activityOverride
       : loadedActivity
-  const item = activity?.items[currentIndex]
-  const draftAnswer = item
-    ? (draftAnswers[item.itemId] ?? item.answer ?? "")
-    : ""
-  const hasReference = item?.revealed === true
+  const firstOpen = activity?.items.findIndex((entry) => !entry.revealed) ?? -1
+  // Resumes at the first prompt not yet compared, until the learner moves.
+  const current = index ?? (firstOpen < 0 ? (activity?.items.length ?? 0) : firstOpen)
+  const item = activity?.items[current]
+  const practice = projectHref(projectId, "practice")
 
-  // Resume at the first unfinished prompt once per activity. Saving an answer
-  // keeps the current reference visible until the learner chooses Next.
-  useEffect(() => {
-    if (!activity || positionedActivityId.current === activity._id) return
-    positionedActivityId.current = activity._id
-    const unfinishedIndex = activity.items.findIndex((entry) => !entry.revealed)
-    setCurrentIndex(
-      unfinishedIndex < 0 ? activity.items.length - 1 : unfinishedIndex
-    )
-  }, [activity])
-
-  /** Starts one activity request and leaves retry decisions to the user. */
+  /** Starts one set, leaving any retry to the learner. */
   const beginActivity = useCallback(
     async (nextRequestId: string): Promise<void> => {
       startAttempted.current = true
       setStartPending(true)
       setError("")
       try {
-        const started = await startActivity({
-          ...scope,
-          requestId: nextRequestId,
-        })
+        const started = await startActivity({ ...scope, requestId: nextRequestId })
         setActivityOverride(started ?? undefined)
+        setEmpty(!started)
+        setIndex(undefined)
       } catch (reason: unknown) {
-        setError(
-          readActivityError(reason, "The written activity could not start.")
-        )
+        setError(readActivityError(reason, "Written answers couldn't start. Try again."))
       } finally {
         setStartPending(false)
       }
@@ -150,241 +144,361 @@ export function WrittenActivity({ projectId, topicId }: WrittenActivityProps) {
   )
 
   useEffect(() => {
-    if (loadedActivity !== null || startAttempted.current || startPending)
-      return
+    if (loadedActivity !== null || startAttempted.current || startPending) return
     void beginActivity(requestId)
-  }, [
-    beginActivity,
-    loadedActivity,
-    requestId,
-    scope,
-    startActivity,
-    startPending,
-  ])
+  }, [beginActivity, loadedActivity, requestId, startPending])
 
-  /** Saves a draft or compares the answer, then applies the server activity snapshot. */
-  async function submitAnswer(reveal: boolean): Promise<void> {
-    if (!activity || !item || !draftAnswer.trim() || pendingAction) return
-    const action: ActivityAction = reveal ? "compare" : "draft"
-    setPendingAction(action)
-    setError("")
-    try {
-      const updated = await saveAnswer({
-        projectId: projectKey,
-        activityId: activity._id,
-        itemId: item.itemId,
-        answer: draftAnswer,
-        reveal,
-      })
-      setActivityOverride(updated)
-      setDraftSaved(!reveal)
-    } catch (reason: unknown) {
-      setError(
-        readActivityError(
-          reason,
-          reveal
-            ? "The answer could not be compared."
-            : "The draft could not be saved."
-        )
-      )
-    } finally {
-      setPendingAction(undefined)
-    }
+  /** Moves to another prompt, or past the last one to the end. */
+  function moveTo(next: number): void {
+    ask.dismiss()
+    setIndex(next)
   }
 
-  /** Moves between prompts without changing the saved server answer. */
-  function moveTo(index: number): void {
-    if (!activity || index < 0 || index >= activity.items.length) return
-    setCurrentIndex(index)
-    setError("")
-    setDraftSaved(false)
-  }
-
-  /** Starts a fresh activity after the current five prompts are complete. */
-  function startNewActivity(): void {
+  /** Starts another set once this one is complete. */
+  function restart(): void {
     if (startPending) return
+    ask.dismiss()
     const nextRequestId = createRequestId()
     setRequestId(nextRequestId)
-    setActivityOverride(undefined)
-    setCurrentIndex(0)
-    setDraftAnswers({})
-    setDraftSaved(false)
     void beginActivity(nextRequestId)
   }
 
-  /** Retries a failed initial start after the learner explicitly requests it. */
-  function retryStart(): void {
-    if (startPending) return
-    void beginActivity(requestId)
+  /** Describes the prompt on screen as something to ask about. */
+  function promptSubject(entry: WritingActivityItem): AskSubject {
+    return {
+      key: entry.itemId,
+      card: {
+        id: entry.itemId,
+        projectId: projectKey,
+        title: entry.title,
+        sourceLabel: "Written answers",
+        prompt: draftPrompt,
+      },
+    }
   }
 
-  if (loadedActivity === undefined && !activityOverride)
-    return (
-      <main className="flex min-h-svh items-center justify-center bg-background px-5 py-10 font-sans text-foreground">
-        <p className="text-sm text-muted-foreground" role="status">
-          Loading written activity…
-        </p>
-      </main>
+  /** Opens or closes Ask Blitz from the header. */
+  function toggleAsk(trigger: HTMLElement): void {
+    ask.toggle(
+      item
+        ? promptSubject(item)
+        : projectAskSubject({ id: projectKey, title: project?.title ?? "", page: "Written answers" }),
+      trigger
     )
+  }
 
-  if (loadedActivity === null && !activityOverride && startPending)
-    return (
-      <main className="flex min-h-svh items-center justify-center bg-background px-5 py-10 font-sans text-foreground">
-        <p className="text-sm text-muted-foreground" role="status">
-          Starting written activity…
-        </p>
-      </main>
-    )
+  const { redraft } = ask
+  const itemId = item?.itemId
+  /** Keeps the drafted message in step with how far the learner has got. */
+  const noteDraft = useCallback(
+    (prompt: string): void => {
+      setDraftPrompt(prompt)
+      if (itemId) redraft(itemId, prompt)
+    },
+    [itemId, redraft]
+  )
 
-  if (!activity || !item)
-    return (
-      <main className="flex min-h-svh flex-col justify-center gap-5 bg-background px-5 py-10 font-sans text-foreground sm:px-8">
-        <div className="mx-auto w-full max-w-2xl space-y-5">
-        <Link
-          href={`/projects/${encodeURIComponent(projectId)}`}
-          className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        >
-          Exit
-        </Link>
-        <h1 className="font-heading text-3xl font-medium tracking-tight">Write</h1>
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
+  const back = (
+    <Button asChild variant={activity ? "brand" : "secondary"} size="pill">
+      <Link href={practice}>Back to Practice</Link>
+    </Button>
+  )
+
+  return (
+    <AskBlitzLayout
+      ask={ask}
+      fill
+      header={
+        <PageHeader
+          back={{ href: practice, label: "Practice" }}
+          title="Written answers"
+          actions={<AskBlitzButton open={Boolean(ask.open)} onClick={toggleAsk} />}
+          progress={activity?.items.map((entry) => ({ key: entry.itemId, fill: entry.revealed ? 1 : 0 }))}
+        />
+      }
+    >
+      {!activity ? (
+        !error && (startPending || !empty) ? (
+          <StudyLoading label="Loading written answers" />
         ) : (
-          <p className="text-sm text-muted-foreground">
-            No explanation prompts are ready for this activity.
-          </p>
-        )}
-        <Button
-          type="button"
-          variant="outline"
-          onClick={retryStart}
-          disabled={startPending}
-          className="w-fit"
+          <StudyMessage
+            alert={Boolean(error)}
+            title={error ? "Written answers didn't start" : "Nothing to write about yet"}
+            detail={error || "Written answers come from a unit's lesson. Study one first, then come back."}
+          >
+            {back}
+            {error ? (
+              <Button variant="brand" size="pill" onClick={() => void beginActivity(requestId)}>
+                Try again
+              </Button>
+            ) : null}
+          </StudyMessage>
+        )
+      ) : item ? (
+        <WrittenPrompt
+          key={`${activity._id}:${item.itemId}`}
+          item={item}
+          initialAnswer={written[`${activity._id}:${item.itemId}`] ?? item.answer ?? ""}
+          onWrite={(text) =>
+            setWritten((previous) => ({ ...previous, [`${activity._id}:${item.itemId}`]: text }))
+          }
+          position={`${current + 1} of ${activity.items.length}`}
+          save={async (answer, reveal) => {
+            // Comparing completes the prompt, which must stay on screen until Next.
+            if (reveal) setIndex(current)
+            setActivityOverride(
+              await saveAnswer({
+                projectId: projectKey,
+                activityId: activity._id,
+                itemId: item.itemId,
+                answer,
+                reveal,
+              })
+            )
+          }}
+          onDraft={noteDraft}
+          onAsk={(trigger) => ask.ask(promptSubject(item), trigger)}
+          onPrevious={current > 0 ? () => moveTo(current - 1) : undefined}
+          onNext={() => moveTo(current + 1)}
+          nextLabel={current + 1 < activity.items.length ? "Next" : "Finish"}
+        />
+      ) : (
+        <StudyMessage
+          title="Written answers complete"
+          detail={error || "Your answers are saved with this project."}
+          alert={Boolean(error)}
         >
-          Try again
-        </Button>
+          <Button variant="secondary" size="pill" disabled={startPending} onClick={restart}>
+            {startPending ? "Starting…" : "Restart"}
+          </Button>
+          {back}
+        </StudyMessage>
+      )}
+    </AskBlitzLayout>
+  )
+}
+
+/**
+ * One prompt: a box to write in, then the learner's answer beside the model
+ * answer. Editing afterwards goes back to the box.
+ * @param initialAnswer What the box starts with.
+ * @param onWrite Told each change to the answer.
+ * @param save Saves the answer, and compares it when `reveal` is set.
+ * @param onDraft Told what Ask Blitz should start with, at first and as it changes.
+ */
+function WrittenPrompt({
+  item,
+  initialAnswer,
+  onWrite,
+  position,
+  save,
+  onDraft,
+  onAsk,
+  onPrevious,
+  onNext,
+  nextLabel,
+}: {
+  item: WritingActivityItem
+  initialAnswer: string
+  onWrite: (answer: string) => void
+  position: string
+  save: (answer: string, reveal: boolean) => Promise<void>
+  onDraft: (prompt: string) => void
+  onAsk: (trigger: HTMLElement) => void
+  /** Left out on the first prompt. */
+  onPrevious?: () => void
+  onNext: () => void
+  nextLabel: string
+}) {
+  const [answer, setAnswer] = useState(initialAnswer)
+  const [editing, setEditing] = useState(false)
+  const [comparing, setComparing] = useState(false)
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle")
+  const [error, setError] = useState("")
+  /** Text not yet sent, or null once everything written has been. */
+  const unsaved = useRef<string | null>(null)
+  /** Saves run one after another, so an older draft never lands on a newer one. */
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const showsBox = !item.revealed || editing
+
+  /** Sends one save after any already on its way. */
+  function enqueue(text: string, reveal: boolean): Promise<void> {
+    const next = queue.current.then(() => save(text, reveal))
+    queue.current = next.catch(() => undefined)
+    return next
+  }
+
+  /** Saves what has been written since the last save, if anything. */
+  function saveDraft(): void {
+    const text = unsaved.current
+    if (!text?.trim()) return
+    unsaved.current = null
+    setSaveState("saving")
+    enqueue(text, false)
+      .then(() => setSaveState((state) => (unsaved.current === null ? "saved" : state)))
+      .catch(() => {
+        unsaved.current ??= text
+        setSaveState("failed")
+      })
+  }
+
+  const latestSaveDraft = useRef(saveDraft)
+  useEffect(() => {
+    latestSaveDraft.current = saveDraft
+  })
+
+  // Saves shortly after the learner stops typing.
+  useEffect(() => {
+    if (unsaved.current === null) return
+    const timer = window.setTimeout(() => latestSaveDraft.current(), AUTOSAVE_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [answer])
+
+  // Leaving before the pause still keeps what was written.
+  useEffect(() => () => latestSaveDraft.current(), [])
+
+  const draft = showsBox ? HINT_PROMPT : writtenAnswerPrompt(item.answer ?? "")
+  useEffect(() => onDraft(draft), [draft, onDraft])
+
+  /** Saves the answer and shows the model answer beside it. */
+  async function compare(): Promise<void> {
+    if (!answer.trim() || comparing) return
+    setComparing(true)
+    setError("")
+    const text = answer
+    unsaved.current = null
+    try {
+      await enqueue(text, true)
+      setEditing(false)
+      setSaveState("idle")
+    } catch (reason: unknown) {
+      unsaved.current ??= text
+      setError(readActivityError(reason, "Your answer couldn't be compared. Try again."))
+    } finally {
+      setComparing(false)
+    }
+  }
+
+  const previousLink = onPrevious ? (
+    <StudyLink onClick={onPrevious} disabled={comparing}>
+      Previous
+    </StudyLink>
+  ) : null
+
+  if (!showsBox)
+    return (
+      <StudyScreen
+        label={`Question ${position}`}
+        links={
+          <>
+            {previousLink}
+            <StudyLink
+              onClick={() => {
+                setAnswer(item.answer ?? "")
+                setEditing(true)
+              }}
+            >
+              Edit answer
+            </StudyLink>
+          </>
+        }
+        actions={
+          <>
+            <StudyButton variant="secondary" onClick={(event) => onAsk(event.currentTarget)}>
+              <BlitzLogo mono size={18} className="size-4.5 text-brand" />
+              Ask Blitz
+            </StudyButton>
+            <StudyButton variant="brand" onClick={onNext}>
+              {nextLabel}
+            </StudyButton>
+          </>
+        }
+      >
+        <QuestionHeading position={position} text={item.prompt} />
+        <div className="mt-6 grid gap-7 md:mt-8 md:grid-cols-2 md:gap-9">
+          <section aria-labelledby="your-answer" className="min-w-0">
+            <h2 id="your-answer" className="mb-2 text-[17px] font-semibold">
+              Your answer
+            </h2>
+            <p className="text-[17px] leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">
+              {item.answer}
+            </p>
+          </section>
+          <section aria-labelledby="model-answer" className="min-w-0">
+            <h2 id="model-answer" className="mb-2 text-[17px] font-semibold">
+              Model answer
+            </h2>
+            <div className="text-[17px] leading-relaxed">{plainMarkdownRenderer(item.reference ?? "")}</div>
+            {item.sourceLabels.length ? (
+              <ul aria-label="Sources" className="mt-3.5 flex flex-wrap gap-2">
+                {item.sourceLabels.map((label) => (
+                  <li
+                    key={label}
+                    className="flex max-w-full items-center gap-2 rounded-xl bg-muted px-3 py-1.5 text-[15px] text-muted-foreground"
+                  >
+                    <FileIcon size={16} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
         </div>
-      </main>
+      </StudyScreen>
     )
 
   return (
-    <main className="min-h-svh bg-background px-4 py-4 font-sans text-foreground sm:px-8 sm:py-6">
-      <div className="mx-auto flex max-w-4xl items-center justify-between border-b border-border pb-3">
-        <h1 className="text-sm font-medium">Write</h1>
-        <Link
-          href={`/projects/${encodeURIComponent(projectId)}`}
-          className="rounded-md px-3 py-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+    <StudyScreen
+      label={`Question ${position}`}
+      links={
+        <>
+          {previousLink}
+          <StudyLink onClick={(event) => onAsk(event.currentTarget)}>
+            <BlitzLogo mono size={16} className="size-4 text-brand" />
+            Hint
+          </StudyLink>
+        </>
+      }
+      actions={
+        <StudyButton
+          variant="brand"
+          disabled={!answer.trim() || comparing}
+          onClick={() => void compare()}
         >
-          Exit
-        </Link>
-      </div>
-
-      <div className="mx-auto w-full max-w-3xl py-6 sm:py-8">
-        <p className="text-xs text-muted-foreground" role="status">
-          Prompt {currentIndex + 1} of {activity.items.length}
-          {draftSaved ? " · Draft saved" : ""}
+          {comparing ? "Comparing…" : "Compare answer"}
+        </StudyButton>
+      }
+    >
+      <QuestionHeading position={position} text={item.prompt} />
+      <Textarea
+        aria-label="Your answer"
+        value={answer}
+        maxLength={MAX_ANSWER_CHARACTERS}
+        readOnly={comparing}
+        placeholder="Write your answer"
+        onChange={(event) => {
+          unsaved.current = event.target.value
+          setAnswer(event.target.value)
+          onWrite(event.target.value)
+          setSaveState("idle")
+          setError("")
+        }}
+        className="mt-5 min-h-50 rounded-2xl border-transparent bg-muted px-4 py-3.5 text-[17px] leading-relaxed md:mt-7 md:px-5 md:py-4 md:text-lg dark:bg-muted"
+      />
+      <p role="status" className="mt-2.5 min-h-6 text-[15px] text-muted-foreground">
+        {saveState === "saving"
+          ? "Saving…"
+          : saveState === "saved"
+            ? "Draft saved"
+            : saveState === "failed"
+              ? "Your draft couldn't be saved. It will be sent when you compare it."
+              : ""}
+      </p>
+      {error ? (
+        <p role="alert" className="mt-2 text-base text-destructive">
+          {error}
         </p>
-        <h2 className="mt-4 font-heading text-2xl leading-tight font-medium tracking-tight sm:text-3xl">
-          {item.prompt}
-        </h2>
-
-        {hasReference ? (
-          <div className="mt-6 grid gap-5 md:grid-cols-2">
-            <section aria-labelledby="saved-answer-heading" className="space-y-2">
-              <h3 id="saved-answer-heading" className="text-sm font-medium">Your answer</h3>
-              <p className="text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                {item.answer}
-              </p>
-            </section>
-            <section aria-labelledby="source-guide-heading" className="space-y-2 border-t border-border pt-4 md:border-t-0 md:border-l md:pt-0 md:pl-5">
-              <h3 id="source-guide-heading" className="text-sm font-medium">Source guide</h3>
-              <p className="text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground">
-                {item.reference}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {item.sourceLabels.join(", ")}
-              </p>
-            </section>
-          </div>
-        ) : (
-          <div className="mt-6 space-y-2">
-            <Label htmlFor="written-answer">Your answer</Label>
-            <Textarea
-              id="written-answer"
-              value={draftAnswer}
-              onChange={(event) => {
-                setDraftAnswers((current) => ({
-                  ...current,
-                  [item.itemId]: event.target.value,
-                }))
-                setDraftSaved(false)
-                setError("")
-              }}
-              rows={8}
-              maxLength={10_000}
-              className="min-h-44 resize-y bg-card text-base leading-relaxed"
-              disabled={pendingAction !== undefined}
-            />
-          </div>
-        )}
-
-        {error ? (
-          <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>
-        ) : null}
-
-        <nav aria-label="Written activity prompts" className="mt-6 flex flex-wrap justify-between gap-2">
-          {currentIndex > 0 ? (
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => moveTo(currentIndex - 1)}
-              disabled={pendingAction !== undefined}
-            >
-              Previous
-            </Button>
-          ) : <span />}
-
-          {hasReference ? (
-            currentIndex < activity.items.length - 1 ? (
-              <Button
-                type="button"
-                onClick={() => moveTo(currentIndex + 1)}
-                disabled={pendingAction !== undefined}
-              >
-                Next prompt
-              </Button>
-            ) : activity.status === "completed" ? (
-              <Button
-                type="button"
-                onClick={startNewActivity}
-                disabled={startPending || pendingAction !== undefined}
-              >
-                {startPending ? "Starting…" : "New activity"}
-              </Button>
-            ) : null
-          ) : (
-            <div className="ml-auto flex flex-wrap gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void submitAnswer(false)}
-                disabled={!draftAnswer.trim() || pendingAction !== undefined}
-              >
-                {pendingAction === "draft" ? "Saving…" : "Save draft"}
-              </Button>
-              <Button
-                type="button"
-                onClick={() => void submitAnswer(true)}
-                disabled={!draftAnswer.trim() || pendingAction !== undefined}
-              >
-                {pendingAction === "compare" ? "Comparing…" : "Compare answer"}
-              </Button>
-            </div>
-          )}
-        </nav>
-      </div>
-    </main>
+      ) : null}
+    </StudyScreen>
   )
 }

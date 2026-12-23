@@ -17,6 +17,7 @@
 
 import { AcpEngine, type AcpEngineOptions } from "agent-engines"
 
+import { withLabNode } from "../labs/app-node.ts"
 import type { ProviderTextTurnRequest } from "./types.ts"
 import { providerCommand } from "./command.ts"
 import { windowsSpawnOption } from "./spawn-command.ts"
@@ -65,6 +66,7 @@ export function createAntigravityEngine(
       ...(antigravityRestricted(policy) ? ["--sandbox"] : []),
     ],
     cwd: workspaceDirectory,
+    env: withLabNode(process.env),
     clientName: "blitz",
     updater: "antigravity",
     ...(spawnProcess ? { spawnProcess } : windowsSpawnOption()),

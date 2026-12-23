@@ -8,6 +8,8 @@
 import { useMutation, useQuery } from "convex/react"
 import { useState } from "react"
 
+import { SectionHeading } from "@/components/page-container"
+import { SETTING_SELECT, SettingRow } from "@/components/settings/setting-row"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import {
   Select,
@@ -21,10 +23,10 @@ import { cn } from "@/lib/utils"
 
 /** Goal presets, described by roughly what each takes. */
 const GOALS = [
-  { xp: 30, label: "Light", detail: "A few questions" },
-  { xp: 50, label: "Regular", detail: "One section and a short drill" },
-  { xp: 100, label: "Serious", detail: "Two sections and a drill" },
-  { xp: 150, label: "Exam season", detail: "A unit's worth of work" },
+  { xp: 30, detail: "A few questions" },
+  { xp: 50, detail: "One section and a short drill" },
+  { xp: 100, detail: "Two sections and a drill" },
+  { xp: 150, detail: "A whole unit" },
 ] as const
 
 /** Reminder hours offered, as local 24-hour clock hours. */
@@ -42,43 +44,45 @@ export function StudyGoalSettings() {
   const current = setting?.xp
 
   return (
-    <div className="space-y-3">
+    <section aria-labelledby="daily-goal-heading">
+      <SectionHeading id="daily-goal-heading" first>
+        Daily goal
+      </SectionHeading>
       <RadioGroup
-        aria-label="Daily goal"
+        aria-labelledby="daily-goal-heading"
         // Always controlled: no option is selected until the saved goal loads.
         value={current === undefined ? "" : String(current)}
         onValueChange={(value) => {
           setError("")
-          save({ xp: Number(value) }).catch(() => setError("The goal could not be saved. Try again."))
+          save({ xp: Number(value) }).catch(() => setError("The goal couldn't be saved. Try again."))
         }}
-        className="grid gap-2 sm:grid-cols-2"
+        className="mb-3.5 gap-2.5 sm:grid-cols-2"
         disabled={current === undefined}
       >
         {GOALS.map((goal) => (
           <label
             key={goal.xp}
             className={cn(
-              "flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:bg-muted/50",
-              current === goal.xp && "border-brand/60 bg-brand/[0.06]"
+              "flex cursor-pointer items-center gap-3.5 rounded-2xl border border-border bg-card px-4.5 py-3.5 transition-colors hover:bg-muted/60 md:py-4",
+              current === goal.xp && "border-brand bg-brand/[0.09] hover:bg-brand/[0.09]"
             )}
           >
-            <RadioGroupItem value={String(goal.xp)} />
+            <RadioGroupItem
+              value={String(goal.xp)}
+              className="size-5.5 data-[state=checked]:border-brand data-[state=checked]:bg-brand [&_[data-slot=radio-group-indicator]>span]:bg-background"
+            />
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">
-                {goal.label} · {goal.xp} XP
-              </span>
-              <span className="block text-xs text-muted-foreground">{goal.detail}</span>
+              <span className="block text-base font-semibold">{goal.xp} XP</span>
+              <span className="block text-[15px] leading-snug text-muted-foreground">{goal.detail}</span>
             </span>
           </label>
         ))}
       </RadioGroup>
-      <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
-        <label htmlFor="study-reminder" className="text-sm">
-          <span className="block font-medium">Daily reminder</span>
-          <span className="block text-xs text-muted-foreground">
-            The desktop app reminds you if your goal is not met by this time.
-          </span>
-        </label>
+      <SettingRow
+        title="Daily reminder"
+        detail="From the desktop app, if you haven’t met your goal by this time."
+        htmlFor="study-reminder"
+      >
         <Select
           value={
             setting === undefined
@@ -90,12 +94,12 @@ export function StudyGoalSettings() {
           onValueChange={(value) => {
             setError("")
             saveReminder({ hour: value === REMINDER_OFF ? null : Number(value) }).catch(() =>
-              setError("The reminder could not be saved. Try again.")
+              setError("The reminder couldn't be saved. Try again.")
             )
           }}
           disabled={setting === undefined}
         >
-          <SelectTrigger id="study-reminder" className="min-h-11 w-full sm:w-44">
+          <SelectTrigger id="study-reminder" className={cn(SETTING_SELECT, "w-26")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -107,12 +111,12 @@ export function StudyGoalSettings() {
             ))}
           </SelectContent>
         </Select>
-      </div>
+      </SettingRow>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="text-[15px] text-destructive">
           {error}
         </p>
       ) : null}
-    </div>
+    </section>
   )
 }

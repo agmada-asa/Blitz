@@ -25,7 +25,7 @@ A host stops by itself 3 hours after it was last started, reused or photographed
 
 ## The sample module
 
-"Sample module: Computer Networks" has a lesson two sections into three with refresher cards, a unit with material but no lesson, an empty unit, weak and strong topics, reviews due, a marked mock exam and a chat. A second module is empty. `scripts/test-host/sample-module.mjs` makes them with the app's own Convex functions. If a change adds a state worth testing, add it there. CI makes the module on every pull request, so a change that breaks it fails the Starts on Linux and Windows checks.
+"Sample module: Computer Networks" has a lesson two sections into three with cards, a unit with material but no lesson, an empty unit, weak and strong topics, reviews due, a marked mock exam and a chat. A second module is empty. `scripts/test-host/sample-module.mjs` makes them with the app's own Convex functions. If a change adds a state worth testing, add it there. CI makes the module on every pull request, so a change that breaks it fails the Starts on Linux and Windows checks.
 
 The AI providers are your real ones:
 
@@ -58,7 +58,9 @@ console.log(await host.close(), host.errors)
 ## How it stays separate
 
 - It refuses to run in the main checkout, in an installed release, in a worktree whose database it didn't make, or with a Convex cloud deployment in `.env.local`.
-- The database is in the worktree's `.convex`, marked by `.convex/test-host.json`. Uploads, chat folders, state and `host.log` are in `~/.blitz/test-hosts/<worktree>/`.
+- The database is in the worktree's `.convex`, marked by `.convex/test-host.json`. Uploads, chat folders, the voice log, state and `host.log` are in `~/.blitz/test-hosts/<worktree>/`.
+- Speech is the exception: a host speaks and listens with your own Blitz's speech software, so it can't set speech up or replace it. To try the setup, or a branch that needs other speech packages, start the host with `BLITZ_TEST_SPEECH_DIR` set to an empty folder.
+- Its pages never hand themselves to the desktop app (`BLITZ_DESKTOP_HANDOFF=0`), which would open your own Blitz instead of the test host.
 - Ports are 3400–3499 for the app, 3500–3599 for voice and 3600–3799 for Convex. A worktree keeps the same ones each time.
 - Settings such as `BLITZ_CONVEX_URL` and `BLITZ_PORT` are not inherited from your shell.
 - Next builds into `.next-test-host`, so `npm run build` in the same worktree doesn't disturb a running host. Each start begins with a clean one.

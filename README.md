@@ -6,8 +6,6 @@ It runs on your computer and uses the AI coding agent you already pay for (Codex
 
 <img src="docs/images/blitz-hero.png" alt="A Blitz Teach lesson on hash tables, open on a laptop and on a phone" width="100%">
 
-<sub>Screenshots show a sample lesson made from Wikipedia's <a href="https://en.wikipedia.org/wiki/Hash_table">Hash table</a> article (CC BY-SA 4.0).</sub>
-
 ## Quick start
 
 You need Node.js 22.13 or newer, Git, and one supported agent installed and signed in. Codex is the default. Blitz works on macOS, Windows, and Linux. It's built on a Mac, so Windows and Linux have had less real use; see [Windows](#windows) and [Linux](#linux) for what's different there.
@@ -37,31 +35,29 @@ This runs Blitz from your checkout and reloads as you edit. It opens in your bro
 
 ## What it does
 
-- **Teach**: each upload is filed into a unit (a week or a lecture). Opening a unit starts a live lesson with an outline, citations back to your sources, and quick checks along the way. See [Teach](docs/teach.md).
-- **Practice**: a question bank per unit, drills weighted towards weak concepts, and Ask Blitz beside anything you keep missing.
-- **Exam mode**: import past papers, sit mock exams, and get written answers marked. See [exam mode](docs/exam-mode.md).
-- **Chat**: ask about your material with the attached sources as evidence, or ask about any question card.
-- **Today and Review**: the Library shows your streak, today's XP, the lesson to continue, and a link to Review, a scroll of questions on what's due.
+- **Learn**: each upload is filed into a unit (a week or a lecture). Opening a unit starts a live lesson with an outline, citations back to your sources, and quick checks along the way. Beside the lesson are the unit's test, its cards, and its podcasts and audiobooks. See [Teach](docs/teach.md).
+- **Practice**: a question bank per unit, drills weighted towards weak concepts, timed tests, and written answers.
+- **Exams**: import past papers, sit mock exams, and get written answers marked. See [exam mode](docs/exam-mode.md).
+- **Ask Blitz**: ask about whatever is on screen in a chat beside it, answered from your own sources. The lesson keeps its place.
+- **Library and Review**: the Library shows your streak, today's XP, and the lesson to continue. Review is a short round of questions across your projects, picked by what you're likely to forget next.
 
 On a phone, Blitz works in the browser over the same Wi-Fi or Tailscale, with the same projects and lessons. See [Keeping it running in the background](#keeping-it-running-in-the-background).
 
-<img src="docs/images/blitz-phones.png" alt="Blitz on a phone: the Library, a Teach lesson, and a project's learning path" width="100%">
+<img src="docs/images/blitz-phones.png" alt="Blitz on a phone: the Library, a Teach lesson, and a project's units" width="100%">
 
 ## Learn
 
-Create a project in Library and add files, pasted notes, or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach as soon as its text is extracted. Opening a unit starts a live Teach session; see [Teach](docs/teach.md). The Library is the start page. Its Today panel links to the lesson in progress and to Review, a feed that mixes projects; its project picker narrows it to one project.
+Create a project in Library and add files, pasted notes, or a public link. Each upload is filed into a unit, usually a week or a lecture, and is ready to teach as soon as its text is extracted. Opening a unit starts a live Teach session; see [Teach](docs/teach.md). The Library is the start page. It links to the lesson in progress and to Review, which mixes projects; its project picker narrows it to one.
 
-<img src="docs/images/blitz-project.png" alt="A Blitz project page with Practice, Sources and Listen, the lesson to continue, and its learning path of units" width="100%">
+<img src="docs/images/blitz-project.png" alt="A Blitz project page with tabs for Units, Practice, Sources and Listen, the lesson to continue, and its list of units" width="100%">
 
-Narrow Review to one project for a focused feed, Study with immediate feedback, or take a Test with results at the end.
-
-Choose `Study` then `Written answers` for a separate writing activity. Save a draft or compare your response with the prepared reference. Written activities resume where you left off and do not award an automatic score.
+A project's Practice tab holds the rest: a drill checked as you go, a timed test with results at the end, `Written answers`, exams, and each unit's questions. Written answers save as you type, resume where you left off, and are compared with a model answer rather than scored.
 
 Questions are mostly single choice, multiple answers, or true/false, with fill-in-the-blank, ordering, matching, and code output where they fit. Answers receive server-scored feedback. Reading and skipping never count as knowing a concept. `Ask Blitz` opens a chat beside a question with the question and its source attached, and follow-ups reuse the conversation. Web replies stream as they arrive, with Markdown formatting and saved history after reconnecting.
 
 Imports accept text PDFs, PowerPoint `.pptx`, Word `.docx`, Markdown, plain text, `.vtt` and `.srt` subtitles, HTML, and code files. Public links can return PDF, PowerPoint, Markdown, text, or HTML. Source URLs and page, slide, and timestamp markers are retained. Scanned PDFs need OCR elsewhere. A whole textbook can be imported (up to 3,000 PDF pages or 20 million characters) and becomes a reference the tutor searches. See [adding material](docs/source-import.md).
 
-Use `Find sources` within a project to ask Blitz for a proposed learning scope and references discovered through web search. Review the links before selecting which to import. Imported sources appear as unsorted sources; use `Group into a unit` on the module page to teach them. Proposed note outlines are previews only.
+Use `Find sources` within a project to ask Blitz for a proposed learning scope and references discovered through web search. Review the links, then choose which to import and which unit they join. Proposed note outlines are previews only.
 
 ## Run locally in detail
 
@@ -91,14 +87,14 @@ The worker runs source recovery, Find sources research, and chat thread housekee
 Run the commands from PowerShell or Command Prompt. `npm run desktop:install` installs Blitz for your user only, with no administrator prompt, and adds it to the Start menu. It isn't signed, so Windows may show a SmartScreen warning the first time; choose `More info`, then `Run anyway`. Quit Blitz before installing again. Provider CLIs installed with npm (such as `codex.cmd`) are found on PATH. Claude Code runs the copy bundled with Blitz's Claude SDK and uses your existing Claude sign-in, unless `BLITZ_CLAUDE_CODE_COMMAND` names another. What doesn't work on Windows yet:
 
 - `npm run server` installs a background service on macOS and Linux only, so on Windows Blitz runs and updates while the app is open.
-- Read-aloud and podcasts use a local speech model that runs only on macOS and Linux, and spoken questions need an Apple silicon Mac.
+- Read-aloud and podcasts work only on macOS and Linux, and spoken questions need an Apple silicon Mac, so Blitz leaves their buttons out.
 - Cleaning up processes left behind by a launcher that crashed is macOS and Linux only. If a later start says a port is taken, end the leftover `node` processes in Task Manager.
 
 Signing in to OpenCode or Antigravity from Settings opens a Command Prompt window for the sign-in.
 
 ### Linux
 
-`npm run desktop:install` installs Blitz for your user and adds it to your applications menu. On Ubuntu 23.10 and later, the app's sandbox helper has to be owned by root, so the installer runs `sudo` once and may ask for your password. Read-aloud and podcasts work too: run `sh scripts/setup-kokoro.sh` (on Debian and Ubuntu, first `sudo apt install python3-venv`). See [local Kokoro](docs/local-kokoro.md). What doesn't work on Linux yet:
+`npm run desktop:install` installs Blitz for your user and adds it to your applications menu. On Ubuntu 23.10 and later, the app's sandbox helper has to be owned by root, so the installer runs `sudo` once and may ask for your password. Read-aloud and podcasts work too: Blitz offers to set them up the first time you use one (see [local speech](docs/local-kokoro.md#setup)). What doesn't work on Linux yet:
 
 - Spoken questions and voice mode need an Apple silicon Mac.
 
@@ -106,7 +102,7 @@ Signing in to OpenCode or Antigravity from Settings opens a Command Prompt windo
 
 ## Provider controls
 
-Settings reports installation and account state separately for every provider. The Provider connections panel starts login, refreshes status, and clears local provider credentials after confirmation. Blitz also rejects a disconnected provider before saving settings or starting a turn. Claude Code uses the documented `sonnet`, `opus`, `haiku`, and `fable` aliases; older saved `claude-*` aliases are translated when a turn starts.
+**Settings › AI** reports installation and account state for every provider under **AI agents**, where you can also start login, refresh the status, and clear local provider credentials after confirmation. Blitz also rejects a disconnected provider before saving settings or starting a turn. Claude Code uses the documented `sonnet`, `opus`, `haiku`, and `fable` aliases; older saved `claude-*` aliases are translated when a turn starts.
 
 Provider access is saved separately for each provider. Chat's **Provider policy** option uses that setting; explicit **Full access** uses the provider's native bypass mode. **Project access** remains Codex-only because the other adapters do not supply an equivalent workspace-only OS sandbox. Provider-native tool rules are not an OS sandbox, and administrator policies still apply.
 
@@ -172,7 +168,7 @@ This version is a personal local app without account authentication. It is not c
 
 ## Credits
 
-Read aloud and podcasts use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), downloaded on first use. Spoken questions are transcribed on the Mac with [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) through MLX, also downloaded on first use; see [local speech](docs/local-kokoro.md). The voice previews in `public/audio/voices/` were generated with Kokoro.
+Read aloud and podcasts use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), downloaded on first use. Spoken questions are transcribed on the Mac with [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml) by FluidInference and Moondream (CC BY 4.0) and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) through MLX, also downloaded on first use; see [local speech](docs/local-kokoro.md). The voice previews in `public/audio/voices/` were generated with Kokoro.
 
 ## License
 

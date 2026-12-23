@@ -62,7 +62,7 @@ function TimelineBody({ items }: { items: readonly TimelineItem[] }) {
           return (
             <div
               key={item.id}
-              className="[&_.chat-markdown]:text-xs [&_.chat-markdown]:leading-relaxed [&_.chat-markdown_p]:text-muted-foreground/80 [&_.chat-markdown_pre]:text-[11px]"
+              className="[&_.chat-markdown]:text-sm [&_.chat-markdown]:leading-relaxed [&_.chat-markdown_p]:text-muted-foreground/80 [&_.chat-markdown_pre]:text-[13px]"
             >
               <Markdown text={item.text} />
             </div>
@@ -203,7 +203,7 @@ export function ThoughtTrace({
   }
 
   return (
-    <div className={cn("mb-3 rounded-lg text-xs", className)}>
+    <div className={cn("mb-3 rounded-lg text-sm", className)}>
       <div className="flex flex-col gap-2">
         {isRunning ? (
           <button

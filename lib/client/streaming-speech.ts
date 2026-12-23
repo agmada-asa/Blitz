@@ -1,7 +1,7 @@
 /** Feeds growing Markdown through the existing cancellable, gapless speech player. */
 import { pieceEnd, speakablePieces } from "../speech-pieces.ts"
 import { spokenMarkdownText } from "../spoken-markdown.ts"
-import { playSpeechSections } from "./speech-playback.ts"
+import { playSpeechSections, type PlaybackMonitor } from "./speech-playback.ts"
 
 /** One growing reply. Unread text may change; rewriting consumed text stops playback. */
 export class StreamingSpeech {
@@ -29,12 +29,14 @@ export class StreamingSpeech {
   private state: (state: "loading" | "playing") => void
   private error: (error: unknown) => void
   private onHeard?: (synthesisMs: number) => void
+  private monitor?: PlaybackMonitor
   /** Called with each piece's text as it starts playing, for the voice bar's caption. */
   onSpeaking?: (text: string) => void
 
   /**
    * Selects the saved voice and reports playback state and failures to its owning screen.
    * @param skip Pieces already heard, so a reply that was stopped resumes at the piece it was cut in.
+   * @param monitor Told what plays and when, while a microphone is listening.
    */
   constructor(
     voiceId: string,
@@ -42,12 +44,14 @@ export class StreamingSpeech {
     error: (error: unknown) => void,
     onHeard?: (synthesisMs: number) => void,
     skip = 0,
+    monitor?: PlaybackMonitor,
   ) {
     this.voiceId = voiceId
     this.state = state
     this.error = error
     this.onHeard = onHeard
     this.skip = skip
+    this.monitor = monitor
   }
 
   /** Queues only complete pieces, flushing the final remainder after generation completes. */
@@ -82,7 +86,7 @@ export class StreamingSpeech {
         const index = ++this.ends
         if (this.current && this.current.index <= index) this.current = undefined
       }
-    })
+    }, this.monitor)
       .catch((error: unknown) => {
         if (!this.controller.signal.aborted) { this.failed = true; this.error(error); this.stop() }
       })

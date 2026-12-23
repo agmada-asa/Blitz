@@ -1,82 +1,40 @@
 "use client"
 
 /**
- * One adaptive drill: up to ten questions, missed and weak material first,
- * with immediate feedback. A wrong answer offers Ask Blitz, which opens a chat
- * about that question in the side pane, so the drill keeps its place and the
- * unit's Teach lesson is left alone. The end screen summarises the drill: XP,
- * concepts and their strength, today's goal, and the missed questions to ask
- * about. The deck is fetched once so answering does not reshuffle it mid-drill.
+ * The Drill page: up to ten questions checked as they are answered, missed and
+ * weak material first. Ask Blitz opens a chat about the question in the side
+ * pane, so the drill keeps its place and the unit's lesson is left alone. The
+ * end lists the topics answered incorrectly and offers just those again.
  */
 
+import { useQuery } from "convex/react"
 import Link from "next/link"
-import { useConvex } from "convex/react"
-import type { FunctionReturnType } from "convex/server"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import { SessionSummary } from "@/components/progress/session-summary"
-import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
+import { DrillQuestions } from "@/components/practice/drill-questions"
+import { useDrill, type DrillScope } from "@/components/practice/use-drill"
+import { RunNote } from "@/components/progress/run-note"
+import { AskBlitzLayout } from "@/components/projects/ask-blitz-pane"
+import { projectHref } from "@/components/projects/project-page"
+import { StudyMessage } from "@/components/study/study-screen"
+import { roundAskSubject, useQuestionAsk } from "@/components/study/use-question-ask"
 import { Button } from "@/components/ui/button"
-import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
-import { plainMarkdownRenderer } from "@/components/ui/markdown"
-import { QuizBlockView } from "@/components/ui/interactive-blocks/quiz-block"
-import { ArrowLeftIcon, ArrowRightIcon } from "@/components/ui/icon"
-import { Progress } from "@/components/ui/progress"
-import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { createClientMessageId } from "@/lib/client/teach-turn"
-import { missedQuestionPrompt } from "@/lib/drill"
-import type { QuizBlock } from "@/lib/interactive-blocks"
-import { COMBO_START, comboBonus } from "@/lib/progress"
 
-/** One question in the drill deck. */
-type DrillQuestion = FunctionReturnType<typeof api.practice.drill>[number]
-
-/** Questions asked in one drill. */
-const DRILL_LENGTH = 10
-
-/** Result of one answered question, with the answer so Ask Blitz can explain it. */
-type DrillResult = { correct: boolean; answer: string[] }
-
-/**
- * Posts an answer to the shared learning endpoint, which scores it and
- * updates the concept's review state.
- * @throws With a learner-facing message when the answer could not be saved.
- */
-async function submitAnswer(
-  projectId: string,
-  question: DrillQuestion,
-  selectedOptionIds: string[],
-  confidence?: "guess"
-): Promise<{ correct: boolean }> {
-  const [first] = selectedOptionIds
-  const answer =
-    question.quiz.type === "true-false"
-      ? first === "true"
-      : question.quiz.type === "single-choice"
-        ? first
-        : selectedOptionIds
-  const response = await fetch("/api/learning/answer", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      projectId,
-      itemId: question.itemId,
-      clientEventId: `drill:${createClientMessageId()}`,
-      occurredAt: Date.now(),
-      answer,
-      ...(confidence ? { confidence } : {}),
-    }),
-  })
-  const payload = (await response.json().catch(() => null)) as {
-    isCorrect?: unknown
-    status?: unknown
-    error?: unknown
-  } | null
-  if (!response.ok || typeof payload?.isCorrect !== "boolean" || payload.status === "invalid")
-    throw new Error(typeof payload?.error === "string" ? payload.error : "Your answer could not be saved.")
-  return { correct: payload.isCorrect }
+/** Says why a drill has nothing to ask, and what to do about it. */
+function emptyMessage({ focus, conceptIds }: DrillScope): { title: string; detail: string } {
+  if (focus === "weak")
+    return {
+      title: "No weak topics to drill",
+      detail: "Nothing you've practised is slipping right now. Start a drill from Practice to cover everything.",
+    }
+  if (conceptIds?.length)
+    return {
+      title: "No questions on these topics yet",
+      detail: "Create questions for the unit in Practice, then come back to drill them.",
+    }
+  return { title: "No questions yet", detail: "Create questions for a unit in Practice, then come back to drill them." }
 }
 
 /**
@@ -84,295 +42,51 @@ async function submitAnswer(
  * `focus: "weak"` to questions on weak topics, or with `conceptIds` to
  * questions on those concepts.
  */
-export function DrillSession({
-  projectId,
-  unitId,
-  focus,
-  conceptIds,
-}: {
-  projectId: string
-  unitId?: string
-  focus?: "weak"
-  conceptIds?: string[]
-}) {
-  const convex = useConvex()
-  const [deck, setDeck] = useState<DrillQuestion[] | null>(null)
-  const [loadError, setLoadError] = useState("")
-  const [index, setIndex] = useState(0)
-  const [results, setResults] = useState<Record<string, DrillResult>>({})
-  const [round, setRound] = useState(0)
-  // When this round's deck arrived; the summary counts answers from then on.
-  const [startedAt, setStartedAt] = useState(0)
-  // Right answers in a row, for the combo counter. It starts from the run the
-  // server is scoring, so a run carried in from Review keeps its bonus.
-  const [run, setRun] = useState(0)
-  const nextRef = useRef<HTMLButtonElement>(null)
-  /** The missed question open in the side pane, and this round's chats. */
-  const ask = useAskBlitz()
-  const { dismiss, redraft, forgetChats } = ask
-  const base = `/projects/${encodeURIComponent(projectId)}`
-  // A stable key, so a new array with the same concepts doesn't refetch the deck.
-  const conceptKey = conceptIds?.join(",") ?? ""
-
-  // Fetches a fresh deck at the start of each round.
-  useEffect(() => {
-    let active = true
-    const now = Date.now()
-    const concepts = conceptKey ? (conceptKey.split(",") as Id<"concepts">[]) : []
-    Promise.all([
-      convex.query(api.practice.drill, {
-        projectId: projectId as Id<"projects">,
-        ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
-        ...(focus ? { focus } : {}),
-        ...(concepts.length ? { conceptIds: concepts } : {}),
-        limit: DRILL_LENGTH,
-        now,
-      }),
-      convex.query(api.progress.today, {
-        tzOffsetMinutes: new Date().getTimezoneOffset(),
-        now,
-      }),
-    ])
-      .then(([questions, today]) => {
-        if (!active) return
-        setLoadError("")
-        setDeck(questions)
-        setStartedAt(Date.now())
-        setIndex(0)
-        setResults({})
-        forgetChats()
-        setRun(today.run)
-      })
-      .catch(() => {
-        if (active) setLoadError("Questions could not be loaded. Try again.")
-      })
-    return () => {
-      active = false
-    }
-  }, [convex, projectId, unitId, focus, conceptKey, round, forgetChats])
-
-  const current = deck?.[index]
-  const answered = current ? results[current.itemId] : undefined
-  const finished = Boolean(deck && deck.length && index >= deck.length)
-
-  const onQuizAnswer = useCallback(
-    async (_block: QuizBlock, selectedOptionIds: string[], confidence?: "guess") => {
-      if (!current) return null
-      const result = await submitAnswer(projectId, current, selectedOptionIds, confidence)
-      setResults((previous) => ({
-        ...previous,
-        [current.itemId]: { ...result, answer: selectedOptionIds },
-      }))
-      setRun((value) => (result.correct ? value + 1 : 0))
-      // After Try again, an unsent question would still quote the earlier answer.
-      redraft(
-        current.itemId,
-        result.correct ? undefined : missedQuestionPrompt(current.quiz, selectedOptionIds)
-      )
-      // Move focus to Next so keyboard learners can continue with Enter.
-      window.requestAnimationFrame(() => nextRef.current?.focus())
-      return result
-    },
-    [current, projectId, redraft]
+export function DrillSession(scope: DrillScope) {
+  const { projectId } = scope
+  const project = useQuery(api.projects.getProject, { projectId: projectId as Id<"projects"> })
+  const drill = useDrill(scope)
+  const { ask, noteDraft, askQuestion, toggle } = useQuestionAsk(
+    drill.current,
+    roundAskSubject({
+      projectId,
+      projectTitle: project?.title ?? "",
+      page: "Drill",
+      correct: drill.correctCount,
+      total: drill.finished ? (drill.questions?.length ?? 0) : 0,
+      incorrect: drill.incorrect,
+    })
   )
-  const interactive = useMemo(
-    () => ({ onQuizAnswer, acceptsConfidence: true }),
-    [onQuizAnswer]
-  )
+  const practice = projectHref(projectId, "practice")
 
-  const correctCount = Object.values(results).filter((result) => result.correct).length
-  const missed = deck?.filter((question) => results[question.itemId]?.correct === false) ?? []
-
-  /** Opens the side pane on a missed question, from the button that was pressed. */
-  function askAbout(question: DrillQuestion, trigger: HTMLButtonElement): void {
-    ask.ask(
-      {
-        key: question.itemId,
-        card: {
-          id: question.itemId,
-          projectId: projectId as Id<"projects">,
-          title: question.quiz.concept,
-          sourceLabel: question.unitTitle,
-          prompt: missedQuestionPrompt(question.quiz, results[question.itemId]?.answer ?? []),
-        },
-      },
-      trigger
-    )
-  }
-
-  /** Moves on, closing the pane so it never sits beside a different question. */
-  function showNext(): void {
-    dismiss()
-    setIndex((value) => value + 1)
-  }
-
-  const drill = (
-    <main className="mx-auto flex min-h-[calc(100svh-84px)] w-full max-w-2xl flex-col px-4 py-6 text-foreground sm:px-6 sm:py-10 md:min-h-svh">
-      <div className="flex items-center justify-between gap-3">
-        <Button asChild variant="ghost" size="sm" className="-ml-2 min-h-9">
-          <Link href={`${base}/practice`}>
-            <ArrowLeftIcon aria-hidden="true" /> Practice
-          </Link>
-        </Button>
-        {deck && deck.length && !finished ? (
-          <p className="flex items-center gap-3 text-sm text-muted-foreground tabular-nums">
-            {run >= COMBO_START ? (
-              <span key={run} className="combo-chip font-medium text-brand">
-                {run} in a row · +{comboBonus(run)} XP
-              </span>
-            ) : null}
-            <span>
-              {index + 1} of {deck.length}
-            </span>
-          </p>
-        ) : null}
-      </div>
-      {deck && deck.length && !finished ? (
-        <Progress
-          value={(index / deck.length) * 100}
-          aria-label={`Question ${index + 1} of ${deck.length}`}
-          className="mt-3 h-1 [&_[data-slot=progress-indicator]]:bg-brand"
+  return (
+    <AskBlitzLayout
+      ask={ask}
+      fill
+      header={
+        <PageHeader
+          back={{ href: practice, label: "Practice" }}
+          title="Drill"
+          meta={drill.current ? <RunNote run={drill.run} /> : null}
+          actions={<AskBlitzButton open={Boolean(ask.open)} onClick={toggle} />}
+          progress={drill.segments}
         />
-      ) : null}
-
-      {loadError ? (
-        <div className="mt-10" role="alert">
-          <p className="text-sm text-destructive">{loadError}</p>
-          <Button
-            className="mt-4 min-h-11 rounded-full"
-            onClick={() => {
-              setLoadError("")
-              setDeck(null)
-              setRound((value) => value + 1)
-            }}
-          >
-            Try again
-          </Button>
-        </div>
-      ) : deck === null ? (
-        <div className="mt-10 space-y-3" aria-label="Loading questions">
-          <Skeleton className="h-6 w-1/3" />
-          <Skeleton className="h-16 w-full" />
-          <Skeleton className="h-12 w-full" />
-          <Skeleton className="h-12 w-full" />
-        </div>
-      ) : !deck.length ? (
-        <section className="mt-10">
-          <h1 className="font-heading text-2xl font-semibold">
-            {focus === "weak"
-              ? "No weak topics to drill"
-              : conceptKey
-                ? "No questions on these ideas yet"
-                : "No questions yet"}
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {focus === "weak"
-              ? "Nothing you've drilled is slipping right now. Go to Practice to drill everything."
-              : conceptKey
-                ? "Write more questions for this unit on the Practice screen, then come back to drill them."
-                : "Generate questions for a unit on the Practice screen, then come back to drill."}
-          </p>
-          <Button asChild className="mt-5 min-h-11 rounded-full">
-            <Link href={`${base}/practice`}>Go to Practice</Link>
-          </Button>
-        </section>
-      ) : finished ? (
-        <div className="mt-10">
-          <SessionSummary
-            projectId={projectId}
-            unitId={unitId}
-            since={startedAt}
-            eyebrow="Drill complete"
-            title={`${correctCount} of ${deck.length} correct`}
-            headingLevel="h1"
-            actions={
-              <>
-                <Button
-                  onClick={() => {
-                    dismiss()
-                    setDeck(null)
-                    setRound((value) => value + 1)
-                  }}
-                  className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-                >
-                  Drill again
-                </Button>
-                <Button asChild variant="outline" className="min-h-11 rounded-full px-5">
-                  <Link href={`${base}/practice`}>Back to Practice</Link>
-                </Button>
-              </>
-            }
-          >
-            {missed.length ? (
-              <div className="mt-6">
-                <h2 className="text-sm font-medium">Missed</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  These come back first next time. Ask about them now while they are fresh.
-                </p>
-                <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
-                  {missed.map((question) => (
-                    <li
-                      key={question.itemId}
-                      className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-medium break-words">{question.quiz.concept}</p>
-                        <p className="text-xs text-muted-foreground">{question.unitTitle}</p>
-                      </div>
-                      <Button
-                        variant="outline"
-                        className="min-h-10 shrink-0 rounded-full px-4"
-                        aria-label={`Ask Blitz about ${question.quiz.concept}`}
-                        onClick={(event) => askAbout(question, event.currentTarget)}
-                      >
-                        Ask Blitz
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-          </SessionSummary>
-        </div>
-      ) : current ? (
-        <section className="mt-8 flex-1" aria-label={`Question ${index + 1}`}>
-          <p className="mb-3 text-xs text-muted-foreground">
-            {current.unitTitle}
-            {current.lastOutcome === "incorrect" ? " · You missed this last time" : ""}
-          </p>
-          <InteractiveBlocksProvider value={interactive}>
-            {/* A fresh key resets the quiz's local attempt state for each question. */}
-            <QuizBlockView
-              key={current.itemId}
-              block={current.quiz}
-              renderMarkdown={plainMarkdownRenderer}
-            />
-          </InteractiveBlocksProvider>
-          {answered ? (
-            <div className="mt-5 flex flex-wrap gap-2">
-              <Button
-                ref={nextRef}
-                onClick={showNext}
-                className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-              >
-                {index + 1 < deck.length ? "Next question" : "See results"}
-                <ArrowRightIcon aria-hidden="true" />
-              </Button>
-              {!answered.correct ? (
-                <Button
-                  variant="outline"
-                  className="min-h-11 rounded-full px-5"
-                  onClick={(event) => askAbout(current, event.currentTarget)}
-                >
-                  Ask Blitz
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
-    </main>
+      }
+    >
+      <DrillQuestions
+        drill={drill}
+        projectId={projectId}
+        ask={ask}
+        onAsk={askQuestion}
+        onDraft={noteDraft}
+        empty={
+          <StudyMessage {...emptyMessage(scope)}>
+            <Button asChild variant="brand" size="pill">
+              <Link href={practice}>Back to Practice</Link>
+            </Button>
+          </StudyMessage>
+        }
+      />
+    </AskBlitzLayout>
   )
-
-  return <AskBlitzLayout ask={ask}>{drill}</AskBlitzLayout>
 }

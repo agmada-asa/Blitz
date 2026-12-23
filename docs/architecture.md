@@ -9,7 +9,7 @@ flowchart LR
   Browser -->|microphone| Voice[Voice service]
   Next --> Convex
   Next --> Providers[Codex / Claude Code / OpenCode / Antigravity]
-  Next --> Speech[Kokoro and Whisper workers]
+  Next --> Speech[Speech workers]
   Voice -->|turns to transcribe| Next
   Worker --> Convex
   Worker -->|source recovery| Next
@@ -27,7 +27,7 @@ One supervisor (`electron/service-manager.mjs`) starts and watches four services
 | Voice | WebSocket service that streams the microphone and finds turn boundaries | `scripts/voice-service.ts` |
 | Worker | Background loops (below) | `scripts/worker.ts` |
 
-Kokoro and Whisper run as Python workers that Next starts on demand and stops when idle (see [local speech](local-kokoro.md)).
+Kokoro, Parakeet Ultra and Whisper run in worker processes, from the voice-engines package, that Next starts on demand and stops when idle (see [local speech](local-kokoro.md)).
 
 The same supervisor runs under three launchers:
 
@@ -63,7 +63,7 @@ The same supervisor runs under three launchers:
 | --- | --- |
 | Modules | `projects` (a module), `units` (a week or lecture) |
 | Sources | `sources`, `sourceUnitLinks` (a source shared with more units), `ingestionJobs`, `sourceChunks` (passages), `sourceOutlines`, `preparationJobs` |
-| Learning | `concepts`, `learningItems`, `conceptReviews`, `studyEvents`, `learningActivity`, `questionGenerations`, `refreshDecks`, `writingActivities` |
+| Learning | `concepts`, `learningItems`, `conceptReviews`, `studyEvents`, `learningActivity`, `questionGenerations`, `refreshDecks`, `labs`, `writingActivities` |
 | Exams | `examPapers`, `examAttempts` |
 | Chat and Teach | `workspaceChats` (Teach sessions too), `workspaceChatMessages`, `workspaceChatAttachments`, `chatDocuments`, `runtimeThreadJobs` |
 | Research | `researchProposals`, `researchProposalImports` |

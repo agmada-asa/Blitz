@@ -29,10 +29,12 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { LoadingIcon } from "@/components/ui/icon"
 import { claimReadAloud } from "@/components/chat/read-aloud-button"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { VoiceConnection } from "@/lib/client/voice-connection"
+import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
 import {
   parseTeachSectionMarker,
   stripTeachMarkers,
@@ -133,7 +135,7 @@ export function useReplyReader(
   outline: TeachOutline | null
 ): { state: ReplyReaderState; error: string; stop: () => void } {
   const savedSettings = useQuery(api.audioSettings.get)
-  const voiceId = savedSettings?.voiceIds?.[0] ?? "af_heart"
+  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
   const [state, setState] = useState<ReplyReaderState>("idle")
   const [error, setError] = useState("")
   const controllerRef = useRef<AbortController | undefined>(undefined)
@@ -192,14 +194,17 @@ export function ReadRepliesToggle({
   onChange: (enabled: boolean) => void
   reader: { state: ReplyReaderState; error: string; stop: () => void }
 }) {
+  const speech = useSpeech()
   const reading = reader.state === "loading" || reader.state === "playing"
+  if (!speech.speak) return null
   return (
     <>
       <DropdownMenuSwitchItem
         checked={enabled}
         onCheckedChange={(checked) => {
-          if (!checked) reader.stop()
-          onChange(checked)
+          if (checked) return speech.whenReady(() => onChange(true))
+          reader.stop()
+          onChange(false)
         }}
         title={reader.state === "error" ? reader.error : undefined}
         className="min-h-11"
@@ -231,6 +236,8 @@ export interface Dictation {
   state: DictationState
   error: string
   toggle: () => void
+  /** Turns the mic off and drops any words still on their way, e.g. once the question is sent. */
+  cancel: () => void
 }
 
 /** Turns a recording failure into copy the learner can act on. */
@@ -296,10 +303,19 @@ export function useDictation(onText: (text: string, final: boolean) => void): Di
     })
   }, [state])
 
-  return { state, error, toggle }
+  const cancel = useCallback(() => {
+    const current = connection.current
+    if (!current) return
+    // Forgotten first, so a transcript that lands after this is ignored rather than refilling the box.
+    connection.current = undefined
+    current.close()
+    setState("idle")
+  }, [])
+
+  return { state, error, toggle, cancel }
 }
 
-/** The mic button beside the question box. */
+/** The mic button beside the question box; nothing where the computer running Blitz can't hear. */
 export function DictationButton({
   dictation,
   disabled,
@@ -307,26 +323,29 @@ export function DictationButton({
   dictation: Dictation
   disabled: boolean
 }) {
+  const speech = useSpeech()
   const listening = dictation.state === "listening"
   const busy = dictation.state === "starting" || dictation.state === "transcribing"
+  if (!speech.listen) return null
   return (
     <Button
       type="button"
-      size="icon"
-      variant={listening ? "default" : "outline"}
+      size="icon-pill"
+      variant="ghost"
       aria-pressed={listening}
       aria-label={dictation.state === "starting" ? "Cancel microphone" : listening ? "Stop and transcribe" : "Speak your question"}
       disabled={(disabled && !listening && dictation.state !== "starting") || dictation.state === "transcribing"}
-      onClick={dictation.toggle}
+      onClick={() => speech.whenReady(dictation.toggle)}
       className={cn(
-        "min-h-11 min-w-11 shrink-0 rounded-full",
-        listening && "bg-destructive text-white hover:bg-destructive/90"
+        "hover:bg-foreground/10 dark:hover:bg-foreground/10",
+        listening &&
+          "bg-destructive text-white hover:bg-destructive/90 hover:text-white dark:hover:bg-destructive/90"
       )}
     >
       {busy ? (
-        <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
+        <LoadingIcon className="animate-spin motion-reduce:animate-none" />
       ) : (
-        <HugeiconsIcon icon={listening ? StopIcon : Mic01Icon} size={18} aria-hidden="true" />
+        <HugeiconsIcon icon={listening ? StopIcon : Mic01Icon} aria-hidden="true" />
       )}
     </Button>
   )

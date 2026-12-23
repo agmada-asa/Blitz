@@ -2,8 +2,9 @@
 
 Exam mode lets a learner sit past papers and mock exams against the clock,
 have them marked, and ask about whatever lost marks beside the results. It
-lives in the **Exam prep** section of the Practice screen and at
-`/projects/[projectId]/practice/exam/[paperId]`.
+lives in the **Exams** section of the Practice tab and at
+`/projects/[projectId]/practice/exam/[paperId]`. **New exam** opens one dialog
+with two tabs, **Mock exam** and **Past paper**.
 
 ## Flow
 
@@ -30,8 +31,9 @@ lives in the **Exam prep** section of the Practice screen and at
    search), validates the reply with `parseExamPaper`, and saves it with
    `exam.savePaper`. Failures are saved on the paper with a learner-facing
    message; `POST /api/practice/exam/retry` restarts a failed or stalled run.
-4. **Take the paper.** The start screen shows the questions, marks, and time
-   (a past paper with no stated time offers 30 to 120 minutes).
+4. **Take the paper.** The start page shows the questions, marks, time (a
+   past paper with no stated time offers 30 to 120 minutes), the units it covers
+   and earlier attempts.
    `exam.startAttempt` creates an `examAttempts` row with a deadline, or
    returns the open one. The paper shows every question in order with a
    countdown. Answers autosave through `exam.saveAnswers` shortly after each
@@ -62,7 +64,7 @@ its attempts are being marked (`ExamChangeLock` in `lib/exam-scoring.ts`;
 stalled runs past their lease no longer block). The screens show the reason
 instead of the action.
 
-- **Edit questions.** The paper's menu (on its page and in the Exam prep list)
+- **Edit questions.** The paper's menu (on its page and in the Exams list)
   links to `?edit=1`, which shows `components/practice/exam-editor.tsx`:
   every question with its answer, explanation or model answer and mark
   scheme, and concept. Answers are visible there, so the screen says so. Each
