@@ -4,7 +4,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
-import { labRunFields, labVersionColumns } from "./labFields"
+import { labAppFields, labRunFields, labVersionColumns } from "./labFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
@@ -328,6 +328,8 @@ export default defineSchema({
     currentId: v.optional(v.id("labVersions")),
     previousId: v.optional(v.id("labVersions")),
     run: v.optional(labRunFields),
+    /** Set on a lab that is an app in the project's folder. */
+    app: v.optional(labAppFields),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

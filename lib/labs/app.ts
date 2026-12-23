@@ -1,0 +1,114 @@
+/**
+ * What an app lab is: a real app in its own folder, built by a coding agent.
+ *
+ * Every folder in a project's `Labs/` folder that holds a readable `lab.json`
+ * is a lab, whoever made it: a Blitz chat, the Labs page, or an agent opened in
+ * the folder by hand. This file has the parts that need neither a server nor a
+ * browser: reading `lab.json`, naming folders, and the message that asks for a
+ * lab. `lib/server/labs/app-guide.ts` has the instructions the agent follows.
+ */
+
+/** Folder of labs inside a project's folder. */
+export const LABS_DIRECTORY = "Labs"
+
+/** File that describes a lab, at the top of its folder. */
+export const LAB_MANIFEST = "lab.json"
+
+/** Longest a chat turn that may build a lab can take. Installing, building and checking an app is slow. */
+export const LAB_BUILD_TIMEOUT_MS = 60 * 60 * 1000
+
+/** What `lab.json` says about a lab. */
+export type LabManifest = {
+  title: string
+  summary: string
+  /** Shell command that starts the lab, run in its folder. */
+  start: string
+}
+
+/** Most characters of a title, summary and start command. */
+const MANIFEST_LIMITS = { title: 80, summary: 240, start: 500 } as const
+
+/** Returns a string field on one line, or nothing when it is missing or empty. */
+function field(value: unknown, maximum: number): string | undefined {
+  if (typeof value !== "string") return undefined
+  return value.replace(/\s+/g, " ").trim().slice(0, maximum) || undefined
+}
+
+/**
+ * Reads the text of a `lab.json`.
+ * @returns The manifest, or null when it isn't JSON or lacks a title. `start` defaults to `npm start`.
+ */
+export function parseLabManifest(text: string): LabManifest | null {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return null
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  const fields = value as Record<string, unknown>
+  const title = field(fields.title, MANIFEST_LIMITS.title)
+  if (!title) return null
+  return {
+    title,
+    summary: field(fields.summary, MANIFEST_LIMITS.summary) ?? "",
+    start: field(fields.start, MANIFEST_LIMITS.start) ?? "npm start",
+  }
+}
+
+/** Whether a folder name is one Blitz will open: plain characters, and never a path or a hidden folder. */
+export function isLabFolderName(name: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/.test(name) && !name.includes("..")
+}
+
+/** Words that say nothing about a lab, left out of its folder name. */
+const FILLER = new Set(
+  "a an the of for to and or with in on my me i that this some please make build create give want let lab labs app where which so can".split(" ")
+)
+
+/**
+ * Names a lab's folder after its request, such as `practise-sql-joins`.
+ * @param taken Names already in use, which get a number after them.
+ */
+export function labFolderName(request: string, taken: readonly string[]): string {
+  const words = request
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter((word) => word && !FILLER.has(word))
+  const base = words.slice(0, 5).join("-").slice(0, 48).replace(/-+$/, "") || "lab"
+  const used = new Set(taken.map((name) => name.toLowerCase()))
+  if (!used.has(base)) return base
+  let number = 2
+  while (used.has(`${base}-${number}`)) number += 1
+  return `${base}-${number}`
+}
+
+/** Writes the chat message that asks for a new lab in a given folder. */
+export function labRequestMessage(request: string, folder: string, unitTitle?: string): string {
+  return [
+    `Make a lab: ${request.trim()}`,
+    unitTitle ? `Base it on the unit "${unitTitle}".` : "",
+    `Put it in ${LABS_DIRECTORY}/${folder}.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+/** Writes the chat message that asks for a change to a lab. */
+export function labChangeMessage(request: string, title: string, folder: string): string {
+  return `Change the lab "${title}" in ${LABS_DIRECTORY}/${folder}: ${request.trim()}\n\nKeep what I've done in it.`
+}
+
+/** Writes the chat message that asks for a lab that won't start to be fixed. */
+export function labFixMessage(title: string, folder: string, log: string): string {
+  const output = log.trim().slice(-2_500)
+  return [
+    `The lab "${title}" in ${LABS_DIRECTORY}/${folder} doesn't start. Find out why and fix it, and keep what I've done in it.`,
+    output ? `This is the end of its output:\n\n\`\`\`text\n${output.replaceAll("```", "'''")}\n\`\`\`` : "",
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}

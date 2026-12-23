@@ -18,6 +18,23 @@ export const labVersionColumns = {
 export const labVersionFields = v.object(labVersionColumns)
 
 /**
+ * Set on a lab that is an app in the project's `Labs/` folder (`labApps.ts`),
+ * which has no versions, runs or saved progress of its own here.
+ */
+export const labAppFields = v.object({
+  /** Name of its folder. */
+  folder: v.string(),
+  /** Sums up its code, so a change to it is noticed. */
+  code: v.optional(v.string()),
+  /** Goes up each time the code changes, so an open page starts the new one. */
+  revision: v.number(),
+  /** The chat whose agent works on it. */
+  chatId: v.optional(v.id("workspaceChats")),
+  /** Why work on it couldn't start. */
+  error: v.optional(v.string()),
+})
+
+/**
  * The work under way on a lab. `writing` is the agent's turn, `checking` waits
  * for an open Blitz window to try the draft out, and `failed` keeps the reason.
  */

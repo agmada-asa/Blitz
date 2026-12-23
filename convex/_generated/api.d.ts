@@ -18,6 +18,7 @@ import type * as citationFields from "../citationFields.js";
 import type * as conversations from "../conversations.js";
 import type * as exam from "../exam.js";
 import type * as examFields from "../examFields.js";
+import type * as labApps from "../labApps.js";
 import type * as labFields from "../labFields.js";
 import type * as labs from "../labs.js";
 import type * as learning from "../learning.js";
@@ -61,6 +62,7 @@ declare const fullApi: ApiFromModules<{
   conversations: typeof conversations;
   exam: typeof exam;
   examFields: typeof examFields;
+  labApps: typeof labApps;
   labFields: typeof labFields;
   labs: typeof labs;
   learning: typeof learning;

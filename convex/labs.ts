@@ -15,6 +15,7 @@ import { v } from "convex/values"
 
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+import { labAppState } from "./labApps"
 import { labVersionFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
 import {
@@ -88,6 +89,9 @@ export const list = query({
             request: lab.request,
             unitTitle: unit?.title ?? null,
             run: runState(lab.run),
+            /** Its folder and how the work on it stands, when it is an app. */
+            folder: lab.app?.folder ?? null,
+            app: await labAppState(ctx, lab),
             best: best ? { score: best.score, outOf: best.outOf } : null,
             createdAt: lab.createdAt,
           }
@@ -119,6 +123,10 @@ export const get = query({
         : null,
       canUndo: Boolean(lab.previousId),
       run: runState(lab.run),
+      /** Set when the lab is an app, which has a title and no version. */
+      app: await labAppState(ctx, lab),
+      title: lab.title ?? null,
+      summary: lab.summary ?? null,
     }
   },
 })
