@@ -27,13 +27,14 @@ One supervisor (`electron/service-manager.mjs`) starts and watches four services
 | Voice | WebSocket service that streams the microphone and finds turn boundaries | `scripts/voice-service.ts` |
 | Worker | Background loops (below) | `scripts/worker.ts` |
 
-Kokoro, Chatterbox, Parakeet Ultra and Whisper run in worker processes, from the voice-engines package, that Next starts on demand and stops when idle (see [local speech](local-kokoro.md)).
+Kokoro, Chatterbox, Parakeet Ultra and Whisper run in worker processes, from the voice-engines package, that Next starts on demand and stops when idle (see [local speech](local-speech.md)).
 
-The same supervisor runs under three launchers:
+The same supervisor runs under every launcher:
 
 - **The background server** (`npm run server -- install`, macOS and Linux) serves the newest version on port 3007 and updates itself. See [local server](local-server.md).
-- **The desktop app** opens whichever Blitz is already serving, or runs its own copy on 3008. See [local desktop host](local-desktop-host.md).
+- **The desktop app** opens whichever Blitz is already serving, or runs its own copy on 3008. See [desktop app](desktop-app.md).
 - **`npm run dev`** runs `next dev` from the checkout, on 3009 if another copy is already serving the database. `npm run dev:lan` runs a production build instead.
+- **The test host** (`npm run test:host -- start`) runs a worktree with its own database and ports. See [test host](test-host.md).
 
 ## The background worker
 
@@ -51,7 +52,7 @@ The same supervisor runs under three launchers:
 - `components/` holds feature components; shared shadcn components are in `components/ui/`.
 - `convex/` holds the schema (`convex/schema.ts`), queries and mutations.
 - `lib/` holds plain logic shared by server, browser and tests. `lib/server/` is server-only (providers, extraction, speech), `lib/client/` is browser-only, and `lib/learning/` is the learning core.
-- `electron/` holds the desktop shell, supervisor and updater; `scripts/` holds launchers, the worker, the voice service and Python speech workers.
+- `electron/` holds the desktop shell, supervisor and updater; `scripts/` holds launchers, the worker, the voice service and the test host.
 - `mcp/` is an MCP server for other agents; see [its README](../mcp/README.md).
 - `tests/` holds the Node test suite (`npm test`), which uses fixtures and a fake engine (`tests/fixtures/fake-engine.ts`), so it needs no database or provider sign-in.
 
@@ -70,4 +71,4 @@ The same supervisor runs under three launchers:
 | Project agents | `agentTasks`, `artifacts` |
 | Settings | `aiModelSettings`, `spendingLimits`, `studyPreferences`, `audioVoiceSettings` |
 
-`topics` is left from the first learning feed; nothing writes to it now. Original files live on disk in each project's folder, not in Convex (see [local desktop host](local-desktop-host.md#project-folders)).
+`topics` is left from the first learning feed; nothing writes to it now. Original files live on disk in each project's folder, not in Convex (see [desktop app](desktop-app.md#project-folders)).
