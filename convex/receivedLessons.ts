@@ -43,7 +43,8 @@ export const next = mutation({
       return null
     const now = Date.now()
     if (
-      chat.status !== "idle" ||
+      // A failed turn holds nothing up. The file's sections need no agent, so they carry on without one.
+      chat.status === "running" ||
       (chat.compactingSince && chat.compactingSince > now - COMPACTION_LEASE_MS) ||
       isTeachUpdateRunning(chat.teachUpdateRun, now)
     )
@@ -105,6 +106,7 @@ export const next = mutation({
     })
     await queueRuntimeThreadDeletion(ctx, chat)
     await ctx.db.patch(chatId, {
+      status: "idle",
       providerSessionId: undefined,
       codexThreadId: undefined,
       codexContextReady: false,
