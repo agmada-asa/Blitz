@@ -7,9 +7,9 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { labFolderName, labRequestMessage, MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/app"
 import { serverConvexClient } from "@/lib/server/convex"
-import { startLabWork } from "@/lib/server/labs/app-build"
+import { startLabWork, type LabAttached } from "@/lib/server/labs/app-build"
 import { labFolderNames } from "@/lib/server/labs/app-folders"
-import { isLabRecordId, labError, readLabRequest } from "@/lib/server/labs/request"
+import { isLabRecordId, labError, readLabAttached, readLabRequest } from "@/lib/server/labs/request"
 
 /** Uses Node.js because it reads the project's folder. */
 export const runtime = "nodejs"
@@ -25,6 +25,12 @@ export async function POST(request: Request): Promise<Response> {
   if (wanted.trim().length > MAX_LAB_REQUEST_CHARACTERS) return labError("That request is too long. Shorten it.", 400)
   const client = serverConvexClient()
   const project = projectId as Id<"projects">
+  let attached: LabAttached | undefined
+  try {
+    attached = readLabAttached(body, project)
+  } catch (error) {
+    return labError(error instanceof Error ? error.message : "Those attachments could not be read", 400)
+  }
   try {
     // A lab still being made has no folder yet, so its name is taken from the list too.
     const listed = await client.query(api.labs.list, { projectId: project })
@@ -35,11 +41,13 @@ export async function POST(request: Request): Promise<Response> {
       ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
       request: wanted,
       folder,
+      ...(attached ? { attached } : {}),
     })
     const started = await startLabWork(client, {
       labId,
       projectId: project,
       message: labRequestMessage(wanted, folder, unitTitle ?? undefined),
+      ...(attached ? { attached } : {}),
     })
     if (started.error) {
       await client.mutation(api.labs.remove, { labId })

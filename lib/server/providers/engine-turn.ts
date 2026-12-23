@@ -212,8 +212,8 @@ export function turnFailure(
           )
     case "model":
       return new CardChatError(
-        "invalid-input",
-        "The selected model is not available. Choose another model in Settings.",
+        "model-unavailable",
+        "The selected model isn't available on your account.",
         error
       )
     case "connection":
@@ -242,15 +242,21 @@ export function turnFailure(
 /** Maps an error thrown while starting a thread to Blitz's recovery reasons. */
 function startFailure(error: unknown): CardChatError {
   if (error instanceof CardChatError) return error
-  if (
-    error instanceof RuntimeModelUnavailableError ||
-    error instanceof RuntimeModelSubstitutionError
-  )
+  // The runtime raises the same error for a reasoning level the model doesn't
+  // have, and only the message says which. That needs a different level, not
+  // another provider.
+  if (error instanceof RuntimeModelUnavailableError)
+    return new CardChatError(
+      / with \S+ effort\b/.test(error.message)
+        ? "invalid-input"
+        : "model-unavailable",
+      error.message,
+      error
+    )
+  if (error instanceof RuntimeModelSubstitutionError)
     return new CardChatError(
       "invalid-input",
-      error instanceof RuntimeModelUnavailableError
-        ? error.message
-        : "The provider would answer with a different model than the one selected. Choose another model in Settings.",
+      "The provider would answer with a different model than the one selected. Choose another model in Settings.",
       error
     )
   if (error instanceof RuntimeAuthError)

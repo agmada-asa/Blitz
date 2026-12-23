@@ -114,6 +114,21 @@ export const contextCompactionFields = v.object({
   messageId: v.optional(v.id("workspaceChatMessages")),
 })
 
+/**
+ * One step an agent took during a reply (`ProviderActivityEvent`). The schema
+ * and the mutation that saves steps share it, since a field only one of them
+ * knew would have every save refused.
+ */
+export const providerEventFields = v.object({
+  id: v.string(),
+  type: v.literal("tool"),
+  title: v.string(),
+  status: v.union(v.literal("running"), v.literal("completed"), v.literal("failed")),
+  detail: v.optional(v.string()),
+  startedAt: v.optional(v.number()),
+  completedAt: v.optional(v.number()),
+})
+
 /** A refusal, denied tool, or safety check saved on the reply it explains. */
 export const turnNoticeFields = v.object({
   kind: v.union(

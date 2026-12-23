@@ -269,7 +269,7 @@ export async function POST(request: Request): Promise<Response> {
           ...input.attachments,
         ]
         const modelSettings = await loadSavedAiModelSettings(client)
-        const configuredSelection = chatReplySelection(modelSettings)
+        const configuredSelection = chatReplySelection(modelSettings, input.lab ? "lab" : "reply")
         // Read again just before the turn starts, so a provider handoff made
         // in another tab while context loaded is the one this turn uses.
         const requestedSelection = savedChatReplySelection(

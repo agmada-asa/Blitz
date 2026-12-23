@@ -9,9 +9,15 @@ import {
 } from "./_generated/server"
 import type { Doc, Id, TableNames } from "./_generated/dataModel"
 import { ConvexError, v } from "convex/values"
-import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
+import { AI_PROVIDER_IDS, AUTO_AI_MODEL } from "../lib/ai-model-settings"
 import { isChatFolderId } from "../lib/chat-folder"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
+import {
+  MAX_PROVIDER_ACTIVITY_DETAIL,
+  MAX_PROVIDER_ACTIVITY_EVENTS,
+  MAX_PROVIDER_ACTIVITY_TITLE,
+} from "../lib/provider-activity"
+import { isHandoffReason } from "../lib/provider-handoff"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
 import { parseTeachSectionMarker, type TeachRedoStyle } from "../lib/teach"
@@ -24,6 +30,7 @@ import {
 import { addTurnNotice } from "../lib/turn-notices"
 import {
   contextUsageFields,
+  providerEventFields,
   teachRedoStyleField,
   turnNoticeFields,
 } from "./teachFields"
@@ -1163,9 +1170,22 @@ export const startTurn = mutation({
         ? boundedText(args.steeringPrompt.trim(), "Steering notes", 2_000)
         : undefined
 
-      const canResumeProviderTurn = Boolean(
-        continuation.providerTurnId ?? continuation.codexTurnId
-      )
+      // An unavailable model stops a reply before its request reaches the
+      // session, which is left as it was, so the request is sent there again.
+      // Steering notes would go without that request, and files and links that
+      // came with it are only sent by the replay, so both take the replay.
+      const stoppedBeforeSession =
+        chat.lastErrorReason === "model-unavailable" &&
+        !continuation.content.trim() &&
+        !steeringPrompt &&
+        !priorAttachments.some(
+          (attachment) =>
+            attachment.kind !== "project" &&
+            attachment.clientMessageId === continuation.clientMessageId
+        )
+      const canResumeProviderTurn =
+        Boolean(continuation.providerTurnId ?? continuation.codexTurnId) ||
+        stoppedBeforeSession
       const providerSessionId = canResumeProviderTurn
         ? chat.providerSessionId ?? chat.codexThreadId ?? null
         : null
@@ -1932,22 +1952,11 @@ export const saveProviderEvents = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     messageId: v.id("workspaceChatMessages"),
-    events: v.array(
-      v.object({
-        id: v.string(),
-        type: v.literal("tool"),
-        title: v.string(),
-        status: v.union(
-          v.literal("running"),
-          v.literal("completed"),
-          v.literal("failed")
-        ),
-        detail: v.optional(v.string()),
-      })
-    ),
+    events: v.array(providerEventFields),
   },
   handler: async (ctx, args) => {
-    if (args.events.length > 64) throw new Error("Provider activity is too long")
+    if (args.events.length > MAX_PROVIDER_ACTIVITY_EVENTS)
+      throw new Error("Provider activity is too long")
     const chat = await ctx.db.get(args.chatId)
     const message = await ctx.db.get(args.messageId)
     if (
@@ -1961,7 +1970,10 @@ export const saveProviderEvents = mutation({
     const events = args.events.filter((item) => {
       if (seen.has(item.id)) return false
       seen.add(item.id)
-      return item.title.length <= 120 && (item.detail?.length ?? 0) <= 240
+      return (
+        item.title.length <= MAX_PROVIDER_ACTIVITY_TITLE &&
+        (item.detail?.length ?? 0) <= MAX_PROVIDER_ACTIVITY_DETAIL
+      )
     })
     await ctx.db.patch(message._id, { providerEvents: events, updatedAt: Date.now() })
   },
@@ -2310,8 +2322,11 @@ export const endCompaction = mutation({
  * project, Plan first) stay, and apply wherever the new provider supports them. The stopped reply records the provider that
  * takes it over, so the chat can say so.
  *
- * @throws When the chat is not stopped at a usage limit on its latest reply,
- *   or the provider is unsupported or already the chat's own.
+ * A chat whose model its account can't use moves the same way. It can also
+ * stay on its provider, which keeps the session and goes back to Auto.
+ *
+ * @throws When the chat's latest reply did not stop for one of those reasons,
+ *   or the provider is unsupported, or is the chat's own at its usage limit.
  */
 export const handOff = mutation({
   args: {
@@ -2331,18 +2346,28 @@ export const handOff = mutation({
       .first()
     if (
       chat.status !== "failed" ||
-      chat.lastErrorReason !== "usage-limit" ||
+      !isHandoffReason(chat.lastErrorReason) ||
       message.role !== "assistant" ||
       message.status !== "failed" ||
       latest?._id !== message._id
     )
-      throw new Error("Only a reply stopped at a usage limit can move provider")
+      throw new Error(
+        "Only a reply stopped by a usage limit or an unavailable model can move provider"
+      )
     const providerId = providerSelection(args.providerId)!
     const fromProviderId = persistedChatProvider(chat) ?? "codex"
-    if (providerId === fromProviderId)
-      throw new Error("This chat already uses that provider")
-    const fromSessionId = chat.providerSessionId ?? chat.codexThreadId
     const now = Date.now()
+    if (providerId === fromProviderId) {
+      if (chat.lastErrorReason !== "model-unavailable")
+        throw new Error("This chat already uses that provider")
+      await ctx.db.patch(chat._id, {
+        providerModel: AUTO_AI_MODEL,
+        providerEffort: undefined,
+        updatedAt: now,
+      })
+      return
+    }
+    const fromSessionId = chat.providerSessionId ?? chat.codexThreadId
     await ctx.db.patch(chat._id, {
       providerId,
       providerInstanceId: undefined,

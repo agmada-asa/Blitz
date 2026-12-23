@@ -1,10 +1,18 @@
 /**
- * Decides which providers a chat can move to after its provider hits a usage
- * limit, and names them for the chat. Shared by the chat screens and the chat
+ * Decides when a chat can move to another provider (its own is at a usage limit,
+ * or no longer has its model) and which ones, and names them for the chat. Shared by the chat screens and the chat
  * route; it has no server-only imports.
  */
 
 import { AI_PROVIDER_OPTIONS, isAiProviderId, type AiProviderId } from "./ai-model-settings.ts"
+
+/** Why a reply stopped, when another provider may be able to finish it. */
+export type HandoffReason = "usage-limit" | "model-unavailable"
+
+/** Whether a chat that failed for this reason can carry on with another provider. */
+export function isHandoffReason(reason: string | null | undefined): reason is HandoffReason {
+  return reason === "usage-limit" || reason === "model-unavailable"
+}
 
 /** The part of a provider check (`GET /api/providers`) a handoff offer needs. */
 export interface HandoffAvailability {

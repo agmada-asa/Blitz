@@ -137,7 +137,7 @@ test("maps usage limits, capacity, rate limits, and unknown failures to recovery
       "provider-overloaded",
     ],
     [{ kind: "rate-limit", message: "Too many requests" }, "rate-limit"],
-    [{ kind: "model", message: "Rerouted" }, "invalid-input"],
+    [{ kind: "model", message: "Rerouted" }, "model-unavailable"],
     [{ kind: "connection", message: "Codex exited" }, "transport"],
     [{ kind: "other", message: "Something odd" }, "turn-failed"],
     // A cap the thread set is a spending stop with its own recovery copy.
@@ -214,6 +214,10 @@ test("thread start failures map to recovery reasons", async () => {
     "Claude does not offer opus with low effort."
   )
   await rejectsWith((await run(engine)).result, "invalid-input")
+  // A model the plan no longer has can be carried on with elsewhere.
+  const gone = new FakeEngine("claude")
+  gone.startError = new RuntimeModelUnavailableError("Claude does not offer opus.")
+  await rejectsWith((await run(gone)).result, "model-unavailable")
   const other = new FakeEngine("codex")
   other.startError = new Error("spawn failed")
   await rejectsWith((await run(other)).result, "transport")

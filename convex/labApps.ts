@@ -10,9 +10,12 @@ import { v, type Infer } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
-import { labCoverFields } from "./labFields"
+import { labAttachedFields, labCoverFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
 import { LAB_NOT_OPENING, MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/app"
+
+/** What to do when a lab's chat has lost its model. Trying again starts a new chat, on whichever model labs use by then. */
+const LAB_MODEL_GONE_ADVICE = "Choose another model for labs in Settings, then try again."
 
 /** What an agent is doing about a lab, for its row and its page. */
 export type LabAppState = {
@@ -26,6 +29,8 @@ export type LabAppState = {
   starting: boolean
   /** Why the last work on it stopped, when it failed. */
   error: string | null
+  /** Whether its chat stopped because the account no longer has that chat's model. */
+  modelGone: boolean
   /** Goes up each time its code changes. */
   revision: number
 }
@@ -57,12 +62,18 @@ export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): 
   const putAway =
     chat?.lastError && lab.app.dismissed ? (await lastReplyAt(ctx, chat._id)) === lab.app.dismissed : false
   const chatError = (!putAway && chat?.lastError) || null
+  const modelGone = chat?.status === "failed" && chat.lastErrorReason === "model-unavailable"
   return {
     chatId: chat?._id ?? null,
     workingSince: replying ? (message?.createdAt ?? chat.updatedAt) : starting ? work.since : null,
     workingMessageId: message?._id ?? null,
     starting,
-    error: replying || starting ? null : (lab.app.error ?? chatError),
+    error:
+      replying || starting
+        ? null
+        : // Only the chat's own error is about its model; one from starting the work isn't.
+          (lab.app.error ?? (chatError && modelGone ? `${chatError} ${LAB_MODEL_GONE_ADVICE}` : chatError)),
+    modelGone,
     revision: lab.app.revision,
   }
 }
@@ -103,6 +114,7 @@ export const get = query({
       folder: lab.app.folder,
       title: lab.title ?? null,
       request: lab.request,
+      attached: lab.attached ?? null,
       unitTitle: unit?.title ?? null,
       state: await labAppState(ctx, lab),
     }
@@ -154,9 +166,10 @@ export const create = mutation({
     projectId: v.id("projects"),
     unitId: v.optional(v.id("units")),
     request: v.string(),
+    attached: v.optional(labAttachedFields),
     folder: v.string(),
   },
-  handler: async (ctx, { projectId, unitId, request, folder }) => {
+  handler: async (ctx, { projectId, unitId, request, attached, folder }) => {
     if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
     const unit = unitId ? await ctx.db.get(unitId) : null
     if (unitId && unit?.projectId !== projectId) throw new Error("Unit not found")
@@ -168,6 +181,7 @@ export const create = mutation({
       projectId,
       ...(unitId ? { unitId } : {}),
       request: text,
+      ...(attached ? { attached } : {}),
       app: { folder, revision: 0, work: { since: now } },
       createdAt: now,
       updatedAt: now,

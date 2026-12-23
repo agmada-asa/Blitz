@@ -7,6 +7,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import * as React from "react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
+import { CheckIcon } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 
 /** Provides open state, focus management, and dismissal for one menu. */
@@ -118,6 +119,41 @@ function DropdownMenuSwitchItem({
   )
 }
 
+/** Groups menu rows where exactly one is chosen, such as a playback speed. */
+function DropdownMenuRadioGroup({
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
+  return (
+    <DropdownMenuPrimitive.RadioGroup
+      data-slot="dropdown-menu-radio-group"
+      {...props}
+    />
+  )
+}
+
+/** Renders one choice of a radio group, ticked when it is the chosen one. */
+function DropdownMenuRadioItem({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
+  return (
+    <DropdownMenuPrimitive.RadioItem
+      data-slot="dropdown-menu-radio-item"
+      className={cn(
+        "relative flex min-h-10 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[15px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground",
+        className
+      )}
+      {...props}
+    >
+      {children}
+      <DropdownMenuPrimitive.ItemIndicator className="ml-auto text-brand">
+        <CheckIcon aria-hidden="true" className="size-4.5" />
+      </DropdownMenuPrimitive.ItemIndicator>
+    </DropdownMenuPrimitive.RadioItem>
+  )
+}
+
 /** Renders a quiet non-selectable heading for a menu section. */
 function DropdownMenuLabel({
   className,
@@ -212,6 +248,8 @@ export {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,

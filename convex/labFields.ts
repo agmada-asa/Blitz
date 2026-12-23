@@ -10,6 +10,12 @@ export const labCoverFields = v.union(
   v.object({ kind: v.literal("icon"), icon: v.string(), color: v.string(), background: v.string() })
 )
 
+/** What the learner attached to their request for a lab: uploads the project owns, and other projects to read. */
+export const labAttachedFields = v.object({
+  projectIds: v.array(v.id("projects")),
+  files: v.array(v.object({ documentId: v.id("chatDocuments"), label: v.string(), mimeType: v.optional(v.string()) })),
+})
+
 /** A lab's app in the project's `Labs/` folder, and the work being done on it (`labApps.ts`). */
 export const labAppFields = v.object({
   /** Name of its folder. */

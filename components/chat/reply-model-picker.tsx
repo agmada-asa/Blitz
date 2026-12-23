@@ -5,6 +5,7 @@
  *
  * This component integrates the t3 code model and reasoning picker directly into the chat composer,
  * providing one-click access to model selection, reasoning effort levels, and tool access policies.
+ * The Labs page uses it too, for the model that makes labs, which has no access policy to choose.
  */
 
 import { useEffect, useState } from "react"
@@ -17,7 +18,7 @@ import {
   AUTO_AI_MODEL,
   DEFAULT_AI_MODEL_SETTINGS,
   getAiModelPickerOptions,
-  resolveAiProvider,
+  resolveAiTaskSelection,
   resolveAutoAiModel,
   resolveProviderApprovalPolicy,
   validateAiModelSettings,
@@ -27,8 +28,13 @@ import {
   type AiReasoningEffort,
 } from "@/lib/ai-model-settings"
 
+/** What the chosen model does: answers in chats and lessons, or makes labs. */
+type PickerTask = "reply" | "lab"
+
 /** Options that let a parent lock the picker and track in-flight saves. */
 type ReplyModelPickerProps = {
+  /** Which saved choice to show and change. */
+  task?: PickerTask
   /** Prevents changing settings; replies already running keep the settings they started with. */
   disabled?: boolean
   /** Notifies the parent composer when an asynchronous save operation is running. */
@@ -42,6 +48,7 @@ type ReplyModelPickerProps = {
  * @returns The reply model picker editor or a loading indicator.
  */
 export function ReplyModelPicker({
+  task = "reply",
   disabled = false,
   onSaveStateChange,
 }: ReplyModelPickerProps) {
@@ -49,7 +56,7 @@ export function ReplyModelPicker({
   if (savedSettings === undefined)
     return (
       <p role="status" className="px-3 py-1 text-xs text-muted-foreground">
-        Loading reply model…
+        Loading model…
       </p>
     )
 
@@ -57,45 +64,48 @@ export function ReplyModelPicker({
     <ReplyModelPickerEditor
       key={JSON.stringify(savedSettings ?? DEFAULT_AI_MODEL_SETTINGS)}
       initialSettings={{ ...(savedSettings ?? DEFAULT_AI_MODEL_SETTINGS) }}
+      task={task}
       disabled={disabled}
       onSaveStateChange={onSaveStateChange}
     />
   )
 }
 
-/** Names the model the next reply uses, such as "Sonnet 5", for the button that opens its options. */
-export function ReplyModelName() {
+/** Names the model the next reply or lab uses, such as "Sonnet 5", for the button that opens its options. */
+export function ReplyModelName({ task = "reply" }: { task?: PickerTask }) {
   const savedSettings = useQuery(api.settings.get)
   const cachedModels = useCachedProviderModels()
   if (savedSettings === undefined) return <span>Model</span>
   const settings = savedSettings ?? DEFAULT_AI_MODEL_SETTINGS
-  const provider = resolveAiProvider(settings, "replyProvider")
+  const { providerId: provider, model: chosen, effort } = resolveAiTaskSelection(settings, task)
   const catalog = cachedModels[provider]
-  const automatic = settings.replyModel === AUTO_AI_MODEL
+  const automatic = chosen === AUTO_AI_MODEL
   // Until one is picked, the reply runs on whichever model Blitz's default
   // settles on. That depends on the account, so it has no name before its models are known.
   if (automatic && !catalog?.length) return <span className="truncate">Default model</span>
   const model = automatic
-    ? resolveAutoAiModel(provider, settings.replyEffort, catalog ?? []).model
-    : settings.replyModel
+    ? resolveAutoAiModel(provider, effort, catalog ?? []).model
+    : chosen
   const label =
     catalog?.find((option) => option.id === model)?.label ??
     getAiModelPickerOptions(provider, model).find((option) => option.id === model)?.label ??
     model
   return (
     <span className="truncate">
-      {label === "default" ? "Default model" : label.replace(/^Claude /, "")}
+      {label === "default" ? "Default model" : label.replace(/^Claude /, "").replace(/ \(saved model\)$/, "")}
     </span>
   )
 }
 
-/** Saves an optimistic reply selection while preserving settings for other AI tasks. */
+/** Saves an optimistic selection for one task while preserving settings for the others. */
 function ReplyModelPickerEditor({
   initialSettings,
+  task,
   disabled,
   onSaveStateChange,
 }: {
   initialSettings: AiModelSettings
+  task: PickerTask
   disabled: boolean
   onSaveStateChange?: (saving: boolean) => void
 }) {
@@ -123,13 +133,13 @@ function ReplyModelPickerEditor({
       setDraft(saved)
     } catch {
       setDraft(initialSettings)
-      setFeedback("Could not save the reply model. Try again.")
+      setFeedback("Could not save the model. Try again.")
     } finally {
       setSaving(false)
     }
   }
 
-  /** Saves a provider, model, and reasoning choice as one reply configuration. */
+  /** Saves a provider, model, and reasoning choice as the task's configuration. */
   const selectModelAndReasoning = (
     model: string,
     effort: AiReasoningEffort,
@@ -137,25 +147,26 @@ function ReplyModelPickerEditor({
   ): void => {
     void persist({
       ...draft,
-      replyProvider: provider,
-      replyModel: model,
-      replyEffort: effort,
+      ...(task === "lab"
+        ? { labProvider: provider, labModel: model, labEffort: effort }
+        : { replyProvider: provider, replyModel: model, replyEffort: effort }),
     })
   }
 
+  const current = resolveAiTaskSelection(draft, task)
+  const currentProvider = current.providerId
+
   /** Updates the approval policy for the current reply provider. */
   const selectAccessPolicy = (policy: AiApprovalPolicy): void => {
-    const provider = resolveAiProvider(draft, "replyProvider")
     void persist({
       ...draft,
       providerApprovalPolicies: {
         ...draft.providerApprovalPolicies,
-        [provider]: policy,
+        [currentProvider]: policy,
       },
     })
   }
 
-  const currentProvider = resolveAiProvider(draft, "replyProvider")
   const currentAccessPolicy = resolveProviderApprovalPolicy(
     draft,
     currentProvider
@@ -165,20 +176,20 @@ function ReplyModelPickerEditor({
   return (
     <div className="flex min-w-0 items-center">
       <ModelReasoningPicker
-        task="reply"
+        task={task}
         provider={currentProvider}
-        model={draft.replyModel}
-        reasoning={draft.replyEffort}
+        model={current.model}
+        reasoning={current.effort}
         accessPolicy={currentAccessPolicy}
         onAccessPolicyChange={selectAccessPolicy}
-        showAccessPolicy={true}
+        showAccessPolicy={task === "reply"}
         disabled={isDisabled}
-        labelPrefix="Reply model"
+        labelPrefix={task === "lab" ? "Lab model" : "Reply model"}
         fill
         onChange={selectModelAndReasoning}
       />
       <span aria-live="polite" className="sr-only">
-        {isSaving ? "Saving reply model" : feedback}
+        {isSaving ? "Saving model" : feedback}
       </span>
     </div>
   )

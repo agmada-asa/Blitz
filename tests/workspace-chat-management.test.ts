@@ -3,6 +3,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
+import type { ProviderActivityEvent } from "../lib/provider-activity.ts"
+
 type Row = { _id: string; table: string; [key: string]: unknown }
 type Handler<TArgs = Record<string, unknown>, TReturn = unknown> = (
   ctx: { db: MemoryDb; scheduler?: typeof scheduler },
@@ -536,4 +538,55 @@ test("handOff moves a chat stopped at a usage limit to another provider", async 
     }
   )
   assert.equal((await db.get(turn.chatId))!.providerHandoff, undefined)
+})
+
+test("every field of an agent's step can be saved", async () => {
+  await loadHandlers()
+  const { saveProviderEvents } = (await import("../convex/workspaceChats.ts")) as unknown as {
+    saveProviderEvents: { exportArgs: () => string }
+  }
+  const step: Required<ProviderActivityEvent> = {
+    id: "step-1",
+    type: "tool",
+    title: "Edit file",
+    status: "completed",
+    detail: "index.html",
+    startedAt: 1,
+    completedAt: 2,
+  }
+  // Convex refuses the whole save when a step has a field its validator doesn't know.
+  const args = JSON.parse(saveProviderEvents.exportArgs()) as {
+    value: { events: { fieldType: { value: { value: Record<string, unknown> } } } }
+  }
+  assert.deepEqual(Object.keys(args.value.events.fieldType.value.value).sort(), Object.keys(step).sort())
+})
+
+test("a chat whose model is gone can stay on its provider or move to another", async () => {
+  const { fail, handOff } = await loadHandlers()
+  const db = new MemoryDb()
+  const turn = seedRunningChat(db)
+  await db.patch(turn.chatId, {
+    providerId: "codex",
+    providerSessionId: "codex-thread",
+    providerModel: "gpt-6.1-sol",
+    providerEffort: "xhigh",
+  })
+  await fail(
+    { db },
+    { ...turn, error: "gpt-6.1-sol isn't available on your Codex account.", reason: "model-unavailable" }
+  )
+
+  // Staying keeps the session, and lets Blitz pick a model the account has.
+  await handOff({ db }, { ...turn, providerId: "codex" })
+  const stayed = (await db.get(turn.chatId))!
+  assert.equal(stayed.providerSessionId, "codex-thread")
+  assert.equal(stayed.providerModel, "auto")
+  assert.equal(stayed.providerEffort, undefined)
+  assert.equal(stayed.providerHandoff, undefined)
+
+  await handOff({ db }, { ...turn, providerId: "claude-code" })
+  const moved = (await db.get(turn.chatId))!
+  assert.equal(moved.providerId, "claude-code")
+  assert.equal(moved.providerModel, undefined)
+  assert.deepEqual(moved.providerHandoff, { fromProviderId: "codex", fromSessionId: "codex-thread" })
 })

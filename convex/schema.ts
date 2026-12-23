@@ -4,12 +4,13 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
-import { labAppFields } from "./labFields"
+import { labAppFields, labAttachedFields } from "./labFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
   contextCompactionFields,
   contextUsageFields,
+  providerEventFields,
   teachOutlineFields,
   teachPendingSectionFields,
   teachUpdateRecordFields,
@@ -322,6 +323,8 @@ export default defineSchema({
     unitId: v.optional(v.id("units")),
     /** What the learner first asked for. */
     request: v.string(),
+    /** What came with the request, kept so making it again takes the same things. */
+    attached: v.optional(labAttachedFields),
     /** From its `lab.json`; unset until that has been written, which is when it can be opened. */
     title: v.optional(v.string()),
     summary: v.optional(v.string()),
@@ -685,6 +688,10 @@ export default defineSchema({
     researchEffort: v.optional(v.string()),
     replyEffort: v.optional(v.string()),
     cardGenerationEffort: v.optional(v.string()),
+    /** The choice for labs; missing while they follow the reply choice. */
+    labProvider: v.optional(v.string()),
+    labModel: v.optional(v.string()),
+    labEffort: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_scope", ["scope"]),
 
@@ -882,23 +889,7 @@ export default defineSchema({
     /** Cumulative internal thought, reasoning, or commentary trace for assistant messages. */
     thought: v.optional(v.string()),
     /** Bounded provider tool lifecycle records retained for the assistant activity timeline. */
-    providerEvents: v.optional(
-      v.array(
-        v.object({
-          id: v.string(),
-          type: v.literal("tool"),
-          title: v.string(),
-          status: v.union(
-            v.literal("running"),
-            v.literal("completed"),
-            v.literal("failed")
-          ),
-          detail: v.optional(v.string()),
-          startedAt: v.optional(v.number()),
-          completedAt: v.optional(v.number()),
-        })
-      )
-    ),
+    providerEvents: v.optional(v.array(providerEventFields)),
     /** Wall-clock duration of the completed turn in milliseconds. */
     durationMs: v.optional(v.number()),
     status: v.union(

@@ -4,7 +4,7 @@ A lab is an interactive app made for one project: a real tool to practise with, 
 
 ## The screens
 
-- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box (`LabRequest`), which works like the chat's, and a tile for each of the project's labs with its cover and what is happening to it (`LabTile`).
+- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box (`LabRequest`), built from the same parts as the chat's composer (`components/chat/composer-attachments.tsx`), and a tile for each of the project's labs with its cover and what is happening to it (`LabTile`).
 - `/projects/[projectId]/labs/[labId]` renders `LabScreen`: the shared `PageHeader` over the lab, which fills the rest of the screen. It counts as a study page (`lib/study-routes.ts`), so on phones the bottom navigation is hidden, as in Teach.
 
 **Ask Blitz** opens a chat beside the lab with the text on the lab's screen attached (`labContext` in `lib/ask-blitz.ts`). A lab can also offer its own question, which opens the same chat with the question typed and not sent. Answers never go inside a lab.
@@ -45,7 +45,9 @@ To add an icon, name it in `LAB_ICONS` and give it a glyph in `components/labs/l
 
 ### From the Labs page
 
-`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access. **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat.
+`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access, on the [model chosen for labs](ai-model-settings.md) (`lab: true`). **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat. A chat keeps its model, so when the account no longer has it (`modelGone` in `labAppState`), the next try starts a new chat on the model labs use by then.
+
+Files, images and other projects attached to the request go with that message, as in any chat. They are also kept on the lab (`attached` in `convex/labFields.ts`), so **Try again** always sends them again.
 
 Work on a lab begins by claiming it (`claim`, or `create` for a new one), so two presses, two windows or a delete can't overlap. The claim (`work` in `labAppFields`) counts as working until the chat's reply has begun and is noted on it. The page waits up to a minute for that; a slower start carries on without it (`startLabWork`). After that, a lab's progress is its chat's: `labAppState` reads whether that chat is running. Any reply with full access in that chat counts, even an ordinary question, because the agent could be changing the lab.
 

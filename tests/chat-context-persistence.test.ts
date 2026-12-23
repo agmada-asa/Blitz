@@ -293,6 +293,74 @@ test("a handed-off chat continues on its saved provider despite different global
   assert.equal(next.providerId, "claude-code")
 })
 
+test("staying on a provider whose model is gone carries on in the same session", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    {
+      status: "failed",
+      lastErrorReason: "model-unavailable",
+      providerId: "codex",
+      providerSessionId: "old_session",
+      providerModel: "gpt-6.1-sol",
+    },
+    [
+      { request: "Explain heaps", reply: "A heap", turnId: "turn_1" },
+      // Stopped by the model check, before the session was sent anything.
+      { request: "Give an example", reply: "" },
+    ]
+  )
+  await db.patch(ids[3]!, { status: "failed" })
+  await api.handOff!({ db }, { chatId, messageId: ids[3], providerId: "codex" })
+  const resumed = (await api.startTurn!({ db }, {
+    chatId,
+    clientMessageId: "continue",
+    message: "",
+    continuationOf: ids[3],
+    attachments: [],
+  })) as { providerModel: string; providerSessionId: string | null; shouldReplayContext: boolean; resentMessage?: string }
+  assert.equal(resumed.providerModel, "auto")
+  assert.equal(resumed.providerSessionId, "old_session")
+  assert.equal(resumed.shouldReplayContext, false)
+  assert.equal(resumed.resentMessage, "Give an example")
+
+  // A file that came with the request only goes with a replay, so the session isn't resumed without it.
+  await db.patch(ids[3]!, { status: "failed" })
+  await db.patch(chatId, { status: "failed", lastErrorReason: "model-unavailable" })
+  const file = db.seed("workspaceChatAttachments", {
+    chatId,
+    clientMessageId: "client_1",
+    kind: "file",
+    label: "Heap notes.txt",
+    text: "A heap is a tree.",
+    createdAt: 20,
+  })
+  const withFile = (await api.startTurn!({ db }, {
+    chatId,
+    clientMessageId: "continue-with-file",
+    message: "",
+    continuationOf: ids[3],
+    attachments: [],
+  })) as typeof resumed & { replayContext: { attachments: Array<{ label: string }> } }
+  assert.equal(withFile.providerSessionId, null)
+  assert.deepEqual(withFile.replayContext.attachments.map(({ label }) => label), ["Heap notes.txt"])
+  await db.delete(file)
+
+  // Any other failure that never reached the session still replays the chat into a new one.
+  await db.patch(ids[3]!, { status: "failed" })
+  await db.patch(chatId, { status: "failed", lastErrorReason: "transport" })
+  const replayed = (await api.startTurn!({ db }, {
+    chatId,
+    clientMessageId: "continue-again",
+    message: "",
+    continuationOf: ids[3],
+    attachments: [],
+  })) as typeof resumed
+  assert.equal(replayed.providerSessionId, null)
+  assert.equal(replayed.shouldReplayContext, true)
+})
+
 test("saved model choices survive global changes and new chats still use the global selection", () => {
   const configured = { providerId: "codex" as const, model: "gpt-6", effort: "high" as const }
   assert.deepEqual(savedChatReplySelection(configured), configured)

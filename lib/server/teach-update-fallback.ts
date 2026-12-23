@@ -35,15 +35,18 @@ export interface UpdateFallbackOptions<Result> {
 }
 
 /**
- * Whether an error means the provider is at a usage, quota or rate limit,
- * which another provider may not be.
+ * Whether an error means the provider is at a usage, quota or rate limit, or
+ * its account can't use the lesson's model, neither of which need stop another
+ * provider.
  *
  * @param error - What the provider turn threw.
  */
 export function stoppedAtLimit(error: unknown): boolean {
   if (
     error instanceof CardChatError &&
-    (error.reason === "usage-limit" || error.reason === "rate-limit")
+    (error.reason === "usage-limit" ||
+      error.reason === "rate-limit" ||
+      error.reason === "model-unavailable")
   )
     return true
   const message = error instanceof Error ? error.message : ""

@@ -73,7 +73,8 @@ test("updateFallbackProviders leaves out providers that are not signed in", () =
   assert.deepEqual(updateFallbackProviders("codex", "claude-code", checks), [])
 })
 
-test("stoppedAtLimit recognises usage, rate and quota limits only", () => {
+test("stoppedAtLimit recognises usage, rate and quota limits, and a model the account can't use", () => {
+  assert.equal(stoppedAtLimit(new CardChatError("model-unavailable", "Not on this account")), true)
   assert.equal(stoppedAtLimit(limitError()), true)
   assert.equal(stoppedAtLimit(new CardChatError("rate-limit", "Slow down")), true)
   assert.equal(stoppedAtLimit(new Error("You exceeded your current quota")), true)

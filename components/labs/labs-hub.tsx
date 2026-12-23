@@ -5,7 +5,9 @@
  * far, each shown by its cover.
  */
 import { useQuery } from "convex/react"
+import { useState } from "react"
 
+import { DropOverlay, useComposerAttachments } from "@/components/chat/composer-attachments"
 import { LabRequest } from "@/components/labs/lab-request"
 import { LabTile } from "@/components/labs/lab-tile"
 import { PageContainer, PageTitle } from "@/components/page-container"
@@ -26,15 +28,27 @@ export function LabsHub({ projectId }: { projectId: string }) {
   // An unknown project has no units to read, so the second query waits for the first.
   const units = useQuery(api.units.listForProject, data ? { projectId: id } : "skip")?.units ?? []
   const ask = useAskBlitz()
+  const [error, setError] = useState("")
+  const [sending, setSending] = useState(false)
+  const composer = useComposerAttachments({ uploadProject: () => id, onError: setError })
 
   // Notices labs made or deleted outside Blitz, and work that stopped when Blitz was closed.
   useLabsSync(projectId, data?.labs.some((lab) => lab.app.workingSince !== null) ?? false)
 
   return (
     <ProjectPage projectId={projectId} tab="labs" ask={ask}>
-      <PageContainer className="max-w-[1184px]">
+      <PageContainer className="relative min-h-full max-w-[1184px]" {...composer.dropArea(sending)}>
+        {composer.dragging ? <DropOverlay message="Drop files to use in this lab" /> : null}
         <PageTitle className="mb-5 text-center md:mb-6">What should Blitz make?</PageTitle>
-        <LabRequest projectId={projectId} units={units} />
+        <LabRequest
+          projectId={projectId}
+          units={units}
+          composer={composer}
+          error={error}
+          onError={setError}
+          sending={sending}
+          onSendingChange={setSending}
+        />
 
         {!data ? (
           <div className={GRID} aria-busy="true" aria-label="Loading labs">

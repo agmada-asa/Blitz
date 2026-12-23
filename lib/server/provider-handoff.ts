@@ -201,7 +201,7 @@ export function handoffPrompt(
 ): string {
   const tail = stoppedReply.trim().slice(-2_000)
   const note = tail
-    ? `The earlier conversation was with ${fromProviderName}, which stopped at its usage limit partway through its last reply. That reply ended with:\n<stopped_reply>\n${tail}\n</stopped_reply>`
-    : `The earlier conversation was with ${fromProviderName}, which stopped at its usage limit before it could answer the last message.`
+    ? `The earlier conversation was with ${fromProviderName}, which stopped partway through its last reply. That reply ended with:\n<stopped_reply>\n${tail}\n</stopped_reply>`
+    : `The earlier conversation was with ${fromProviderName}, which stopped before it could answer the last message.`
   return `${note}\n\n${prompt}`
 }

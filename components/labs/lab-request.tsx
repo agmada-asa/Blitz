@@ -1,22 +1,38 @@
 "use client"
 
 /**
- * The box for asking for a lab. It looks and works like the chat's message
- * box, with the unit to base the lab on where the chat has its model, and a
- * few ideas to start from underneath.
+ * The box for asking for a lab. It is the chat's composer, from the same
+ * parts: files, images and other projects can be attached, and the model that
+ * makes labs is chosen in place. The unit to base the lab on is chosen beside
+ * it, and a few ideas to start from sit underneath.
  */
-import { SendIcon } from "@hugeicons/core-free-icons"
+import { ArrowDown01Icon, SendIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
+import { useQuery } from "convex/react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 
+import { AttachmentChip } from "@/components/chat/chat-message-chips"
+import {
+  AddToMessageMenu,
+  AttachProjectDialog,
+  COMPOSER_BOX,
+  COMPOSER_OPTIONS,
+  COMPOSER_OPTIONS_BUTTON,
+  COMPOSER_TEXT,
+  type ComposerAttachments,
+} from "@/components/chat/composer-attachments"
+import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import { DictationButton, DictationStatus, useDictation } from "@/components/learn/teach-voice"
 import { useLabWarning } from "@/components/labs/lab-warning"
 import type { ProjectUnit } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { api } from "@/convex/_generated/api"
 import { createLabApp } from "@/lib/client/labs"
 import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/app"
+import { cn } from "@/lib/utils"
 
 /** Select value for a lab about the whole project. */
 const WHOLE_PROJECT = "project"
@@ -31,15 +47,37 @@ const IDEAS = [
 /**
  * Asks for a lab. The first one in a browser shows what making it allows.
  * @param units The project's units, empty until they load.
+ * @param composer What is attached. The page keeps it, so files can be dropped anywhere on it.
+ * @param error Why the lab or a file was turned down, or an empty string.
+ * @param sending Whether a lab is being started, when nothing can be changed.
  */
-export function LabRequest({ projectId, units }: { projectId: string; units: readonly ProjectUnit[] }) {
+export function LabRequest({
+  projectId,
+  units,
+  composer,
+  error,
+  onError,
+  sending,
+  onSendingChange,
+}: {
+  projectId: string
+  units: readonly ProjectUnit[]
+  composer: ComposerAttachments
+  error: string
+  onError: (message: string) => void
+  sending: boolean
+  onSendingChange: (sending: boolean) => void
+}) {
   const box = useRef<HTMLTextAreaElement>(null)
   const [request, setRequest] = useState("")
   const [unitId, setUnitId] = useState(WHOLE_PROJECT)
-  const [sending, setSending] = useState(false)
+  const [choosingProject, setChoosingProject] = useState(false)
+  const [savingModel, setSavingModel] = useState(false)
   const sent = useRef(false)
-  const [error, setError] = useState("")
   const warning = useLabWarning()
+  // The agent works in this project's folder already, so it isn't one to attach.
+  const projects = useQuery(api.projects.listProjects)?.filter((project) => project._id !== projectId)
+  const { attachments } = composer
 
   // Spoken words join what was typed before them. Each update is all that has been said so far.
   const typed = useRef<string | null>(null)
@@ -52,7 +90,8 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
     if (dictation.state === "idle") typed.current = null
   }, [dictation.state])
 
-  const ready = Boolean(request.trim()) && !sending && dictation.state === "idle"
+  const ready =
+    Boolean(request.trim()) && !sending && !composer.uploading && !savingModel && dictation.state === "idle"
 
   /** Starts the lab, after the warning the first time. */
   function submit(event?: FormEvent) {
@@ -65,13 +104,23 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
     // Two presses can come before the box shows that it is sending.
     if (sent.current) return
     sent.current = true
-    setSending(true)
-    setError("")
-    const result = await createLabApp(projectId, request, unitId === WHOLE_PROJECT ? undefined : unitId)
+    onSendingChange(true)
+    onError("")
+    const result = await createLabApp(projectId, request, {
+      ...(unitId === WHOLE_PROJECT ? {} : { unitId }),
+      projectIds: attachments.flatMap((attachment) =>
+        attachment.kind === "project" && attachment.projectId ? [attachment.projectId] : []
+      ),
+      files: attachments.flatMap(({ documentId, label, mimeType }) =>
+        documentId ? [{ documentId, label, ...(mimeType ? { mimeType } : {}) }] : []
+      ),
+    })
     sent.current = false
-    setSending(false)
-    if (result.error) setError(result.error)
-    else setRequest("")
+    onSendingChange(false)
+    if (result.error) return onError(result.error)
+    setRequest("")
+    composer.revokePreviews()
+    composer.setAttachments([])
   }
 
   /** Puts an idea in the box, after anything the learner wrote themselves. */
@@ -83,10 +132,20 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
 
   return (
     <div className="mx-auto w-full max-w-174">
-      <form
-        onSubmit={submit}
-        className="rounded-3xl bg-muted/65 p-2"
-      >
+      {attachments.length ? (
+        <ul aria-label="Attached to this lab" className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+          {attachments.map((attachment) => (
+            <AttachmentChip
+              key={attachment.id}
+              kind={attachment.kind}
+              label={attachment.label}
+              previewUrl={attachment.previewUrl}
+              onRemove={sending ? undefined : () => composer.remove(attachment)}
+            />
+          ))}
+        </ul>
+      ) : null}
+      <form onSubmit={submit} className={cn(COMPOSER_BOX, composer.dragging && "ring-2 ring-brand")}>
         <Textarea
           ref={box}
           aria-label="Describe a lab"
@@ -97,6 +156,7 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
           // What is typed while it is sent would go when the box clears.
           readOnly={sending}
           onChange={(event) => setRequest(event.target.value)}
+          onPaste={(event) => composer.paste(event, sending)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.altKey) return
             // Enter that picks a word while writing in Japanese, say. Safari only marks it with this key code.
@@ -104,16 +164,47 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
             event.preventDefault()
             submit()
           }}
-          className="max-h-60 min-h-11 resize-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent"
+          className={cn(COMPOSER_TEXT, "max-h-60")}
         />
-        <div className="flex items-center gap-1 pt-1">
-          <div className="min-w-0 flex-1">
-            {units.length ? (
-              <Select value={unitId} onValueChange={setUnitId}>
+        {/* On a phone the unit has a line of its own, so its name and the model's both fit. */}
+        <div className="flex items-center pt-1 max-sm:flex-wrap">
+          {/* Half the width to start from, not none, or it would stay on the unit's line and off the screen. */}
+          <div className="flex min-w-0 items-center max-sm:grow max-sm:basis-1/2">
+            <AddToMessageMenu
+              label="Add to this lab"
+              disabled={sending}
+              onFiles={(files) => void composer.chooseFiles(files)}
+              onProject={() => setChoosingProject(true)}
+            />
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="pill-sm"
+                  className={COMPOSER_OPTIONS_BUTTON}
+                  disabled={sending}
+                >
+                  <span className="sr-only">Lab model, </span>
+                  <ReplyModelName task="lab" />
+                  <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent side="top" align="start" className={COMPOSER_OPTIONS}>
+                <section className="space-y-2.5">
+                  <h2 className="text-[15px] font-medium">Model that makes labs</h2>
+                  <ReplyModelPicker task="lab" disabled={sending} onSaveStateChange={setSavingModel} />
+                </section>
+              </PopoverContent>
+            </Popover>
+          </div>
+          {units.length ? (
+            <div className="flex min-w-0 max-sm:order-first max-sm:w-full">
+              <Select value={unitId} onValueChange={setUnitId} disabled={sending}>
                 <SelectTrigger
                   variant="ghost"
                   aria-label="Based on"
-                  className="h-11 w-auto max-w-full rounded-full px-3 text-[15px] hover:bg-foreground/10 dark:hover:bg-foreground/10"
+                  className="h-10 w-auto max-w-full min-w-0 rounded-full px-3 text-[15px] text-muted-foreground hover:bg-foreground/10 hover:text-foreground dark:hover:bg-foreground/10"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -126,15 +217,22 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
                   ))}
                 </SelectContent>
               </Select>
-            ) : null}
+            </div>
+          ) : null}
+          <div className="ml-auto flex shrink-0 items-center gap-1 pl-2">
+            <DictationButton dictation={dictation} disabled={sending} />
+            <Button type="submit" variant="brand" size="icon-pill" aria-label="Make lab" disabled={!ready}>
+              <HugeiconsIcon icon={SendIcon} size={18} strokeWidth={2} aria-hidden="true" />
+            </Button>
           </div>
-          <DictationButton dictation={dictation} disabled={sending} />
-          <Button type="submit" variant="brand" size="icon-pill" aria-label="Make lab" disabled={!ready}>
-            <HugeiconsIcon icon={SendIcon} size={18} strokeWidth={2} aria-hidden="true" />
-          </Button>
         </div>
       </form>
       <DictationStatus dictation={dictation} />
+      {composer.uploading ? (
+        <p role="status" className="mt-2 text-sm text-muted-foreground">
+          Saving and reading files…
+        </p>
+      ) : null}
       {error ? (
         <p role="alert" className="mt-2 text-[15px] text-destructive">
           {error}
@@ -160,6 +258,21 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
         ))}
       </ul>
 
+      <AttachProjectDialog
+        open={choosingProject}
+        onOpenChange={setChoosingProject}
+        projects={projects}
+        attachments={attachments}
+        onSelect={(project) => {
+          composer.add({
+            id: `project:${project._id}`,
+            kind: "project",
+            label: project.title,
+            projectId: project._id,
+          })
+          setChoosingProject(false)
+        }}
+      />
       {warning.dialog}
     </div>
   )

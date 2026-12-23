@@ -75,6 +75,8 @@ export interface WorkspaceChatRequest {
    * Given to the model with this turn only; the saved message stays the learner's words.
    */
   voiceNote?: string
+  /** Asked for from the Labs page, so a new chat runs on the model chosen for labs. */
+  lab?: boolean
   message: string
   /** Optional learner guidance provided to steer an interrupted response. */
   steeringPrompt?: string
@@ -246,6 +248,101 @@ export function parseChatAgentSettings(
   }
 }
 
+/**
+ * Parses the projects attached to a message, or to a request for a lab.
+ *
+ * @throws When there are more than three, or one twice.
+ */
+export function parseAttachedProjects(value: unknown): Id<"projects">[] {
+  if (!Array.isArray(value) || value.length > 3)
+    throw new Error("Attach at most 3 projects")
+  const projectIds = value.map(
+    (projectId) =>
+      requiredString(projectId, "Project ID", 200) as Id<"projects">
+  )
+  if (new Set(projectIds).size !== projectIds.length)
+    throw new Error("Attached projects must be unique")
+  return projectIds
+}
+
+/**
+ * Parses the files and links attached to a message, or to a request for a lab.
+ * A saved upload's text is dropped, since the server reads it from storage.
+ *
+ * @throws When one has the wrong shape, or their text is too long together.
+ */
+export function parseInlineAttachments(
+  value: unknown
+): WorkspaceChatInlineAttachment[] {
+  if (!Array.isArray(value)) throw new Error("Attachments are invalid")
+  let attachmentCharacters = 0
+  return value.map((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item))
+      throw new Error("Attachment is invalid")
+    const attachment = item as Record<string, unknown>
+    if (attachment.kind !== "file" && attachment.kind !== "link")
+      throw new Error("Attachment type is invalid")
+    const kind: WorkspaceChatInlineAttachment["kind"] = attachment.kind
+    const label = requiredString(attachment.label, "Attachment label", 255)
+    const mimeType: WorkspaceChatInlineAttachment["mimeType"] =
+      attachment.mimeType === "image/png" ||
+      attachment.mimeType === "image/jpeg" ||
+      attachment.mimeType === "image/webp" ||
+      attachment.mimeType === "image/gif"
+        ? attachment.mimeType
+        : undefined
+    const documentId =
+      attachment.documentId === undefined
+        ? undefined
+        : (requiredString(
+            attachment.documentId,
+            "Document ID",
+            200
+          ) as Id<"chatDocuments">)
+    const ownerToken =
+      attachment.ownerToken === undefined
+        ? undefined
+        : requiredString(attachment.ownerToken, "Upload token", 256)
+    const text = documentId
+      ? ""
+      : requiredString(
+          attachment.text,
+          "Attachment text",
+          MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS
+        )
+    attachmentCharacters += text.length
+    if (attachmentCharacters > MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS)
+      throw new Error("Attachments are too large")
+    const url =
+      attachment.url === undefined
+        ? undefined
+        : requiredString(attachment.url, "Attachment URL", 2_048)
+    if (url) {
+      let parsed: URL
+      try {
+        parsed = new URL(url)
+      } catch {
+        throw new Error("Attachment URL is invalid")
+      }
+      if (
+        !["http:", "https:"].includes(parsed.protocol) ||
+        parsed.username ||
+        parsed.password
+      )
+        throw new Error("Attachment URL is invalid")
+    }
+    return {
+      kind,
+      label,
+      text,
+      ...(mimeType ? { mimeType } : {}),
+      ...(documentId ? { documentId } : {}),
+      ...(ownerToken ? { ownerToken } : {}),
+      ...(url ? { url } : {}),
+    }
+  })
+}
+
 /** Parses an untrusted JSON value into the narrow workspace chat request contract. */
 export function parseWorkspaceChatRequest(
   value: unknown
@@ -359,14 +456,7 @@ export function parseWorkspaceChatRequest(
     "Client message ID",
     200
   )
-  if (!Array.isArray(input.projectIds) || input.projectIds.length > 3)
-    throw new Error("Attach at most 3 projects")
-  const projectIds = input.projectIds.map(
-    (projectId) =>
-      requiredString(projectId, "Project ID", 200) as Id<"projects">
-  )
-  if (new Set(projectIds).size !== projectIds.length)
-    throw new Error("Attached projects must be unique")
+  const projectIds = parseAttachedProjects(input.projectIds)
   if (card && projectIds.includes(card.projectId))
     throw new Error("The card project is already attached")
   if (!Array.isArray(input.attachments))
@@ -379,73 +469,7 @@ export function parseWorkspaceChatRequest(
       (Array.isArray(input.annotations) && input.annotations.length > 0))
   )
     throw new Error("Continuing a response cannot add context")
-
-  let attachmentCharacters = 0
-  const attachments = input.attachments.map((value) => {
-    if (!value || typeof value !== "object" || Array.isArray(value))
-      throw new Error("Attachment is invalid")
-    const attachment = value as Record<string, unknown>
-    if (attachment.kind !== "file" && attachment.kind !== "link")
-      throw new Error("Attachment type is invalid")
-    const kind: WorkspaceChatInlineAttachment["kind"] = attachment.kind
-    const label = requiredString(attachment.label, "Attachment label", 255)
-    const mimeType: WorkspaceChatInlineAttachment["mimeType"] =
-      attachment.mimeType === "image/png" ||
-      attachment.mimeType === "image/jpeg" ||
-      attachment.mimeType === "image/webp" ||
-      attachment.mimeType === "image/gif"
-        ? attachment.mimeType
-        : undefined
-    const documentId =
-      attachment.documentId === undefined
-        ? undefined
-        : (requiredString(
-            attachment.documentId,
-            "Document ID",
-            200
-          ) as Id<"chatDocuments">)
-    const ownerToken =
-      attachment.ownerToken === undefined
-        ? undefined
-        : requiredString(attachment.ownerToken, "Upload token", 256)
-    const text = documentId
-      ? ""
-      : requiredString(
-          attachment.text,
-          "Attachment text",
-          MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS
-        )
-    attachmentCharacters += text.length
-    if (attachmentCharacters > MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS)
-      throw new Error("Attachments are too large")
-    const url =
-      attachment.url === undefined
-        ? undefined
-        : requiredString(attachment.url, "Attachment URL", 2_048)
-    if (url) {
-      let parsed: URL
-      try {
-        parsed = new URL(url)
-      } catch {
-        throw new Error("Attachment URL is invalid")
-      }
-      if (
-        !["http:", "https:"].includes(parsed.protocol) ||
-        parsed.username ||
-        parsed.password
-      )
-        throw new Error("Attachment URL is invalid")
-    }
-    return {
-      kind,
-      label,
-      text,
-      ...(mimeType ? { mimeType } : {}),
-      ...(documentId ? { documentId } : {}),
-      ...(ownerToken ? { ownerToken } : {}),
-      ...(url ? { url } : {}),
-    }
-  })
+  const attachments = parseInlineAttachments(input.attachments)
 
   const annotations = Array.isArray(rawAnnotations)
     ? rawAnnotations.map((value, index) => {
@@ -486,6 +510,7 @@ export function parseWorkspaceChatRequest(
   return {
     spoken: input.spoken === true,
     ...(voiceNote ? { voiceNote } : {}),
+    ...(input.lab === true ? { lab: true } : {}),
     ...agentSettings,
     message,
     ...(projectId ? { projectId } : {}),

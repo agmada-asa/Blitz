@@ -40,7 +40,7 @@ Editing a user message branches the chat just before it and sends the edit there
 
 ## Providers and limits
 
-The chat saves its own provider, model and reasoning (`workspaceChats.replySelection`), so later messages stay on it. When a reply stops at a provider's usage limit, the chat offers to move to another signed-in provider (`components/chat/provider-handoff-offer.tsx`, `workspaceChats.handOff`), which carries the conversation over with `handoffPrompt`.
+The chat saves its own provider, model and reasoning (`workspaceChats.replySelection`), so later messages stay on it. When a reply stops at a provider's usage limit, or because the account can't use the chat's model (`model-unavailable`, such as after a plan ends), the chat or lesson offers to move to another signed-in provider (`components/chat/provider-handoff-offer.tsx`, `workspaceChats.handOff`), which carries the conversation over with `handoffPrompt`. When it is the model that is gone, it also offers to stay on the same provider, which sets the chat's model to `auto` and sends the stopped request again in the same session.
 
 A chat turn has ten minutes, or an hour when it has full access to a project's folder, where it may be building a [lab](labs.md). A reply cut short by a blocked tool, a refusal or a safety check shows a short notice (`lib/turn-notices.ts`); other runtime notices go to the server log.
 

@@ -107,7 +107,7 @@ XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section 
 
 **Labs** are apps your AI agent builds for a project when you ask: practise SQL in a real editor on a real database, run a simulation, play a game, try an idea out. There are two ways to ask:
 
-- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you.
+- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you. The box works like the one in chat: **+**, pasting or dropping adds files, images or another project, and the model's name chooses which model makes labs.
 - Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
 
 The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and a larger model tends to make a richer lab. When it says it has finished, Blitz opens the lab itself, and sends the agent back if it doesn't start. You can leave the page. Keep Blitz running.
@@ -142,11 +142,11 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - While a reply is being written you can pause it, or write another message to send next.
 - Chats can be shown by date or by project. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
-- If your agent hits a usage limit, Blitz offers to carry the chat over to another agent you're signed in to.
+- If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
 
 ### Listen
 
-A project's **Listen** tab turns material into audio. An **audiobook** reads a file from start to finish, and a **podcast** is a conversation between two hosts (15 to 90 minutes) about the whole project or one unit. You can follow the transcript, and ask Blitz about the part you're hearing. If a recording fails, **Try again** makes it again with the same choices. Audio is made on your computer, on macOS and Linux; on Windows, Listen and the other ways to hear Blitz aren't shown yet.
+A project's **Listen** tab turns material into audio. An **audiobook** reads a file from start to finish, and a **podcast** is a conversation between two hosts (15 to 90 minutes) about the whole project or one unit. You can follow the transcript, skip back or forward 15 seconds, change the speed (0.75× to 2×, remembered for next time), and ask Blitz about the part you're hearing. **Space** plays and pauses. If a recording fails, **Try again** makes it again with the same choices. Audio is made on your computer, on macOS and Linux; on Windows, Listen and the other ways to hear Blitz aren't shown yet.
 
 Choose the podcast hosts and the narrator in **Settings › Audio**. The narrator also reads lessons and replies aloud.
 
@@ -161,7 +161,7 @@ The first time you use a voice button, Blitz offers to set speech up. Choose **S
 Blitz doesn't need an API key. It uses an AI coding agent you already have installed and signed in to: Claude Code, Codex, OpenCode or Antigravity. In **Settings › AI**:
 
 - **AI agents** shows each one as Connected, Sign in needed or Not installed. Choose **Connect** to sign in. Nothing can be taught until one is connected.
-- **Models** sets the model and reasoning for lessons and chat, for practice questions, and for finding sources. Until you pick one, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
+- **Models** sets the model and reasoning for lessons and chat, for labs, for practice questions, and for finding sources. Labs use the lessons and chat model until you pick one for them. Until you pick one for the others, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
 - **Access in chat** sets what each agent may do in a chat.
 - If Claude Code uses an API key, a spending limit caps what one background task can use.
 
