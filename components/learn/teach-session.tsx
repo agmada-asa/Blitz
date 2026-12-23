@@ -444,15 +444,24 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     ? nextTeachTarget({ outline, plan, taughtSectionIds, pending: pendingSections, sectionIndex })
     : null
   const nextTitle = target?.kind === "section" ? target.section.title : null
-  // A section that came in a `.blitz` file needs no agent, so a failed reply doesn't hold it up.
-  const nextNeedsNoReply =
-    target?.kind === "section" &&
+  // A section that came in a `.blitz` file needs no agent, so a failed reply
+  // doesn't hold it up. Judged from the saved progress alone, as the server
+  // does: a reply that stopped part way has shown its section but not taught it.
+  const receivedNextId =
+    outline &&
     receivedTeachTarget(
       TEACH_QUICK_REPLIES.next,
-      { outline: outline!, plan, taughtSectionIds, pending: pendingSections, sectionIndex },
+      {
+        outline,
+        plan,
+        taughtSectionIds: new Set(unit.teach?.taughtSectionIds),
+        pending: savedPending ?? [],
+        sectionIndex: Math.max(0, unit.teach?.sectionIndex ?? 0),
+      },
       new Set(unit.teach?.received?.sectionIds),
       false
-    ) !== undefined
+    )
+  const receivedNext = outline?.sections.find(({ id }) => id === receivedNextId)?.title
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -865,7 +874,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     // repeat its section if its progress wasn't saved. A section that needs no
     // reply is shown instead, as the dock offers.
     const failed =
-      lastMessage?.role === "assistant" && lastMessage.status === "failed" && !nextNeedsNoReply
+      lastMessage?.role === "assistant" && lastMessage.status === "failed" && !receivedNext
     void send(
       failed ? "" : TEACH_QUICK_REPLIES.next,
       failed ? nextFrom : undefined,
@@ -881,7 +890,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         report("The next section didn't start. Say next again.")
       })
       .finally(() => setNextFrom(null))
-  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage, nextNeedsNoReply])
+  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage, receivedNext])
   /** Starts voice afresh, without a question or "next" left from an earlier session. */
   const startVoice = voice.start
   const voiceStarter = useMemo(
@@ -997,7 +1006,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           ? {
               kind: "paused",
               hasText: Boolean(lastMessage.content.trim()),
-              ...(nextNeedsNoReply && nextTitle ? { next: nextTitle } : {}),
+              ...(receivedNext ? { next: receivedNext } : {}),
             }
           : awaitingPlan
             ? { kind: "precheck", answered: precheckAnswered }
