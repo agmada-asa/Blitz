@@ -1471,6 +1471,8 @@ export function ChatWorkspace({
       (options.continuationOf && !targetChatId)
     )
       return false
+    // Sending what's in the box ends dictation, so the reply and what follows aren't written into it.
+    if (composerTurn) dictation.cancel()
     // The section being read goes along once, so answers can draw on the rest of it.
     const lessonSectionLabel = lesson?.section
       ? `${LESSON_SECTION_LABEL_PREFIX}${lesson.section.title}`.slice(0, 255)

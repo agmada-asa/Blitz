@@ -232,6 +232,8 @@ export interface Dictation {
   state: DictationState
   error: string
   toggle: () => void
+  /** Turns the mic off and drops any words still on their way, e.g. once the question is sent. */
+  cancel: () => void
 }
 
 /** Turns a recording failure into copy the learner can act on. */
@@ -297,7 +299,16 @@ export function useDictation(onText: (text: string, final: boolean) => void): Di
     })
   }, [state])
 
-  return { state, error, toggle }
+  const cancel = useCallback(() => {
+    const current = connection.current
+    if (!current) return
+    // Forgotten first, so a transcript that lands after this is ignored rather than refilling the box.
+    connection.current = undefined
+    current.close()
+    setState("idle")
+  }, [])
+
+  return { state, error, toggle, cancel }
 }
 
 /** The mic button beside the question box. */
