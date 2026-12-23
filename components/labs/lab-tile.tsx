@@ -2,12 +2,13 @@
 
 /**
  * One lab on the Labs page: its cover, with its title and how it is getting on
- * underneath. The whole tile opens the lab.
+ * underneath. The whole tile opens the lab, apart from its ⋯ menu.
  */
 import type { FunctionReturnType } from "convex/server"
 import Link from "next/link"
 import type { ReactNode } from "react"
 
+import { LabActions } from "@/components/labs/lab-actions"
 import { labAppProblem, LabAppWorking } from "@/components/labs/lab-app-status"
 import { LabCover } from "@/components/labs/lab-cover"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
@@ -23,11 +24,14 @@ function Tile({
   picture,
   title,
   href,
+  actions,
   children,
 }: {
   picture: ReactNode
   title: string
   href: string
+  /** The lab's menu, beside its title. */
+  actions: ReactNode
   /** What goes under the title. */
   children?: ReactNode
 }) {
@@ -36,19 +40,22 @@ function Tile({
       <div className="grid aspect-square place-items-center overflow-hidden rounded-2xl bg-muted ring-1 ring-border transition-shadow group-has-[a:focus-visible]:ring-2 group-has-[a:focus-visible]:ring-ring group-has-[a:hover]:ring-2 group-has-[a:hover]:ring-brand md:aspect-[16/10]">
         {picture}
       </div>
-      <h3 className="mt-2.5 text-[15px] leading-snug font-semibold break-words md:mt-3 md:text-[17px]">
-        <Link href={href} className="line-clamp-2 outline-none after:absolute after:inset-0">
-          {title}
-        </Link>
-      </h3>
+      <div className="mt-2.5 flex items-start gap-1 md:mt-3">
+        <h3 className="min-w-0 flex-1 text-[15px] leading-snug font-semibold break-words md:text-[17px]">
+          <Link href={href} className="line-clamp-2 outline-none after:absolute after:inset-0">
+            {title}
+          </Link>
+        </h3>
+        {actions}
+      </div>
       <div className="mt-0.5 text-sm leading-snug break-words text-muted-foreground md:text-[15px]">{children}</div>
     </li>
   )
 }
 
-/** The unit a lab is about, or what it does when it isn't about one. */
+/** What a lab does, or the unit it is about when it doesn't say. */
 function About({ lab }: { lab: LabRow }) {
-  return <p className="line-clamp-2">{lab.unitTitle ?? lab.summary}</p>
+  return <p className="line-clamp-2">{lab.summary || lab.unitTitle}</p>
 }
 
 /** What goes under a finished lab's title. */
@@ -61,15 +68,30 @@ function Status({ lab }: { lab: LabRow }) {
 /** Renders a lab. Its page has the request and the chat until it is ready, so it always opens. */
 export function LabTile({ lab, href }: { lab: LabRow; href: string }) {
   const { app } = lab
+  // The margins line its dots up with the title's first line without pushing down the text below.
+  // It sits above the link that covers the tile.
+  const actions = (
+    <LabActions lab={lab} working={app.workingSince !== null} className="relative z-10 -mt-2 -mr-1.5 -mb-3 shrink-0" />
+  )
   if (lab.title)
     return (
-      <Tile picture={<LabCover labId={lab.id} title={lab.title} cover={lab.cover} />} title={lab.title} href={href}>
+      <Tile
+        picture={<LabCover labId={lab.id} title={lab.title} cover={lab.cover} />}
+        title={lab.title}
+        href={href}
+        actions={actions}
+      >
         <Status lab={lab} />
       </Tile>
     )
   if (app.workingSince === null)
     return (
-      <Tile picture={<LabCover labId={lab.id} title={lab.request} cover={null} />} title={lab.request} href={href}>
+      <Tile
+        picture={<LabCover labId={lab.id} title={lab.request} cover={null} />}
+        title={lab.request}
+        href={href}
+        actions={actions}
+      >
         <p className="line-clamp-4 text-destructive">{labAppProblem(app)}</p>
       </Tile>
     )
@@ -78,6 +100,7 @@ export function LabTile({ lab, href }: { lab: LabRow; href: string }) {
       picture={<LoadingIcon aria-hidden="true" className="size-6 animate-spin text-brand motion-reduce:animate-none" />}
       title={lab.request}
       href={href}
+      actions={actions}
     >
       <p role="status">
         Making it… <ElapsedTime since={app.workingSince} />

@@ -80,6 +80,18 @@ The gateway adds a small script to the lab's pages (`labBridge`). It sets the th
 
 `scripts/run-lab.mjs` runs the start command and stops everything it started when Blitz stops the lab, quits or crashes. It ends once all of that has, and starting, stopping and deleting a lab take turns (`app-server.ts`), so two copies never use the same files. A program that turns itself into a daemon can't be found, so the guide tells agents not to use one.
 
+### Renaming and deleting
+
+The folder is the record of what a lab is called, so **Edit name and description** (`POST /api/labs/apps/edit`) writes the title and summary into `lab.json` first (`writeLabDetails`) and then onto the lab's row (`describe`). The rest of the file, the folder's name and an open lab are left alone. It is refused while an agent works on the lab, because the agent could write over it, and the guide tells agents to keep a title and summary they weren't asked to change.
+
+Deleting a lab (`removeLab` in `lib/server/labs/app-remove.ts`) goes in this order:
+
+1. Stop the reply an agent is working on it in, if there is one, and claim the lab. An agent left running would write the folder again. Work that is still being started is waited for, and after 15 seconds nothing is deleted and the learner is asked to try again.
+2. Stop the lab if it is running, so nobody can open it while it goes.
+3. Delete its folder with the learner's work, then its row. Pages that have it open say it was deleted.
+
+The chat that made it is kept. Deleting a whole project stops its running labs first (`stopProjectLabs`), and leaves their folders on disk with the project's other files.
+
 ### What this trusts
 
 A lab's code runs with the learner's permissions, as anything their coding agent makes does. That is a decision, not an oversight: a sandbox would limit what agents can build and differs on each system. What Blitz does do:

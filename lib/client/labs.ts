@@ -63,7 +63,21 @@ export function syncLabApps(projectId: string) {
   return post<{ synced: boolean }>("/api/labs/apps/sync", { projectId }, "The Labs folder could not be read.")
 }
 
-/** Stops a lab and deletes its folder. */
+/** Gives a lab a new name and description. */
+export function editLabApp(labId: string, title: string, summary: string) {
+  return post<{ saved: boolean }>(
+    "/api/labs/apps/edit",
+    { labId, title, summary },
+    "The lab could not be saved. Try again."
+  )
+}
+
+/** Stops a project's running labs before it is deleted. */
+export function stopLabApps(projectId: string) {
+  return post<{ stopped: boolean }>("/api/labs/apps/stop", { projectId }, "The labs could not be stopped.")
+}
+
+/** Stops a lab and any work on it, and deletes its folder. */
 export function removeLabApp(labId: string) {
   return post<{ removed: boolean }>("/api/labs/apps/remove", { labId }, "The lab could not be deleted. Try again.")
 }

@@ -5,7 +5,7 @@
  *
  * The app keeps the learner's work in its own folder, so this page saves
  * nothing. It can ask Blitz about what is on screen, have the lab changed or
- * fixed in the chat that made it, and delete it.
+ * fixed in the chat that made it, and has the lab's menu.
  */
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
@@ -13,8 +13,9 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useRef, useState } from "react"
 
+import { LabActions } from "@/components/labs/lab-actions"
 import { LabAppFrame, type LabAppHandle } from "@/components/labs/lab-app-frame"
-import { chatHref, labAppProblem, LabAppWorking, LabChatLink } from "@/components/labs/lab-app-status"
+import { labAppProblem, LabAppWorking, LabChatLink } from "@/components/labs/lab-app-status"
 import { ChangeDialog } from "@/components/labs/lab-change"
 import { useLabWarning } from "@/components/labs/lab-warning"
 import { EmptyPage } from "@/components/page-container"
@@ -22,28 +23,13 @@ import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
 import { useLabsSync } from "@/hooks/use-labs-sync"
 import { labContext } from "@/lib/ask-blitz"
-import { changeLabApp, removeLabApp } from "@/lib/client/labs"
+import { changeLabApp } from "@/lib/client/labs"
 import { LAB_NOT_OPENING } from "@/lib/labs/app"
 
 /** One lab as its page reads it. */
@@ -92,7 +78,7 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
   const ask = useAskBlitz()
   const frame = useRef<LabAppHandle>(null)
   const askButton = useRef<HTMLButtonElement>(null)
-  const [dialog, setDialog] = useState<"change" | "delete" | null>(null)
+  const [changing, setChanging] = useState(false)
   const [error, setError] = useState("")
   const [deleting, setDeleting] = useState(false)
   /** Whether work has been asked for and the server hasn't answered. The ref also stops a second press before this shows. */
@@ -151,16 +137,6 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
     void dismissError({ labId: lab.id }).catch(() => undefined)
   }
 
-  /** Deletes the lab and goes back to the list. It stays open with the reason when it can't be. */
-  async function remove() {
-    setDeleting(true)
-    const result = await removeLabApp(labId)
-    setDeleting(false)
-    setDialog(null)
-    if (result.error) setError(result.error)
-    else router.replace(labs)
-  }
-
   const header = (
     <PageHeader
       back={{ href: labs, label: "Labs" }}
@@ -175,38 +151,13 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
               onClick={() => (ask.open ? ask.close() : void askAbout())}
             />
           ) : null}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-pill"
-                className="text-xl leading-none text-muted-foreground"
-                aria-label="Lab actions"
-              >
-                ⋯
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {title ? (
-                <DropdownMenuItem disabled={working} onSelect={() => setDialog("change")}>
-                  Change this lab
-                </DropdownMenuItem>
-              ) : null}
-              {app.chatId ? (
-                <DropdownMenuItem asChild>
-                  <Link href={chatHref(app.chatId)}>Open its chat</Link>
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={working}
-                className="text-destructive data-[highlighted]:text-destructive"
-                onSelect={() => setDialog("delete")}
-              >
-                Delete lab
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <LabActions
+            lab={lab}
+            working={working}
+            onChange={() => setChanging(true)}
+            onDeleting={setDeleting}
+            onDeleted={() => router.replace(labs)}
+          />
         </>
       }
     />
@@ -284,37 +235,19 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
         </div>
 
         <ChangeDialog
-          open={dialog === "change"}
+          open={changing}
           description={`${
             consent.accepted
               ? "Blitz works on it in the lab's chat, with full access to your computer."
               : `Blitz works on it in the lab's chat. ${LAB_WARNING}`
           } What you've done in it is kept.`}
-          onOpenChange={(open) => setDialog(open ? "change" : null)}
+          onOpenChange={setChanging}
           onChange={(request) => {
             consent.accept()
             return work("change", request)
           }}
         />
         {warning.dialog}
-        <Dialog open={dialog === "delete"} onOpenChange={(open) => setDialog(open ? "delete" : null)}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Delete this lab?</DialogTitle>
-              <DialogDescription>
-                Its folder and everything you&apos;ve done in it are deleted. This can&apos;t be undone.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button variant="outline" className="h-11" onClick={() => setDialog(null)}>
-                Cancel
-              </Button>
-              <Button variant="destructive" className="h-11" disabled={deleting} onClick={() => void remove()}>
-                {deleting ? "Deleting…" : "Delete lab"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
       </main>
     </AskBlitzLayout>
   )

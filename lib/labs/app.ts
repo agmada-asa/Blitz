@@ -32,7 +32,7 @@ export type LabManifest = {
 }
 
 /** Most characters of a title, summary and start command. */
-const MANIFEST_LIMITS = { title: 80, summary: 240, start: 500 } as const
+export const MANIFEST_LIMITS = { title: 80, summary: 240, start: 500 } as const
 
 /** Returns a string field on one line, or nothing when it is missing or empty. */
 function field(value: unknown, maximum: number): string | undefined {
@@ -63,6 +63,22 @@ export function parseLabManifest(text: string): LabManifest | null {
     // A cover that can't be used is no reason to hide the lab.
     cover: cover && "problem" in cover ? null : cover,
   }
+}
+
+/**
+ * Puts a new title and summary in the text of a `lab.json`, leaving the rest as it is.
+ * @returns The new text with the title and summary as they will be read, or null when the file can't be read or the title is empty.
+ */
+export function describeLabManifest(
+  text: string,
+  details: { title: string; summary: string }
+): { text: string; title: string; summary: string } | null {
+  if (!parseLabManifest(text)) return null
+  const title = field(details.title, MANIFEST_LIMITS.title)
+  if (!title) return null
+  const summary = field(details.summary, MANIFEST_LIMITS.summary) ?? ""
+  const fields = JSON.parse(text) as Record<string, unknown>
+  return { text: `${JSON.stringify({ ...fields, title, summary }, null, 2)}\n`, title, summary }
 }
 
 /** Whether a folder name is one Blitz will open: plain characters, and never a path or a hidden folder. */

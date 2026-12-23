@@ -93,7 +93,7 @@ Then use the lab as the student would. The same command with \`--serve\` at the 
 Stop anything you started before you finish. Don't leave servers running.
 
 ## Changing one
-Keep the student's work in \`data/\`: if its shape changes, have the lab read the old one too when it starts. Blitz starts the new version when you finish. Rebuild, check it again, and update \`${LAB_MANIFEST}\` if the title, summary or cover no longer fits. When only the cover, title or summary is to change, change just that and leave the app alone.
+Keep the student's work in \`data/\`: if its shape changes, have the lab read the old one too when it starts. Blitz starts the new version when you finish. Rebuild, check it again, and update the cover in \`${LAB_MANIFEST}\` if it no longer fits. The student may have written the title and summary themselves, so change those only when they ask, or when the change makes them wrong. When only the cover, title or summary is to change, change just that and leave the app alone.
 
 ## When it is done
 Tell the student in a sentence or two what it does and that it is in Labs. Don't describe the code.

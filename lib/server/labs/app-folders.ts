@@ -6,13 +6,14 @@
  * hand shows up the same way, and one deleted in the Finder goes.
  */
 import { createHash } from "node:crypto"
-import { copyFile, lstat, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { ConvexHttpClient } from "convex/browser"
 
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import {
+  describeLabManifest,
   isLabFolderName,
   LAB_MANIFEST,
   LABS_DIRECTORY,
@@ -131,6 +132,25 @@ export async function labFolderPath(projectId: string, folder: string): Promise<
 export async function readLabManifest(path: string): Promise<LabManifest | null> {
   const text = await readFile(join(path, LAB_MANIFEST), "utf8").catch(() => null)
   return text === null ? null : parseLabManifest(text)
+}
+
+/**
+ * Gives a lab a new title and summary in its `lab.json`. Neither counts as its code, so a lab that is open isn't restarted.
+ * @returns The title and summary as saved, or null when the lab has no readable `lab.json`.
+ */
+export async function writeLabDetails(
+  path: string,
+  details: { title: string; summary: string }
+): Promise<{ title: string; summary: string } | null> {
+  const file = join(path, LAB_MANIFEST)
+  const text = await readFile(file, "utf8").catch(() => null)
+  const described = text === null ? null : describeLabManifest(text, details)
+  if (!described) return null
+  // Swapped in whole, so a page reading the folder meanwhile never finds half a file.
+  const whole = join(path, `.${LAB_MANIFEST}.new`)
+  await writeFile(whole, described.text)
+  await rename(whole, file)
+  return { title: described.title, summary: described.summary }
 }
 
 /** Lists every folder name in a project's `Labs/`, or null when it can't be read. */

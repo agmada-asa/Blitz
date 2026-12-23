@@ -228,6 +228,15 @@ export const giveUp = mutation({
   },
 })
 
+/** Saves the name and description the learner gave a lab, once its `lab.json` has them. */
+export const describe = mutation({
+  args: { labId: v.id("labs"), title: v.string(), summary: v.string() },
+  handler: async (ctx, { labId, title, summary }) => {
+    const lab = await ctx.db.get(labId)
+    if (lab?.title) await ctx.db.patch(labId, { title, summary, updatedAt: Date.now() })
+  },
+})
+
 /** Takes away the news that a lab doesn't open, once it has. */
 export const opened = mutation({
   args: { labId: v.id("labs") },
