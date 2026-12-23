@@ -31,14 +31,25 @@ const GUIDE = /(?:^|[\s"'/])(?:AGENTS|CLAUDE)\.md\b/
 const MATERIAL = [inPath("material"), inPath("Sources")]
 const LOOK = inPath("look")
 
+/**
+ * Matches a command that is run, rather than named in a file name, a search or something printed. It can follow
+ * another command, a word such as `time`, a variable set for it, or what starts a package's own tool, such as `npx`.
+ */
+function run(command: string): RegExp {
+  const before = String.raw`(?:(?:time|env|exec|nohup|command|if|then|do|!|timeout\s+\S+|\w+=\S*)\s+)*`
+  const runner = String.raw`(?:(?:npx|bunx|pnpm|yarn)\s+(?:(?:exec|dlx|--?\w+)\s+)*|python3?\s+-m\s+)?(?:["']?[^\s"']*/)?`
+  return new RegExp(String.raw`(?:^|[;&|(\n])\s*${before}${runner}(?:${command})(?![\w.-])`)
+}
+
 /** Commands that do something with the lab, most telling first, because agents join several into one. */
 const RUNNING: readonly [RegExp, string][] = [
-  [/\bcheck-lab\.ts\b/, "Trying it in a browser"],
-  [/\bsetup-lab-node\.ts\b/, "Getting Node.js ready"],
-  [/\bnode\b[^;&|]*\s--test\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\b(?:vitest|jest|pytest)\b/, "Running the tests"],
-  [/\b(?:npm|pnpm|yarn)\s+run\s+build\b|\bvite\s+build\b|\bnext\s+build\b/, "Building the app"],
+  // The lab guide's own commands, which name the Mac app instead of Node.js there.
+  [/\s--experimental-strip-types\s[^;&|\n]*\bcheck-lab\.ts\b/, "Trying it in a browser"],
+  [/\s--experimental-strip-types\s[^;&|\n]*\bsetup-lab-node\.ts\b/, "Getting Node.js ready"],
+  [run(String.raw`node["']?\s(?:[^;&|\n]*\s)?--test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test|vitest|jest|pytest`), "Running the tests"],
+  [run(String.raw`(?:npm|pnpm|yarn)\s+run\s+build|(?:vite|next)\s+build`), "Building the app"],
   [
-    /\b(?:npm|pnpm)\s+(?:i|ci|install|add)\b|\byarn\s+(?:add|install)\b|\bpip3?\s+install\b|\bnpm\s+(?:create|init)\b/,
+    run(String.raw`(?:npm|pnpm)\s+(?:i|ci|install|add|create|init)|yarn\s+(?:add|install)|pip3?\s+install`),
     "Installing what it needs",
   ],
 ]
@@ -105,7 +116,7 @@ function unwrapped(command: string): string {
 /** Returns the file a script saves something in, if it does. Logs and temporary files aren't part of the lab. */
 function savedFile(script: string): string | undefined {
   // Quoted text can hold a `>` of its own, in HTML, SQL or code, so only a quoted file name after one is kept.
-  const bare = script.replace(/(>\s*)?(["'])(?:\\.|(?!\2)[^\\])*(?:\2|$)/g, (quoted, arrow?: string) => (arrow ? quoted : '""'))
+  const bare = script.replace(/(>\s*)?(["'])(?:\\[\s\S]|(?!\2)[^\\])*(?:\2|\\?$)/g, (quoted, arrow?: string) => (arrow ? quoted : '""'))
   // `2>` and `=>` don't write a file, and nor does comparing with `a.length`.
   const targets = bare.matchAll(/(?:^|[^>&\d=-])>{1,2}\s*(?:"([^"]+)"|'([^']+)'|([^\s"'&;|<>()]+))(?=[\s;&|]|$)/g)
   return [...targets]

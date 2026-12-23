@@ -45,6 +45,20 @@ test("a command is shown as what it is for", () => {
     [`node -e "if (a > private.key) console.log('<b>hi</b> > notes.md')"`, "Running a command"],
     [`echo '<p>one</p> > two.html' > three.html`, "Writing the page"],
     ["node -e 'cut off > before.its", "Running a command"],
+    ["sqlite3 lab.db \"select name \\\nfrom marks where score > avg.score ;\"", "Running a command"],
+    // Naming a tool isn't running it.
+    ["cat > vitest.config.js <<'EOF'\nexport default {}\nEOF", "Writing the setup"],
+    [`echo '{"scripts":{"test":"vitest","build":"vite build"}}' > package.json`, "Writing the setup"],
+    [`grep -n "npm test" package.json; ls node_modules | grep vitest`, "Looking through the files"],
+    ["sed -n 1,80p '/Applications/Blitz/scripts/check-lab.ts'", "Looking through the files"],
+    [`cd "${LAB}" && CI=1 timeout 60 npx --yes vitest run`, "Running the tests"],
+    ["mkdir -p out\nnode_modules/.bin/vitest run", "Running the tests"],
+    ["python3 -m pytest -q", "Running the tests"],
+    ["'/opt/homebrew/bin/node' --test calc.test.js", "Running the tests"],
+    [
+      `ELECTRON_RUN_AS_NODE=1 '/Applications/Blitz.app/Contents/MacOS/Blitz' --experimental-strip-types '/Applications/Blitz.app/scripts/check-lab.ts' "${LAB}"`,
+      "Trying it in a browser",
+    ],
     // Codex hands every command to a shell.
     ["/bin/zsh -lc 'npm test'", "Running the tests"],
     ["/bin/zsh -lc ls", "Looking through the files"],
