@@ -325,6 +325,28 @@ test("staying on a provider whose model is gone carries on in the same session",
   assert.equal(resumed.shouldReplayContext, false)
   assert.equal(resumed.resentMessage, "Give an example")
 
+  // A file that came with the request only goes with a replay, so the session isn't resumed without it.
+  await db.patch(ids[3]!, { status: "failed" })
+  await db.patch(chatId, { status: "failed", lastErrorReason: "model-unavailable" })
+  const file = db.seed("workspaceChatAttachments", {
+    chatId,
+    clientMessageId: "client_1",
+    kind: "file",
+    label: "Heap notes.txt",
+    text: "A heap is a tree.",
+    createdAt: 20,
+  })
+  const withFile = (await api.startTurn!({ db }, {
+    chatId,
+    clientMessageId: "continue-with-file",
+    message: "",
+    continuationOf: ids[3],
+    attachments: [],
+  })) as typeof resumed & { replayContext: { attachments: Array<{ label: string }> } }
+  assert.equal(withFile.providerSessionId, null)
+  assert.deepEqual(withFile.replayContext.attachments.map(({ label }) => label), ["Heap notes.txt"])
+  await db.delete(file)
+
   // Any other failure that never reached the session still replays the chat into a new one.
   await db.patch(ids[3]!, { status: "failed" })
   await db.patch(chatId, { status: "failed", lastErrorReason: "transport" })

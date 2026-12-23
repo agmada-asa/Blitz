@@ -14,6 +14,9 @@ import { labAttachedFields, labCoverFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
 import { LAB_NOT_OPENING, MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/app"
 
+/** What to do when a lab's chat has lost its model. Trying again starts a new chat, on whichever model labs use by then. */
+const LAB_MODEL_GONE_ADVICE = "Choose another model for labs in Settings, then try again."
+
 /** What an agent is doing about a lab, for its row and its page. */
 export type LabAppState = {
   /** The chat that made it, unless that has been deleted. */
@@ -59,13 +62,18 @@ export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): 
   const putAway =
     chat?.lastError && lab.app.dismissed ? (await lastReplyAt(ctx, chat._id)) === lab.app.dismissed : false
   const chatError = (!putAway && chat?.lastError) || null
+  const modelGone = chat?.status === "failed" && chat.lastErrorReason === "model-unavailable"
   return {
     chatId: chat?._id ?? null,
     workingSince: replying ? (message?.createdAt ?? chat.updatedAt) : starting ? work.since : null,
     workingMessageId: message?._id ?? null,
     starting,
-    error: replying || starting ? null : (lab.app.error ?? chatError),
-    modelGone: chat?.status === "failed" && chat.lastErrorReason === "model-unavailable",
+    error:
+      replying || starting
+        ? null
+        : // Only the chat's own error is about its model; one from starting the work isn't.
+          (lab.app.error ?? (chatError && modelGone ? `${chatError} ${LAB_MODEL_GONE_ADVICE}` : chatError)),
+    modelGone,
     revision: lab.app.revision,
   }
 }

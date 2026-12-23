@@ -1172,11 +1172,17 @@ export const startTurn = mutation({
 
       // An unavailable model stops a reply before its request reaches the
       // session, which is left as it was, so the request is sent there again.
-      // Steering notes would go without that request, so they take the replay.
+      // Steering notes would go without that request, and files and links that
+      // came with it are only sent by the replay, so both take the replay.
       const stoppedBeforeSession =
         chat.lastErrorReason === "model-unavailable" &&
         !continuation.content.trim() &&
-        !steeringPrompt
+        !steeringPrompt &&
+        !priorAttachments.some(
+          (attachment) =>
+            attachment.kind !== "project" &&
+            attachment.clientMessageId === continuation.clientMessageId
+        )
       const canResumeProviderTurn =
         Boolean(continuation.providerTurnId ?? continuation.codexTurnId) ||
         stoppedBeforeSession
