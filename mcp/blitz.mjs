@@ -984,11 +984,13 @@ export async function addMaterial(blitz, input) {
   const path = await blitz.convex.query(anyApi.units.listForProject, {
     projectId: found.id,
   })
-  const existing = path.units.find(
+  // `findUnit` refuses a title that two units share, rather than picking one.
+  const exists = path.units.some(
     (unit) =>
       unit.id === unitName ||
       unit.title.toLowerCase() === unitName.toLowerCase()
   )
+  const existing = exists ? findUnit(found, path.units, unitName) : null
   const unitId =
     existing?.id ??
     (await blitz.convex.mutation(anyApi.units.create, {

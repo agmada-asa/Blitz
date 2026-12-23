@@ -196,6 +196,23 @@ test("more pending files than one status read covers all get their status", asyn
   assert.equal(text.match(/already in this unit/g)?.length, 51)
 })
 
+test("a title that two units share adds nothing until one is named by id", async (t) => {
+  shortWait(t, 500)
+  const { client, routes } = fakeClient(t, ["ready"])
+  const read = client.convex.query
+  client.convex.query = async (ref: unknown) =>
+    getFunctionName(ref as never) === "units:listForProject"
+      ? { ...PATH, units: [...PATH.units, { id: "u2", title: "week 1", sources: [] }] }
+      : read(ref)
+  const input = { module: "Databases", notes: "# Joins\nInner joins" }
+
+  await assert.rejects(addMaterial(client, { ...input, unit: "Week 1" }), /id u1.*id u2/)
+  assert.ok(!routes.includes("/api/sources/upload"))
+
+  await addMaterial(client, { ...input, unit: "u2" })
+  assert.ok(routes.includes("/api/sources/upload"))
+})
+
 test("the MCP status read size matches the server's limit", () => {
   assert.equal(MAX_STATUS_SOURCES, SERVER_MAX_STATUS_SOURCES)
 })
