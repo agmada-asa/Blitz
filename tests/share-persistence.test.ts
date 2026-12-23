@@ -237,7 +237,18 @@ test("a unit read from one project teaches its written section in another, with 
   })) as { sourceId: string; created: boolean; joined: string[] }
   assert.deepEqual(again, { sourceId: added.sourceId, created: false, joined: [] })
 
+  // A file that couldn't be read here isn't in the lesson, so it's new once it can be.
+  await sharing.addSource(ctx, {
+    projectId,
+    unitIds: [unitId],
+    filename: "week 1.key",
+    kind: "text",
+    reference: false,
+    text: "",
+    fingerprint: "share:2",
+  })
   const chatId = (await sharing.addLesson(ctx, { unitId, outline, opening: lesson.opening })) as string
+  assert.deepEqual((await db.get(chatId))!.teachCoveredSourceIds, [added.sourceId])
   await sharing.addLessonPart(ctx, { chatId, sectionId: "s1", content: lesson.sections[0].content, citations: [] })
   await assert.rejects(sharing.addLessonPart(ctx, { chatId, sectionId: "s9", content: "x", citations: [] }))
 

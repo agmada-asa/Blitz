@@ -111,6 +111,7 @@ export async function POST(request: Request): Promise<Response> {
     // whether this unit gained anything.
     const unitPlacement =
       "unitId" in record && record.unitId ? { unitId: String(record.unitId) } : {}
+    const created = record.created ? { created: true } : {}
     if (record.duplicate || !record.ingestionJobId)
       // The file is already in the module, and another upload may still be reading it.
       return sourceUploadResponse(stored, {
@@ -146,6 +147,7 @@ export async function POST(request: Request): Promise<Response> {
       return sourceUploadResponse(stored, {
         status: "unsupported",
         sourceId: String(record.sourceId),
+        ...created,
       })
     }
     try {
@@ -189,7 +191,9 @@ export async function POST(request: Request): Promise<Response> {
       return sourceUploadResponse(stored, {
         status: "ready",
         sourceId: String(record.sourceId),
-        ...(reference ? { reference: true } : {}),
+        ...created,
+        // A reference book that was read again is still one, whatever its length.
+        ...(reference || ("reference" in record && record.reference) ? { reference: true } : {}),
       })
     } catch (error) {
       const message =
@@ -214,6 +218,7 @@ export async function POST(request: Request): Promise<Response> {
       return sourceUploadResponse(stored, {
         status: "unsupported",
         sourceId: String(record.sourceId),
+        ...created,
         extractionError: message,
       })
     }

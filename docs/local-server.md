@@ -33,7 +33,7 @@ started from a terminal, it opens Blitz in the default browser. If startup
 fails, the last lines of the log are printed above the error. Pass
 `-- --no-open` or set `BLITZ_OPEN=0` to keep the browser closed.
 
-To keep the full output as it was, run `npm run dev:verbose` (the same as
+To see the full output, run `npm run dev:verbose` (the same as
 `npm run dev -- --verbose`). Everything streams to the terminal with the QR
 code, and the browser does not open. To make that the default for
 `npm run dev`, set `BLITZ_VERBOSE=1`, for example in your shell profile.
@@ -89,7 +89,8 @@ A Blitz installed from GitHub updates to the newest version: a tag like
 `v0.3.0-beta.1` don't count. Merging to `main` therefore reaches nobody until a
 version is tagged, and tagging one releases it to everyone within 15 minutes.
 Publishing the Mac app (`scripts/package-mac.mjs --publish`) makes the tag, so
-one version covers the Mac download and installs from GitHub.
+one version covers the Mac download and installs from GitHub. See
+[releasing](releasing.md).
 
 **Settings › General › Beta updates** (off by default) makes Blitz take every
 commit on `main` instead. Turning it on checks for updates straight away.
@@ -197,6 +198,9 @@ waits until every process in its group is gone, killing survivors after five
 seconds, so nothing keeps a port or the database open into the next start.
 
 ## Phone access
+
+This needs Blitz installed from GitHub. The downloaded Mac app has its own
+database and doesn't serve other devices.
 
 The server listens on every interface at port 3007. Over Tailscale, open
 `http://<this computer's full Tailscale DNS name>:3007`; Convex must be reachable on its

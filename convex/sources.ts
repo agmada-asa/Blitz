@@ -291,26 +291,46 @@ export const createOriginalSource = mutation({
         .query("ingestionJobs")
         .withIndex("by_source", (q) => q.eq("sourceId", duplicate._id))
         .first()
+      // A newer Blitz may read a file that an older one couldn't, so adding it
+      // again reads it again.
+      const nowReadable = duplicate.unsupported === true && args.unsupported !== true
       if (
-        job &&
-        job.status !== "completed" &&
-        !(job.status === "running" && (job.leaseExpiresAt ?? 0) > Date.now())
+        job
+          ? (job.status !== "completed" || nowReadable) &&
+            !(job.status === "running" && (job.leaseExpiresAt ?? 0) > Date.now())
+          : nowReadable
       ) {
-        await ctx.db.patch(job._id, {
-          status: "queued",
-          error: undefined,
-          updatedAt: Date.now(),
-        })
+        if (job)
+          await ctx.db.patch(job._id, {
+            status: "queued",
+            error: undefined,
+            updatedAt: Date.now(),
+          })
+        // A file that came with a shared module was never read here, so it has no job yet.
+        const ingestionJobId =
+          job?._id ??
+          (await ctx.db.insert("ingestionJobs", {
+            projectId: args.projectId,
+            sourceId: duplicate._id,
+            status: "queued",
+            sourceHash: args.contentHash,
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          }))
         await ctx.db.patch(duplicate._id, {
           status: "processing",
           error: undefined,
+          // Passages can't be saved for a file still marked unreadable.
+          ...(nowReadable ? { unsupported: false } : {}),
         })
         return {
           sourceId: duplicate._id,
-          ingestionJobId: job._id,
+          ingestionJobId,
           ingestionStatus: "queued" as const,
           duplicate: false,
+          created: false,
           ...(unitId ? { unitId } : {}),
+          reference: duplicate.role === "reference",
         }
       }
       return {
@@ -322,6 +342,7 @@ export const createOriginalSource = mutation({
           ? { ingestionLeaseExpiresAt: job.leaseExpiresAt }
           : {}),
         duplicate: true,
+        created: false,
         ...(unitId ? { unitId } : {}),
         reference: duplicate.role === "reference",
       }
@@ -356,6 +377,8 @@ export const createOriginalSource = mutation({
       ingestionJobId,
       ingestionStatus: "queued" as const,
       duplicate: false,
+      // Only a new record may be taken back; the ones above were in the module already.
+      created: true,
       ...(args.unitId ? { unitId: args.unitId } : {}),
     }
   },

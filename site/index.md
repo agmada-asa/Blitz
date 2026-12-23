@@ -14,7 +14,7 @@ highlights:
   - icon: book-open
     title: Live lessons
     details: Work through a lecture section by section. Ask for a simpler explanation or a worked example as you go.
-    link: https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md#teach
+    link: https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md#lessons
   - icon: list-checks
     title: Practice
     details: Drill the topics you keep missing, then revisit questions when they're due.
@@ -22,5 +22,5 @@ highlights:
   - icon: timer
     title: Mock exams
     details: Sit a timed mock from your own units or a past paper. Add a mark scheme for feedback on written answers.
-    link: https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md#exam-mode
+    link: https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md#exams
 ---

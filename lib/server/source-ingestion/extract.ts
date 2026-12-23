@@ -662,7 +662,8 @@ function detectFormat(
     mediaType === "text/plain" ||
     mediaType === "text/csv" ||
     mediaType === "application/json" ||
-    /\.(txt|csv|json|xml|ya?ml|toml|py|tsx?|jsx?|css|scss|sql|sh|bash|zsh|rs|go|c|cpp|h|java|kt|rb|php)$/i.test(
+    // Browsers call a .vtt file `text/vtt`, so subtitles are known by their name.
+    /\.(txt|vtt|srt|csv|json|xml|ya?ml|toml|py|tsx?|jsx?|css|scss|sql|sh|bash|zsh|rs|go|c|cpp|h|java|kt|rb|php)$/i.test(
       pathname
     ) ||
     !mediaType
@@ -701,6 +702,7 @@ export async function extractDownloadedSource(
     )
 
   const format = detectFormat(input.bytes, input.contentType, input.url)
+  const filename = filenameForUrl(input.url, extensionForFormat(format))
   let extractedText: string
   if (format === "pdf") {
     try {
@@ -719,11 +721,16 @@ export async function extractDownloadedSource(
     extractedText = extractDocxText(input.bytes)
   } else {
     const raw = new TextDecoder().decode(input.bytes)
-    extractedText = format === "html" ? extractHtmlText(raw) : raw
+    extractedText =
+      format === "html"
+        ? extractHtmlText(raw)
+        : isSubtitleTranscript(filename, raw)
+          ? subtitleToTranscript(raw)
+          : raw
   }
 
   return {
-    filename: filenameForUrl(input.url, extensionForFormat(format)),
+    filename,
     kind: kindForFormat(format),
     extractedText: boundExtractedText(extractedText, format),
   }

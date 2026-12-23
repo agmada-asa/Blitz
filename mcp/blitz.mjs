@@ -21,10 +21,13 @@ const run = promisify(execFile)
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
 /** Largest local file the tool will upload; matches what Teach can usefully read. */
-const MAX_FILE_BYTES = 100 * 1024 * 1024
+export const MAX_FILE_BYTES = 100 * 1024 * 1024
 
-/** Content types for the formats Blitz extracts, keyed by file extension. */
-const CONTENT_TYPES = {
+/**
+ * Content types sent with an upload, keyed by file extension. The app reads a
+ * file by its name, so a format missing here, such as subtitles or code, still works.
+ */
+export const CONTENT_TYPES = {
   ".pdf": "application/pdf",
   ".md": "text/markdown",
   ".markdown": "text/markdown",
@@ -33,6 +36,8 @@ const CONTENT_TYPES = {
   ".htm": "text/html",
   ".pptx":
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 
 /** A failure the agent should read as-is, such as an unknown module or a stopped app. */
@@ -112,6 +117,62 @@ export async function responseError(response, fallback) {
   return typeof body?.error === "string" ? body.error : fallback
 }
 
+/**
+ * Sends JSON to one of the app's routes, as the web client does.
+ *
+ * @param path The route, from `/api`.
+ * @param body What to send.
+ * @param fallback What to say when the route fails without a reason.
+ * @returns The route's JSON answer.
+ * @throws BlitzError with the route's own reason when it refuses.
+ */
+export async function post(blitz, path, body, fallback) {
+  const response = await fetch(`${blitz.app}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new BlitzError(await responseError(response, fallback))
+  return response.json()
+}
+
+/** A file path the agent gave, made absolute, with `~/` as the user's home. */
+export function localPath(path) {
+  return resolve(String(path).replace(/^~(?=\/|$)/, process.env.HOME ?? "~"))
+}
+
+/**
+ * Picks the one item an agent named by id or title: an id first, then an exact
+ * title, then the only title containing the words given.
+ *
+ * @param items What to choose from, each with `id` and `title`, and `where` when titles repeat.
+ * @param name The id or title.
+ * @param options.what What the items are, for the message, e.g. "paper".
+ * @param options.exact Refuse part of a title, for changes that can't be undone.
+ * @returns The item.
+ * @throws BlitzError listing the candidates when none, or more than one, matches.
+ */
+export function pick(items, name, { what, exact = false }) {
+  const wanted = String(name ?? "").trim().toLowerCase()
+  const byId = items.filter((item) => item.id === name)
+  const titled = items.filter((item) => item.title.toLowerCase() === wanted)
+  const partial = wanted
+    ? items.filter((item) => item.title.toLowerCase().includes(wanted))
+    : []
+  const found = byId.length ? byId : titled.length || exact ? titled : partial
+  if (found.length === 1) return found[0]
+  const candidates = found.length ? found : partial.length ? partial : items
+  const list = candidates
+    .slice(0, 30)
+    .map((item) => `"${item.title}"${item.where ? ` in ${item.where}` : ""} (id ${item.id})`)
+    .join(", ")
+  throw new BlitzError(
+    found.length > 1
+      ? `Several match "${name}". Give the ${what} by id: ${list}.`
+      : `No ${what} ${exact ? "is called" : "matches"} "${name ?? ""}". ${list ? `There ${candidates.length === 1 ? "is" : "are"}: ${list}.` : "There are none."}`
+  )
+}
+
 /** Every module (project) in the Library, newest first. */
 export async function modules(blitz) {
   const response = await fetch(`${blitz.app}/api/projects`)
@@ -140,11 +201,13 @@ export async function findModule(blitz, name) {
     item.title.toLowerCase().includes(wanted)
   )
   if (wanted && partial.length === 1) return partial[0]
+  // Two modules can share a title, so several matches come with their ids.
+  const several = partial.length > 1
   const titles = (partial.length ? partial : all)
-    .map((item) => `"${item.title}"`)
+    .map((item) => `"${item.title}"${several ? ` (id ${item.id})` : ""}`)
     .join(", ")
   throw new BlitzError(
-    partial.length > 1
+    several
       ? `Several modules match "${name}": ${titles}.`
       : `No module matches "${name}". Modules: ${titles}.`
   )
@@ -156,7 +219,7 @@ export async function findModule(blitz, name) {
  *
  * @returns A set of module ids.
  */
-async function archivedIds(blitz) {
+export async function archivedIds(blitz) {
   const projects = await blitz.convex.query(anyApi.projects.listProjects, {})
   return new Set(
     projects
@@ -259,7 +322,7 @@ export function taught(teach) {
 }
 
 /** The current time, to the minute, which is as finely as Blitz's summaries change. */
-const thisMinute = () => Math.floor(Date.now() / 60_000) * 60_000
+export const thisMinute = () => Math.floor(Date.now() / 60_000) * 60_000
 
 /** Today's summary from Convex, for this Mac's time zone and the current minute. */
 export function todaySummary(blitz) {
@@ -697,7 +760,7 @@ export async function exams(blitz, name) {
   const lines = [
     `${found.title} exam readiness: ${Math.round(readiness.share * 100)}% (of ${readiness.concepts} concepts, ${readiness.practised} practised). Exam prep: ${blitz.links}/projects/${found.id}/practice`,
   ]
-  if (!list.length) lines.push("No past or mock papers yet. Import past papers in exam mode.")
+  if (!list.length) lines.push("No past or mock papers yet. add_past_paper or make_mock_exam adds one.")
   for (const paper of list)
     lines.push(
       `- ${paper.title} (${paper.kind === "mock" ? "mock" : "past paper"}, ${paper.questions} question${paper.questions === 1 ? "" : "s"}${paper.marks ? `, ${paper.marks} marks` : ""}${paper.status === "ready" ? "" : `, ${paper.status}`})` +
@@ -921,11 +984,13 @@ export async function addMaterial(blitz, input) {
   const path = await blitz.convex.query(anyApi.units.listForProject, {
     projectId: found.id,
   })
-  const existing = path.units.find(
+  // `findUnit` refuses a title that two units share, rather than picking one.
+  const exists = path.units.some(
     (unit) =>
       unit.id === unitName ||
       unit.title.toLowerCase() === unitName.toLowerCase()
   )
+  const existing = exists ? findUnit(found, path.units, unitName) : null
   const unitId =
     existing?.id ??
     (await blitz.convex.mutation(anyApi.units.create, {
@@ -935,9 +1000,7 @@ export async function addMaterial(blitz, input) {
 
   const results = []
   for (const file of files) {
-    const location = resolve(
-      String(file).replace(/^~(?=\/)/, process.env.HOME ?? "~")
-    )
+    const location = localPath(file)
     const info = await stat(location).catch(() => null)
     if (!info?.isFile())
       results.push({
@@ -1139,7 +1202,7 @@ export async function updateUnit(blitz, input) {
  * @returns The unit.
  * @throws BlitzError listing the units when none, or more than one, matches.
  */
-function findUnit(module, units, name) {
+export function findUnit(module, units, name) {
   const wanted = String(name ?? "").trim()
   const exact = units.filter(
     (unit) => unit.id === wanted || unit.title.toLowerCase() === wanted.toLowerCase()
@@ -1147,12 +1210,67 @@ function findUnit(module, units, name) {
   const partial = units.filter((unit) =>
     unit.title.toLowerCase().includes(wanted.toLowerCase())
   )
-  const unit = exact[0] ?? (wanted && partial.length === 1 ? partial[0] : null)
-  if (!unit)
-    throw new BlitzError(
-      `No single unit in ${module.title} matches "${wanted}". Units: ${units.map((item) => `"${item.title}"`).join(", ")}.`
-    )
-  return unit
+  if (exact.length === 1) return exact[0]
+  if (!exact.length && wanted && partial.length === 1) return partial[0]
+  // Two units can share a title, so what matched comes with its ids.
+  const matched = exact.length ? exact : wanted ? partial : []
+  const list = (matched.length ? matched : units)
+    .map((item) => `"${item.title}" (id ${item.id})`)
+    .join(", ")
+  throw new BlitzError(
+    matched.length
+      ? `Several units in ${module.title} match "${wanted}". Give one by id: ${list}.`
+      : `No single unit in ${module.title} matches "${wanted}". Units: ${list}.`
+  )
+}
+
+/**
+ * Every source in a module once, with the units it's in, so a file name that
+ * several weeks share can be told apart.
+ *
+ * @param path The module's `units.listForProject` result.
+ * @returns Each source's `id`, `title` (its file name), `where`, `unitIds`, and whether it's a `reference` book or `unreadable`.
+ */
+export function sourcesOf(path) {
+  const found = new Map()
+  for (const unit of path.units)
+    for (const source of unit.sources) {
+      const known = found.get(source.id)
+      if (known) {
+        known.unitIds.push(unit.id)
+        known.where += ` and ${unit.title}`
+      } else
+        found.set(source.id, {
+          id: source.id,
+          title: source.filename,
+          where: unit.title,
+          unitIds: [unit.id],
+          reference: false,
+          unreadable: Boolean(source.unsupported),
+        })
+    }
+  for (const [list, where, reference] of [
+    [path.unsortedSources, "unsorted", false],
+    [path.referenceSources, "reference books", true],
+  ])
+    for (const source of list)
+      found.set(source.id, {
+        id: source.id,
+        title: source.filename,
+        where,
+        unitIds: [],
+        reference,
+        unreadable: Boolean(source.unsupported),
+      })
+  return [...found.values()]
+}
+
+/** Where a source from `sourcesOf` sits, in the shape `units.setSourcePlacement` compares. */
+function placementOf(source) {
+  return {
+    place: source.reference ? "reference" : source.unitIds.length ? "units" : "unsorted",
+    unitIds: source.unitIds,
+  }
 }
 
 /** The changes `organise` makes. */
@@ -1160,23 +1278,28 @@ export const ORGANISE_ACTIONS = [
   "rename_module",
   "archive_module",
   "restore_module",
+  "create_unit",
   "rename_unit",
   "move_unit",
   "move_source",
+  "share_source",
+  "make_reference",
+  "rename_source",
 ]
 
 /**
  * Tidies the Library without losing anything: renames, archives or restores a
- * module; renames a unit or moves it along the learning path; moves a source
- * into another unit or out of every unit. Archiving keeps sources, history and
- * review schedules, and restoring undoes it.
+ * module; creates or renames a unit or moves it along the learning path; moves
+ * a source into another unit or out of every unit, shares it with more units,
+ * makes it a reference book or renames it. Archiving keeps sources, history
+ * and review schedules, and restoring undoes it.
  *
  * @param input.action One of `ORGANISE_ACTIONS`.
  * @param input.module The module's title or id.
- * @param input.unit The unit to rename or move, or the unit a source moves to.
- * @param input.title The new title, for a rename.
+ * @param input.unit The unit to rename or move, or the unit a source goes into.
+ * @param input.title The new title, for a rename or a new unit.
  * @param input.position Where a unit moves to, counting from 1.
- * @param input.source The source to move, by id or by a file name (or part of
+ * @param input.source The source to change, by id or by a file name (or part of
  *   one) that only one source in the module has.
  * @returns A sentence saying what changed.
  * @throws BlitzError when something named can't be found or matches several
@@ -1204,6 +1327,14 @@ export async function organise(blitz, input) {
       return archived
         ? `Archived "${found.title}". Its material, answers and review schedule are kept; restore_module brings it back.`
         : `Restored "${found.title}" to the Library.`
+    }
+    case "create_unit": {
+      if (!title) throw new BlitzError("Give the new unit's title.")
+      const unitId = await blitz.convex.mutation(anyApi.units.create, {
+        projectId: found.id,
+        title,
+      })
+      return `Created "${title}" at the end of ${found.title} · id ${unitId}. add_material puts files in it.`
     }
   }
 
@@ -1234,49 +1365,69 @@ export async function organise(blitz, input) {
         ? `"${unit.title}" is already at position ${to + 1}.`
         : `Moved "${unit.title}" to position ${to + 1} of ${path.units.length} in ${found.title}.`
     }
-    case "move_source": {
-      const wanted = String(input.source ?? "").trim().toLowerCase()
-      if (!wanted) throw new BlitzError("Give the source's file name or id.")
-      // Each source with where it sits now, so a name shared by several weeks can be told apart.
-      const all = [
-        ...path.units.flatMap((unit) =>
-          unit.sources.map((source) => ({ source, where: unit.title }))
-        ),
-        ...path.unsortedSources.map((source) => ({ source, where: "unsorted" })),
-        ...path.referenceSources.map((source) => ({
-          source,
-          where: "reference books",
-          reference: true,
-        })),
-      ]
-      // A source shared with several units is listed under each; count it once.
-      const once = (items) =>
-        items.filter((item, index) => items.findIndex((other) => other.source.id === item.source.id) === index)
-      const byId = once(all.filter((item) => item.source.id === input.source))
-      const exact = once(all.filter((item) => item.source.filename.toLowerCase() === wanted))
-      const partial = once(all.filter((item) => item.source.filename.toLowerCase().includes(wanted)))
-      // An id is unique; a file name only counts when one source has it, since
-      // weeks often reuse names like "Slides.pdf" and the wrong one must not move.
-      const candidates = byId.length ? byId : exact.length ? exact : partial
-      if (candidates.length !== 1)
-        throw new BlitzError(
-          candidates.length
-            ? `Several sources in ${found.title} match "${input.source}"; give one by id: ${candidates.map((item) => `"${item.source.filename}" in ${item.where} (id ${item.source.id})`).join(", ")}.`
-            : `No source in ${found.title} matches "${input.source}".`
-        )
-      const [{ source, reference }] = candidates
-      const target = input.unit ? findUnit(found, path.units, input.unit) : null
-      await blitz.convex.mutation(anyApi.units.moveSource, {
-        sourceId: source.id,
-        ...(target ? { unitId: target.id } : {}),
-      })
-      // Blitz drops a moved reference book's role, so it no longer backs up every unit.
-      const demoted = reference ? " It's no longer a reference book for every unit." : ""
-      return target
-        ? `Moved "${source.filename}" to ${target.title}.${demoted} If that unit already has a lesson, update_unit adds it.`
-        : `Moved "${source.filename}" out of its unit; it's now unsorted in ${found.title}.${demoted}`
+    case "move_source":
+    case "share_source":
+    case "make_reference":
+    case "rename_source": {
+      // Weeks often reuse names like "Slides.pdf", and the wrong one must not change.
+      const source = pick(sourcesOf(path), input.source, { what: "source" })
+      return organiseSource(blitz, input, { found, path, source, title })
     }
     default:
       throw new BlitzError(`Unknown action "${input.action}". Use one of: ${ORGANISE_ACTIONS.join(", ")}.`)
   }
+}
+
+/**
+ * Makes one of `organise`'s changes to a source.
+ *
+ * @param input The tool's arguments; `unit` is where it moves to or is also used.
+ * @param context.found The module.
+ * @param context.path The module's units and sources.
+ * @param context.source The source, from `sourcesOf`.
+ * @param context.title The new name, for a rename.
+ * @returns A sentence saying what changed.
+ * @throws BlitzError when an argument is missing. Nothing changes then.
+ */
+async function organiseSource(blitz, input, { found, path, source, title }) {
+  // Blitz drops a moved reference book's role, so it no longer backs up every unit.
+  const demoted = source.reference ? " It's no longer a reference book for every unit." : ""
+  const lesson = "If that unit already has a lesson, update_unit adds it."
+  if (input.action === "rename_source") {
+    if (!title) throw new BlitzError("Give the source's new name.")
+    await blitz.convex.mutation(anyApi.sources.rename, { sourceId: source.id, filename: title })
+    return `Renamed "${source.title}" to "${title}" in ${found.title}.`
+  }
+  if (input.action === "make_reference") {
+    if (source.reference) return `"${source.title}" is already a reference book.`
+    await blitz.convex.mutation(anyApi.units.setSourcePlacement, {
+      sourceId: source.id,
+      placement: { place: "reference", unitIds: [] },
+      expected: placementOf(source),
+    })
+    return `"${source.title}" is now a reference book that backs up every unit in ${found.title}. It's no longer in a unit of its own.`
+  }
+  if (input.action === "share_source") {
+    if (!input.unit) throw new BlitzError("Give the unit that should use the source too.")
+    const target = findUnit(found, path.units, input.unit)
+    if (source.unitIds.includes(target.id))
+      return `"${source.title}" is already in ${target.title}.`
+    await blitz.convex.mutation(anyApi.units.setSourcePlacement, {
+      sourceId: source.id,
+      placement: { place: "units", unitIds: [...source.unitIds, target.id] },
+      expected: placementOf(source),
+    })
+    return `"${source.title}" is now in ${target.title}${source.unitIds.length ? ` as well as ${source.where}` : ""}.${demoted} ${lesson}`
+  }
+  const target = input.unit ? findUnit(found, path.units, input.unit) : null
+  await blitz.convex.mutation(anyApi.units.moveSource, {
+    sourceId: source.id,
+    ...(target ? { unitId: target.id } : {}),
+  })
+  // Moving puts a shared file in one place only, which the user may not expect.
+  const left =
+    source.unitIds.length > 1 ? ` It was shared, and is no longer in ${source.where}${target && source.unitIds.includes(target.id) ? `, apart from ${target.title}` : ""}.` : ""
+  return target
+    ? `Moved "${source.title}" to ${target.title}.${left}${demoted} ${lesson}`
+    : `Moved "${source.title}" out of its unit; it's now unsorted in ${found.title}.${left}${demoted}`
 }

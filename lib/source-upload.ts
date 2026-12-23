@@ -24,6 +24,11 @@ export type SourceUploadResult = {
   sourceId: string
   /** The same file was already in the module, so its existing source was reused. */
   duplicate?: boolean
+  /**
+   * This upload made the source. A file that was in the module but had to be
+   * read again is neither this nor a duplicate, so check this before undoing one.
+   */
+  created?: boolean
   /** The duplicate's unit after this upload: the requested unit unless it is a reference. */
   unitId?: string
   /** Too long to teach as one unit, so it backs up every unit instead. */
