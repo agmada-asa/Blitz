@@ -9,9 +9,9 @@ There are two kinds, listed together:
 
 ## The screens
 
-- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box, the project's labs with what is happening to them, and the examples.
+- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box (`LabRequest`), which works like the chat's, and a tile for each of the project's labs with its cover and what is happening to it (`LabTile`).
 - `/projects/[projectId]/labs/[labId]` renders `LabScreen`, which picks `LabAppView` or `LabView` by kind: the shared `PageHeader` over the lab, which fills the rest of the screen. It counts as a study page (`lib/study-routes.ts`), so on phones the bottom navigation is hidden, as in Teach.
-- `/projects/[projectId]/labs/examples/[slug]` renders `ExampleView`. Nothing is saved until **Add to project** copies the example into the project as an ordinary lab.
+- `/projects/[projectId]/labs/examples/[slug]` renders `ExampleView`. Nothing is saved until **Add to project** copies the example into the project as an ordinary lab. The Labs page doesn't link to these.
 
 **Ask Blitz** opens a chat beside the lab with the text on the lab's screen attached (`labContext` in `lib/ask-blitz.ts`). A lab can also offer its own question, which opens the same chat with the question typed and not sent. Answers never go inside a lab.
 
@@ -19,7 +19,7 @@ There are two kinds, listed together:
 
 Each folder in a project's `Labs/` folder with a readable `lab.json` is a lab, whoever made it. The folder is the record: `syncLabApps` (`lib/server/labs/app-folders.ts`) copies what it finds to the `labs` table (`convex/labApps.ts`), where the screens read it. It runs every 15 seconds while an agent with full access works in the project, when that turn ends, and when the Labs page opens or gets focus.
 
-`lab.json` has a `title`, a `summary` and a `start` command. `start` serves the app at `/` on `$HOST:$PORT`. The agent writes it last, because it is what puts the lab in front of the learner.
+`lab.json` has a `title`, a `summary`, a `start` command and a `cover`. `start` serves the app at `/` on `$HOST:$PORT`. The agent writes it last, because it is what puts the lab in front of the learner.
 
 ### What the agent gets
 
@@ -30,6 +30,18 @@ A turn with full access to a project's folder may build labs. Before it starts, 
 - `look/`, Blitz's colours and font.
 
 The guide says what makes a good lab, how it has to run, and to check it with `scripts/check-lab.ts`, which starts it the way Blitz does, photographs it at phone and computer size, and reports errors, sideways scrolling, anything loaded from the internet and a server open to the network. It sets no stack and no list of components. To change how labs turn out, change the guide.
+
+### Its cover
+
+The agent chooses what its lab is shown with (`lib/labs/cover.ts`):
+
+- `"cover.svg"`: art it drew, or any SVG, PNG, JPEG or WebP beside `lab.json`.
+- `{ "icon": "database", "color": "yellow", "background": "violet" }`: one of Blitz's icons on one of eight colours. Every light colour can be read on every background, which a test checks.
+- `"preview"`: a picture of the lab, which `scripts/check-lab.ts` leaves in `.check/`.
+
+Art that is missing or can't be shown falls back to the preview (`lib/server/labs/app-cover.ts`), and with no preview the page picks an icon from the title (`defaultLabCover`), as it does for single-file labs. `GET /api/labs/apps/cover` serves the pictures. It lets an SVG do nothing but draw, because one opened as a page would otherwise run as part of Blitz. A new cover, title or summary doesn't restart the lab.
+
+To add an icon, name it in `LAB_ICONS` and give it a glyph in `components/labs/lab-cover.tsx`.
 
 ### From a chat
 

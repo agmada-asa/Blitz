@@ -107,7 +107,7 @@ XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section 
 
 **Labs** are apps your AI agent builds for a project when you ask: practise SQL in a real editor on a real database, run a simulation, play a game, try an idea out. There are two ways to ask:
 
-- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and choose **Make lab**.
+- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you.
 - Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
 
 The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and a larger model tends to make a richer lab. You can leave the page. Keep Blitz running.
@@ -117,7 +117,7 @@ The agent reads your material, then builds and tries out the app in a chat you c
 - In the lab's **⋯** menu, **Change this lab** has the agent alter it while you keep using it, and **Open its chat** goes to where it was made.
 - If a lab won't start, **Fix it** sends the agent what went wrong.
 - Each lab is a folder in the project's `Labs` folder, so you can also open it in your own editor or coding agent. A lab made there appears in Blitz too.
-- **Examples** under your labs are small ones Blitz comes with, across different subjects. Open one to try it, or **Add to project** to keep it.
+- Each lab has a cover: art the agent drew, an icon on a colour, or a picture of the lab. To get a different one, ask in **Change this lab**, such as "make the cover a rocket".
 
 To build a lab the agent has full access to your computer: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one. Labs need [Node.js](https://nodejs.org) installed. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
 
