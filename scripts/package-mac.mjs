@@ -57,6 +57,7 @@ import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { BUNDLE_BIN, BUNDLE_CONVEX_PORTS, BUNDLE_MARKER } from "../electron/bundle.mjs"
+import { SHARED_FILE_INFO } from "../electron/shared-files.mjs"
 import { buildIcns } from "./desktop-icons.mjs"
 import { publishableCommit } from "./release-tag.mjs"
 
@@ -441,6 +442,7 @@ async function main() {
       appCategoryType: "public.app-category.education",
       darwinDarkModeSupport: true,
       protocols: [{ name: APP_NAME, schemes: [LINK_SCHEME] }],
+      extendInfo: SHARED_FILE_INFO,
       usageDescription: {
         Microphone:
           "Blitz listens when you ask the tutor a question with the mic. Recordings stay on this Mac.",

@@ -9,7 +9,7 @@
  * updater when the app runs from `~/.blitz` (what `npm run desktop:install`
  * sets up), or from a production build of its checkout otherwise. The Blitz
  * menu checks for updates or rebuilds. `blitz://` links open their page in
- * the window (`./open-links.mjs`).
+ * the window (`./open-links.mjs`), and so do `.blitz` files (`./shared-files.mjs`).
  */
 
 import {
@@ -19,6 +19,7 @@ import {
   ipcMain,
   Menu,
   Notification,
+  ShareMenu,
   shell,
 } from "electron"
 import { ConvexHttpClient } from "convex/browser"
@@ -29,6 +30,7 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs"
 import { join } from "node:path"
@@ -52,6 +54,7 @@ import {
   ReleaseManager,
 } from "./release-manager.mjs"
 import { startStudyReminders } from "./reminders.mjs"
+import { isSharedFile, saveMadeFile, sharedFilePage } from "./shared-files.mjs"
 import { findRunningStack, resolveLocalConvexPorts, ServiceManager } from "./service-manager.mjs"
 import { assertProjectPath, repositoryRoot } from "./paths.mjs"
 import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
@@ -88,8 +91,10 @@ let shutdownFinished = false
 let updateRunning = false
 /** True once the window shows the app rather than a status page. */
 let appLoaded = false
-/** The newest `blitz://` link that arrived while Blitz was starting. */
+/** The newest `blitz://` link or `.blitz` file that arrived while Blitz was starting. */
 let pendingLink
+/** Whether this app can be updated, so has a way to check for a new version. */
+const updatable = !bundle || Boolean(bundle.updateFeed)
 
 /**
  * Returns a plain page that says what Blitz is doing while services start.
@@ -128,6 +133,7 @@ async function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      additionalArguments: updatable ? ["--blitz-updatable"] : [],
     },
   })
   mainWindow.on("closed", () => {
@@ -138,17 +144,39 @@ async function createWindow() {
 }
 
 /**
- * Shows the page a `blitz://` link names, or keeps it for when Blitz has
- * started. Links that don't name a page of the app are ignored.
- * @param {string} link The URL macOS handed to the app.
+ * Finds the page for a link, or for a `.blitz` file, which Blitz reads first.
+ * Says so when a file can't be read.
+ * @param {string} link The URL or path macOS handed to the app.
+ * @returns {Promise<string | undefined>} The page, or undefined when there is none.
  */
-function openLink(link) {
+async function pageFor(link) {
+  const origin = `http://127.0.0.1:${port}`
+  if (!isSharedFile(link)) return linkTarget(link, origin)
+  try {
+    return await sharedFilePage(link, origin)
+  } catch (error) {
+    void dialog.showMessageBox({
+      type: "warning",
+      message: "Blitz couldn't open this file",
+      detail: error instanceof Error ? error.message : String(error),
+    })
+    return undefined
+  }
+}
+
+/**
+ * Shows the page a `blitz://` link names or what is in a `.blitz` file, or
+ * keeps it for when Blitz has started. Links that don't name a page of the app
+ * are ignored.
+ * @param {string} link The URL or path macOS handed to the app.
+ */
+async function openLink(link) {
   if (!appLoaded || !mainWindow) {
     pendingLink = link
     return
   }
-  const target = linkTarget(link, `http://127.0.0.1:${port}`)
-  if (!target) return
+  const target = await pageFor(link)
+  if (!target || !mainWindow) return
   void mainWindow.loadURL(target)
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
@@ -186,6 +214,24 @@ function registerIpc() {
     shell.showItemInFolder(file)
     return file
   })
+  ipcMain.handle("desktop:check-updates", (event) => {
+    assertTrustedSender(event)
+    checkForUpdates()
+  })
+  // Whatever a file was shared with last time has read it by now.
+  const shared = join(app.getPath("temp"), "blitz-shared")
+  rmSync(shared, { recursive: true, force: true })
+  ipcMain.handle("desktop:share-file", async (event, token) => {
+    assertTrustedSender(event)
+    const path = await saveMadeFile(token, `http://127.0.0.1:${port}`, shared)
+    if (mainWindow) new ShareMenu({ filePaths: [path] }).popup({ window: mainWindow })
+  })
+}
+
+/** Looks for a new version and says what it found. */
+function checkForUpdates() {
+  if (bundle) bundleUpdates?.check()
+  else void runUpdate("check")
 }
 
 /**
@@ -196,14 +242,10 @@ function registerIpc() {
  * A Help menu opens the learner's guide at `/guide`.
  */
 function installMenu() {
-  const updateItems = bundle
-    ? bundle.updateFeed
-      ? [{ label: "Check for updates…", click: () => bundleUpdates?.check() }]
-      : []
-    : [
-        { label: "Check for updates…", click: () => void runUpdate("check") },
-        { label: "Rebuild Blitz now", click: () => void runUpdate("rebuild") },
-      ]
+  const updateItems = [
+    ...(updatable ? [{ label: "Check for updates…", click: checkForUpdates }] : []),
+    ...(bundle ? [] : [{ label: "Rebuild Blitz now", click: () => void runUpdate("rebuild") }]),
+  ]
   const appMenu =
     process.platform === "darwin"
       ? [
@@ -232,7 +274,7 @@ function installMenu() {
           // Opens the learner's guide (BLITZ.md) like a `blitz://` link, so a
           // click while Blitz is still starting waits for it instead of
           // replacing the status page.
-          { label: "How Blitz works", click: () => openLink("blitz://guide") },
+          { label: "How Blitz works", click: () => void openLink("blitz://guide") },
         ],
       },
     ])
@@ -441,7 +483,7 @@ async function boot() {
   // on its command line; the lock hands that command line to this copy.
   app.on("second-instance", (_event, argv) => {
     const link = linkArgument(argv)
-    if (link) openLink(link)
+    if (link) void openLink(link)
     if (mainWindow?.isMinimized()) mainWindow.restore()
     mainWindow?.show()
     mainWindow?.focus()
@@ -476,16 +518,17 @@ async function boot() {
     shownRelease = (await readServerState(blitzHome()))?.release?.commit
     watchServerState()
   }
-  const origin = `http://127.0.0.1:${port}`
-  const firstPage = (pendingLink && linkTarget(pendingLink, origin)) || origin
+  const waiting = pendingLink
   pendingLink = undefined
+  const firstPage = (waiting && (await pageFor(waiting))) || `http://127.0.0.1:${port}`
+  if (!mainWindow) return
   await mainWindow.loadURL(firstPage)
   appLoaded = true
   // A link that arrived while the first page was loading was kept for later.
   if (pendingLink) {
     const link = pendingLink
     pendingLink = undefined
-    openLink(link)
+    void openLink(link)
   }
   startReminders(running?.convexUrl ?? services.environment.BLITZ_CONVEX_URL)
   if (bundle?.updateFeed && app.isPackaged)
@@ -550,16 +593,20 @@ function shutdown() {
   return shutdownStarted
 }
 
-// macOS delivers `blitz://` links here, to the running app or, at launch,
-// before it is ready. Links the entry point queued earlier come first. On
-// Windows and Linux the link that launched the app is on its command line.
+// macOS delivers `blitz://` links and `.blitz` files here, to the running app
+// or, at launch, before it is ready. Ones the entry point queued earlier come
+// first. On Windows and Linux the link that launched the app is on its command line.
 app.on("open-url", (event, link) => {
   event.preventDefault()
-  openLink(link)
+  void openLink(link)
 })
-for (const link of takeQueuedLinks()) openLink(link)
+app.on("open-file", (event, path) => {
+  event.preventDefault()
+  void openLink(path)
+})
+for (const link of takeQueuedLinks()) void openLink(link)
 const launchLink = linkArgument(process.argv)
-if (launchLink) openLink(launchLink)
+if (launchLink) void openLink(launchLink)
 
 app
   .whenReady()
