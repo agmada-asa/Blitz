@@ -38,7 +38,7 @@ import { MAX_SHARE_BYTES, ShareArchive, ShareArchiveError, startsAsArchive } fro
 import { cleanShareFolder, importsFolder, isShareToken } from "./folders"
 import { addSharedLab } from "./labs"
 import { takeBack } from "./take-back"
-import { UndoLog } from "./undo"
+import { hasUndoNotes, UndoLog } from "./undo"
 
 /** Name of the staged file. What the learner's file was called is not used. */
 const STAGED = "shared.blitz"
@@ -134,9 +134,11 @@ export async function stagedShare(token: string): Promise<Pick<StagedShare, "tok
   }
 }
 
-/** Deletes a staged file. */
+/** Deletes a staged file, unless it has notes of what was added from it, which are still needed. */
 export async function dropShare(token: string): Promise<void> {
-  if (isShareToken(token)) await rm(join(importsFolder(), token), { recursive: true, force: true })
+  if (!isShareToken(token)) return
+  const folder = join(importsFolder(), token)
+  if (!(await hasUndoNotes(folder))) await rm(folder, { recursive: true, force: true })
 }
 
 /** Where a file's things went, for the page to open. */
