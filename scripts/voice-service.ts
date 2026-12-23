@@ -162,7 +162,7 @@ sockets.on("connection", socket => {
     if (!warm.ok) {
       // A 503 says why, e.g. that this computer can't run voice input at all.
       const reason = warm.status === 503 ? await warm.json().then(body => body?.error, () => undefined) : undefined
-      throw new Error(typeof reason === "string" && reason ? reason : "Speech is not ready. Run scripts/setup-kokoro.sh and retry.")
+      throw new Error(typeof reason === "string" && reason ? reason : "Speech isn't ready. Try again in a moment.")
     }
     // Both modes listen with Silero and Smart Turn: voice mode to end turns, dictation to
     // commit segments so live captions and the final words stay quick on long dictations.

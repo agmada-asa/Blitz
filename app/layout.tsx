@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { BackgroundNotices } from "@/components/background-notices"
 import { DesktopHandoff } from "@/components/desktop-handoff"
 import { NotificationProvider } from "@/components/notifications/notification-provider"
+import { SpeechProvider } from "@/components/voice/speech-setup"
 import { WalkthroughProvider } from "@/components/walkthrough"
 
 /** Default metadata used for Blitz routes. */
@@ -42,7 +43,9 @@ export default function RootLayout({
             <BackgroundNotices>
               <NotificationProvider>
                 <WalkthroughProvider>
-                  <AppShell>{children}</AppShell>
+                  <SpeechProvider>
+                    <AppShell>{children}</AppShell>
+                  </SpeechProvider>
                 </WalkthroughProvider>
                 <DesktopHandoff />
               </NotificationProvider>

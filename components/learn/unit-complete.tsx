@@ -12,7 +12,9 @@ import type { UnitContext } from "@/components/learn/unit-header"
 import { unitHref, type UnitTab } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
 import { ArrowRightIcon } from "@/components/ui/icon"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
+import { cn } from "@/lib/utils"
 
 /** Renders the finished unit's ways to carry on. */
 export function UnitComplete({
@@ -24,6 +26,7 @@ export function UnitComplete({
 }) {
   const data = useQuery(api.refresh.forUnit, { unitId: unit.id })
   const cardCount = data?.deck?.cards.length
+  const { speak } = useSpeech()
   const ways: { tab: UnitTab; title: string; detail: string }[] = [
     { tab: "test", title: "Test", detail: "Questions on this unit" },
     {
@@ -35,7 +38,9 @@ export function UnitComplete({
           ? "Creating cards"
           : "One card for each idea",
     },
-    { tab: "listen", title: "Listen", detail: "Podcasts and audiobooks" },
+    ...(speak
+      ? [{ tab: "listen" as const, title: "Listen", detail: "Podcasts and audiobooks" }]
+      : []),
   ]
   return (
     <section aria-labelledby="unit-complete" className="mt-18 border-t border-border pt-10 md:mt-22 md:pt-13">
@@ -45,7 +50,7 @@ export function UnitComplete({
       >
         Unit complete
       </h2>
-      <ul className="mt-6 grid gap-2.5 md:grid-cols-3">
+      <ul className={cn("mt-6 grid gap-2.5", speak ? "md:grid-cols-3" : "md:grid-cols-2")}>
         {ways.map((way) => (
           <li key={way.tab}>
             <Link

@@ -11,6 +11,7 @@
 import { Recognizer, Whisper, WorkerError } from "voice-engines"
 
 import { KokoroUnavailableError, pythonExecutable } from "./kokoro"
+import { canListen } from "./speech-support"
 import { validateSpeechWav } from "../speech-wav"
 
 export { MAX_SPEECH_RECORDING_BYTES, SpeechRecordingError } from "../speech-wav"
@@ -57,7 +58,7 @@ function speechError(error: unknown): unknown {
   if (!(error instanceof WorkerError)) return error
   if (error.kind === "missing")
     return new KokoroUnavailableError(
-      "Voice input isn't set up on this Mac. Run scripts/setup-kokoro.sh, then try again."
+      "Speech isn't set up on this computer. Reload the page, then try again to set it up."
     )
   if (error.kind === "timeout")
     return new KokoroUnavailableError(
@@ -91,7 +92,7 @@ function tidy(text: string): string {
  * @throws KokoroUnavailableError when this computer can't run voice input or its setup is missing.
  */
 export async function warmSpeechToText(): Promise<void> {
-  if (!Recognizer.supported)
+  if (!canListen)
     throw new KokoroUnavailableError(
       "Voice input currently needs an Apple silicon Mac. You can keep studying by typing."
     )

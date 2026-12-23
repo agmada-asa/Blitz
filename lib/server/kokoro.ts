@@ -22,6 +22,7 @@ import { dirname, join, resolve } from "node:path"
 import { isKokoroVoiceId, type KokoroVoiceId } from "@/lib/kokoro-voices"
 import { Kokoro, KOKORO_VERSION, WorkerError } from "voice-engines"
 import { SpeechQueue, type SpeechQueueOptions } from "./speech-queue"
+import { canSpeak } from "./speech-support"
 
 /** Describes a local speech failure suitable for an API response. */
 export class KokoroUnavailableError extends Error {
@@ -85,11 +86,8 @@ function validateRequest(
   text: string,
   voiceId: string
 ): asserts voiceId is KokoroVoiceId {
-  if (process.platform === "win32") {
-    throw new KokoroUnavailableError(
-      "Local Kokoro speech is currently available on macOS and Linux only."
-    )
-  }
+  if (!canSpeak)
+    throw new KokoroUnavailableError("Speech isn't available on this computer yet.")
   if (typeof text !== "string" || !text.trim()) {
     throw new Error("Speech text must not be empty.")
   }
@@ -114,7 +112,7 @@ function speechFailure(error: unknown): unknown {
   if (!(error instanceof WorkerError)) return error
   if (error.kind === "missing")
     return new KokoroUnavailableError(
-      "Kokoro is not installed. Run scripts/setup-kokoro.sh, then restart Blitz."
+      "Speech isn't set up on this computer. Reload the page, then try again to set it up."
     )
   if (error.kind === "timeout")
     return new KokoroUnavailableError(
@@ -141,9 +139,19 @@ async function runSynthesis(request: {
   }
 }
 
+/** Loads the voice, downloading its model if it isn't there yet. */
+export async function loadKokoro(): Promise<void> {
+  await runtime.warm()
+}
+
+/** Ends the voice's process, so the next request starts one in the Python environment there now. */
+export async function stopKokoro(): Promise<void> {
+  await runtime.stop()
+}
+
 /** Loads installed assets ahead of the first click without downloading anything at server startup. */
 export async function warmKokoro(): Promise<void> {
-  if (process.platform === "win32") return
+  if (!canSpeak) return
   try {
     await Promise.all([
       access(pythonExecutable),

@@ -4,20 +4,15 @@ Voice input and speech synthesis run on the host Mac. No cloud speech API or oth
 
 ## Setup
 
-Use an Apple silicon Mac with Python 3 installed. Run (see [local speech](local-kokoro.md) for what the script installs):
-
-```sh
-sh scripts/setup-kokoro.sh
-npm run dev:lan
-```
+Use an Apple silicon Mac. Press Talk or the microphone and choose **Set up**; [local speech](local-kokoro.md#setup) says what that installs.
 
 The desktop app and LAN runner supervise the voice service automatically. If starting Next separately, also run `node --experimental-strip-types scripts/voice-service.ts` with the same `BLITZ_PORT`. The service binds only to loopback, using the app port plus 100: 3107 for the LAN runner, 3108 for the default desktop app. Set `BLITZ_VOICE_PORT` to change it.
 
-The models and the processes that run them come from the [voice-engines](https://github.com/agmada-asa/voice-engines) package. The first microphone use downloads Whisper large-v3-turbo (1.6 GB) and the two small listening models, Silero VAD and Smart Turn v3.2, and starts installing Parakeet Ultra in the background: a 600 MB download, then a few minutes building its worker, which needs Xcode's command line tools (`xcode-select --install`). Whisper does everything until Parakeet Ultra is ready, and for good on a Mac without those tools. Speech uses MLX Kokoro on Apple silicon, with ONNX elsewhere. Model downloads require a network connection; subsequent recognition and synthesis run locally. Initial startup can take several minutes. Cancel microphone or End voice releases a pending session.
+The models and the processes that run them come from the [voice-engines](https://github.com/agmada-asa/voice-engines) package. Setup downloads Whisper large-v3-turbo (1.6 GB); the first microphone use downloads the two small listening models, Silero VAD and Smart Turn v3.2. Setup also starts installing Parakeet Ultra in the background: a 600 MB download, then a few minutes building its worker, which needs Xcode's command line tools (`xcode-select --install`). Whisper does everything until Parakeet Ultra is ready, and for good on a Mac without those tools. Speech uses MLX Kokoro on Apple silicon, with ONNX elsewhere. Model downloads require a network connection; subsequent recognition and synthesis run locally. Initial startup can take several minutes. Cancel microphone or End voice releases a pending session.
 
 Parakeet Ultra and the listening models are kept in `~/Library/Application Support/voice-engines`, shared with any other app that uses the package. Parakeet Ultra's model is by FluidInference and Moondream, licensed CC BY 4.0.
 
-Intel Macs and other operating systems do not currently have a speech to text backend. The rest of the app still works without installing speech dependencies.
+Intel Macs and other operating systems do not currently have a speech to text backend, so Talk, dictation and voice lessons are left out there (see [what shows where](local-kokoro.md#what-shows-where)). The rest of the app still works without installing speech dependencies.
 
 ## Phone access
 

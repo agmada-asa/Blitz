@@ -12,6 +12,7 @@ import { AudioWave01Icon, Cancel01Icon, KeyboardIcon, Mic01Icon, MicOff01Icon, N
 import { api } from "@/convex/_generated/api"
 import { Button } from "@/components/ui/button"
 import { claimReadAloud } from "@/components/chat/read-aloud-button"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { VoiceBolt, type BoltState } from "@/components/voice/voice-bolt"
 import { VoiceConnection } from "@/lib/client/voice-connection"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
@@ -492,8 +493,13 @@ export function VoiceError({ session, onTypeInstead }: { session: VoiceSession; 
   )
 }
 
-/** Starts a spoken conversation: the sound wave beside the composer's mic. */
+/**
+ * Starts a spoken conversation: the sound wave beside the composer's mic. Nothing where the computer
+ * running Blitz can't hear.
+ */
 export function TalkButton({ session, disabled }: { session: VoiceSession; disabled?: boolean }) {
+  const speech = useSpeech()
+  if (!speech.listen) return null
   return (
     <Button
       type="button"
@@ -502,7 +508,7 @@ export function TalkButton({ session, disabled }: { session: VoiceSession; disab
       aria-label="Talk"
       title="Talk"
       disabled={disabled || session.phase !== "off"}
-      onClick={session.start}
+      onClick={() => speech.whenReady(session.start)}
       className="hover:bg-foreground/10 dark:hover:bg-foreground/10"
     >
       <HugeiconsIcon icon={AudioWave01Icon} aria-hidden="true" />

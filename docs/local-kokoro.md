@@ -4,9 +4,30 @@ Read aloud, podcasts and audiobooks use [Kokoro](https://huggingface.co/hexgrad/
 
 ## Setup
 
-Run `npm install`, then `sh scripts/setup-kokoro.sh`, from the repository with Python 3 installed (Debian and Ubuntu first need `sudo apt install python3-venv`). The script creates an isolated environment in the speech data directory and installs the pinned Python packages voice-engines lists; on Apple silicon these include `mlx-audio` for Kokoro and `mlx-whisper` for transcription. On macOS with Homebrew it also asks you to install `espeak-ng` (`brew install espeak-ng`) for English phonemes.
+Press any voice control and choose **Set up**. It needs no Python on the computer. `POST /api/audio/setup` starts it, and `lib/server/speech-setup.ts` does the work in the background:
 
-The data directory is `~/Library/Application Support/Blitz/kokoro` on macOS, or `~/.local/share/blitz/kokoro` on Linux (under `$XDG_DATA_HOME` when it is set). Set `BLITZ_KOKORO_DIR` to move it, and `BLITZ_KOKORO_PYTHON` to pick the interpreter; by default Blitz uses `venv/bin/python3` inside the data directory.
+1. It downloads a pinned build of [uv](https://docs.astral.sh/uv/) and checks its SHA-256.
+2. uv installs its own copy of Python 3.12 into `python` in the data directory, and makes an environment with the packages voice-engines lists. Packages released after the setup was last tested are ignored.
+3. The finished environment replaces `venv` in the data directory. Until then it's in a temporary folder there, so a setup that stops early leaves speech as it was.
+4. It loads each model once, which downloads it.
+
+`GET /api/audio/setup` says how far it has got. An environment counts as set up when it holds the packages voice-engines asks for, at their versions, so one made for an older Blitz is offered setup again.
+
+To use your own Python instead, run `sh scripts/setup-kokoro.sh` from the repository after `npm install`, with Python 3.10 to 3.13 installed (Debian and Ubuntu first need `sudo apt install python3-venv`). The script creates an isolated environment in the speech data directory and installs the pinned Python packages voice-engines lists; on Apple silicon these include `mlx-audio` for Kokoro and `mlx-whisper` for transcription. On macOS with Homebrew it also asks you to install `espeak-ng` (`brew install espeak-ng`) for English phonemes.
+
+The data directory is `~/Library/Application Support/Blitz/kokoro` on macOS, or `~/.local/share/blitz/kokoro` on Linux (under `$XDG_DATA_HOME` when it is set). Set `BLITZ_KOKORO_DIR` to move it, and `BLITZ_KOKORO_PYTHON` to pick the interpreter; by default Blitz uses `venv/bin/python3` inside the data directory. With `BLITZ_KOKORO_PYTHON` set, Blitz takes it to be ready and never offers setup.
+
+## What shows where
+
+`lib/server/speech-support.ts` says what the computer running Blitz can do, whichever device is showing it. Voice controls read it through `useSpeech` in `components/voice/speech-setup.tsx`, and leave themselves out where they can't work.
+
+| Computer running Blitz | Read aloud, podcasts and audiobooks | Dictation, Talk and voice lessons |
+| --- | --- | --- |
+| Apple silicon Mac (macOS 14 or later) | Shown | Shown |
+| Intel Mac, Linux | Shown | Hidden |
+| Windows | Hidden, with the Listen tabs and **Settings › Audio** | Hidden |
+
+Until the first answer arrives, controls show as they do on an Apple silicon Mac, so they don't move the ones beside them on most computers. A new voice control should call `useSpeech`, check `speak` or `listen`, and start through `whenReady`, which offers the setup.
 
 ## Kokoro
 

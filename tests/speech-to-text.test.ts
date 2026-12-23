@@ -100,7 +100,7 @@ test("a caption is live from the quick recogniser, and a full transcript without
 test("failures say what to do, and a bad recording is refused before any model sees it", async () => {
   const { transcribeSpeech } = await load()
   fake.transcribe = async () => { throw new WorkerError("missing", "Whisper isn't installed.") }
-  await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /setup-kokoro\.sh/ })
+  await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /isn't set up/ })
   fake.transcribe = async () => { throw new WorkerError("timeout", "Whisper didn't answer in time.") }
   await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /too long/ })
   fake.transcribe = async () => assert.fail("a bad recording reached the recogniser")
