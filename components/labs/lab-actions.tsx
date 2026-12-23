@@ -1,8 +1,8 @@
 "use client"
 
 /**
- * A lab's ⋯ menu with its dialogs: rename it, edit its description and delete
- * it. The Labs page has one on each lab, and an open lab has it in its header.
+ * A lab's ⋯ menu with its dialogs: rename it, edit its description, share it
+ * and delete it. The Labs page has one on each lab, and an open lab has it in its header.
  */
 import Link from "next/link"
 import { useRef, useState, type FormEvent } from "react"
@@ -29,6 +29,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { LabAppState } from "@/convex/labApps"
 import { editLabApp, removeLabApp } from "@/lib/client/labs"
+import { openShare } from "@/lib/client/share"
 import { MANIFEST_LIMITS } from "@/lib/labs/app"
 import { cn } from "@/lib/utils"
 
@@ -139,6 +140,7 @@ function deletionWarning(lab: LabActionsTarget, working: boolean): string {
  * @param onDeleted Runs once the lab has gone.
  */
 export function LabActions({
+  projectId,
   lab,
   working,
   className,
@@ -146,6 +148,7 @@ export function LabActions({
   onDeleting,
   onDeleted,
 }: {
+  projectId: string
   lab: LabActionsTarget
   working: boolean
   className?: string
@@ -212,6 +215,14 @@ export function LabActions({
           {lab.title ? (
             <DropdownMenuItem disabled={working} onSelect={() => show("edit")}>
               Edit name and description
+            </DropdownMenuItem>
+          ) : null}
+          {lab.title ? (
+            <DropdownMenuItem
+              disabled={working}
+              onSelect={() => openShare({ kind: "lab", projectId, id: lab.id, title: lab.title ?? "" })}
+            >
+              Share lab
             </DropdownMenuItem>
           ) : null}
           {lab.app.chatId ? (

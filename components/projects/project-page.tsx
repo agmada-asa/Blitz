@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { receivedLessonStatus } from "@/lib/share/words"
 
 /** The parts of a project that have a tab. */
 export type ProjectTab = "units" | "practice" | "labs" | "sources" | "listen"
@@ -69,10 +70,17 @@ export function withoutListen<Tab extends ProjectTab | UnitTab>(
   return tabs.filter((tab) => tab !== "listen" || speak || current === "listen")
 }
 
+/** Whether a unit's lesson came in a `.blitz` file and hasn't been started. */
+export function lessonWaiting(unit: ProjectUnit): boolean {
+  return Boolean(unit.teach?.received && !unit.teach.received.started)
+}
+
 /** Says where a unit stands: complete, part way, or not started. */
 export function unitStatus(unit: ProjectUnit): string {
   const teach = unit.teach
   if (!teach || teach.sectionCount === 0) return "Not started"
+  if (teach.received && lessonWaiting(unit))
+    return receivedLessonStatus(teach.received.sectionIds.length, teach.sectionCount)
   if (teach.completed) return "Complete"
   return `Section ${teach.sectionIndex + 1} of ${teach.sectionCount}`
 }

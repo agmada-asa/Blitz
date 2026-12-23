@@ -13,6 +13,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { BackgroundNotices } from "@/components/background-notices"
 import { DesktopHandoff } from "@/components/desktop-handoff"
 import { NotificationProvider } from "@/components/notifications/notification-provider"
+import { ShareHost } from "@/components/share/share-host"
 import { SpeechProvider } from "@/components/voice/speech-setup"
 import { WalkthroughProvider } from "@/components/walkthrough"
 
@@ -48,6 +49,7 @@ export default function RootLayout({
                   </SpeechProvider>
                 </WalkthroughProvider>
                 <DesktopHandoff />
+                <ShareHost />
               </NotificationProvider>
             </BackgroundNotices>
           </ConvexClientProvider>

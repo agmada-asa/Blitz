@@ -9,6 +9,7 @@ import { PageLead, PageTitle } from "@/components/page-container"
 import { PathMarker, type PathState } from "@/components/progress/progress-path"
 import { Button } from "@/components/ui/button"
 import { AI_PROVIDER_OPTIONS } from "@/lib/ai-model-settings"
+import { openImport } from "@/lib/client/share"
 import { hasConnectedProvider } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 
@@ -88,9 +89,15 @@ export function GetStarted({ onCreateProject }: { onCreateProject: () => void })
           detail="Slides, transcripts and notes for a week or a topic."
         />
       </ol>
-      <Button asChild variant="ghost" size="pill" className="mt-6 -ml-5">
-        <Link href="/settings?tab=guide">How Blitz works</Link>
-      </Button>
+      <div className="mt-6 -ml-5 flex flex-wrap">
+        <Button asChild variant="ghost" size="pill">
+          <Link href="/settings?tab=guide">How Blitz works</Link>
+        </Button>
+        {/* Someone sent a file may have no course of their own yet. */}
+        <Button type="button" variant="ghost" size="pill" onClick={openImport}>
+          Import a .blitz file
+        </Button>
+      </div>
     </>
   )
 }

@@ -9,6 +9,10 @@ declare global {
       getServiceStatus: () => Promise<Record<string, string>>
       openFile: (projectId: string, path: string) => Promise<string>
       revealFile: (projectId: string, path: string) => Promise<string>
+      /** Opens the Mac's share menu for a `.blitz` file that was just made. Absent on other systems and in older apps. */
+      shareFile?: (token: string) => Promise<void>
+      /** Looks for a new version, as the app menu does. Absent in older apps. */
+      checkForUpdates?: () => Promise<void>
     }
   }
 }

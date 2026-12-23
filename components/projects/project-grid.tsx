@@ -19,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { openImport } from "@/lib/client/share"
 import { isArchived } from "@/lib/projects"
 import { cn } from "@/lib/utils"
 
@@ -146,6 +147,9 @@ export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridPro
                 ))}
               </SelectContent>
             </Select>
+            <Button type="button" variant="secondary" size="pill-sm" onClick={openImport}>
+              Import
+            </Button>
             <Button type="button" variant="secondary" size="pill-sm" onClick={onNewProject}>
               <AddIcon aria-hidden="true" />
               New project

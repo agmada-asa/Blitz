@@ -5,7 +5,8 @@
  *
  * The app keeps the learner's work in its own folder, so this page saves
  * nothing. It can ask Blitz about what is on screen, have the lab changed or
- * fixed in the chat that made it, and has the lab's menu.
+ * fixed in the chat that made it, and has the lab's menu. A lab that came in a
+ * `.blitz` file isn't opened until the learner agrees to run it.
  */
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
@@ -18,6 +19,7 @@ import { LabAppFrame, type LabAppHandle } from "@/components/labs/lab-app-frame"
 import { labAppProblem, LabAppWorking, LabChatLink } from "@/components/labs/lab-app-status"
 import { ChangeDialog } from "@/components/labs/lab-change"
 import { useLabWarning } from "@/components/labs/lab-warning"
+import { SharedLabWarning } from "@/components/labs/shared-lab-warning"
 import { EmptyPage } from "@/components/page-container"
 import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
@@ -144,7 +146,7 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
       titleAsHeading
       actions={
         <>
-          {title ? (
+          {title && !app.untrusted ? (
             <AskBlitzButton
               ref={askButton}
               open={ask.open !== null}
@@ -152,9 +154,11 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
             />
           ) : null}
           <LabActions
+            projectId={projectId}
             lab={lab}
             working={working}
-            onChange={() => setChanging(true)}
+            // An agent would run its code to check a change.
+            onChange={app.untrusted ? undefined : () => setChanging(true)}
             onDeleting={setDeleting}
             onDeleted={() => {
               // Stopping an agent first takes a while, and the learner may have gone elsewhere by then.
@@ -194,7 +198,7 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
 
         {/* The lab fills this. A long request, or the output of one that didn't start, scrolls. */}
         <div className="relative min-h-0 flex-1 overflow-y-auto">
-          {title ? (
+          {title && app.untrusted ? null : title ? (
             <LabAppFrame
               key={app.revision}
               ref={frame}
@@ -251,6 +255,9 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
           }}
         />
         {warning.dialog}
+        {title && app.untrusted && !deleting ? (
+          <SharedLabWarning labId={labId} title={title} onCancel={() => router.push(labs)} />
+        ) : null}
       </main>
     </AskBlitzLayout>
   )

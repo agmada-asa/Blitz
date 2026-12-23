@@ -107,7 +107,8 @@ async function readPaper(
   if (!paper) return null
   const exam = shareExamSchema.safeParse({
     kind: paper.kind,
-    title: paper.title,
+    // Their own papers are numbered separately, so the sender's number would only confuse.
+    title: paper.title.replace(/^Mock exam \d+: (?=\S)/, ""),
     ...(paper.durationMinutes ? { durationMinutes: paper.durationMinutes } : {}),
     ...(paper.statedTotalMarks ? { statedTotalMarks: paper.statedTotalMarks } : {}),
     questions: paper.questions.map((question) => ({

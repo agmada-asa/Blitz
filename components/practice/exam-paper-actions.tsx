@@ -2,7 +2,7 @@
 
 /**
  * The actions menu for one exam paper, shared by the Exam prep list and the
- * paper's own page: a link to edit its questions and a confirmed deletion.
+ * paper's own page: a link to edit its questions, sharing it and a confirmed deletion.
  * Deleting is refused while the paper is being prepared or an attempt is
  * being marked, and the dialog says why instead of offering the button.
  */
@@ -30,6 +30,7 @@ import {
 import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { openShare } from "@/lib/client/share"
 import { EXAM_CHANGE_LOCK_MESSAGES, type ExamChangeLock } from "@/lib/exam-scoring"
 
 /** What the menu needs to know about a paper. */
@@ -44,18 +45,20 @@ export type ExamPaperActionTarget = {
 }
 
 /**
- * Renders the "⋯" menu with Review last attempt (when given), Edit questions
- * (ready papers only) and Delete paper, and the confirmation dialog for deleting.
+ * Renders the "⋯" menu with Review last attempt (when given), Edit questions and
+ * Share paper (ready papers only) and Delete paper, and the confirmation dialog for deleting.
  * @param editHref Link to the paper's question editor.
  * @param reviewHref Link to the latest marked attempt, when there is one.
  * @param onDeleted Called once the paper is deleted, such as to leave its page.
  */
 export function ExamPaperActions({
+  projectId,
   paper,
   editHref,
   reviewHref,
   onDeleted,
 }: {
+  projectId: string
   paper: ExamPaperActionTarget
   editHref: string
   reviewHref?: string
@@ -114,6 +117,13 @@ export function ExamPaperActions({
           {paper.status === "ready" ? (
             <DropdownMenuItem asChild>
               <Link href={editHref}>Edit questions</Link>
+            </DropdownMenuItem>
+          ) : null}
+          {paper.status === "ready" ? (
+            <DropdownMenuItem
+              onSelect={() => openShare({ kind: "paper", projectId, id: paper.id, title: paper.title })}
+            >
+              Share paper
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem
