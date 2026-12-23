@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * Shows an app lab: starts it, frames it, and passes messages between it and Blitz.
+ * Shows a lab: starts it, frames it, and passes messages between it and Blitz.
  *
  * The lab is a separate site on a port of its own, so it is framed by address
  * and spoken to by message (`LAB_BRIDGE` in `lib/server/labs/app-gateway.ts`).
@@ -55,7 +55,7 @@ type LabAppFrameProps = {
   ref?: Ref<LabAppHandle>
 }
 
-/** Renders an app lab filling its container, or why it isn't running. */
+/** Renders a lab filling its container, or why it isn't running. */
 export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppFrameProps) {
   const frame = useRef<HTMLIFrameElement>(null)
   const [opened, setOpened] = useState<(OpenedLab & { src?: string }) | null>(null)

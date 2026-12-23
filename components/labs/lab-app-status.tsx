@@ -1,6 +1,6 @@
 "use client"
 
-/** Says in words how the work on an app lab stands, and links to the chat doing it. */
+/** Says in words how the work on a lab stands, and links to the chat doing it. */
 import Link from "next/link"
 
 import { Button } from "@/components/ui/button"

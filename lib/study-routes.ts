@@ -4,9 +4,9 @@
  * keep their own buttons at the bottom, so the app's navigation bar is hidden there.
  */
 
-/** Matches a project's own study pages. The list of labs isn't one; a lab, or an example of one, is. */
+/** Matches a project's own study pages. The list of labs isn't one; a lab is. */
 const PROJECT_STUDY_ROUTE =
-  /^\/projects\/[^/]+\/(?:learn\/[^/]+|refresh\/[^/]+|listen\/[^/]+|practice\/(?:drill|questions)|practice\/exam\/[^/]+|labs\/(?:examples\/)?[^/]+|test|write)\/?$/
+  /^\/projects\/[^/]+\/(?:learn\/[^/]+|refresh\/[^/]+|listen\/[^/]+|practice\/(?:drill|questions)|practice\/exam\/[^/]+|labs\/[^/]+|test|write)\/?$/
 
 /**
  * Whether a page is a study page.

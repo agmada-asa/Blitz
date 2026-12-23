@@ -1,5 +1,5 @@
 /**
- * What an app lab is: a real app in its own folder, built by a coding agent.
+ * What a lab is: a real app in its own folder, built by a coding agent.
  *
  * Every folder in a project's `Labs/` folder that holds a readable `lab.json`
  * is a lab, whoever made it: a Blitz chat, the Labs page, or an agent opened in
@@ -14,6 +14,9 @@ export const LABS_DIRECTORY = "Labs"
 
 /** File that describes a lab, at the top of its folder. */
 export const LAB_MANIFEST = "lab.json"
+
+/** Most characters in a request for a lab or a change to one. */
+export const MAX_LAB_REQUEST_CHARACTERS = 2_000
 
 /** Longest a chat turn that may build a lab can take. Installing, building and checking an app is slow. */
 export const LAB_BUILD_TIMEOUT_MS = 60 * 60 * 1000

@@ -1,11 +1,10 @@
 /**
- * App labs: labs that are real apps in the project's `Labs/` folder.
+ * Makes, changes and finds labs, the apps in a project's `Labs/` folder.
  *
- * They share the `labs` table with the single-file ones, so both are listed
- * together. A row with `app` is an app lab; it has no title until its
- * `lab.json` has been written, which is when it is ready to open. The work on
- * it is a chat's turn, so its progress is read from that chat rather than kept
- * here. `lib/server/labs/app-folders.ts` keeps these rows in step with the folder.
+ * A lab has no title until its `lab.json` has been written, which is when it is
+ * ready to open. The work on it is a chat's turn, so its progress is read from
+ * that chat rather than kept here. `lib/server/labs/app-folders.ts` keeps these
+ * rows in step with the folder, and `labs.ts` has what the pages read.
  */
 import { v, type Infer } from "convex/values"
 
@@ -13,9 +12,9 @@ import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { labCoverFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
-import { MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/lab"
+import { MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/app"
 
-/** What an agent is doing about an app lab, for its row and its page. */
+/** What an agent is doing about a lab, for its row and its page. */
 export type LabAppState = {
   /** The chat that made it, unless that has been deleted. */
   chatId: Id<"workspaceChats"> | null
@@ -44,9 +43,8 @@ async function lastReplyAt(ctx: Pick<QueryCtx, "db">, chatId: Id<"workspaceChats
   return last?.updatedAt
 }
 
-/** Reads how the work on an app lab stands. Null for a single-file lab. */
-export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): Promise<LabAppState | null> {
-  if (!lab.app) return null
+/** Reads how the work on a lab stands. */
+export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): Promise<LabAppState> {
   const { work } = lab.app
   const chat = lab.app.chatId ? await ctx.db.get(lab.app.chatId) : null
   // Any reply with full access counts, since that agent may be changing the
@@ -93,12 +91,12 @@ export const unitMaterial = query({
       .map((source) => ({ filename: source.filename, text: source.extractedText })),
 })
 
-/** Returns what the server needs to open, change or delete an app lab. Null when it is gone or isn't one. */
+/** Returns what the server needs to open, change or delete a lab. Null when it is gone. */
 export const get = query({
   args: { labId: v.id("labs") },
   handler: async (ctx, { labId }) => {
     const lab = await ctx.db.get(labId)
-    if (!lab?.app) return null
+    if (!lab) return null
     const unit = lab.unitId ? await ctx.db.get(lab.unitId) : null
     return {
       projectId: lab.projectId,
@@ -111,17 +109,17 @@ export const get = query({
   },
 })
 
-/** Finds a project's app lab by its folder. */
+/** Finds a project's lab by its folder. */
 async function inFolder(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, folder: string) {
   const labs = await ctx.db
     .query("labs")
     .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
     .collect()
-  return labs.find((lab) => lab.app?.folder === folder)
+  return labs.find((lab) => lab.app.folder === folder)
 }
 
 /**
- * Lists a project's app labs with what is needed to compare them with its
+ * Lists a project's labs with what is needed to compare them with its
  * folder. `workingIn` is the chat an agent is working on the lab in, `starting`
  * when there is none yet, or null when nobody is.
  */
@@ -132,15 +130,13 @@ export const known = query({
       .query("labs")
       .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
       .collect()
-    const found = await Promise.all(
+    return Promise.all(
       labs.map(async (lab) => {
         const state = await labAppState(ctx, lab)
-        if (!lab.app || !state) return []
         const workingIn = state.starting ? ("starting" as const) : state.workingSince ? state.chatId : null
-        return [{ labId: lab._id, folder: lab.app.folder, code: lab.app.code ?? null, ready: Boolean(lab.title), workingIn }]
+        return { labId: lab._id, folder: lab.app.folder, code: lab.app.code ?? null, ready: Boolean(lab.title), workingIn }
       })
     )
-    return found.flat()
   },
 })
 
@@ -180,8 +176,8 @@ export const claim = mutation({
   args: { labId: v.id("labs") },
   handler: async (ctx, { labId }): Promise<"claimed" | "busy" | "gone"> => {
     const lab = await ctx.db.get(labId)
-    if (!lab?.app) return "gone"
-    if ((await labAppState(ctx, lab))?.workingSince) return "busy"
+    if (!lab) return "gone"
+    if ((await labAppState(ctx, lab)).workingSince) return "busy"
     const now = Date.now()
     await ctx.db.patch(labId, {
       app: { ...lab.app, work: { since: now }, error: undefined, dismissed: undefined },
@@ -200,7 +196,7 @@ export const setWork = mutation({
   },
   handler: async (ctx, { labId, reply, error }) => {
     const lab = await ctx.db.get(labId)
-    if (!lab?.app) return
+    if (!lab) return
     const now = Date.now()
     await ctx.db.patch(labId, {
       app: {
@@ -219,7 +215,7 @@ export const giveUp = mutation({
   args: { labId: v.id("labs"), since: v.number(), error: v.string() },
   handler: async (ctx, { labId, since, error }) => {
     const lab = await ctx.db.get(labId)
-    if (!lab?.app?.work || lab.app.work.messageId || lab.app.work.since !== since) return
+    if (!lab?.app.work || lab.app.work.messageId || lab.app.work.since !== since) return
     await ctx.db.patch(labId, { app: { ...lab.app, work: undefined, error: error.slice(0, 300) }, updatedAt: Date.now() })
   },
 })
@@ -229,7 +225,7 @@ export const dismissError = mutation({
   args: { labId: v.id("labs") },
   handler: async (ctx, { labId }) => {
     const lab = await ctx.db.get(labId)
-    if (!lab?.app) return
+    if (!lab) return
     const dismissed = lab.app.chatId ? await lastReplyAt(ctx, lab.app.chatId) : undefined
     await ctx.db.patch(labId, { app: { ...lab.app, error: undefined, dismissed } })
   },
@@ -266,7 +262,7 @@ export const save = mutation({
     if (labId && !(await ctx.db.get(labId))) return
     const now = Date.now()
     const lab = await inFolder(ctx, projectId, folder)
-    if (!lab?.app) {
+    if (!lab) {
       await ctx.db.insert("labs", {
         projectId,
         request: title,
@@ -303,6 +299,6 @@ export const forget = mutation({
   args: { labId: v.id("labs") },
   handler: async (ctx, { labId }) => {
     const lab = await ctx.db.get(labId)
-    if (lab?.app && lab.title) await ctx.db.delete(labId)
+    if (lab?.title) await ctx.db.delete(labId)
   },
 })

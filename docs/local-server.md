@@ -89,7 +89,7 @@ the same while it is open and hosting Blitz itself. When `main` has moved:
    low CPU priority. A failure here changes nothing.
 2. The new Next server starts on a spare port and must serve `/`.
 3. The server waits until no chat reply is streaming and no lab is being made
-   (`activeChatRuns` in `/api/health`), for at most half an hour.
+   (`activeChatRuns` in `/api/health`), for at most 65 minutes.
 4. The new Convex functions are pushed to the running backend. The push is
    atomic: if the schema does not match the stored data, nothing changes.
 5. Every service restarts from the new release, so Blitz is offline for a few

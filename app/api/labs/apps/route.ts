@@ -1,12 +1,11 @@
 /**
- * Makes an app lab from the Labs page: picks its folder, then has an agent
+ * Makes a lab from the Labs page: picks its folder, then has an agent
  * build it in a chat of its own. Returns once that chat has started, or is
  * taking a while to; screens follow the rest through Convex.
  */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { labFolderName, labRequestMessage } from "@/lib/labs/app"
-import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
+import { labFolderName, labRequestMessage, MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/app"
 import { serverConvexClient } from "@/lib/server/convex"
 import { startLabWork } from "@/lib/server/labs/app-build"
 import { labFolderNames } from "@/lib/server/labs/app-folders"
@@ -29,7 +28,7 @@ export async function POST(request: Request): Promise<Response> {
   try {
     // A lab still being made has no folder yet, so its name is taken from the list too.
     const listed = await client.query(api.labs.list, { projectId: project })
-    const taken = [...((await labFolderNames(projectId)) ?? []), ...(listed?.labs.flatMap((lab) => lab.folder ?? []) ?? [])]
+    const taken = [...((await labFolderNames(projectId)) ?? []), ...(listed?.labs.map((lab) => lab.folder) ?? [])]
     const folder = labFolderName(wanted, taken)
     const { labId, unitTitle } = await client.mutation(api.labApps.create, {
       projectId: project,

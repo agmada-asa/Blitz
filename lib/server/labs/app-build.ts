@@ -1,5 +1,5 @@
 /**
- * Has an agent make or change an app lab, as a turn in an ordinary chat.
+ * Has an agent make or change a lab, as a turn in an ordinary chat.
  *
  * The work goes through `POST /api/chat`, like a message typed by the learner,
  * so they can open the chat to watch, answer or steer, and every provider Blitz
@@ -131,7 +131,7 @@ export async function endStrandedLabWork(
   // Keyed by chat, since several labs can come from one.
   const missing = new Map<Id<"workspaceChats">, Id<"workspaceChatMessages">>()
   for (const { id, app } of listed?.labs ?? []) {
-    if (!app?.workingSince || app.workingSince > Date.now() - REGISTERED_AFTER_MS) continue
+    if (!app.workingSince ||app.workingSince > Date.now() - REGISTERED_AFTER_MS) continue
     if (app.starting && !starting.has(id))
       await client.mutation(api.labApps.giveUp, {
         labId: id,

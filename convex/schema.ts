@@ -4,7 +4,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
-import { labAppFields, labRunFields, labVersionColumns } from "./labFields"
+import { labAppFields } from "./labFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
@@ -315,47 +315,20 @@ export default defineSchema({
     .index("by_unit_status_startedAt", ["unitId", "status", "startedAt"])
     .index("by_project", ["projectId"]),
 
-  /** A small interactive app an agent built for a module; see `labs.ts`. */
+  /** An app an agent built in a project's `Labs/` folder; see `labApps.ts`. */
   labs: defineTable({
     projectId: v.id("projects"),
     /** The unit whose material it was made from; unset for the whole module. */
     unitId: v.optional(v.id("units")),
     /** What the learner first asked for. */
     request: v.string(),
-    /** The current version's title and summary; unset until one is ready. */
+    /** From its `lab.json`; unset until that has been written, which is when it can be opened. */
     title: v.optional(v.string()),
     summary: v.optional(v.string()),
-    currentId: v.optional(v.id("labVersions")),
-    previousId: v.optional(v.id("labVersions")),
-    run: v.optional(labRunFields),
-    /** Set on a lab that is an app in the project's folder. */
-    app: v.optional(labAppFields),
+    app: labAppFields,
     createdAt: v.number(),
     updatedAt: v.number(),
-  })
-    .index("by_project_createdAt", ["projectId", "createdAt"])
-    .index("by_run_status", ["run.status"]),
-
-  /** A lab's code: the version in use, the one before it, and a draft being tried out. */
-  labVersions: defineTable({ labId: v.id("labs"), ...labVersionColumns }).index("by_lab", ["labId"]),
-
-  /** What a learner has done in a lab, as the JSON object its code saved. */
-  labProgress: defineTable({
-    labId: v.id("labs"),
-    saved: v.string(),
-    /** The open page the lab is being used on. Only that one may save. */
-    page: v.optional(v.string()),
-    updatedAt: v.number(),
-  }).index("by_lab", ["labId"]),
-
-  /** One score from a lab. */
-  labAttempts: defineTable({
-    labId: v.id("labs"),
-    score: v.number(),
-    outOf: v.number(),
-    label: v.optional(v.string()),
-    at: v.number(),
-  }).index("by_lab_at", ["labId", "at"]),
+  }).index("by_project_createdAt", ["projectId", "createdAt"]),
 
   /**
    * A past paper imported from an upload, or a mock paper written from a

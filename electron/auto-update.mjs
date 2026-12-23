@@ -8,7 +8,7 @@
  *
  * 1. Build. A failed install or `next build` leaves everything running.
  * 2. Try the new Next server on a spare port; it must serve `/`.
- * 3. Wait (up to half an hour) until no chat reply is streaming and no lab is
+ * 3. Wait (up to 65 minutes) until no chat reply is streaming and no lab is
  *    being made.
  * 4. Push the new Convex functions to the running backend. The push is
  *    atomic, so a schema the stored data does not match changes nothing.
@@ -225,8 +225,8 @@ export class AutoUpdater {
     home,
     host,
     intervalMs = CHECK_INTERVAL_MS,
-    // Longer than the longest a lab can take to make, which a restart would lose.
-    idleTimeoutMs = 30 * 60_000,
+    // Longer than a reply that builds a lab can take (`LAB_BUILD_TIMEOUT_MS`), which a restart would cut off.
+    idleTimeoutMs = 65 * 60_000,
     idlePollMs = 5_000,
     fetchImpl = globalThis.fetch,
     log = (message) => console.log(`[blitz] ${message}`),

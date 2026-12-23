@@ -1,4 +1,4 @@
-/** Covers running app labs where things go wrong: stopping and starting at once, stray programs, and odd or unwanted requests at the gateway. */
+/** Covers running labs where things go wrong: stopping and starting at once, stray programs, and odd or unwanted requests at the gateway. */
 import assert from "node:assert/strict"
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type RequestListener } from "node:http"

@@ -1,4 +1,4 @@
-/** Deletes an app lab: stops it, and removes its folder with the learner's work in it. */
+/** Deletes a lab: stops it, and removes its folder with the learner's work in it. */
 import { rm } from "node:fs/promises"
 
 import { api } from "@/convex/_generated/api"
