@@ -7,6 +7,15 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.1.0 {#v1-1-0}
+
+23 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.1.0)
+
+- **Add lecture transcripts.** Import `.vtt` and `.srt` subtitle files, or a link to one, and Blitz teaches from them with timestamps. Before this, adding a `.vtt` file failed.
+- **Try a file again.** If Blitz couldn't read a file before, add it again and Blitz reads it again. You don't have to delete it first.
+- **Do more from your coding agent.** If you've connected an agent such as Claude Code or Codex to Blitz's [MCP server](https://github.com/agmada-asa/Blitz/blob/main/mcp/README.md), it can now read your lessons and cards, make practice, mock exams and recordings, add past papers, find sources, share and open `.blitz` files, and tidy up or delete things. Studying, making labs and AI settings stay in the app.
+- **A fuller guide.** [Blitz's guide](https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md) covers more of what it does, with mistakes corrected.
+
 ## 1.0.0 {#v1-0-0}
 
 23 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.0.0)
