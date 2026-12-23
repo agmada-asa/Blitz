@@ -131,6 +131,7 @@ export const lesson = query({
         !chat.teachTaughtSectionIds?.includes(part.sectionId)
     )
     return {
+      chatId: chat._id,
       outline: chat.teachOutline,
       messages: messages.map((message) => ({
         id: String(message._id),
@@ -166,6 +167,8 @@ export const practice = query({
         .filter((item) => item.type === "explain" && item.origin === "bank" && !item.archivedAt)
         .map((item) => ({ concept: item.title, title: item.title, body: item.body })),
       deck: ready?.deck ?? null,
+      /** The lesson the cards were written from, which may have been restarted since. */
+      deckChatId: ready?.chatId ?? null,
       /** Whether the cards came in a shared file, so were never written from this learner's lesson. */
       deckReceived: ready?.received === true,
     }

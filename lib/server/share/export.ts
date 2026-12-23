@@ -70,8 +70,10 @@ async function readUnit(
     : null
   if (shared && !shared.success) throw new ShareError("This lesson is too long to share.")
   // Cards that came in a file were already picked over by whoever made it.
+  // Others are checked against the lesson they were written from, so ones from before a restart stay behind.
+  const from = lesson?.chatId === practice.deckChatId ? lesson : null
   const deck =
-    practice.deck && !practice.deckReceived ? shareCards(practice.deck, lesson, lesson?.messages ?? []) : practice.deck
+    practice.deck && !practice.deckReceived ? shareCards(practice.deck, from, from?.messages ?? []) : practice.deck
   const cards = deck
     ? shareDeckSchema.safeParse({
         ...deck,
