@@ -5,7 +5,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { serverConvexClient } from "@/lib/server/convex"
 import { labFolderPath } from "@/lib/server/labs/app-folders"
-import { stopLabApp } from "@/lib/server/labs/app-server"
+import { withLabStopped } from "@/lib/server/labs/app-server"
 import { isLabRecordId, labError, readLabRequest } from "@/lib/server/labs/request"
 
 /** Uses Node.js because it deletes the lab's folder. */
@@ -20,14 +20,17 @@ export async function POST(request: Request): Promise<Response> {
   const client = serverConvexClient()
   const lab = await client.query(api.labApps.get, { labId })
   if (!lab) return Response.json({ removed: true })
-  if (lab.state?.workingSince) return labError("Blitz is working on this lab. Pause it in its chat first.", 409)
+  const claimed = await client.mutation(api.labApps.claim, { labId })
+  if (claimed === "gone") return Response.json({ removed: true })
+  if (claimed === "busy") return labError("Blitz is working on this lab. Pause it in its chat first.", 409)
   try {
-    stopLabApp(labId)
-    await rm(await labFolderPath(lab.projectId, lab.folder), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+    const folder = await labFolderPath(lab.projectId, lab.folder)
+    await withLabStopped(labId, () => rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }))
     await client.mutation(api.labs.remove, { labId })
     return Response.json({ removed: true })
   } catch (error) {
     console.error("A lab could not be deleted", error)
+    await client.mutation(api.labApps.setWork, { labId }).catch(() => undefined)
     return labError("The lab could not be deleted. Try again.", 503)
   }
 }

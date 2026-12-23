@@ -1,7 +1,7 @@
 /**
  * Makes an app lab from the Labs page: picks its folder, then has an agent
- * build it in a chat of its own. Returns once that chat has started; screens
- * follow the rest through Convex.
+ * build it in a chat of its own. Returns once that chat has started, or is
+ * taking a while to; screens follow the rest through Convex.
  */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -42,11 +42,11 @@ export async function POST(request: Request): Promise<Response> {
       projectId: project,
       message: labRequestMessage(wanted, folder, unitTitle ?? undefined),
     })
-    if ("error" in started) {
+    if (started.error) {
       await client.mutation(api.labs.remove, { labId })
       return labError(started.error, 503)
     }
-    return Response.json({ labId, chatId: started.chatId })
+    return Response.json({ labId })
   } catch (error) {
     console.error("A lab could not be started", error)
     return labError("The lab could not be started. Try again.", 503)

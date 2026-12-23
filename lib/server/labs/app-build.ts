@@ -13,25 +13,32 @@ import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { hasChatRun } from "../chat-run-registry.ts"
 
-/** Longest to wait for a chat turn to be saved. Reading a big project's material comes first. */
-const START_TIMEOUT_MS = 60_000
+/** Longest a page is kept waiting for a chat turn to be saved. It carries on starting after that. */
+const START_WAIT_MS = 60_000
+
+/** Labs whose work this server is starting, kept on the global object because routes are bundled apart. */
+const STARTING = Symbol.for("blitz.labs-starting")
+type WithStarting = typeof globalThis & { [STARTING]?: Set<string> }
+const starting = ((globalThis as WithStarting)[STARTING] ??= new Set())
 
 /** Where this server answers. Launchers set it; `next dev` on its own uses its port. */
 function serverUrl(): string {
   return process.env.BLITZ_SERVER_URL ?? `http://127.0.0.1:${process.env.PORT ?? "3000"}`
 }
 
+/** A chat's reply that work is being done in. */
+type Reply = { chatId: Id<"workspaceChats">; messageId: Id<"workspaceChatMessages"> }
+
 /**
  * Sends a message with full access to the project's folder.
  * @param chatId The chat to carry on in, or nothing for a new one.
- * @returns The chat, once the turn is saved.
+ * @returns The chat and its reply, once the turn is saved.
  * @throws When the chat can't take the message, with a reason for the learner.
  */
-async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<"workspaceChats">): Promise<Id<"workspaceChats">> {
+async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<"workspaceChats">): Promise<Reply> {
   const response = await fetch(`${serverUrl()}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(START_TIMEOUT_MS),
     body: JSON.stringify({
       message,
       clientMessageId: randomUUID(),
@@ -55,8 +62,9 @@ async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<
       const lines = text.split("\n")
       text = lines.pop() ?? ""
       for (const line of lines) {
-        const event = JSON.parse(line) as { type: string; chatId?: string; message?: string }
-        if (event.type === "started" && event.chatId) return event.chatId as Id<"workspaceChats">
+        const event = JSON.parse(line) as { type: string; chatId?: string; messageId?: string; message?: string }
+        if (event.type === "started" && event.chatId && event.messageId)
+          return { chatId: event.chatId as Id<"workspaceChats">, messageId: event.messageId as Id<"workspaceChatMessages"> }
         if (event.type === "error") throw new Error(event.message ?? "The chat could not be started.")
       }
     }
@@ -67,24 +75,33 @@ async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<
 }
 
 /**
- * Starts work on a lab and notes the chat doing it.
+ * Starts work on a lab that has been claimed for it, and notes the reply doing it.
  * @param options.chatId The chat that made the lab. A new one is started when there is none.
- * @returns The chat, or why it couldn't start.
+ * @returns Why it couldn't start, or nothing once it has, or when it is taking so long that the page should stop waiting.
  */
 export async function startLabWork(
   client: ConvexHttpClient,
   options: { labId: Id<"labs">; projectId: Id<"projects">; message: string; chatId?: Id<"workspaceChats"> }
-): Promise<{ chatId: Id<"workspaceChats"> } | { error: string }> {
-  try {
-    const chatId = await sendWork(options.projectId, options.message, options.chatId)
-    await client.mutation(api.labApps.setWork, { labId: options.labId, chatId })
-    return { chatId }
-  } catch (failure) {
-    console.error("Work on a lab could not start", failure)
-    const error = failure instanceof Error && failure.name === "Error" ? failure.message : "The agent could not be started. Try again."
-    await client.mutation(api.labApps.setWork, { labId: options.labId, error }).catch(() => undefined)
-    return { error }
+): Promise<{ error?: string }> {
+  /** Starts it, however long that takes, so the lab always ends up with its reply or let go of. */
+  async function start(): Promise<{ error?: string }> {
+    starting.add(options.labId)
+    try {
+      const reply = await sendWork(options.projectId, options.message, options.chatId)
+      await client.mutation(api.labApps.setWork, { labId: options.labId, reply })
+      return {}
+    } catch (failure) {
+      console.error("Work on a lab could not start", failure)
+      const error = failure instanceof Error && failure.name === "Error" ? failure.message : "The agent could not be started. Try again."
+      await client.mutation(api.labApps.setWork, { labId: options.labId, error }).catch(() => undefined)
+      return { error }
+    } finally {
+      starting.delete(options.labId)
+    }
   }
+  let timer: NodeJS.Timeout | undefined
+  const waited = new Promise<{ error?: string }>((resolve) => (timer = setTimeout(() => resolve({}), START_WAIT_MS)))
+  return Promise.race([start(), waited]).finally(() => clearTimeout(timer))
 }
 
 /** How old a turn is before it is expected to be registered here. */
@@ -109,9 +126,15 @@ export async function endStrandedLabWork(
   const listed = await client.query(api.labs.list, { projectId })
   // Keyed by chat, since several labs can come from one.
   const missing = new Map<Id<"workspaceChats">, Id<"workspaceChatMessages">>()
-  for (const { app } of listed?.labs ?? []) {
-    if (!app?.chatId || !app.workingMessageId || !app.workingSince) continue
-    if (app.workingSince > Date.now() - REGISTERED_AFTER_MS) continue
+  for (const { id, app } of listed?.labs ?? []) {
+    if (!app?.workingSince || app.workingSince > Date.now() - REGISTERED_AFTER_MS) continue
+    if (app.starting && !starting.has(id))
+      await client.mutation(api.labApps.giveUp, {
+        labId: id,
+        since: app.workingSince,
+        error: "Blitz was closed before this started. Try again.",
+      })
+    if (!app.chatId || !app.workingMessageId) continue
     if (!hasChatRun(app.chatId, app.workingMessageId)) missing.set(app.chatId, app.workingMessageId)
   }
   if (!missing.size) return

@@ -176,10 +176,11 @@ async function nameChat(
  */
 function watchLabs(client: ConvexHttpClient, projectId: Id<"projects">, chatId: Id<"workspaceChats">) {
   let last: Promise<void> = Promise.resolve()
+  const agent = { chatId, since: Date.now() }
   /** Reads the folder once any earlier read is done. */
   const sync = (finished: boolean): Promise<void> => {
     last = last
-      .then(() => syncLabApps(client, projectId, { chatId, finished }))
+      .then(() => syncLabApps(client, projectId, { agent, finished }))
       .catch((error: unknown) => console.warn("A project's labs could not be read", error))
     return last
   }

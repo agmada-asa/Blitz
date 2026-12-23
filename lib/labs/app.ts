@@ -67,6 +67,12 @@ export function isLabFolderName(name: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/.test(name) && !name.includes("..")
 }
 
+/** Folders in `Labs/` that Blitz writes for agents, which are never labs. */
+export const RESERVED_LAB_FOLDERS: readonly string[] = ["material", "look"]
+
+/** Names Windows keeps for devices, which can't be folders there. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/
+
 /** Words that say nothing about a lab, left out of its folder name. */
 const FILLER = new Set(
   "a an the of for to and or with in on my me i that this some please make build create give want let lab labs app where which so can".split(" ")
@@ -85,8 +91,8 @@ export function labFolderName(request: string, taken: readonly string[]): string
     .split(" ")
     .filter((word) => word && !FILLER.has(word))
   const base = words.slice(0, 5).join("-").slice(0, 48).replace(/-+$/, "") || "lab"
-  const used = new Set(taken.map((name) => name.toLowerCase()))
-  if (!used.has(base)) return base
+  const used = new Set([...RESERVED_LAB_FOLDERS, ...taken.map((name) => name.toLowerCase())])
+  if (!used.has(base) && !DEVICE_NAME.test(base)) return base
   let number = 2
   while (used.has(`${base}-${number}`)) number += 1
   return `${base}-${number}`

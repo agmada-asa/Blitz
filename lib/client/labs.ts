@@ -37,7 +37,7 @@ export type OpenedLab = { port: number; key: string } | { error: string; log: st
 
 /** Has an agent build a lab as an app, in a chat of its own. */
 export function createLabApp(projectId: string, request: string, unitId?: string) {
-  return post<{ labId: string; chatId: string }>(
+  return post<{ labId: string }>(
     "/api/labs/apps",
     { projectId, request, ...(unitId ? { unitId } : {}) },
     "The lab could not be started. Try again."
@@ -65,7 +65,7 @@ export async function openLabApp(labId: string): Promise<OpenedLab> {
 
 /** Has an agent change an app lab, fix one that won't start, or make one again. `text` is the change, or what the lab printed. */
 export function changeLabApp(labId: string, kind: "create" | "change" | "fix", text?: string) {
-  return post<{ chatId: string }>(
+  return post<{ started: boolean }>(
     "/api/labs/apps/change",
     { labId, kind, ...(text ? { request: text } : {}) },
     "That could not be started. Try again."

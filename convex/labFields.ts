@@ -39,8 +39,15 @@ export const labAppFields = v.object({
   revision: v.number(),
   /** The chat whose agent works on it. */
   chatId: v.optional(v.id("workspaceChats")),
+  /**
+   * The last work asked for on it from its page or the Labs page. It is being
+   * started until it has the reply it is done in, so nobody starts it twice.
+   */
+  work: v.optional(v.object({ since: v.number(), messageId: v.optional(v.id("workspaceChatMessages")) })),
   /** Why work on it couldn't start. */
   error: v.optional(v.string()),
+  /** What went wrong in its chat, once the learner has put the message away. */
+  dismissed: v.optional(v.string()),
   /** Its picture on the Labs page; unset when the page should pick an icon. */
   cover: v.optional(labCoverFields),
 })

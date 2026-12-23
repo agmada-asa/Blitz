@@ -13,7 +13,7 @@ import { isLabRecordId, labError, readLabRequest } from "@/lib/server/labs/reque
 /** Uses Node.js to match the chat route it calls. */
 export const runtime = "nodejs"
 
-/** Starts the work and returns the chat doing it. */
+/** Starts the work, unless some is already under way. */
 export async function POST(request: Request): Promise<Response> {
   const body = await readLabRequest(request)
   if (body instanceof Response) return body
@@ -27,7 +27,9 @@ export async function POST(request: Request): Promise<Response> {
   const client = serverConvexClient()
   const lab = await client.query(api.labApps.get, { labId: labId as Id<"labs"> })
   if (!lab) return labError("This lab was deleted.", 404)
-  if (lab.state?.workingSince) return labError("Blitz is already working on this lab.", 409)
+  const claimed = await client.mutation(api.labApps.claim, { labId: labId as Id<"labs"> })
+  if (claimed === "gone") return labError("This lab was deleted.", 404)
+  if (claimed === "busy") return labError("Blitz is already working on this lab.", 409)
   const title = lab.title ?? lab.folder
   const message =
     kind === "change"
@@ -41,5 +43,5 @@ export async function POST(request: Request): Promise<Response> {
     message,
     ...(lab.state?.chatId ? { chatId: lab.state.chatId } : {}),
   })
-  return "error" in started ? labError(started.error, 503) : Response.json(started)
+  return started.error ? labError(started.error, 503) : Response.json({ started: true })
 }

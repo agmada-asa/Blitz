@@ -12,24 +12,37 @@ import type { ConvexHttpClient } from "convex/browser"
 
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
-import { isLabFolderName, LAB_MANIFEST, LABS_DIRECTORY, parseLabManifest, type LabManifest } from "../../labs/app.ts"
-import { LAB_COVER_FILE } from "../../labs/cover.ts"
+import {
+  isLabFolderName,
+  LAB_MANIFEST,
+  LABS_DIRECTORY,
+  parseLabManifest,
+  RESERVED_LAB_FOLDERS,
+  type LabManifest,
+} from "../../labs/app.ts"
+import { labCoverType } from "../../labs/cover.ts"
 import { ensureProjectDirectory } from "../project-files.ts"
 import { resolveLabCover } from "./app-cover.ts"
 import { labGuide } from "./app-guide.ts"
 import { stopLabApp } from "./app-server.ts"
 
-/** Folders in `Labs/` that Blitz writes, which are never labs. */
-const OWN_FOLDERS = new Set(["material", "look"])
-
 /** How long the course material written for agents counts as fresh. */
 const MATERIAL_AGE_MS = 5 * 60 * 1000
 
-/** Parts of a lab that change without its code changing: packages, build output and the learner's work. */
-const NOT_CODE = new Set(["node_modules", "data", "dist", "build", "out", "coverage", "venv", "__pycache__"])
+/** A file `writeMaterial` wrote, by its name. */
+const MATERIAL_FILE = /^(\d{2,}-[a-z0-9-]+\.md|README\.md)$/
+
+/** Folders of a lab that hold other people's code or leftovers, wherever they are. */
+const NOT_CODE = new Set(["node_modules", "coverage", "venv", "__pycache__"])
+
+/** Files that a running lab writes, wherever it keeps them: databases and logs. */
+const WRITTEN_BY_LAB = /\.(sqlite3?|db|db3)(-(wal|shm|journal))?$|\.log$/i
 
 /** Most files looked at to tell whether a lab has changed. */
 const MAX_FINGERPRINT_FILES = 4_000
+
+/** Largest file read to tell whether it has changed. A bigger one goes by its size and time. */
+const MAX_FINGERPRINT_BYTES = 512 * 1024
 
 /** A lab found in a project's folder. */
 export type LabFolder = { folder: string; manifest: LabManifest }
@@ -40,6 +53,8 @@ const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 /** The command an agent runs to check a lab. */
 function checkCommand(): string {
   const script = join(process.cwd(), "scripts", "check-lab.ts")
+  // Command Prompt knows only double quotes, and PowerShell doesn't run a program named in quotes.
+  if (process.platform === "win32") return `node --experimental-strip-types "${script}"`
   const node = process.versions.electron ? "node" : quoted(process.execPath)
   return `${node} --experimental-strip-types ${quoted(script)}`
 }
@@ -57,8 +72,9 @@ async function writeMaterial(client: ConvexHttpClient, projectId: Id<"projects">
   if (written && written.mtimeMs > Date.now() - MATERIAL_AGE_MS) return
   const course = await client.query(api.labApps.course, { projectId })
   if (!course) return
-  await rm(folder, { recursive: true, force: true })
   await mkdir(folder, { recursive: true })
+  // Only what was written here before goes, in case someone has put something of their own beside it.
+  for (const name of await readdir(folder)) if (MATERIAL_FILE.test(name)) await rm(join(folder, name), { force: true })
   const lines = [`# ${course.title}`, "", "The text of the course's material. `Sources/` in the project's folder has the original files.", ""]
   for (const [index, unit] of course.units.entries()) {
     const sources = await client.query(api.labApps.unitMaterial, { unitId: unit.id })
@@ -124,7 +140,7 @@ export async function findLabFolders(projectId: string): Promise<LabFolder[] | n
   if (!names) return null
   const found = await Promise.all(
     names
-      .filter((name) => !OWN_FOLDERS.has(name) && isLabFolderName(name))
+      .filter((name) => !RESERVED_LAB_FOLDERS.includes(name.toLowerCase()) && isLabFolderName(name))
       .map(async (folder) => {
         const manifest = await readLabManifest(await labFolderPath(projectId, folder))
         return manifest ? [{ folder, manifest }] : []
@@ -134,26 +150,33 @@ export async function findLabFolders(projectId: string): Promise<LabFolder[] | n
 }
 
 /**
- * Sums up a lab's code by file name, size and time, so a change to it can be
- * noticed. Its cover, title and summary are left out: a new one of those is no
- * reason to start the lab again.
+ * Sums up a lab's code, built files included, so a change to it can be noticed.
+ * What the learner did in it is left out, and so are its title, summary and any
+ * picture at the top of its folder, which is where covers go: a new one of
+ * those is no reason to start the lab again.
  */
 export async function fingerprint(root: string, manifest: LabManifest): Promise<string> {
   const hash = createHash("sha256").update(`${manifest.start}\n`)
-  const shownOnly = new Set([LAB_MANIFEST, LAB_COVER_FILE, manifest.cover?.kind === "art" ? manifest.cover.file : ""])
+  /** Whether something at the top of the folder isn't code. */
+  const beside = (name: string) => name === "data" || name === LAB_MANIFEST || Boolean(labCoverType(name))
   let left = MAX_FINGERPRINT_FILES
   /** Adds one folder. */
   async function add(folder: string, prefix: string): Promise<void> {
     const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (left <= 0) return
-      if (entry.name.startsWith(".") || NOT_CODE.has(entry.name) || (!prefix && shownOnly.has(entry.name))) continue
+      if (entry.name.startsWith(".") || NOT_CODE.has(entry.name) || WRITTEN_BY_LAB.test(entry.name)) continue
+      if (!prefix && beside(entry.name)) continue
       const path = join(folder, entry.name)
       if (entry.isDirectory()) await add(path, `${prefix}${entry.name}/`)
       else if (entry.isFile()) {
         left -= 1
         const info = await stat(path).catch(() => null)
-        if (info) hash.update(`${prefix}${entry.name}:${info.size}:${Math.round(info.mtimeMs)}\n`)
+        if (!info) continue
+        hash.update(`${prefix}${entry.name}:${info.size}:`)
+        // Read rather than dated, since building the same code again changes only its dates.
+        const text = info.size <= MAX_FINGERPRINT_BYTES ? await readFile(path).catch(() => null) : null
+        hash.update(text ?? String(Math.round(info.mtimeMs))).update("\n")
       }
     }
   }
@@ -163,30 +186,47 @@ export async function fingerprint(root: string, manifest: LabManifest): Promise<
 
 /**
  * Brings the Labs page up to date with a project's folder.
- * @param options.chatId Chat an agent is working in, credited with any lab found for the first time.
+ *
+ * A lab goes only when its folder has: an agent part way through writing
+ * `lab.json` leaves one that can't be read for a moment.
+ * @param options.agent Chat an agent is working in and when its turn began. It is credited with any lab that appears meanwhile.
  * @param options.finished The agent's turn is over, so labs whose code it changed start again from the new code.
  */
 export async function syncLabApps(
-  client: ConvexHttpClient,
+  client: Pick<ConvexHttpClient, "query" | "mutation">,
   projectId: Id<"projects">,
-  options: { chatId?: Id<"workspaceChats">; finished?: boolean } = {}
+  options: { agent?: { chatId: Id<"workspaceChats">; since: number }; finished?: boolean } = {}
 ): Promise<void> {
   const labs = await findLabFolders(projectId)
   if (!labs) return
+  const known = await client.query(api.labApps.known, { projectId })
   for (const { folder, manifest } of labs) {
     const path = await labFolderPath(projectId, folder)
-    const code = options.finished ? await fingerprint(path, manifest) : undefined
+    const before = known.find((lab) => lab.folder === folder)
+    // Also taken the first time, so that later work can be told from none.
+    const code = options.finished || !before?.code ? await fingerprint(path, manifest) : undefined
+    // Stopped before its page hears of the change, or that page would join the old one again.
+    if (before?.code && code && before.code !== code) await stopLabApp(before.labId)
     const cover = await resolveLabCover(path, manifest.cover)
-    const saved = await client.mutation(api.labApps.save, {
+    await client.mutation(api.labApps.save, {
       projectId,
       folder,
       title: manifest.title,
       summary: manifest.summary,
       ...(cover ? { cover } : {}),
       ...(code ? { code } : {}),
-      ...(options.chatId ? { chatId: options.chatId } : {}),
+      ...(options.agent ? { agent: options.agent } : {}),
     })
-    if (saved.changed) stopLabApp(saved.labId)
   }
-  await client.mutation(api.labApps.dropMissing, { projectId, folders: labs.map((lab) => lab.folder) })
+  const labsFolder = join(await ensureProjectDirectory(projectId), LABS_DIRECTORY)
+  for (const lab of known) {
+    if (!lab.ready || labs.some(({ folder }) => folder === lab.folder)) continue
+    const gone = await lstat(join(labsFolder, lab.folder)).then(
+      () => false,
+      (error: NodeJS.ErrnoException) => error.code === "ENOENT"
+    )
+    if (!gone) continue
+    await stopLabApp(lab.labId)
+    await client.mutation(api.labApps.forget, { labId: lab.labId })
+  }
 }

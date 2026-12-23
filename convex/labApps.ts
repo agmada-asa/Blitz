@@ -21,8 +21,10 @@ export type LabAppState = {
   chatId: Id<"workspaceChats"> | null
   /** When the work under way began, or null when nobody is working on it. */
   workingSince: number | null
-  /** The reply that work is being done in. */
+  /** The reply that work is being done in, or null while it is still being started. */
   workingMessageId: Id<"workspaceChatMessages"> | null
+  /** Whether work has been asked for and its reply hasn't begun. */
+  starting: boolean
   /** Why the last work on it stopped, when it failed. */
   error: string | null
   /** Goes up each time its code changes. */
@@ -32,15 +34,22 @@ export type LabAppState = {
 /** Reads how the work on an app lab stands. Null for a single-file lab. */
 export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): Promise<LabAppState | null> {
   if (!lab.app) return null
+  const { work } = lab.app
   const chat = lab.app.chatId ? await ctx.db.get(lab.app.chatId) : null
-  // A chat can also be used to talk about the lab, which isn't work on it.
-  const working = chat?.status === "running" && chat.agentAutonomy === "full"
-  const message = working && chat.activeMessageId ? await ctx.db.get(chat.activeMessageId) : null
+  // Any reply with full access counts, since that agent may be changing the
+  // lab. One asked for here counts before its chat has been given the access.
+  const replying =
+    chat?.status === "running" &&
+    (chat.agentAutonomy === "full" || (chat.activeMessageId !== undefined && chat.activeMessageId === work?.messageId))
+  const message = replying && chat.activeMessageId ? await ctx.db.get(chat.activeMessageId) : null
+  const starting = !replying && work !== undefined && !work.messageId
+  const chatError = chat?.lastError && chat.lastError !== lab.app.dismissed ? chat.lastError : null
   return {
     chatId: chat?._id ?? null,
-    workingSince: working ? (message?.createdAt ?? chat.updatedAt) : null,
+    workingSince: replying ? (message?.createdAt ?? chat.updatedAt) : starting ? work.since : null,
     workingMessageId: message?._id ?? null,
-    error: working ? null : (lab.app.error ?? chat?.lastError ?? null),
+    starting,
+    error: replying || starting ? null : (lab.app.error ?? chatError),
     revision: lab.app.revision,
   }
 }
@@ -96,7 +105,21 @@ async function inFolder(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, fo
   return labs.find((lab) => lab.app?.folder === folder)
 }
 
-/** Records a lab that was asked for, before its agent starts. */
+/** Lists a project's app labs with what is needed to compare them with its folder. */
+export const known = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const labs = await ctx.db
+      .query("labs")
+      .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
+      .collect()
+    return labs.flatMap(({ _id, app, title }) =>
+      app ? [{ labId: _id, folder: app.folder, code: app.code ?? null, ready: Boolean(title) }] : []
+    )
+  },
+})
+
+/** Records a lab that was asked for, whose agent is about to be started. */
 export const create = mutation({
   args: {
     projectId: v.id("projects"),
@@ -116,7 +139,7 @@ export const create = mutation({
       projectId,
       ...(unitId ? { unitId } : {}),
       request: text,
-      app: { folder, revision: 0 },
+      app: { folder, revision: 0, work: { since: now } },
       createdAt: now,
       updatedAt: now,
     })
@@ -124,16 +147,66 @@ export const create = mutation({
   },
 })
 
-/** Notes the chat working on a lab, or why it couldn't start. */
+/**
+ * Takes a lab before starting work on it or deleting it, so that only one can happen.
+ * @returns `busy` when something is already being done to it, and `gone` when it was deleted.
+ */
+export const claim = mutation({
+  args: { labId: v.id("labs") },
+  handler: async (ctx, { labId }): Promise<"claimed" | "busy" | "gone"> => {
+    const lab = await ctx.db.get(labId)
+    if (!lab?.app) return "gone"
+    if ((await labAppState(ctx, lab))?.workingSince) return "busy"
+    const now = Date.now()
+    await ctx.db.patch(labId, {
+      app: { ...lab.app, work: { since: now }, error: undefined, dismissed: undefined },
+      updatedAt: now,
+    })
+    return "claimed"
+  },
+})
+
+/** Notes the reply that work on a lab is being done in, or lets go of the lab with why it couldn't start. */
 export const setWork = mutation({
-  args: { labId: v.id("labs"), chatId: v.optional(v.id("workspaceChats")), error: v.optional(v.string()) },
-  handler: async (ctx, { labId, chatId, error }) => {
+  args: {
+    labId: v.id("labs"),
+    reply: v.optional(v.object({ chatId: v.id("workspaceChats"), messageId: v.id("workspaceChatMessages") })),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, { labId, reply, error }) => {
     const lab = await ctx.db.get(labId)
     if (!lab?.app) return
+    const now = Date.now()
     await ctx.db.patch(labId, {
-      app: { ...lab.app, ...(chatId ? { chatId } : {}), error: error?.slice(0, 300) },
-      updatedAt: Date.now(),
+      app: {
+        ...lab.app,
+        ...(reply ? { chatId: reply.chatId } : {}),
+        work: reply ? { since: lab.app.work?.since ?? now, messageId: reply.messageId } : undefined,
+        error: error?.slice(0, 300),
+      },
+      updatedAt: now,
     })
+  },
+})
+
+/** Lets go of a lab whose work was being started when Blitz closed. Does nothing if it has started since. */
+export const giveUp = mutation({
+  args: { labId: v.id("labs"), since: v.number(), error: v.string() },
+  handler: async (ctx, { labId, since, error }) => {
+    const lab = await ctx.db.get(labId)
+    if (!lab?.app?.work || lab.app.work.messageId || lab.app.work.since !== since) return
+    await ctx.db.patch(labId, { app: { ...lab.app, work: undefined, error: error.slice(0, 300) }, updatedAt: Date.now() })
+  },
+})
+
+/** Puts away what the lab's page says went wrong. It says so again if more work fails. */
+export const dismissError = mutation({
+  args: { labId: v.id("labs") },
+  handler: async (ctx, { labId }) => {
+    const lab = await ctx.db.get(labId)
+    if (!lab?.app) return
+    const chat = lab.app.chatId ? await ctx.db.get(lab.app.chatId) : null
+    await ctx.db.patch(labId, { app: { ...lab.app, error: undefined, dismissed: chat?.lastError } })
   },
 })
 
@@ -148,8 +221,8 @@ function sameCover(a: Infer<typeof labCoverFields> | undefined, b: Infer<typeof 
 /**
  * Saves a lab found in the project's folder, adding it when it is new.
  * @param cover Its picture on the Labs page, or nothing when it has none.
- * @param code A summary of its code, given once an agent has finished with it.
- * @returns The lab, and whether its code is different from what was running.
+ * @param code A summary of its code, given when it is first found and once an agent has finished with it.
+ * @param agent The chat an agent is working in and when that turn began, credited with a lab nobody else made since.
  */
 export const save = mutation({
   args: {
@@ -159,50 +232,49 @@ export const save = mutation({
     summary: v.string(),
     cover: v.optional(labCoverFields),
     code: v.optional(v.string()),
-    chatId: v.optional(v.id("workspaceChats")),
+    agent: v.optional(v.object({ chatId: v.id("workspaceChats"), since: v.number() })),
   },
-  handler: async (ctx, { projectId, folder, title, summary, cover, code, chatId }) => {
+  handler: async (ctx, { projectId, folder, title, summary, cover, code, agent }) => {
     if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
     const now = Date.now()
     const lab = await inFolder(ctx, projectId, folder)
     if (!lab?.app) {
-      const labId = await ctx.db.insert("labs", {
+      await ctx.db.insert("labs", {
         projectId,
         request: title,
         title,
         summary,
-        app: { folder, revision: 1, cover, ...(code ? { code } : {}), ...(chatId ? { chatId } : {}) },
+        app: { folder, revision: 1, cover, ...(code ? { code } : {}), ...(agent ? { chatId: agent.chatId } : {}) },
         createdAt: now,
         updatedAt: now,
       })
-      return { labId, changed: false }
+      return
     }
     const changed = code !== undefined && code !== lab.app.code
-    if (changed || lab.title !== title || lab.summary !== summary || !sameCover(lab.app.cover, cover))
+    // The page can notice a new lab before the chat making it does.
+    const credited = agent !== undefined && !lab.app.chatId && lab.createdAt >= agent.since
+    if (changed || credited || lab.title !== title || lab.summary !== summary || !sameCover(lab.app.cover, cover))
       await ctx.db.patch(lab._id, {
         title,
         summary,
         app: {
           ...lab.app,
           cover,
-          ...(changed ? { code, revision: lab.app.revision + 1 } : {}),
+          ...(credited ? { chatId: agent.chatId } : {}),
+          // The first summary has nothing to differ from, so an open page keeps what it has.
+          ...(changed ? { code, revision: lab.app.revision + (lab.app.code ? 1 : 0) } : {}),
           error: undefined,
         },
         updatedAt: now,
       })
-    return { labId: lab._id, changed }
   },
 })
 
-/** Forgets ready labs whose folder is gone. One still being made has no folder yet, so it stays. */
-export const dropMissing = mutation({
-  args: { projectId: v.id("projects"), folders: v.array(v.string()) },
-  handler: async (ctx, { projectId, folders }) => {
-    const labs = await ctx.db
-      .query("labs")
-      .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
-      .collect()
-    const present = new Set(folders)
-    for (const lab of labs) if (lab.app && lab.title && !present.has(lab.app.folder)) await ctx.db.delete(lab._id)
+/** Forgets a ready lab whose folder has gone. */
+export const forget = mutation({
+  args: { labId: v.id("labs") },
+  handler: async (ctx, { labId }) => {
+    const lab = await ctx.db.get(labId)
+    if (lab?.app && lab.title) await ctx.db.delete(labId)
   },
 })
