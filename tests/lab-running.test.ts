@@ -208,6 +208,16 @@ test("the gateway survives addresses and answers that make no sense", async (con
   assert.equal(await redirected("https://example.com/"), "https://example.com/")
 })
 
+test("a browser asks for a lab's files again unless the lab says how long they last", async (context) => {
+  const { visit } = await site(context, (request, response) => {
+    response.setHeader("Last-Modified", "Mon, 01 Jan 2024 00:00:00 GMT")
+    if (request.url === "/kept") response.setHeader("Cache-Control", "max-age=60")
+    response.end("ok")
+  })
+  assert.equal((await visit("/")).headers["cache-control"], "no-cache")
+  assert.equal((await visit("/kept")).headers["cache-control"], "max-age=60")
+})
+
 test("the gateway turns away other sites' pages even when the browser sends the key", async (context) => {
   const { port, visit } = await site(context, (_, response) => response.end("ok"))
   const own = `http://127.0.0.1:${port}`

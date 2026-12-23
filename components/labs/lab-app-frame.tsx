@@ -211,7 +211,9 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
         src={opened.src}
         onLoad={() => tell({ type: "blitz:hello" })}
         allow="clipboard-write; fullscreen"
-        className="block size-full border-0 bg-background"
+        // Nothing done now would be saved. What is already typed is still there if it was only the network.
+        inert={rejoining}
+        className="block size-full border-0 bg-background inert:opacity-50"
       />
       {rejoining ? (
         <p

@@ -70,20 +70,13 @@ export const labBridge = (blitz: readonly string[]) => `(() => {
     if (message?.type === "blitz:describe") send({ type: "blitz:screen", id: message.id, text: screenText() })
   })
   window.blitz = { ask: (question) => send({ type: "blitz:ask", question: String(question) }) }
-  let asking = false
-  const alive = async () => {
-    if (document.hidden || asking) return
-    asking = true
-    let here = false
-    // A phone that has just been unlocked can be without its network for a moment.
-    for (const wait of [0, 1000, 3000]) {
-      await new Promise((resolve) => setTimeout(resolve, wait))
-      const response = await fetch("${OWN}/alive", { cache: "no-store" }).catch(() => null)
-      here = Boolean(response?.ok)
-      if (response) break
-    }
-    asking = false
-    if (!here) send({ type: "blitz:gone" })
+  // Said at once: Blitz can tell a lab that was stopped from a network that went for a moment.
+  const alive = () => {
+    if (document.hidden) return
+    fetch("${OWN}/alive", { cache: "no-store" }).then(
+      (response) => response.ok || send({ type: "blitz:gone" }),
+      () => send({ type: "blitz:gone" })
+    )
   }
   setInterval(alive, 30000)
   addEventListener("visibilitychange", alive)
@@ -259,6 +252,8 @@ export async function openLabGateway(options: {
         const policies = framePolicies(answer.headers["content-security-policy"], blitz).join(", ")
         const kept: OutgoingHttpHeaders = { ...answer.headers, "content-security-policy": policies }
         delete kept["x-frame-options"]
+        // Told nothing, a browser guesses from a file's age and may show a changed lab's old version for days.
+        if (!answer.headers["cache-control"] && !answer.headers.expires) kept["cache-control"] = "no-cache"
         if (page) delete kept["content-length"]
         // A redirect to the lab's own address has to stay at this one.
         if (answer.headers.location)
