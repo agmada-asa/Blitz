@@ -117,13 +117,41 @@ export function labChangeMessage(request: string, title: string, folder: string)
   return `Change the lab "${title}" in ${LABS_DIRECTORY}/${folder}: ${request.trim()}\n\nKeep what I've done in it.`
 }
 
+/** Quotes the end of what a lab printed, or nothing when it printed nothing. */
+function labOutput(log: string): string {
+  const output = log.trim().slice(-2_500)
+  return output ? `This is the end of its output:\n\n\`\`\`text\n${output.replaceAll("```", "'''")}\n\`\`\`` : ""
+}
+
 /** Writes the chat message that asks for a lab that won't start to be fixed. */
 export function labFixMessage(title: string, folder: string, log: string): string {
-  const output = log.trim().slice(-2_500)
   return [
     `The lab "${title}" in ${LABS_DIRECTORY}/${folder} doesn't start. Find out why and fix it, and keep what I've done in it.`,
-    output ? `This is the end of its output:\n\n\`\`\`text\n${output.replaceAll("```", "'''")}\n\`\`\`` : "",
+    labOutput(log),
   ]
     .filter(Boolean)
     .join("\n\n")
+}
+
+/** A lab Blitz tried that didn't open, with why and the end of its output. */
+export type FailedLab = { folder: string; title: string; error: string; log: string }
+
+/** Most times an agent is sent back to labs that don't open before the learner is told. */
+export const MAX_LAB_RETRIES = 2
+
+/** Tells an agent that labs it called finished don't open. It goes on with the same reply, and the learner doesn't see this. */
+export function labRetryMessage(labs: readonly FailedLab[]): string {
+  return [
+    "This is from Blitz, not the student. Blitz opened what you made the way the student will, and it doesn't work yet.",
+    ...labs.flatMap((lab) => [`"${lab.title}" in ${LABS_DIRECTORY}/${lab.folder}: ${lab.error}`, labOutput(lab.log)]),
+    `Find out why and fix it, and keep what the student has done in it. Run the check in ${LABS_DIRECTORY}/AGENTS.md before you finish. What you write goes after your reply so far, so end with a sentence or two saying what was wrong and whether it opens now.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+}
+
+/** Says at the end of a reply that labs still don't open, whatever the agent wrote. */
+export function labStillFailingNote(labs: readonly FailedLab[]): string {
+  const titles = labs.map((lab) => `"${lab.title}"`).join(" and ")
+  return `Blitz tried ${titles} and ${labs.length === 1 ? "it doesn't" : "they don't"} open yet. Open ${labs.length === 1 ? "it" : "each one"} from the Labs page and press **Fix it** to try again.`
 }

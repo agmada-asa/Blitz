@@ -6,7 +6,8 @@
  * reply in place by rewinding its turn, compacts a long Teach session before
  * it overflows (and restates the unit material, outline, and plan after), and
  * finishes a reply cut off by a full context once compaction frees room.
- * Refusals, denied tools, and safety checks are saved beside the reply.
+ * Refusals, denied tools, and safety checks are saved beside the reply. A lab
+ * the agent made or changed is opened before the reply finishes.
  *
  * The pieces live in `lib/server/chat-turn/`: the Convex functions a turn
  * calls, its files and images, its access settings, the handling of each
@@ -50,7 +51,8 @@ import {
 } from "@/lib/server/provider-handoff"
 import { getCodexModelCatalog } from "@/lib/server/providers/codex-models"
 import type { ProviderImageAttachment } from "@/lib/server/providers/types"
-import { prepareLabsFolder, syncLabApps } from "@/lib/server/labs/app-folders"
+import { prepareLabsFolder } from "@/lib/server/labs/app-folders"
+import { watchLabs } from "@/lib/server/labs/app-watch"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import { generateChatTitle } from "@/lib/server/chat-title"
 import {
@@ -87,6 +89,7 @@ import {
   startWorkspaceTurn,
   type PersistedAttachment,
 } from "@/lib/server/chat-turn/functions"
+import { openTurnLabs } from "@/lib/server/chat-turn/labs"
 import { replayedChatPrompt } from "@/lib/server/chat-turn/replay"
 import {
   chatThreadSettings,
@@ -105,9 +108,6 @@ export const maxDuration = 620
 
 /** Source lookups often need longer than the card-chat default deadline. */
 const WORKSPACE_CHAT_TIMEOUT_MS = 600_000
-
-/** How often the Labs page is brought up to date while an agent that may build labs works. */
-const LAB_SYNC_MS = 15_000
 
 /** Creates a server-side Convex client for resolving attached project context. */
 function convexClient(): ConvexHttpClient {
@@ -167,31 +167,6 @@ async function nameChat(
     }
   } catch {
     // Chat retains initialTitle on any unexpected generation or update failure.
-  }
-}
-
-/**
- * Keeps the Labs page in step with a project's folder while an agent works in
- * it. A failure is logged: the page also reads the folder when it is opened.
- * @returns `finish`, which stops watching and restarts any lab whose code changed. Calling it again does nothing.
- */
-function watchLabs(client: ConvexHttpClient, projectId: Id<"projects">, chatId: Id<"workspaceChats">) {
-  let last: Promise<void> = Promise.resolve()
-  const agent = { chatId, since: Date.now() }
-  /** Reads the folder once any earlier read is done. */
-  const sync = (finished: boolean): Promise<void> => {
-    last = last
-      .then(() => syncLabApps(client, projectId, { agent, finished }))
-      .catch((error: unknown) => console.warn("A project's labs could not be read", error))
-    return last
-  }
-  const timer = setInterval(() => void sync(false), LAB_SYNC_MS)
-  let finishing: Promise<void> | undefined
-  return {
-    finish: (): Promise<void> => {
-      clearInterval(timer)
-      return (finishing ??= sync(true))
-    },
   }
 }
 
@@ -484,7 +459,7 @@ export async function POST(request: Request): Promise<Response> {
           await prepareLabsFolder(client, workingProjectId).catch((error: unknown) =>
             console.warn("A project's Labs folder could not be prepared", error)
           )
-          labs = watchLabs(client, workingProjectId, turn.chatId)
+          labs = watchLabs(client, workingProjectId, replyIds)
         }
         const selection = savedChatReplySelection(configuredSelection, turn)
         if (input.spoken && !teach) await applySpokenModel(selection)
@@ -581,6 +556,8 @@ export async function POST(request: Request): Promise<Response> {
             compactFirst?: boolean
             compactedPrompt?: string
             rewindBeforeTurnId?: string
+            /** Carries on with work already agreed, so a Plan first chat doesn't plan again. */
+            carryOn?: boolean
             /** Another provider's conversation, carried into a new session after a handoff. */
             seed?: PortableTranscript
           } = {}
@@ -617,7 +594,7 @@ export async function POST(request: Request): Promise<Response> {
                   })),
               // The chat keeps its Plan first choice when it moves to a
               // provider without plan mode, so it applies again on return.
-              ...(planFirst && features.planMode
+              ...(planFirst && features.planMode && !around.carryOn
                 ? { mode: "plan" as const }
                 : {}),
               signal: turnSignal,
@@ -852,6 +829,21 @@ export async function POST(request: Request): Promise<Response> {
               : continuation,
           })
         }
+        const opened = labs
+          ? await openTurnLabs({
+              labs,
+              result,
+              signal: turnSignal,
+              carryOn: (message, threadId) => runTurn(message, threadId, [], { carryOn: true }),
+              partial: () => attempt.text,
+              write: (text) => {
+                progress?.append(text)
+                send({ type: "delta", text })
+              },
+              activity: activity.append,
+            })
+          : undefined
+        if (opened) result = opened.result
         if (workingProjectId) {
           // The reply already exists at this point. Artifact listing is
           // bookkeeping, so an unreadable project folder must not discard it.
@@ -868,7 +860,7 @@ export async function POST(request: Request): Promise<Response> {
           }
         }
         // Before the reply is marked finished, so a lab it made is listed by then.
-        await labs?.finish()
+        await labs?.finish(opened?.failing)
         await progress.finish()
         await activity.flush()
         await events.settle()

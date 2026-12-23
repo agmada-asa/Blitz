@@ -51,6 +51,12 @@ Work on a lab begins by claiming it (`claim`, or `create` for a new one), so two
 
 A lab whose chat ended without a `lab.json` says so and links to it. What went wrong with a ready lab is shown above it until **Dismiss** (`dismissError`) or more work. While an agent is said to be working, the Labs page and the lab's own page have the server check every 15 seconds (`hooks/use-labs-sync.ts`), so work cut off by closing Blitz is shown as stopped within about a minute (`endStrandedLabWork`).
 
+### Opening it first
+
+An agent can call a lab finished without having run it. So before a turn's reply finishes, Blitz starts each lab the turn made or changed, or was asked about from its page, on a copy (`watchLabs` and `tryLab` in `lib/server/labs/app-watch.ts`). If one doesn't start and answer, `openTurnLabs` (`lib/server/chat-turn/labs.ts`) sends the agent the error and the end of the output in the same thread, and what it writes goes on the end of the same reply. Until then the lab counts as being worked on, and pages with it open keep the version they have. After two goes (`MAX_LAB_RETRIES`), the reply ends by saying which labs still don't open, and so does each lab's page, with **Fix it**.
+
+This only shows that a lab starts and its page answers. What the page looks like and whether the lab is right are for the agent to check. A turn that is stopped or fails is not checked.
+
 The first time in each browser that a button would give an agent full access, it shows a warning (`components/labs/lab-warning.tsx`, `hooks/use-lab-consent.ts`). **Change this lab** has it in its own dialog.
 
 ### The Node.js labs run on

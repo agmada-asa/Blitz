@@ -121,7 +121,8 @@ async function inFolder(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, fo
 /**
  * Lists a project's labs with what is needed to compare them with its
  * folder. `workingIn` is the chat an agent is working on the lab in, `starting`
- * when there is none yet, or null when nobody is.
+ * when there is none yet, or null when nobody is. `askedIn` is the reply that
+ * work was last asked for in from the lab's page or the Labs page.
  */
 export const known = query({
   args: { projectId: v.id("projects") },
@@ -134,7 +135,14 @@ export const known = query({
       labs.map(async (lab) => {
         const state = await labAppState(ctx, lab)
         const workingIn = state.starting ? ("starting" as const) : state.workingSince ? state.chatId : null
-        return { labId: lab._id, folder: lab.app.folder, code: lab.app.code ?? null, ready: Boolean(lab.title), workingIn }
+        return {
+          labId: lab._id,
+          folder: lab.app.folder,
+          code: lab.app.code ?? null,
+          ready: Boolean(lab.title),
+          workingIn,
+          askedIn: lab.app.work?.messageId ?? null,
+        }
       })
     )
   },
