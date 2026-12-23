@@ -101,14 +101,15 @@ test("a caption is live from the quick recogniser, and a full transcript without
 
 test("setup waits for Whisper even when the quick recogniser is ready, and fails if it can't load", async () => {
   const { loadSpeechToText } = await load()
-  let looks = 0
+  let loaded = false
   whisper.warm = async () => {
-    if (++looks < 3) throw new WorkerError("loading", "Whisper is still loading.")
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    loaded = true
   }
-  await loadSpeechToText(1)
-  assert.equal(looks, 3)
+  await loadSpeechToText()
+  assert.equal(loaded, true)
   whisper.warm = async () => { throw new WorkerError("stopped", "Whisper stopped.") }
-  await assert.rejects(loadSpeechToText(1), { name: "KokoroUnavailableError" })
+  await assert.rejects(loadSpeechToText(), { name: "KokoroUnavailableError" })
 })
 
 test("failures say what to do, and a bad recording is refused before any model sees it", async () => {

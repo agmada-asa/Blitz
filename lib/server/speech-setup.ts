@@ -15,9 +15,9 @@ import { arch, platform, release } from "node:os"
 import { join } from "node:path"
 
 import { hasSpeechPackages, type SpeechSetupStage, type SpeechStatus } from "@/lib/speech-status"
-import { dataDirectory, loadKokoro, stopKokoro } from "./kokoro"
+import { dataDirectory, loadKokoro, pythonExecutable, stopKokoro } from "./kokoro"
 import { canListen, canSpeak } from "./speech-support"
-import { loadSpeechToText } from "./speech-to-text"
+import { loadSpeechToText, WHISPER_MODEL } from "./speech-to-text"
 
 /** The version of uv that was tested. */
 const UV_VERSION = "0.14.0"
@@ -47,6 +47,15 @@ const PYTHON_VERSION = "3.12"
  * release of one deep in the list can break speech. Move it on, and try again, with voice-engines.
  */
 const TESTED_ON = "2026-12-23"
+/** The voice's Hugging Face model on Apple silicon, the one voice-engines loads. */
+const KOKORO_MODEL = "mlx-community/Kokoro-82M-bf16"
+/** Python that downloads the model it's given, which can also be a folder that's already here. */
+const DOWNLOAD_MODEL = `
+import os, sys
+from huggingface_hub import snapshot_download
+if not os.path.exists(sys.argv[1]):
+    snapshot_download(sys.argv[1])
+`
 /** The Python packages speech runs on, as voice-engines lists them. */
 const REQUIREMENTS = join(process.cwd(), "node_modules", "voice-engines", "requirements.txt")
 /** The environment `pythonExecutable` is in. */
@@ -141,12 +150,23 @@ async function setUp(): Promise<void> {
   await writeFile(UNFINISHED, "")
   if (!(await packagesReady())) await installPackages()
   state.stage = "voices"
+  if (canListen) await downloadModel(KOKORO_MODEL)
   await loadKokoro()
   if (canListen) {
     state.stage = "recognition"
+    await downloadModel(WHISPER_MODEL)
     await loadSpeechToText()
   }
   await rm(UNFINISHED, { force: true })
+}
+
+/**
+ * Downloads a model from Hugging Face, unless it's already here, for as long as that takes. A worker asked to
+ * load one downloads it too, but is stopped after a while and starts again from nothing, so on a slow
+ * connection it would never finish.
+ */
+async function downloadModel(model: string): Promise<void> {
+  await run(pythonExecutable, ["-IB", "-c", DOWNLOAD_MODEL, model], process.env)
 }
 
 /** Makes the Python environment, and swaps it for whatever was there once it's whole. */

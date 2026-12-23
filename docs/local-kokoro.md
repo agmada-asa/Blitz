@@ -9,7 +9,7 @@ Press any voice control and choose **Set up**. It needs no Python on the compute
 1. It downloads a pinned build of [uv](https://docs.astral.sh/uv/) and checks its SHA-256.
 2. uv installs its own copy of Python 3.12 into `python` in the data directory, and makes an environment with the packages voice-engines lists. Packages released after the setup was last tested are ignored.
 3. The finished environment replaces `venv` in the data directory. Until then it's in a temporary folder there, so a setup that stops early leaves speech as it was.
-4. It loads each model once, which downloads it.
+4. It downloads the models, for as long as that takes, and loads each once.
 
 `GET /api/audio/setup` says how far it has got. An environment counts as set up when it holds the packages voice-engines asks for, at their versions, so one made for an older Blitz is offered setup again. So is one whose setup stopped before every model had loaded, which a `speech-unfinished` file in the data directory marks.
 
