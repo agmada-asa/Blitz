@@ -131,7 +131,7 @@ async function status() {
       `Release: ${state.release.version ? `${state.release.version} (${shortCommit(state.release.commit)})` : shortCommit(state.release.commit)}, built ${state.release.builtAt}`
     )
   if (config) console.log(`Updates to: ${updateSource(config)}, from ${config.repository}`)
-  if (state?.phase) console.log(`Now: ${state.phase.name}${state.phase.target ? ` ${shortCommit(state.phase.target)}` : ""}`)
+  if (state?.phase) console.log(`Now: ${state.phase.name}${state.phase.target ? ` ${state.phase.targetName ?? shortCommit(state.phase.target)}` : ""}`)
   if (state?.lastCheck)
     console.log(`Last check (${state.lastCheck.at}): ${state.lastCheck.message}`)
   if (state?.failure)
