@@ -14,7 +14,6 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import type { ReactNode } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
-import { LabChecker } from "@/components/labs/lab-checker"
 import { useNotifications } from "@/components/notifications/notification-provider"
 import { isStudyRoute } from "@/lib/study-routes"
 import { cn } from "@/lib/utils"
@@ -94,7 +93,6 @@ export function AppShell({ children }: AppShellProps) {
       >
         {children}
       </div>
-      <LabChecker />
       <nav
         aria-label="Primary navigation"
         className={cn(

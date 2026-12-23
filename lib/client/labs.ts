@@ -18,21 +18,7 @@ async function post<Data>(path: string, body: object, fallback: string): Promise
   }
 }
 
-/** Asks for a change to a single-file lab, a fix, or a failed one again. */
-export function runLab(labId: string, kind: "create" | "change" | "fix", request?: string) {
-  return post<{ started: boolean }>(
-    "/api/labs/run",
-    { labId, kind, ...(request ? { request } : {}) },
-    "That could not be started. Try again."
-  )
-}
-
-/** Copies an example into a module. */
-export function addExample(projectId: string, slug: string) {
-  return post<{ labId: string }>("/api/labs/examples", { projectId, slug }, "The example could not be added. Try again.")
-}
-
-/** Where an open app lab is served, or why it didn't start. `offline` is set when Blitz itself couldn't be asked. */
+/** Where an open lab is served, or why it didn't start. `offline` is set when Blitz itself couldn't be asked. */
 export type OpenedLab = { port: number; key: string } | { error: string; log: string; offline?: boolean }
 
 /** Has an agent build a lab as an app, in a chat of its own. */
@@ -45,7 +31,7 @@ export function createLabApp(projectId: string, request: string, unitId?: string
 }
 
 /**
- * Opens an app lab, starting it if need be.
+ * Opens a lab, starting it if need be.
  * @returns Where it is, or why it didn't start with the end of its output.
  */
 export async function openLabApp(labId: string): Promise<OpenedLab> {
@@ -63,7 +49,7 @@ export async function openLabApp(labId: string): Promise<OpenedLab> {
   }
 }
 
-/** Has an agent change an app lab, fix one that won't start, or make one again. `text` is the change, or what the lab printed. */
+/** Has an agent change a lab, fix one that won't start, or make one again. `text` is the change, or what the lab printed. */
 export function changeLabApp(labId: string, kind: "create" | "change" | "fix", text?: string) {
   return post<{ started: boolean }>(
     "/api/labs/apps/change",
@@ -77,7 +63,7 @@ export function syncLabApps(projectId: string) {
   return post<{ synced: boolean }>("/api/labs/apps/sync", { projectId }, "The Labs folder could not be read.")
 }
 
-/** Stops an app lab and deletes its folder. */
+/** Stops a lab and deletes its folder. */
 export function removeLabApp(labId: string) {
   return post<{ removed: boolean }>("/api/labs/apps/remove", { labId }, "The lab could not be deleted. Try again.")
 }

@@ -278,8 +278,6 @@ export type AskLab = {
   summary: string
   /** Text on the lab's screen, as the lab reported it; empty when it didn't answer. */
   screen: string
-  /** Their last score in it, such as "7 of 10". */
-  lastScore?: string
 }
 
 /** Describes a lab for the chat to read: what it is, and what the learner is looking at in it. */
@@ -287,7 +285,6 @@ export function labContext(lab: AskLab): string {
   return [
     `Lab: ${oneLine(lab.title)}`,
     lab.summary ? `What it is: ${oneLine(lab.summary, 300)}` : "",
-    lab.lastScore ? `Last score: ${lab.lastScore}` : "",
     lab.screen.trim()
       ? `On the lab's screen now:\n${lab.screen.trim().slice(0, MAX_TOPIC_CHARACTERS)}`
       : "",

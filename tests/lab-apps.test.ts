@@ -1,4 +1,4 @@
-/** Covers app labs without a browser or an agent: their folder, what agents are told, starting and stopping one, and the gateway to it. */
+/** Covers labs without a browser or an agent: their folder, what agents are told, starting and stopping one, and the gateway to it. */
 import assert from "node:assert/strict"
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { createServer, request as httpRequest, type IncomingHttpHeaders } from "node:http"
@@ -24,6 +24,7 @@ import { labGuide, labInstructions } from "../lib/server/labs/app-guide.ts"
 import { labEnvironment, LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
 import { labPort } from "../lib/server/labs/app-server.ts"
 import { projectAgentInstructions } from "../lib/server/project-agent.ts"
+import { isStudyRoute } from "../lib/study-routes.ts"
 
 /** What a request got back. */
 type Answer = { status: number; headers: IncomingHttpHeaders; body: string }
@@ -50,6 +51,11 @@ async function until(check: () => Promise<boolean>): Promise<boolean> {
   }
   return false
 }
+
+test("a lab fills a phone's screen, and the list of labs keeps the navigation bar", () => {
+  assert.equal(isStudyRoute("/projects/p1/labs/lab1"), true)
+  assert.equal(isStudyRoute("/projects/p1/labs"), false)
+})
 
 test("a lab.json needs a title and falls back to npm start", () => {
   assert.deepEqual(parseLabManifest('{"title":"SQL joins","summary":"Write joins","start":"node server.js"}'), {

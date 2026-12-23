@@ -1,4 +1,4 @@
-/** Serves the picture an app lab is shown with on the Labs page. */
+/** Serves the picture a lab is shown with on the Labs page. */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { serverConvexClient } from "@/lib/server/convex"

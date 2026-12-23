@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * One app lab, open: the shared page header over the app, which fills the screen.
+ * One lab, open: the shared page header over the app, which fills the screen.
  *
  * The app keeps the learner's work in its own folder, so this page saves
  * nothing. It can ask Blitz about what is on screen, have the lab changed or
@@ -15,8 +15,9 @@ import { useRef, useState } from "react"
 
 import { LabAppFrame, type LabAppHandle } from "@/components/labs/lab-app-frame"
 import { chatHref, labAppProblem, LabAppWorking, LabChatLink } from "@/components/labs/lab-app-status"
-import { ChangeDialog, LabView } from "@/components/labs/lab-view"
+import { ChangeDialog } from "@/components/labs/lab-change"
 import { useLabWarning } from "@/components/labs/lab-warning"
+import { EmptyPage } from "@/components/page-container"
 import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { projectHref } from "@/components/projects/project-page"
@@ -36,9 +37,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { LabAppState } from "@/convex/labApps"
 import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
 import { useLabsSync } from "@/hooks/use-labs-sync"
 import { labContext } from "@/lib/ask-blitz"
@@ -47,15 +48,45 @@ import { changeLabApp, removeLabApp } from "@/lib/client/labs"
 /** One lab as its page reads it. */
 type Lab = NonNullable<FunctionReturnType<typeof api.labs.get>>
 
-/** Renders a lab with the page for its kind: an app in the project's folder, or a single file Blitz runs itself. */
+/** Renders a lab's page, or what stands in for it while it loads and once it has been deleted. */
 export function LabScreen({ projectId, labId }: { projectId: string; labId: string }) {
   const lab = useQuery(api.labs.get, { labId: labId as Id<"labs"> })
-  if (lab?.app) return <LabAppView projectId={projectId} labId={labId} lab={lab} app={lab.app} />
-  return <LabView projectId={projectId} labId={labId} />
+  if (lab) return <LabAppView projectId={projectId} labId={labId} lab={lab} />
+  if (lab === undefined) return <LabLoading projectId={projectId} />
+  return (
+    <main>
+      <EmptyPage title="This lab was deleted">
+        <Button asChild variant="secondary" size="pill">
+          <Link href={projectHref(projectId, "labs")}>Back to Labs</Link>
+        </Button>
+      </EmptyPage>
+    </main>
+  )
 }
 
-/** Renders one app lab. */
-function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: string; lab: Lab; app: LabAppState }) {
+/** Holds the page's shape while the lab is read. */
+function LabLoading({ projectId }: { projectId: string }) {
+  const ask = useAskBlitz()
+  const header = (
+    <PageHeader
+      back={{ href: projectHref(projectId, "labs"), label: "Labs" }}
+      title={<span aria-hidden="true">&nbsp;</span>}
+      titleAsHeading
+    />
+  )
+  return (
+    <AskBlitzLayout ask={ask} header={header} fill>
+      <main className="space-y-4 px-5 py-6 md:px-8" aria-busy="true" aria-label="Loading lab">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+      </main>
+    </AskBlitzLayout>
+  )
+}
+
+/** Renders one lab. */
+function LabAppView({ projectId, labId, lab }: { projectId: string; labId: string; lab: Lab }) {
+  const { app } = lab
   const router = useRouter()
   const ask = useAskBlitz()
   const frame = useRef<LabAppHandle>(null)

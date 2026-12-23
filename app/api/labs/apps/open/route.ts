@@ -1,4 +1,4 @@
-/** Opens an app lab: starts it if need be, and says where a page can show it. */
+/** Opens a lab: starts it if need be, and says where a page can show it. */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { serverConvexClient } from "@/lib/server/convex"

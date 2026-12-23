@@ -28,7 +28,7 @@ export function LabsHub({ projectId }: { projectId: string }) {
   const ask = useAskBlitz()
 
   // Notices labs made or deleted outside Blitz, and work that stopped when Blitz was closed.
-  useLabsSync(projectId, data?.labs.some((lab) => lab.app && lab.app.workingSince !== null) ?? false)
+  useLabsSync(projectId, data?.labs.some((lab) => lab.app.workingSince !== null) ?? false)
 
   return (
     <ProjectPage projectId={projectId} tab="labs" ask={ask}>

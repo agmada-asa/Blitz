@@ -1,11 +1,10 @@
 /**
- * Has an agent change an app lab, fix one that won't start, or make one again
+ * Has an agent change a lab, fix one that won't start, or make one again
  * whose first attempt stopped. It carries on in the chat that made the lab.
  */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { labChangeMessage, labFixMessage, labRequestMessage } from "@/lib/labs/app"
-import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
+import { labChangeMessage, labFixMessage, labRequestMessage, MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/app"
 import { serverConvexClient } from "@/lib/server/convex"
 import { startLabWork } from "@/lib/server/labs/app-build"
 import { isLabRecordId, labError, readLabRequest } from "@/lib/server/labs/request"
@@ -41,7 +40,7 @@ export async function POST(request: Request): Promise<Response> {
     labId: labId as Id<"labs">,
     projectId: lab.projectId,
     message,
-    ...(lab.state?.chatId ? { chatId: lab.state.chatId } : {}),
+    ...(lab.state.chatId ? { chatId: lab.state.chatId } : {}),
   })
   return started.error ? labError(started.error, 503) : Response.json({ started: true })
 }

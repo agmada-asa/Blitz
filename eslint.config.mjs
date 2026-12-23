@@ -22,9 +22,6 @@ const eslintConfig = defineConfig([
     ".claude/worktrees/**",
     // Build output of anything built outside Next.
     "**/dist/**",
-    // The built lab kit, and labs Blitz wrote, which `tests/labs.test.ts` checks against the kit.
-    "public/labs/**",
-    "lib/labs/examples/**",
   ]),
   // Electron's sandbox preload only supports CommonJS in this host version.
   {

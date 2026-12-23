@@ -1,5 +1,5 @@
 /**
- * Finds the picture an app lab is shown with.
+ * Finds the picture a lab is shown with.
  *
  * A lab's `lab.json` says what it wants. When that is a file that is missing
  * or can't be shown, or it wants nothing, the checker's own picture of the lab

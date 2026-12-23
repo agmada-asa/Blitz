@@ -1,4 +1,4 @@
-/* Design tokens: colours, radii and fonts for light, dark and each accent. Used by the app (`globals.css`) and by the lab kit, which is built on its own (`components/labs/kit/kit.css`). */
+/* Design tokens: colours, radii and fonts for light, dark and each accent. Used by the app (`globals.css`), and copied into each project's `Labs/look/` for the labs agents build (`lib/server/labs/app-folders.ts`). */
 
 @custom-variant dark (&:is(.dark *));
 

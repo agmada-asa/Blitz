@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { createLabApp } from "@/lib/client/labs"
-import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
+import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/app"
 
 /** Select value for a lab about the whole project. */
 const WHOLE_PROJECT = "project"
