@@ -1,13 +1,13 @@
 /** Checks what of a lab is shared, and that a received one can't run before the learner agrees. */
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 
 import { acceptSharedLab, isUntrustedLab, prepareSharedLab } from "../lib/server/labs/app-shared.ts"
-import { openLabApp, withLabStopped } from "../lib/server/labs/app-server.ts"
+import { openLabApp, stopLabApp, withLabStopped } from "../lib/server/labs/app-server.ts"
 import { labFolderPath } from "../lib/server/labs/app-folders.ts"
 import { ShareArchive, ShareArchiveError, ShareArchiveWriter } from "../lib/server/share/archive.ts"
 import { addSharedLab, writeSharedLab } from "../lib/server/share/labs.ts"
@@ -101,9 +101,46 @@ test("deleting a shared lab doesn't wait for its packages to install", async () 
     await new Promise((resolve) => setTimeout(resolve, 100))
   assert.ok((await readdir(lab)).includes("started"))
   const began = Date.now()
+  // Stopping it because an agent changed something nearby neither ends the installing nor waits for it.
+  await stopLabApp("slow")
+  assert.ok(Date.now() - began < 1_000)
+  assert.equal(await Promise.race([opened, new Promise((resolve) => setTimeout(resolve, 300, "installing"))]), "installing")
   await withLabStopped("slow", () => rm(lab, { recursive: true, force: true }))
   assert.ok(Date.now() - began < 5_000)
   for (const door of await Promise.all([opened, again])) assert.ok("error" in door)
+})
+
+test("installing a lab's packages ends when Blitz does", async () => {
+  const lab = join(root, "orphan")
+  await write(lab, {
+    ".shared.json": '{"accepted":true,"installed":false}',
+    "wait.js": "require('fs').writeFileSync('pid', String(process.pid)); setTimeout(() => undefined, 60_000)",
+    "package.json": JSON.stringify({
+      name: "orphan",
+      version: "1.0.0",
+      dependencies: { dep: "file:./dep" },
+      scripts: { preinstall: "node wait.js" },
+    }),
+    "dep/package.json": '{"name":"dep","version":"1.0.0"}',
+  })
+  const code = `import { prepareSharedLab } from "./lib/server/labs/app-shared.ts"; await prepareSharedLab(process.argv[1])`
+  const blitz = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", code, lab], { stdio: "ignore" })
+  /** The number of the program npm is running, once it is. */
+  const npmChild = async () => Number(await readFile(join(lab, "pid"), "utf8").catch(() => 0))
+  for (let tries = 0; tries < 100 && !(await npmChild()); tries += 1) await new Promise((resolve) => setTimeout(resolve, 100))
+  const pid = await npmChild()
+  assert.ok(pid)
+  blitz.kill("SIGKILL")
+  /** Whether it is still there. */
+  const alive = () => {
+    try {
+      return process.kill(pid, 0)
+    } catch {
+      return false
+    }
+  }
+  for (let tries = 0; tries < 60 && alive(); tries += 1) await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(alive(), false)
 })
 
 test("a file can't arrive with a lab already agreed to, or without a lab in it", async () => {

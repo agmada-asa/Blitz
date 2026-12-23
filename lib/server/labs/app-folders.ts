@@ -26,7 +26,7 @@ import { ensureProjectDirectory } from "../project-files.ts"
 import { resolveLabCover } from "./app-cover.ts"
 import { labGuide } from "./app-guide.ts"
 import { usesLabNode } from "./app-node.ts"
-import { stopLabApp } from "./app-server.ts"
+import { stopLabApp, withLabStopped } from "./app-server.ts"
 import { isUntrustedLab } from "./app-shared.ts"
 
 /** How long the course material written for agents counts as fresh. */
@@ -266,7 +266,7 @@ export async function syncLabApps(
       (error: NodeJS.ErrnoException) => error.code === "ENOENT"
     )
     if (!gone) continue
-    await stopLabApp(lab.labId)
+    await withLabStopped(lab.labId, async () => undefined)
     await client.mutation(api.labApps.forget, { labId: lab.labId })
   }
 }

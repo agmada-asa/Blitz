@@ -45,12 +45,14 @@ const STOP_TIMEOUT_MS = 10_000
 
 /**
  * The labs running, the last start or stop asked for of each, which the next
- * one waits for, and what stops the starts that are still waiting or installing.
+ * one waits for, what stops the starts that are still waiting or installing,
+ * and the shared labs whose packages are being installed.
  */
 type Registry = {
   labs: Map<string, Running>
   turns: Map<string, Promise<unknown>>
   starts: Map<string, Set<AbortController>>
+  installing: Set<string>
   sweep: NodeJS.Timeout
 }
 
@@ -66,7 +68,7 @@ function registry(): Registry {
       for (const [labId, lab] of running()) if (lab.usedAt < Date.now() - IDLE_MS) void stopLabApp(labId)
     }, 60_000)
     sweep.unref()
-    target[REGISTRY] = { labs: new Map(), turns: new Map(), starts: new Map(), sweep }
+    target[REGISTRY] = { labs: new Map(), turns: new Map(), starts: new Map(), installing: new Set(), sweep }
   }
   return target[REGISTRY]
 }
@@ -115,13 +117,17 @@ function stopInstalling(labId: string): void {
   for (const start of registry().starts.get(labId) ?? []) start.abort()
 }
 
-/** Stops a lab. Resolves once it has ended, at once when it isn't running. */
+/**
+ * Stops a lab. Resolves once it has ended, at once when it isn't running. One
+ * whose packages are being installed isn't running yet, and waiting for that
+ * could take minutes.
+ */
 export function stopLabApp(labId: string): Promise<void> {
-  stopInstalling(labId)
+  if (registry().installing.has(labId)) return Promise.resolve()
   return inTurn(labId, () => close(labId))
 }
 
-/** Stops a lab and does something with its folder before anyone can open it again. */
+/** Stops a lab that is going, installing included, and does something with its folder before anyone can open it again. */
 export function withLabStopped<Result>(labId: string, work: () => Promise<Result>): Promise<Result> {
   stopInstalling(labId)
   return inTurn(labId, async () => {
@@ -135,7 +141,7 @@ type ReadStart = () => Promise<string | undefined>
 
 /** Joins a lab that is running or starts it, making room if need be. Nothing when it has gone. */
 function joinOrStart(labId: string, folder: string, readStart: ReadStart): Promise<Running | undefined> {
-  const { starts } = registry()
+  const { starts, installing } = registry()
   const start = new AbortController()
   const waiting = starts.get(labId) ?? new Set()
   starts.set(labId, waiting.add(start))
@@ -152,7 +158,8 @@ function joinOrStart(labId: string, folder: string, readStart: ReadStart): Promi
     const command = await readStart()
     if (!command) return undefined
     // Here, where every way of opening a lab passes, so one that hasn't been agreed to can't start.
-    await prepareSharedLab(folder, signal)
+    installing.add(labId)
+    await prepareSharedLab(folder, signal).finally(() => installing.delete(labId))
     const oldest = [...running()].sort(([, a], [, b]) => a.usedAt - b.usedAt)
     if (oldest.length >= MAX_RUNNING) void stopLabApp(oldest[0][0])
     const lab = begin(labId, await startLabProcess(folder, command))

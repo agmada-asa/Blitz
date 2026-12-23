@@ -7,12 +7,10 @@
  * nothing can start the lab by missing it. A lab travels without the packages
  * it installed, so the first start puts those back.
  */
-import { execFile, type ChildProcess } from "node:child_process"
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
-import { spawnCommand } from "../providers/spawn-command.ts"
-import { labEnvironment, LabStartError } from "./app-process.ts"
+import { labEnvironment, LabStartError, spawnLabCommand } from "./app-process.ts"
 
 /** The marker's name. No entry of a `.blitz` file can have it, since names with a dot in front are left out. */
 export const SHARED_LAB_FILE = ".shared.json"
@@ -74,41 +72,28 @@ export async function acceptSharedLab(folder: string): Promise<void> {
   if (shared && !shared.accepted) await writeShared(folder, { ...shared, accepted: true })
 }
 
-/** Ends npm and everything it started. */
-function kill(child: ChildProcess): void {
-  if (!child.pid) return
-  try {
-    if (process.platform === "win32") execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => undefined)
-    else process.kill(-child.pid, "SIGKILL")
-  } catch {
-    // It ended by itself.
-  }
-}
-
 /**
  * Runs npm in a lab's folder. Resolves with whether it worked and the end of its output.
+ * @param args What to tell npm, as it would be typed.
  * @param signal Stops it.
  */
-function npm(folder: string, args: string[], signal?: AbortSignal): Promise<{ ok: boolean; log: string }> {
+function npm(folder: string, args: string, signal?: AbortSignal): Promise<{ ok: boolean; log: string }> {
   return new Promise((resolve) => {
     // Its own packages for building aren't installed when this says production.
     const env = { ...labEnvironment(0), NODE_ENV: undefined, PORT: undefined } as unknown as NodeJS.ProcessEnv
-    const child = spawnCommand("npm", args, {
-      cwd: folder,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-      // A group of its own, so what npm starts can be stopped with it.
-      detached: process.platform !== "win32",
-    })
-    const stop = () => kill(child)
+    const child = spawnLabCommand(folder, `npm ${args}`, env)
+    let stopped = false
+    const stop = () => {
+      stopped = true
+      child.stdin.end()
+    }
     let log = ""
     /** Keeps the end of what npm prints. */
     const keep = (chunk: Buffer) => {
       log = (log + chunk.toString("utf8")).slice(-LOG_CHARACTERS)
     }
-    child.stdout?.on("data", keep)
-    child.stderr?.on("data", keep)
+    child.stdout.on("data", keep)
+    child.stderr.on("data", keep)
     const timer = setTimeout(stop, INSTALL_TIMEOUT_MS)
     signal?.addEventListener("abort", stop)
     if (signal?.aborted) stop()
@@ -116,7 +101,7 @@ function npm(folder: string, args: string[], signal?: AbortSignal): Promise<{ ok
     const end = (ok: boolean) => {
       clearTimeout(timer)
       signal?.removeEventListener("abort", stop)
-      resolve({ ok: ok && !signal?.aborted, log })
+      resolve({ ok: ok && !stopped, log })
     }
     child.once("error", (error) => {
       keep(Buffer.from(String(error)))
@@ -154,8 +139,8 @@ export async function prepareSharedLab(folder: string, signal?: AbortSignal): Pr
       () => true,
       () => false
     )
-    const quiet = ["--include=dev", "--no-audit", "--no-fund"]
-    const installed = await npm(folder, locked ? ["ci", ...quiet] : ["install", "--no-package-lock", ...quiet], signal)
+    const quiet = "--include=dev --no-audit --no-fund"
+    const installed = await npm(folder, locked ? `ci ${quiet}` : `install --no-package-lock ${quiet}`, signal)
     check()
     if (!installed.ok)
       throw new LabInstallError(
@@ -163,7 +148,7 @@ export async function prepareSharedLab(folder: string, signal?: AbortSignal): Pr
         installed.log
       )
     // A build kept in a folder that isn't shared, as Next.js does, has to be made again. If this fails, the start says why.
-    if (packages?.scripts?.build) await npm(folder, ["run", "build"], signal)
+    if (packages?.scripts?.build) await npm(folder, "run build", signal)
     check()
   }
   await writeShared(folder, { accepted: true, installed: true })
