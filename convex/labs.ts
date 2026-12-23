@@ -9,6 +9,7 @@ import { v } from "convex/values"
 
 import { mutation, query } from "./_generated/server"
 import { labAppState } from "./labApps"
+import { labTrail } from "../lib/labs/steps"
 
 /** Lists a project's labs, newest first, with how each is getting on. */
 export const list = query({
@@ -26,6 +27,9 @@ export const list = query({
       labs: await Promise.all(
         labs.map(async (lab) => {
           const unit = lab.unitId ? await ctx.db.get(lab.unitId) : null
+          const app = await labAppState(ctx, lab)
+          // Only a tile with no cover yet has room for the steps.
+          const reply = !lab.title && app.workingMessageId ? await ctx.db.get(app.workingMessageId) : null
           return {
             id: lab._id,
             title: lab.title ?? null,
@@ -34,7 +38,9 @@ export const list = query({
             unitTitle: unit?.title ?? null,
             folder: lab.app.folder,
             /** How the work on it stands. */
-            app: await labAppState(ctx, lab),
+            app,
+            /** What the agent making it has just done, oldest first. */
+            steps: labTrail(reply?.providerEvents ?? []),
             /** Its picture, or null when the page should pick an icon. */
             cover: lab.app.cover ?? null,
             createdAt: lab.createdAt,
