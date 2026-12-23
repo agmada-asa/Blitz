@@ -13,6 +13,7 @@ import { LabCover } from "@/components/labs/lab-cover"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
 import { LoadingIcon } from "@/components/ui/icon"
 import type { api } from "@/convex/_generated/api"
+import { LAB_NOT_OPENING } from "@/lib/labs/app"
 
 /** One lab as listed. */
 export type LabRow = NonNullable<FunctionReturnType<typeof api.labs.list>>["labs"][number]
@@ -50,13 +51,20 @@ function About({ lab }: { lab: LabRow }) {
   return <p className="line-clamp-2">{lab.unitTitle ?? lab.summary}</p>
 }
 
+/** What goes under a finished lab's title. */
+function Status({ lab }: { lab: LabRow }) {
+  if (lab.app.workingSince !== null) return <LabAppWorking since={lab.app.workingSince} ready />
+  if (lab.app.error === LAB_NOT_OPENING) return <p className="text-destructive">{LAB_NOT_OPENING}</p>
+  return <About lab={lab} />
+}
+
 /** Renders a lab. Its page has the request and the chat until it is ready, so it always opens. */
 export function LabTile({ lab, href }: { lab: LabRow; href: string }) {
   const { app } = lab
   if (lab.title)
     return (
       <Tile picture={<LabCover labId={lab.id} title={lab.title} cover={lab.cover} />} title={lab.title} href={href}>
-        {app.workingSince !== null ? <LabAppWorking since={app.workingSince} ready /> : <About lab={lab} />}
+        <Status lab={lab} />
       </Tile>
     )
   if (app.workingSince === null)

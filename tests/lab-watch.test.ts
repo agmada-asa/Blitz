@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import test, { type TestContext } from "node:test"
 import { getFunctionName, type FunctionReference } from "convex/server"
 
-import { labRetryMessage, labStillFailingNote, MAX_LAB_RETRIES } from "../lib/labs/app.ts"
+import { LAB_NOT_OPENING, labRetryMessage, labStillFailingNote, MAX_LAB_RETRIES } from "../lib/labs/app.ts"
 import type { CardChatResult } from "../lib/server/card-chat.ts"
 import { openTurnLabs } from "../lib/server/chat-turn/labs.ts"
 import { tryLab, watchLabs, type FailingLab } from "../lib/server/labs/app-watch.ts"
@@ -125,7 +125,7 @@ test("only the labs a turn made, changed or was asked about are tried", async (c
   const errors = calls.filter(({ name }) => name === "setWork")
   assert.equal(errors.length, 1)
   assert.equal(errors[0].args.labId, "asked")
-  assert.match(String(errors[0].args.error), /doesn't open yet/)
+  assert.equal(errors[0].args.error, LAB_NOT_OPENING)
 })
 
 test("a lab that can't be tried hides nothing about the others", { skip: process.platform === "win32" }, async (context) => {

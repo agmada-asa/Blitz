@@ -142,14 +142,14 @@ export function watchLabs(
     },
     /**
      * Stops watching and has pages with a changed lab open start the new one. Calling it again does nothing.
-     * @param failing Labs that still don't open, whose pages say so.
+     * @param failing Labs that still don't open, which the Labs page then says.
      */
     finish(failing: readonly FailingLab[] = []): Promise<void> {
       clearInterval(timer)
       return (finishing ??= sync(true).then(async () => {
-        for (const { labId, error } of failing)
+        for (const { labId } of failing)
           await client
-            .mutation(api.labApps.setWork, { labId, error: `${LAB_NOT_OPENING} ${error}` })
+            .mutation(api.labApps.setWork, { labId, error: LAB_NOT_OPENING })
             .catch((failure: unknown) => console.warn("A lab's error could not be saved", failure))
       }))
     },

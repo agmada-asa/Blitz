@@ -44,6 +44,7 @@ import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
 import { useLabsSync } from "@/hooks/use-labs-sync"
 import { labContext } from "@/lib/ask-blitz"
 import { changeLabApp, removeLabApp } from "@/lib/client/labs"
+import { LAB_NOT_OPENING } from "@/lib/labs/app"
 
 /** One lab as its page reads it. */
 type Lab = NonNullable<FunctionReturnType<typeof api.labs.get>>
@@ -104,7 +105,8 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
   const { title } = lab
   // Deleting holds the lab the same way work does, and says so in its dialog.
   const working = !deleting && (asking || app.workingSince !== null)
-  const problem = error || app.error
+  // Below, the lab is being opened again, and what goes wrong with that is shown there.
+  const problem = error || (app.error === LAB_NOT_OPENING ? null : app.error)
   useLabsSync(projectId, working)
 
   /** Opens a chat about the lab, with what is on its screen attached. */
@@ -223,7 +225,7 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
                 </span>
               </>
             ) : (
-              <p role="alert" className="min-w-0 flex-1 text-[15px] text-destructive">
+              <p role="alert" className="min-w-0 flex-1 text-[15px] text-destructive max-md:basis-full">
                 {problem}
               </p>
             )}

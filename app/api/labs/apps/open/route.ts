@@ -21,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
   const folder = await labFolderPath(lab.projectId, lab.folder)
   const opened = await openLabApp(body.labId, folder, async () => (await readLabManifest(folder))?.start)
   // It may have been fixed since Blitz last tried it.
-  if (!("error" in opened) && lab.state.error?.startsWith(LAB_NOT_OPENING))
+  if (!("error" in opened) && lab.state.error === LAB_NOT_OPENING)
     await client.mutation(api.labApps.opened, { labId: body.labId as Id<"labs"> })
   return Response.json(opened, { status: "error" in opened ? 502 : 200 })
 }

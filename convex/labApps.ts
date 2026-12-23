@@ -233,7 +233,7 @@ export const opened = mutation({
   args: { labId: v.id("labs") },
   handler: async (ctx, { labId }) => {
     const lab = await ctx.db.get(labId)
-    if (lab?.app.error?.startsWith(LAB_NOT_OPENING)) await ctx.db.patch(labId, { app: { ...lab.app, error: undefined } })
+    if (lab?.app.error === LAB_NOT_OPENING) await ctx.db.patch(labId, { app: { ...lab.app, error: undefined } })
   },
 })
 

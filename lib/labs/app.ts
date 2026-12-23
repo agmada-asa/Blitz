@@ -136,7 +136,7 @@ export function labFixMessage(title: string, folder: string, log: string): strin
 /** A lab Blitz tried that didn't open, with why and the end of its output. */
 export type FailedLab = { folder: string; title: string; error: string; log: string }
 
-/** How a lab's page starts to say that Blitz tried it and it doesn't open. Opening it takes that away. */
+/** What the Labs page says of a lab that Blitz tried and couldn't open. Opening it takes that away. */
 export const LAB_NOT_OPENING = "This lab doesn't open yet."
 
 /** Most times an agent is sent back to labs that don't open before the learner is told. */
