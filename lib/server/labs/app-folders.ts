@@ -24,6 +24,7 @@ import { labCoverType } from "../../labs/cover.ts"
 import { ensureProjectDirectory } from "../project-files.ts"
 import { resolveLabCover } from "./app-cover.ts"
 import { labGuide } from "./app-guide.ts"
+import { labNodeMissing } from "./app-node.ts"
 import { stopLabApp } from "./app-server.ts"
 
 /** How long the course material written for agents counts as fresh. */
@@ -53,9 +54,9 @@ export type LabFolder = { folder: string; manifest: LabManifest }
 /** Quotes one word for a POSIX shell. */
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 
-/** The command an agent runs to check a lab. */
-function checkCommand(): string {
-  const script = join(process.cwd(), "scripts", "check-lab.ts")
+/** The command an agent runs for one of Blitz's own scripts. */
+function scriptCommand(name: "check-lab.ts" | "setup-lab-node.ts"): string {
+  const script = join(process.cwd(), "scripts", name)
   // Command Prompt knows only double quotes, and PowerShell doesn't run a program named in quotes.
   if (process.platform === "win32") return `node --experimental-strip-types "${script}"`
   const node = process.versions.electron ? "node" : quoted(process.execPath)
@@ -102,7 +103,7 @@ export async function prepareLabsFolder(client: ConvexHttpClient, projectId: Id<
   const labs = join(await ensureProjectDirectory(projectId), LABS_DIRECTORY)
   const look = join(labs, "look")
   await mkdir(look, { recursive: true })
-  await writeFile(join(labs, "AGENTS.md"), labGuide(checkCommand()))
+  await writeFile(join(labs, "AGENTS.md"), labGuide(scriptCommand("check-lab.ts"), labNodeMissing() ? scriptCommand("setup-lab-node.ts") : undefined))
   // Claude Code reads CLAUDE.md when it is opened here by hand.
   await writeFile(join(labs, "CLAUDE.md"), "@AGENTS.md\n")
   const font = "node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2"

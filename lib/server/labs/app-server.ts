@@ -9,6 +9,7 @@
 import { createHash, randomBytes } from "node:crypto"
 
 import { openLabGateway, type LabGateway } from "./app-gateway.ts"
+import { ensureLabNode, LabNodeError } from "./app-node.ts"
 import { LAB_HOST, LabStartError, startLabProcess, type LabProcess } from "./app-process.ts"
 
 /** How long a lab runs with no page using it. */
@@ -139,6 +140,12 @@ function joinOrStart(labId: string, folder: string, readStart: ReadStart): Promi
  * @returns Where to find it, or why it didn't start.
  */
 export async function openLabApp(labId: string, folder: string, readStart: ReadStart): Promise<LabDoor | LabStartFailure> {
+  try {
+    // A lab made on another computer, or before Blitz moved to a newer Node.js, can be the first to need it.
+    await ensureLabNode()
+  } catch (error) {
+    return { error: error instanceof LabNodeError ? error.message : "Blitz couldn't open it.", log: "" }
+  }
   for (let again = false; ; again = true) {
     const lab = await joinOrStart(labId, folder, readStart)
     if (!lab) return { error: "Its folder is missing or has no lab.json.", log: "" }

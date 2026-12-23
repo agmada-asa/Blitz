@@ -3,12 +3,14 @@
  *
  * Used by Blitz when a lab is opened (`app-server.ts`) and by the check an
  * agent runs while building one (`scripts/check-lab.ts`), so both see the same
- * environment. It has no Blitz imports for that reason.
+ * environment. It imports only what that script can load too.
  */
 import { spawn } from "node:child_process"
 import { get } from "node:http"
 import { createServer } from "node:net"
 import { delimiter, dirname, join } from "node:path"
+
+import { withLabNode } from "./app-node.ts"
 
 /** The address a lab listens on: this computer only. */
 export const LAB_HOST = "127.0.0.1"
@@ -56,7 +58,7 @@ export function labEnvironment(port: number, base: NodeJS.ProcessEnv = process.e
   return {
     ...Object.fromEntries(kept),
     // The Node that runs Blitz is always there, even when the login shell's PATH isn't.
-    PATH: [base.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter),
+    PATH: [withLabNode(base).PATH, dirname(process.execPath)].filter(Boolean).join(delimiter),
     PORT: String(port),
     HOST: LAB_HOST,
     HOSTNAME: LAB_HOST,

@@ -12,6 +12,7 @@ import type { ConvexHttpClient } from "convex/browser"
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { hasChatRun } from "../chat-run-registry.ts"
+import { ensureLabNode } from "./app-node.ts"
 
 /** Longest a page is kept waiting for a chat turn to be saved. It carries on starting after that. */
 const START_WAIT_MS = 60_000
@@ -87,11 +88,14 @@ export async function startLabWork(
   async function start(): Promise<{ error?: string }> {
     starting.add(options.labId)
     try {
+      // The agent's environment is fixed when its turn starts, so npm has to be there by then.
+      await ensureLabNode()
       const reply = await sendWork(options.projectId, options.message, options.chatId)
       await client.mutation(api.labApps.setWork, { labId: options.labId, reply })
       return {}
     } catch (failure) {
       console.error("Work on a lab could not start", failure)
+      // `LabNodeError` keeps the name "Error", so its reason is shown too.
       const error = failure instanceof Error && failure.name === "Error" ? failure.message : "The agent could not be started. Try again."
       await client.mutation(api.labApps.setWork, { labId: options.labId, error }).catch(() => undefined)
       return { error }

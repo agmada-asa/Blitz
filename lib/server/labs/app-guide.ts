@@ -15,14 +15,26 @@ import { LAB_COLOR_NAMES, LAB_COLORS, LAB_COVER_FILE, LAB_ICON_NAMES, LAB_PICTUR
 /**
  * Writes the guide for one project.
  * @param checkCommand Shell command that tries a lab out; the lab's folder goes after it.
+ * @param setupCommand Shell command that gives this computer Node.js and npm, when it still needs them.
  */
-export function labGuide(checkCommand: string): string {
+export function labGuide(checkCommand: string, setupCommand?: string): string {
   return `# Making a lab
 
 A lab is an app a student opens inside Blitz, their study app, to learn or practise part of their course. Build it as you would build a good app for someone who asked you directly: choose the stack, install what you need, write real code, run it, look at it, and fix it.
 
 Each folder in \`${LABS_DIRECTORY}/\` with a \`${LAB_MANIFEST}\` is a lab. Blitz starts it when the student opens it and shows it full screen, on a computer or a phone.
+${
+  setupCommand
+    ? `
+## Before you start
+This computer still needs the Node.js and npm that labs run on. Before you use either, run this and do what it prints. It downloads a copy that only Blitz uses, which can take a few minutes, so give it time. Don't install Node.js any other way. If it fails, tell the student what it says and stop.
 
+\`\`\`
+${setupCommand}
+\`\`\`
+`
+    : ""
+}
 ## The course
 - \`${LABS_DIRECTORY}/material/\` has the text of the course's own material, a file per unit, with a list in \`README.md\`. Read what the lab is about before designing it. Use the course's terms, notation, level, data and style of question.
 - \`Sources/\` has the original files. Read them for diagrams, tables or layout the text lost. Never change them.
