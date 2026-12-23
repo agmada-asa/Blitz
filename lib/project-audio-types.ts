@@ -18,13 +18,30 @@ export type ProjectAudioItem = {
   createdAt: number
   durationMinutes?: number
   error?: string
+  /**
+   * Where to play it. An unfinished podcast has one as soon as there is enough
+   * to start on, for exactly the audio made by then; a later copy is longer and
+   * has everything at the same times.
+   */
   audioUrl?: string
+  /** Seconds in `audioUrl` while a podcast is being made, or if it stopped part-way. Unset once finished. */
+  madeSeconds?: number
   sourceId?: string
   /** Unit a podcast covers; unset when it covers the whole module. */
   unitId?: string
   stage?: ProjectAudioStage
   completedChunks?: number
   totalChunks?: number
+}
+
+/**
+ * How much of an unfinished podcast has been made, as a whole percentage of the
+ * length asked for. It stops at 99, since only the finished episode's length is known.
+ */
+export function madePercent(item: ProjectAudioItem): number {
+  const expected = (item.durationMinutes ?? 0) * 60
+  if (!expected || !item.madeSeconds) return 0
+  return Math.min(99, Math.round((item.madeSeconds / expected) * 100))
 }
 
 /** A readable passage timed within measured WAV sections for follow-along playback. */

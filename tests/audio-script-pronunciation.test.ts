@@ -81,7 +81,14 @@ test("audiobooks and podcasts discard unsolicited model pronunciation overrides"
       turns: [{ speaker: "host1", text: dialogue, pronunciations }],
     }))
   )
+  const sectionsHandedOver: number[] = []
   const podcast = await createPodcastScript({
+    // Each section is handed over before the next is asked for, with the script up to there.
+    onSection: ({ script, turns }) => {
+      assert.equal(turns.length, 1)
+      assert.equal(script.title, "Architecture")
+      sectionsHandedOver.push(script.turns.length, provider.responses.length)
+    },
     sources: [{ filename: "Architecture.txt", text }],
     projectTitle: "Architecture",
     requestedMinutes: 15,
@@ -89,6 +96,7 @@ test("audiobooks and podcasts discard unsolicited model pronunciation overrides"
     hostCount: 1,
     selection,
   })
+  assert.deepEqual(sectionsHandedOver, [1, 2, 2, 1, 3, 0])
   assert.equal(podcast.turns.length, 3)
   for (const turn of podcast.turns) {
     assert.equal(turn.spokenText, dialogue)
