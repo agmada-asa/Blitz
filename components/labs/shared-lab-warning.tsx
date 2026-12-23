@@ -46,7 +46,7 @@ export function SharedLabWarning({
       <DialogContent showCloseButton={!saving} onOpenAutoFocus={(event) => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle>Run this lab?</DialogTitle>
-          <DialogDescription className="break-words">
+          <DialogDescription className="wrap-anywhere">
             “{title}” came from a file someone shared. It runs their code on the computer running Blitz, and can read
             and change your files there. Only run it if you trust whoever made it.
           </DialogDescription>

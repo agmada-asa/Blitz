@@ -94,14 +94,14 @@ export function ImportDialog({ opened, onClose }: { opened: OpenedShare; onClose
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
         <DialogHeader>
-          <DialogTitle className="pr-8 break-words">{`Add “${title}”?`}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">{`Add “${title}”?`}</DialogTitle>
         </DialogHeader>
         <ShareFileLine name={shareFilename(title)} detail={size ? shareSize(size) : undefined} />
         <ul aria-label="What's in it" className="divide-y divide-border">
           {shareContentRows(manifest).map((row) => (
             <li key={row.label} className="py-2.5 leading-snug">
               <span className="block text-base">{row.label}</span>
-              <span className="mt-0.5 line-clamp-3 block text-[15px] break-words text-muted-foreground">{row.detail}</span>
+              <span className="mt-0.5 line-clamp-3 block text-[15px] wrap-anywhere text-muted-foreground">{row.detail}</span>
             </li>
           ))}
         </ul>
@@ -176,7 +176,7 @@ export function OpeningDialog({
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent onOpenAutoFocus={(event) => event.preventDefault()}>
         <DialogHeader>
-          <DialogTitle className="pr-8 break-words">{`Opening “${file.name}”`}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">{`Opening “${file.name}”`}</DialogTitle>
           <DialogDescription role={error ? "alert" : "status"}>{error ?? "Reading what's in it."}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -211,7 +211,7 @@ export function ImportProblem({ problem, name, onClose }: { problem: ShareFilePr
           <DialogTitle className="pr-8">
             {newer ? "Update Blitz to open this file" : "Blitz can't open this file"}
           </DialogTitle>
-          <DialogDescription className="break-words">
+          <DialogDescription className="wrap-anywhere">
             {newer
               ? `“${name}” was made with a newer version of Blitz. Update, then open it again.`
               : problem === "damaged"

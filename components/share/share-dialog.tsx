@@ -50,7 +50,7 @@ function PartRow({
           onCheckedChange={(next) => onChange(next === true)}
           className="mt-0.5"
         />
-        <span className="min-w-0 leading-snug break-words">
+        <span className="min-w-0 leading-snug wrap-anywhere">
           <span className="block text-base">{row.label}</span>
           <span className="mt-0.5 block text-[15px] text-muted-foreground">{row.detail}</span>
         </span>
@@ -98,7 +98,7 @@ function UnitChoice({
                     onChange(next)
                   }}
                 />
-                <span className="min-w-0 text-base leading-snug break-words">{unit.title}</span>
+                <span className="min-w-0 text-base leading-snug wrap-anywhere">{unit.title}</span>
               </label>
             </li>
           ))}
@@ -191,7 +191,7 @@ export function ShareDialog({ request, onClose }: { request: ShareRequest; onClo
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent className="max-sm:gap-4 sm:max-w-lg" onOpenAutoFocus={(event) => event.preventDefault()}>
         <DialogHeader>
-          <DialogTitle className="pr-8 break-words">{`Share “${title}”`}</DialogTitle>
+          <DialogTitle className="pr-8 wrap-anywhere">{`Share “${title}”`}</DialogTitle>
           <DialogDescription>
             {nothing
               ? "There's nothing to share here yet. Add material or start a lesson first."
