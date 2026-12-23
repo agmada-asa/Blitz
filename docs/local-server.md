@@ -19,7 +19,11 @@ hundred megabytes.
 `npm run dev` checks whether another Blitz already serves the database. If one
 does, it starts only Next, on port 3009, against that database, and does not
 push this checkout's Convex functions or start workers. To work on Convex
-functions, stop the server first with `npm run server -- stop`.
+functions, stop the server first with `npm run server -- stop`. The server
+doesn't know what `npm run dev` ran, so if that was newer than the installed
+version and changed the schema, turn on
+[Beta updates](#versions-and-beta-updates) when you go back to the server, or
+use a [test host](test-host.md), which has a database of its own.
 
 `npm run dev` keeps the terminal short. Next, Convex and worker output goes to
 `~/.blitz/logs/dev.log`. The terminal prints "Blitz has started" with the

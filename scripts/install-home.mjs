@@ -16,7 +16,7 @@
 
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, readFile } from "node:fs/promises"
+import { mkdir, readFile, rm } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { readServerState, releaseName, shortCommit } from "../electron/auto-update.mjs"
 import {
@@ -161,8 +161,14 @@ export async function setUpHome({
   // a new one is built below.
   const savedDatabaseMissing =
     saved !== undefined && !existsSync(convexConfigPath(saved.sharedRoot))
-  if (savedDatabaseMissing)
+  if (savedDatabaseMissing) {
     log(`The database this Blitz home used in ${saved.sharedRoot} is gone, so it now uses ${sharedRoot}.`)
+    // The release and state belong to the database that is gone. Forgotten
+    // before the new one is saved, so a retry after a failed build doesn't take
+    // them for its own. Without `recursive`, `rm` only removes the link.
+    await rm(paths.current, { force: true })
+    await rm(join(paths.run, "state.json"), { force: true })
+  }
   const config = {
     ...saved,
     repository:
@@ -191,11 +197,7 @@ export async function setUpHome({
     NEXT_PUBLIC_CONVEX_SITE_URL: `http://127.0.0.1:${ports.site}`,
   }
   const current = await currentRelease(home)
-  // A release built for this database, unless it links a database that is gone.
-  const currentFits =
-    current !== undefined &&
-    !savedDatabaseMissing &&
-    current.convexUrl === buildEnvironment.NEXT_PUBLIC_CONVEX_URL
+  const currentFits = current?.convexUrl === buildEnvironment.NEXT_PUBLIC_CONVEX_URL
   // Without a ref, any release built for this database will do: the updater
   // moves it to a newer one on its own, and it may be running right now.
   if (!ref && current && currentFits) {
@@ -211,9 +213,8 @@ export async function setUpHome({
     target = { commit: await releases.resolveCommit("refs/blitz/install") }
   } else {
     // The checkout says nothing about the data: an installed Blitz updates
-    // itself far past it. The home's own record does, unless it was for a
-    // database that is gone.
-    const last = savedDatabaseMissing ? undefined : (current ?? (await readServerState(home))?.release)
+    // itself far past it. The home's own record does.
+    const last = current ?? (await readServerState(home))?.release
     target = await releases.fetchFirstTarget({
       newDatabase: newDatabase && resolve(config.sharedRoot) === resolve(sharedRoot),
       dataCommit: last?.commit,

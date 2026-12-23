@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -100,10 +101,14 @@ test("a home whose database is gone switches to this checkout and builds again",
 
     // Reaching the build step, which this empty commit can't pass, shows the
     // release linking the missing database was not kept.
-    await assert.rejects(
-      setUpHome({ home, checkout, sharedRoot: checkout, log: () => undefined }),
-      /does not include the Blitz server/
-    )
+    // Trying again must not take that release for one built for this database.
+    for (const attempt of ["first attempt", "retry"])
+      await assert.rejects(
+        setUpHome({ home, checkout, sharedRoot: checkout, log: () => undefined }),
+        /does not include the Blitz server/,
+        attempt
+      )
+    assert.ok(existsSync(release), "only the link to it is removed")
     const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"))
     assert.equal(config.sharedRoot, checkout)
   } finally {
