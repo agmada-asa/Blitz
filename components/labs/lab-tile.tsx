@@ -2,7 +2,8 @@
 
 /**
  * One lab on the Labs page: its cover, with its title and how it is getting on
- * underneath. The whole tile opens the lab, apart from its ⋯ menu.
+ * underneath. Until it has a cover, the agent's latest steps are there instead.
+ * The whole tile opens the lab, apart from its ⋯ menu.
  */
 import type { FunctionReturnType } from "convex/server"
 import Link from "next/link"
@@ -11,8 +12,8 @@ import type { ReactNode } from "react"
 import { LabActions } from "@/components/labs/lab-actions"
 import { labAppProblem, LabAppWorking } from "@/components/labs/lab-app-status"
 import { LabCover } from "@/components/labs/lab-cover"
+import { LabTrail } from "@/components/labs/lab-trail"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
-import { LoadingIcon } from "@/components/ui/icon"
 import type { api } from "@/convex/_generated/api"
 import { LAB_NOT_OPENING } from "@/lib/labs/app"
 
@@ -97,7 +98,7 @@ export function LabTile({ lab, href }: { lab: LabRow; href: string }) {
     )
   return (
     <Tile
-      picture={<LoadingIcon aria-hidden="true" className="size-6 animate-spin text-brand motion-reduce:animate-none" />}
+      picture={<LabTrail steps={lab.steps} />}
       title={lab.request}
       href={href}
       actions={actions}
