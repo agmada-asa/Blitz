@@ -77,7 +77,8 @@ function RowIcon({ row }: { row: NotificationRow }) {
 
 /**
  * The layout every row shares. The link or toggle covers the whole row, and
- * the controls on the right sit above it.
+ * the controls on the right sit above it. The highlight reaches a little past
+ * the icon and the dot, and stops short of the lines between rows.
  * @param cover The element that opens the row.
  */
 function RowFrame({
@@ -100,7 +101,7 @@ function RowFrame({
   return (
     <div
       className={cn(
-        "relative flex min-h-17 items-center gap-3.5 rounded-lg py-3 transition-colors hover:bg-muted/40",
+        "relative isolate flex min-h-17 items-center gap-3.5 py-3 before:absolute before:-inset-x-3 before:inset-y-1 before:-z-10 before:rounded-xl before:transition-colors hover:before:bg-muted/60",
         nested && "pl-6 md:pl-13.5"
       )}
     >
@@ -125,7 +126,7 @@ function RowFrame({
 }
 
 /** Covers a row with its link or toggle. */
-const COVER = "absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const COVER = "absolute -inset-x-3 inset-y-1 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
 /** The dot that shows whether a row has been read, and changes it when pressed. */
 function ReadDot({ unread, label, onClick }: { unread: boolean; label: string; onClick: () => void }) {
@@ -135,7 +136,7 @@ function ReadDot({ unread, label, onClick }: { unread: boolean; label: string; o
       title={unread ? "Mark as read" : "Mark as unread"}
       aria-label={`${unread ? "Mark as read" : "Mark as unread"}: ${label}`}
       onClick={onClick}
-      className="group/dot relative z-10 -mr-3 flex size-9 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      className="group/dot relative z-10 -mr-1 flex size-9 cursor-pointer items-center justify-center rounded-full outline-none hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span
         aria-hidden="true"
