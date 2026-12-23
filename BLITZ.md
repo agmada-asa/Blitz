@@ -110,7 +110,7 @@ XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section 
 - Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you. The box works like the one in chat: **+**, pasting or dropping adds files, images or another project, and the model's name chooses which model makes labs.
 - Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
 
-The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and a larger model tends to make a richer lab. When it says it has finished, Blitz opens the lab itself, and sends the agent back if it doesn't start. You can leave the page. Keep Blitz running.
+The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. Until it has a cover, its tile on the Labs tab shows the last few things the agent did. That often takes ten minutes or more, and a larger model tends to make a richer lab. When it says it has finished, Blitz opens the lab itself, and sends the agent back if it doesn't start. You can leave the page. Keep Blitz running.
 
 - A finished lab is on the Labs tab. It starts when you open it, on your computer or your phone, and stops by itself when nobody has used it for a while. What you do in it is saved.
 - **Ask Blitz** opens a chat beside the lab that can see what's on its screen.

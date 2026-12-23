@@ -41,6 +41,14 @@ test("normalizes engine tool start and completion with item correlation", () => 
   assert.equal(JSON.stringify(completed).includes("secret output"), false)
 })
 
+test("a command is found under Antigravity's name for it", () => {
+  const input = { CommandLine: "npm test", Cwd: "/tmp" }
+  const started = normalizeProviderActivity(
+    frame("tool/started", { type: "tool.started", itemId: "a1", tool: { kind: "command", name: "execute", input } })
+  )
+  assert.equal(started?.detail, "npm test")
+})
+
 test("a running tool's progress message becomes its detail until it completes", () => {
   const started = normalizeProviderActivity(
     frame("tool/started", {
