@@ -119,11 +119,15 @@ function serviceOutput() {
   return ["ignore", log, log]
 }
 
-/** Opens the isolated BrowserWindow straight away, showing that Blitz is starting. */
-async function createWindow() {
-  mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 960,
+/**
+ * Makes an isolated window for the app's pages.
+ * @param {number} width
+ * @param {number} height
+ */
+function appWindow(width, height) {
+  return new BrowserWindow({
+    width,
+    height,
     minWidth: 960,
     minHeight: 640,
     icon: appIconPath,
@@ -135,6 +139,11 @@ async function createWindow() {
       sandbox: true,
     },
   })
+}
+
+/** Opens the main window straight away, showing that Blitz is starting. */
+async function createWindow() {
+  mainWindow = appWindow(1440, 960)
   mainWindow.on("closed", () => {
     mainWindow = undefined
     app.quit()
@@ -158,6 +167,55 @@ function openLink(link) {
   if (mainWindow.isMinimized()) mainWindow.restore()
   mainWindow.show()
   mainWindow.focus()
+}
+
+/**
+ * Shows Settings › Updates: in the window that already has Settings open, or
+ * in one of its own, so the page the learner is on keeps an unsent message or
+ * an answer they are typing. While Blitz is starting, the main window opens on it.
+ */
+function showUpdates() {
+  if (!appLoaded || !mainWindow) return openLink(UPDATES_LINK)
+  const target = linkTarget(UPDATES_LINK, `http://127.0.0.1:${port}`)
+  const { origin, pathname, hash } = new URL(target)
+  const open = BrowserWindow.getAllWindows().find((window) =>
+    window.webContents.getURL().split(/[?#]/)[0] === `${origin}${pathname}`
+  )
+  if (open) {
+    if (open.isMinimized()) open.restore()
+    open.show()
+    open.focus()
+    // Loading the page again would lose what is typed in Settings.
+    void open.webContents
+      .executeJavaScript(`document.querySelector(${JSON.stringify(hash)})?.scrollIntoView()`)
+      .catch(() => undefined)
+    return
+  }
+  void loadWhenServing(appWindow(1000, 760), target)
+}
+
+/**
+ * Loads a page once Blitz answers. An update restarts the server for a few
+ * seconds, and a page asked for then would stay blank.
+ * @param {BrowserWindow} window The window, which may be closed meanwhile.
+ * @param {string} target The page.
+ */
+async function loadWhenServing(window, target) {
+  let explained = false
+  while (!window.isDestroyed()) {
+    try {
+      const health = await fetch(new URL("/api/health", target), { signal: AbortSignal.timeout(5_000) })
+      if (health.ok) return await window.loadURL(target)
+    } catch {
+      // Restarting, or it stopped between the two requests.
+    }
+    if (window.isDestroyed()) return
+    if (!explained) {
+      explained = true
+      await window.loadURL(statusPage("Blitz is restarting…")).catch(() => undefined)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  }
 }
 
 /** Rejects renderer calls that do not originate from the loopback Next app. */
@@ -276,7 +334,7 @@ async function runUpdate(action) {
     const finished = updater
       ? updater.check({ rebuild: action === "rebuild", reason: "manual" })
       : waitForCheck(blitzHome(), await requestUpdate(blitzHome(), action))
-    openLink(UPDATES_LINK)
+    showUpdates()
     // Not finishing in time, or the server restarting, shows in Settings too.
     const result = await finished.catch(() => undefined)
     if (result?.status === "failed") lastFailureAt = result.at

@@ -108,9 +108,11 @@ The Blitz menu has `Check for updates…` and `Rebuild Blitz now`. They ask the
 background server (or the app's own updater when it hosts the stack) and open
 Settings › Updates, which [shows the progress and the
 outcome](local-server.md#what-the-learner-sees); both are greyed out until it
-finishes. A dialog appears only when no updater is running to ask. Failures in
-the background appear as notifications, and so do updates while the window isn't
-in front; when it is, its own notice says so.
+finishes. Settings opens in a window of its own unless one already shows it, so
+an unsent message or a half-typed answer stays where it is. A dialog appears
+only when no updater is running to ask. Failures in the background appear as
+notifications, and so do updates while the window isn't in front; when it is,
+its own notice says so.
 
 About Blitz shows the release being served, such as `Version 0.3.0 (beta
 01019eb)`, not the version of the shell, which is installed once and stays the
