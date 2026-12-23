@@ -1,0 +1,9 @@
+$ # Beta updates is off again, and main gets another change with no version tag
+main is now cfe976d
+$ npm run server -- check
+Checking for updates…
+Blitz is up to date (7defcaa).
+$ # that commit is tagged v0.3.0
+$ npm run server -- check
+Checking for updates…
+Blitz updated to 0.3.0.
