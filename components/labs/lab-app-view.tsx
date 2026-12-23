@@ -92,7 +92,7 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
   // Deleting holds the lab the same way work does, and says so in its dialog.
   const working = !deleting && (asking || app.workingSince !== null)
   // Below, the lab is being opened again, and what goes wrong with that is shown there.
-  const problem = error || (app.error === LAB_NOT_OPENING ? null : app.error)
+  const problem = error || (!app.error || app.error === LAB_NOT_OPENING ? null : labAppProblem(app))
   useLabsSync(projectId, working)
 
   /** Opens a chat about the lab, with what is on its screen attached. */

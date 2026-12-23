@@ -26,6 +26,8 @@ export type LabAppState = {
   starting: boolean
   /** Why the last work on it stopped, when it failed. */
   error: string | null
+  /** Whether its chat stopped because the account no longer has that chat's model. */
+  modelGone: boolean
   /** Goes up each time its code changes. */
   revision: number
 }
@@ -63,6 +65,7 @@ export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): 
     workingMessageId: message?._id ?? null,
     starting,
     error: replying || starting ? null : (lab.app.error ?? chatError),
+    modelGone: chat?.status === "failed" && chat.lastErrorReason === "model-unavailable",
     revision: lab.app.revision,
   }
 }

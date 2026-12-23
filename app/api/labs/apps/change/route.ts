@@ -1,13 +1,14 @@
 /**
  * Has an agent change a lab, fix one that won't start, or make one again
- * whose first attempt stopped. It carries on in the chat that made the lab.
+ * whose first attempt stopped. It carries on in the chat that made the lab,
+ * unless that chat's model is gone.
  */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { labChangeMessage, labFixMessage, labRequestMessage, MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/app"
 import { serverConvexClient } from "@/lib/server/convex"
 import { startLabWork } from "@/lib/server/labs/app-build"
-import { isLabRecordId, labError, readLabRequest } from "@/lib/server/labs/request"
+import { isLabRecordId, labError, labWorkContext, readLabRequest } from "@/lib/server/labs/request"
 
 /** Uses Node.js to match the chat route it calls. */
 export const runtime = "nodejs"
@@ -40,12 +41,7 @@ export async function POST(request: Request): Promise<Response> {
     labId: labId as Id<"labs">,
     projectId: lab.projectId,
     message,
-    // A chat that got as far as starting has what was attached; a new one needs it again.
-    ...(lab.state.chatId
-      ? { chatId: lab.state.chatId }
-      : kind === "create" && lab.attached
-        ? { attached: lab.attached }
-        : {}),
+    ...labWorkContext(lab, kind),
   })
   return started.error ? labError(started.error, 503) : Response.json({ started: true })
 }

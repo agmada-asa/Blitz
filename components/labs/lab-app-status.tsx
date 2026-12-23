@@ -17,7 +17,9 @@ export function chatHref(chatId: string): string {
 export function labAppProblem(app: LabAppState): string | null {
   if (app.workingSince !== null) return null
   // An agent can finish by asking something, which is waiting in its chat.
-  return app.error ?? "Blitz stopped before this lab was ready. Its chat says why."
+  if (!app.error) return "Blitz stopped before this lab was ready. Its chat says why."
+  // Trying again starts a new chat, on whichever model labs use by then.
+  return app.modelGone ? `${app.error} Choose another model for labs in Settings, then try again.` : app.error
 }
 
 /** Shows that an agent is working on a lab, and for how long once that is known. */

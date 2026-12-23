@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import type { Id } from "../convex/_generated/dataModel.js"
-import { readLabAttached } from "../lib/server/labs/request.ts"
+import { labWorkContext, readLabAttached } from "../lib/server/labs/request.ts"
 
 const PROJECT = "project1" as Id<"projects">
 
@@ -28,6 +28,17 @@ test("a request for a lab keeps its files and other projects", () => {
       ],
     }
   )
+})
+
+test("making a lab again sends its files again, and leaves a chat whose model is gone", () => {
+  const chatId = "chat1" as Id<"workspaceChats">
+  const attached = { projectIds: ["project2" as Id<"projects">], files: [] }
+  const lab = { state: { chatId, modelGone: false }, attached }
+  assert.deepEqual(labWorkContext(lab, "create"), { chatId, attached })
+  assert.deepEqual(labWorkContext(lab, "change"), { chatId })
+  const gone = { state: { chatId, modelGone: true }, attached }
+  assert.deepEqual(labWorkContext(gone, "create"), { attached })
+  assert.deepEqual(labWorkContext(gone, "change"), {})
 })
 
 test("a request for a lab with nothing attached stores nothing", () => {

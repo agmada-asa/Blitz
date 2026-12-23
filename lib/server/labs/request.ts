@@ -35,6 +35,27 @@ export function readLabAttached(body: Record<string, unknown>, projectId: Id<"pr
 }
 
 /**
+ * Decides where more work on a lab is done, and what goes with it.
+ *
+ * It carries on in the lab's chat, except that a chat keeps its model, so one
+ * whose model is gone would only fail again and a new chat takes its place.
+ * What was attached is sent again to make the lab again even in the same
+ * chat, which recalls only its newest few files if it has to start over.
+ */
+export function labWorkContext(
+  lab: {
+    state: { chatId: Id<"workspaceChats"> | null; modelGone: boolean }
+    attached: LabAttached | null
+  },
+  kind: "change" | "fix" | "create"
+): { chatId?: Id<"workspaceChats">; attached?: LabAttached } {
+  return {
+    ...(lab.state.chatId && !lab.state.modelGone ? { chatId: lab.state.chatId } : {}),
+    ...(kind === "create" && lab.attached ? { attached: lab.attached } : {}),
+  }
+}
+
+/**
  * Reads a lab request's body.
  * @returns The body, or the response to send when it didn't come from Blitz or isn't an object.
  */
