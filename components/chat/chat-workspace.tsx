@@ -1270,6 +1270,7 @@ export function ChatWorkspace({
       ...lessonQuoteAnnotation(message, draftNotes),
     ]
     if (!message && !hasAttachments && validAnnotations.length === 0) return
+    dictation.cancel()
     if (lesson?.quote) lesson.onQuoteCleared()
 
     const key = queueKey()
@@ -1475,8 +1476,9 @@ export function ChatWorkspace({
       (options.continuationOf && !targetChatId)
     )
       return false
-    // Sending what's in the box ends dictation, so the reply and what follows aren't written into it.
-    if (composerTurn) dictation.cancel()
+    // Sending anything ends dictation, so the reply and what follows aren't written into the box. A
+    // follow-up sent when its reply ends may be another chat's, so it leaves the mic alone.
+    if (!options.fromQueue) dictation.cancel()
     // A new chat takes the folder its agent was opened in; the one after it names its own.
     const folderId = targetChatId ? undefined : agentFolderRef.current
     if (folderId) agentFolderRef.current = undefined
@@ -2050,6 +2052,7 @@ export function ChatWorkspace({
     if (!activeChatId || !runningMessage) return
     const steeringNotes = draft.trim()
     if (!steeringNotes) return
+    dictation.cancel()
     setDraft("")
     keepDraft("")
     const reply = replyForView(inFlightRepliesRef.current, activeChatId, view)
