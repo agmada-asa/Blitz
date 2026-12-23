@@ -17,7 +17,9 @@ There are two kinds, listed together:
 
 ## App labs
 
-Each folder in a project's `Labs/` folder with a readable `lab.json` is a lab, whoever made it. The folder is the record: `syncLabApps` (`lib/server/labs/app-folders.ts`) copies what it finds to the `labs` table (`convex/labApps.ts`), where the screens read it. It runs every 15 seconds while an agent with full access works in the project, when that turn ends, and when the Labs page opens or gets focus.
+Each folder in a project's `Labs/` folder with a readable `lab.json` is a lab, whoever made it. The folder is the record: `syncLabApps` (`lib/server/labs/app-folders.ts`) copies what it finds to the `labs` table (`convex/labApps.ts`), where the screens read it. It runs every 15 seconds while an agent with full access works in the project, when that turn ends, and when the Labs page opens or gets focus. A lab leaves the page only when its folder has gone, not when its `lab.json` can't be read, because an agent may be part way through writing it. `material/` and `look/` are Blitz's own and never labs.
+
+When a turn ends, `fingerprint` sums up each lab's code by its content. If that has changed, the lab is stopped and its `revision` goes up, which has an open page start the new one. `data/` at the top of its folder, databases and logs anywhere, installed packages, `lab.json` and pictures at the top don't count, so using a lab or changing its cover never restarts it.
 
 `lab.json` has a `title`, a `summary`, a `start` command and a `cover`. `start` serves the app at `/` on `$HOST:$PORT`. The agent writes it last, because it is what puts the lab in front of the learner.
 
@@ -49,24 +51,28 @@ To add an icon, name it in `LAB_ICONS` and give it a glyph in `components/labs/l
 
 ### From the Labs page
 
-`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access. **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat. A lab's progress is its chat's: `labAppState` reads whether that chat is running, and a lab whose chat ended without a `lab.json` says so and links to it. While an agent is said to be working, the Labs page and the lab's own page have the server check every 15 seconds (`hooks/use-labs-sync.ts`), so work cut off by closing Blitz is shown as stopped within about a minute (`endStrandedLabWork`).
+`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access. **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat.
 
-The first **Make lab** in each browser shows a warning (`hooks/use-lab-consent.ts`).
+Work on a lab begins by claiming it (`claim`, or `create` for a new one), so two presses, two windows or a delete can't overlap. The claim (`work` in `labAppFields`) counts as working until the chat's reply has begun and is noted on it. The page waits up to a minute for that; a slower start carries on without it (`startLabWork`). After that, a lab's progress is its chat's: `labAppState` reads whether that chat is running. Any reply with full access in that chat counts, even an ordinary question, because the agent could be changing the lab.
+
+A lab whose chat ended without a `lab.json` says so and links to it. What went wrong with a ready lab is shown above it until **Dismiss** (`dismissError`) or more work. While an agent is said to be working, the Labs page and the lab's own page have the server check every 15 seconds (`hooks/use-labs-sync.ts`), so work cut off by closing Blitz is shown as stopped within about a minute (`endStrandedLabWork`).
+
+The first time in each browser that a button would give an agent full access, it shows a warning (`components/labs/lab-warning.tsx`, `hooks/use-lab-consent.ts`). **Change this lab** has it in its own dialog.
 
 ### Opening one
 
-`POST /api/labs/apps/open` starts the lab (`app-server.ts`) and returns a port and a key. The lab listens on this computer only. `openLabGateway` (`app-gateway.ts`) gives it a port of its own from 43000 to 43999, the same one each time when it is free, and passes requests and web sockets on. So the lab is an ordinary site at `/` with its own origin: any framework works, and it can't read Blitz's page. The gateway listens on the network only when Blitz does (`BLITZ_LAN_ADDRESS`), and passes nothing on without the key, which it keeps in a cookie.
+`POST /api/labs/apps/open` starts the lab (`app-server.ts`) and returns a port and a key. The lab listens on this computer only. `openLabGateway` (`app-gateway.ts`) gives it a port of its own from 43000 to 43999, the same one each time when it is free, and passes requests and web sockets on. So the lab is an ordinary site at `/` with its own origin: any framework works, and it can't read Blitz's page. The gateway listens on the network only when Blitz does (`BLITZ_LAN_ADDRESS`), and passes nothing on without the key, which it keeps in a cookie. Cookies ignore ports, so it also refuses requests that a browser says come from another site's page, other than following a link.
 
 The gateway adds a small script to the lab's pages (`LAB_BRIDGE`). It sets the theme (`dark` and `data-accent` on `<html>`), tells Ask Blitz what is on screen, offers `window.blitz.ask(question)`, and reports the lab as in use while it can be seen. A lab nobody has used for 20 minutes is stopped, and at most four run at once. The page starts it again when the learner comes back.
 
-`scripts/run-lab.mjs` runs the start command and stops everything it started when Blitz stops the lab, quits or crashes.
+`scripts/run-lab.mjs` runs the start command and stops everything it started when Blitz stops the lab, quits or crashes. It ends once all of that has, and starting, stopping and deleting a lab take turns (`app-server.ts`), so two copies never use the same files. A program that turns itself into a daemon can't be found, so the guide tells agents not to use one.
 
 ### What this trusts
 
 An app lab's code runs with the learner's permissions, as anything their coding agent makes does. That is a decision, not an oversight: a sandbox would limit what agents can build and differs on each system. What Blitz does do:
 
 - Asks first, and says what full access means.
-- Leaves its own settings and anything named like a secret out of the lab's environment.
+- Leaves its own settings and anything that looks like a secret, by its name or as an address with a password in it, out of the lab's environment. The lab can still read the learner's files, so this only stops secrets being passed on by accident.
 - Keeps the lab's port closed to anyone without the key.
 
 ### Limits
