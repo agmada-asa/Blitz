@@ -17,7 +17,7 @@ import {
   VolumeMute02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useEffect, useState, type RefObject } from "react"
+import { useEffect, useRef, useState, type MouseEvent, type RefObject } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -56,8 +56,18 @@ function usesSpace(target: EventTarget | null): boolean {
   return (
     isTypingTarget(target) ||
     (target instanceof Element &&
-      target.closest("button, a, label, summary, [role='button'], [role='slider'], [role='menu'], [role='dialog']") !== null)
+      target.closest("button, a, label, summary, [role='button'], [role='menu'], [role='dialog']") !== null)
   )
+}
+
+/**
+ * Lets go of a button pressed with a pointer, so that Space plays and pauses
+ * next instead of pressing it again. One pressed from the keyboard keeps focus,
+ * and so does a slider, whose arrow keys are still useful.
+ */
+export function releaseAfterPointer(event: MouseEvent<HTMLElement>): void {
+  const focused = document.activeElement
+  if (event.detail > 0 && focused instanceof HTMLButtonElement && event.currentTarget.contains(focused)) focused.blur()
 }
 
 /**
@@ -88,6 +98,10 @@ export function AudioPlayer({
   const [muted, setMuted] = useState(false)
   /** Where the seek bar is being dragged to, before it is let go of. */
   const [dragged, setDragged] = useState<number | null>(null)
+  /** Whether a pointer is holding the seek bar. Its arrow keys move the recording straight away. */
+  const holding = useRef(false)
+  /** Whether the speed menu was opened with a pointer. */
+  const speedByPointer = useRef(false)
   const total = measured || length
   const position = Math.min(dragged ?? currentTime, total || Infinity)
 
@@ -113,6 +127,12 @@ export function AudioPlayer({
     if (!audio) return
     audio.currentTime = Math.max(0, total ? Math.min(seconds, total) : seconds)
     onTimeChange(audio.currentTime)
+  }
+
+  /** Goes back to following the recording, however the seek bar was let go of. */
+  function letGo() {
+    holding.current = false
+    setDragged(null)
   }
 
   /** Changes the speed and remembers it for the next recording. */
@@ -198,7 +218,10 @@ export function AudioPlayer({
         onSeeked={(event) => onTimeChange(event.currentTarget.currentTime)}
       />
 
-      <div className="flex flex-wrap items-center justify-center gap-x-1 gap-y-1 md:flex-nowrap md:gap-x-2">
+      <div
+        className="flex flex-wrap items-center justify-center gap-x-1 gap-y-1 md:flex-nowrap md:gap-x-2"
+        onClick={releaseAfterPointer}
+      >
         <div className="flex w-full min-w-0 items-center gap-3 md:order-2 md:w-auto md:flex-1 md:px-2">
           <span className="min-w-10 shrink-0 text-right text-sm text-muted-foreground tabular-nums">
             {formatPlaybackTime(position)}
@@ -212,11 +235,16 @@ export function AudioPlayer({
             step={1}
             value={[position]}
             disabled={!total}
-            onValueChange={([next]) => setDragged(next)}
-            onValueCommit={([next]) => {
-              setDragged(null)
-              seek(next)
+            onPointerDown={() => {
+              holding.current = true
             }}
+            onPointerUp={letGo}
+            // Also covers a drag the browser cancels, which commits nothing.
+            onLostPointerCapture={letGo}
+            onValueChange={([next]) => {
+              if (holding.current) setDragged(next)
+            }}
+            onValueCommit={([next]) => seek(next)}
           />
           <span className="min-w-10 shrink-0 text-sm text-muted-foreground tabular-nums">
             {formatPlaybackTime(total)}
@@ -232,11 +260,25 @@ export function AudioPlayer({
                 size="pill-sm"
                 className="min-w-14 px-3 text-[15px] text-muted-foreground tabular-nums hover:text-foreground"
                 aria-label={`Speed, ${speed}×`}
+                onPointerDown={() => {
+                  speedByPointer.current = true
+                }}
+                onKeyDown={() => {
+                  speedByPointer.current = false
+                }}
               >
                 {speed}×
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="min-w-28">
+            <DropdownMenuContent
+              side="top"
+              align="start"
+              className="min-w-28"
+              // Focus on the button again would have Space open the menu instead of playing.
+              onCloseAutoFocus={(event) => {
+                if (speedByPointer.current) event.preventDefault()
+              }}
+            >
               <DropdownMenuRadioGroup value={String(speed)} onValueChange={(next) => changeSpeed(Number(next))}>
                 {SPEEDS.map((option) => (
                   <DropdownMenuRadioItem key={option} value={String(option)}>

@@ -13,7 +13,7 @@ import { EmptyPage, PageContainer } from "@/components/page-container"
 import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz, type AskSubject } from "@/components/projects/ask-blitz-pane"
 import { projectHref } from "@/components/projects/project-page"
-import { AudioPlayer } from "@/components/ui/audio-player"
+import { AudioPlayer, releaseAfterPointer } from "@/components/ui/audio-player"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -316,7 +316,10 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
                     type="button"
                     className="min-w-0 flex-1 rounded-lg py-3 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     aria-current={active ? "true" : undefined}
-                    onClick={() => seekTo(index)}
+                    onClick={(event) => {
+                      seekTo(index)
+                      releaseAfterPointer(event)
+                    }}
                   >
                     <span className="flex gap-3 text-sm text-muted-foreground tabular-nums">
                       <span>{formatTime(segment.startSeconds)}</span>
