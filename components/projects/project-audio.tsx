@@ -41,6 +41,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { LoadingIcon, PlayIcon, PlusIcon } from "@/components/ui/icon"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { listeningProgressKey } from "@/lib/client/listening-progress"
@@ -92,6 +93,7 @@ type RecordingsProps = {
 
 /** Loads recordings, starts new ones, and links each finished one to its player. */
 export function Recordings({ projectId, unitId }: RecordingsProps) {
+  const speech = useSpeech()
   const [items, setItems] = useState<ProjectAudioItem[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -282,17 +284,21 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
         id="recordings-heading"
         first
         actions={
-          <Button
-            type="button"
-            variant="brand"
-            size="pill"
-            onClick={() => {
-              setCreateError(null)
-              setCreateOpen(true)
-            }}
-          >
-            <PlusIcon aria-hidden="true" /> Create recording
-          </Button>
+          speech.speak ? (
+            <Button
+              type="button"
+              variant="brand"
+              size="pill"
+              onClick={() =>
+                speech.whenReady(() => {
+                  setCreateError(null)
+                  setCreateOpen(true)
+                })
+              }
+            >
+              <PlusIcon aria-hidden="true" /> Create recording
+            </Button>
+          ) : null
         }
       >
         Recordings
@@ -305,7 +311,9 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
       ) : null}
       {!loading && !shown.length && !loadError ? (
         <EmptyNote>
-          {unitId
+          {!speech.speak
+            ? "Recordings can't be made on this computer yet."
+            : unitId
             ? "No recordings of this unit yet. A podcast talks through the whole unit, and an audiobook reads one file."
             : "No recordings yet. A podcast talks through a unit or the project, and an audiobook reads one file."}
         </EmptyNote>
@@ -356,14 +364,14 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                 }
                 actions={
                   <>
-                    {item.status === "failed" ? (
+                    {item.status === "failed" && speech.speak ? (
                       // Another recording in progress blocks a retry, as it blocks Create recording.
                       <Button
                         type="button"
                         variant="secondary"
                         size="pill-sm"
                         disabled={retryingId !== null || hasActiveJobs}
-                        onClick={() => void retryAudio(item)}
+                        onClick={() => speech.whenReady(() => void retryAudio(item))}
                       >
                         {retryingId === item.id ? "Starting…" : "Try again"}
                       </Button>

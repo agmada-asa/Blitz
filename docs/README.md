@@ -54,5 +54,5 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 ## Audio
 
 - [Voice](voice.md): dictation, voice mode and phone access
-- [Local speech](local-kokoro.md): Kokoro and Whisper setup and workers
+- [Local speech](local-kokoro.md): the local speech models, their setup and workers
 - [Podcasts and audiobooks](project-audio.md)

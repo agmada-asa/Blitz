@@ -1,23 +1,17 @@
 /**
- * Turns a spoken Teach question into text on the Mac.
+ * Turns spoken questions into text on the Mac.
  *
- * A persistent Python worker (`scripts/speech-to-text-worker.py`) keeps an
- * on-device model loaded, in the same private environment and data folder as
- * Kokoro, so no paid service or network call is involved once the model is
- * downloaded. The browser records and encodes 16 kHz mono WAV; this module
- * checks it, hands it to Whisper through a private temporary file, and
- * returns the transcript.
+ * The models come from `voice-engines`: Parakeet Ultra writes most speech down in a fraction of a
+ * second, and Whisper takes what it isn't sure of, such as unusual names and terms. Both stay loaded
+ * between requests, in the same private Python environment as Kokoro where they need one. The browser
+ * or voice service sends 16 kHz mono WAV; this module checks it and returns the words. No paid service
+ * or network call is involved once the models are downloaded.
  */
 
-import { randomUUID } from "node:crypto"
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { Recognizer, Whisper, WorkerError } from "voice-engines"
 
-import { dataDirectory, pythonExecutable } from "./kokoro"
-import { KokoroUnavailableError, KokoroWorker } from "./kokoro-worker"
-import { SpeechQueue } from "./speech-queue"
+import { KokoroUnavailableError, pythonExecutable } from "./kokoro"
+import { canListen } from "./speech-support"
 import { validateSpeechWav } from "../speech-wav"
 
 export { MAX_SPEECH_RECORDING_BYTES, SpeechRecordingError } from "../speech-wav"
@@ -25,61 +19,122 @@ export { MAX_SPEECH_RECORDING_BYTES, SpeechRecordingError } from "../speech-wav"
 /** Longest transcript returned; a two-minute question is far shorter. */
 const MAX_TRANSCRIPT_LENGTH = 4_000
 
-/** One request to the worker: the recording to read and where to write its text. */
-type TranscriptionRequest = { inputPath: string; outputPath: string; prompt?: string }
+/** The Hugging Face model Whisper runs. Setup downloads it first, since loading it has a time limit. */
+export const WHISPER_MODEL =
+  process.env.BLITZ_WHISPER_MODEL?.trim() || "mlx-community/whisper-large-v3-turbo"
 
-const workerScript = join(process.cwd(), "scripts", "speech-to-text-worker.py")
+/** Length of the canonical WAV header `validateSpeechWav` checks for; the samples follow it. */
+const WAV_HEADER_BYTES = 44
 
-/** One process-wide worker survives development reloads, like Kokoro's. */
+/** The parts of the recogniser used here, so tests can supply their own. */
+type SpeechRecognizer = Pick<
+  Recognizer,
+  "warm" | "transcribe" | "caption" | "killNow"
+>
+
+/** One process-wide recogniser survives development reloads, like Kokoro. */
 type SpeechToTextState = {
-  worker?: KokoroWorker<TranscriptionRequest>
-  queue: SpeechQueue
-  exitHandlerInstalled?: boolean
+  recognizer?: SpeechRecognizer
+  /** The recogniser's own Whisper, which setup waits for by itself. */
+  whisper?: Pick<Whisper, "warm">
 }
 const processState = globalThis as typeof globalThis & {
   __blitzSpeechToText?: SpeechToTextState
 }
-const state = (processState.__blitzSpeechToText ??= { queue: new SpeechQueue() })
+const state = (processState.__blitzSpeechToText ??= {})
 
-/**
- * The shared Whisper worker. The first start downloads its MLX model,
- * so startup gets longer than Kokoro's; it stays loaded for five idle minutes,
- * long enough to cover the pauses in a spoken lesson.
- */
-const worker = (state.worker ??= new KokoroWorker<TranscriptionRequest>({
-  spawnWorker: () =>
-    spawn(/* turbopackIgnore: true */ pythonExecutable, [workerScript], {
-      cwd: dirname(workerScript),
-      env: { ...process.env, BLITZ_KOKORO_DIR: dataDirectory },
-      stdio: ["pipe", "pipe", "pipe"],
-    }) as ChildProcessWithoutNullStreams,
-  startupTimeoutMs: 20 * 60_000,
-  requestTimeoutMs: 60_000,
-  idleTimeoutMs: 5 * 60_000,
-  timeoutMessage: "That recording took too long to transcribe. Try a shorter question.",
-}))
-if (!state.exitHandlerInstalled) {
-  state.exitHandlerInstalled = true
-  process.once("exit", () => worker.killNow())
+/** Returns the shared recogniser, creating it and its exit cleanup on first use. */
+function sharedRecognizer(): SpeechRecognizer {
+  if (state.recognizer) return state.recognizer
+  /** Reports model problems, never anyone's words. */
+  const log = (message: string) => console.info(`Speech to text: ${message}`)
+  const whisper = new Whisper({
+    python: pythonExecutable,
+    model: WHISPER_MODEL,
+    log,
+  })
+  const recognizer = new Recognizer({ python: pythonExecutable, log, whisper })
+  process.once("exit", () => recognizer.killNow())
+  state.whisper = whisper
+  return (state.recognizer = recognizer)
 }
 
-/** Starts the worker ahead of the first question, downloading the model if needed. */
+/** Turns a model failure into copy the learner can act on; other errors pass through. */
+function speechError(error: unknown): unknown {
+  if (!(error instanceof WorkerError)) return error
+  if (error.kind === "missing")
+    return new KokoroUnavailableError(
+      "Speech isn't set up on this computer. Reload the page, then try again to set it up."
+    )
+  if (error.kind === "timeout")
+    return new KokoroUnavailableError(
+      "That recording took too long to transcribe. Try a shorter question."
+    )
+  return new KokoroUnavailableError(error.message)
+}
+
+/** Settles as soon as the caller cancels, leaving inference already running to finish by itself. */
+function untilCancelled<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work
+  return new Promise((resolve, reject) => {
+    /** Rejects with the platform's own cancellation error. */
+    const cancel = () =>
+      reject(new DOMException("Transcription stopped.", "AbortError"))
+    signal.addEventListener("abort", cancel, { once: true })
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", cancel))
+  })
+}
+
+/** Collapses whitespace and bounds a transcript. */
+function tidy(text: string): string {
+  return text.replace(/\s+/g, " ").trim().slice(0, MAX_TRANSCRIPT_LENGTH)
+}
+
+/**
+ * Loads the models ahead of the first question. The first time, this downloads Whisper and starts
+ * installing Parakeet Ultra in the background; Whisper does all the work until that's ready.
+ * @throws KokoroUnavailableError when this computer can't run voice input or its setup is missing.
+ */
 export async function warmSpeechToText(): Promise<void> {
-  if (process.platform !== "darwin" || process.arch !== "arm64")
+  if (!canListen)
     throw new KokoroUnavailableError(
       "Voice input currently needs an Apple silicon Mac. You can keep studying by typing."
     )
-  await worker.start()
+  try {
+    await sharedRecognizer().warm(true)
+  } catch (error) {
+    throw speechError(error)
+  }
+}
+
+/**
+ * Loads the recogniser for setup, waiting for Whisper as well. Warming doesn't: once Parakeet Ultra is
+ * there it carries on without Whisper, which is still needed for what Ultra is unsure of.
+ *
+ * @throws KokoroUnavailableError when Whisper can't be loaded.
+ */
+export async function loadSpeechToText(): Promise<void> {
+  const recognizer = sharedRecognizer()
+  // Starts Parakeet Ultra's download too, which carries on in the background.
+  void recognizer.warm(true).catch(() => undefined)
+  try {
+    await state.whisper?.warm()
+  } catch (error) {
+    throw speechError(error)
+  }
 }
 
 /**
  * Transcribes one recording on the Mac.
  *
  * @param recording - 16 kHz mono 16-bit PCM WAV bytes.
- * @param signal - Drops the request if the learner cancels while it waits.
+ * @param signal - Stops waiting if the learner cancels.
+ * @param prompt - Words to expect, such as the lesson's terms and what was said just before.
  * @returns The transcript, trimmed and bounded; empty when nothing was heard.
  * @throws SpeechRecordingError for an invalid recording; KokoroUnavailableError when the
- *   local setup is missing or the worker fails.
+ *   local setup is missing or the models fail.
  */
 export async function transcribeSpeech(
   recording: Uint8Array,
@@ -87,25 +142,40 @@ export async function transcribeSpeech(
   prompt?: string
 ): Promise<string> {
   validateSpeechWav(recording)
-  await warmSpeechToText()
-  return state.queue.enqueue(
-    `transcribe:${randomUUID()}`,
-    async () => {
-      // The queue lets active inference finish after its consumer cancels.
-      // Keep its files until then; a cancelled pending task creates none.
-      const directory = await mkdtemp(join(tmpdir(), "blitz-speech-"))
-      try {
-        const inputPath = join(directory, `${randomUUID()}.wav`)
-        const outputPath = join(directory, `${randomUUID()}.txt`)
-        await writeFile(inputPath, recording, { mode: 0o600 })
-        await worker.synthesize({ inputPath, outputPath, ...(prompt ? { prompt: prompt.slice(0, 2000) } : {}) })
-        const text = (await readFile(outputPath, "utf8")).replace(/\s+/g, " ").trim()
-        return text.slice(0, MAX_TRANSCRIPT_LENGTH)
-      } finally {
-        // Also remove late output from an inference whose caller cancelled.
-        await rm(directory, { recursive: true, force: true })
-      }
-    },
-    { priority: "playback", ...(signal ? { signal } : {}) }
+  signal?.throwIfAborted()
+  try {
+    const { text } = await untilCancelled(
+      sharedRecognizer().transcribe(recording.subarray(WAV_HEADER_BYTES), {
+        // One pass: in conversation a late answer is worse than a slightly doubtful one.
+        fast: true,
+        ...(prompt ? { prompt: prompt.slice(0, 2000) } : {}),
+      }),
+      signal
+    )
+    return tidy(text)
+  } catch (error) {
+    throw speechError(error)
+  }
+}
+
+/**
+ * Writes down unfinished speech, to show while the learner is still talking.
+ *
+ * @returns The words so far. `live` says they came quickly enough to ask again several times a
+ *   second; without it, Whisper wrote them and asking that often would hold up the final words.
+ * @throws The same errors as {@link transcribeSpeech}.
+ */
+export async function captionSpeech(
+  recording: Uint8Array,
+  signal?: AbortSignal,
+  prompt?: string
+): Promise<{ text: string; live: boolean }> {
+  validateSpeechWav(recording)
+  signal?.throwIfAborted()
+  const words = await untilCancelled(
+    sharedRecognizer().caption(recording.subarray(WAV_HEADER_BYTES)),
+    signal
   )
+  if (words !== undefined) return { text: tidy(words), live: true }
+  return { text: await transcribeSpeech(recording, signal, prompt), live: false }
 }

@@ -34,6 +34,7 @@
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useVoiceSession, VoiceBar, VoiceError, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
+import { useSpeech } from "@/components/voice/speech-setup"
 import type { LessonVoice } from "@/components/chat/chat-workspace"
 import { spokenReplyText } from "@/components/learn/teach-voice"
 import { useMutation, useQuery } from "convex/react"
@@ -346,7 +347,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     return first ? (parseTeachOutline(first.content) ?? null) : null
   }, [unit.outline, messages])
   // Hands-free: new replies are read aloud while the learner has it on.
-  const [readReplies, setReadReplies] = useReadRepliesSetting()
+  const speech = useSpeech()
+  const [wantsReplies, setReadReplies] = useReadRepliesSetting()
+  const readReplies = wantsReplies && speech.ready
 
   const lessonUpdates = useMemo(() => chat?.teachUpdates ?? [], [chat?.teachUpdates])
   const lastUpdateAt = lessonUpdates.at(-1)?.at ?? 0
@@ -989,8 +992,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             Pause writing
           </DropdownMenuItem>
         ) : null}
-        {inLesson && chat && !voiceOn ? (
-          <DropdownMenuItem onSelect={voiceStarter.start} disabled={!activeChatId || noMaterial} className="min-h-11">
+        {inLesson && chat && !voiceOn && speech.listen ? (
+          <DropdownMenuItem onSelect={() => speech.whenReady(voiceStarter.start)} disabled={!activeChatId || noMaterial} className="min-h-11">
             Voice lesson
           </DropdownMenuItem>
         ) : null}

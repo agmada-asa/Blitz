@@ -14,6 +14,7 @@ import { KokoroVoiceSettings } from "@/components/settings/kokoro-voice-settings
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
+import { canSpeak } from "@/lib/server/speech-support"
 
 /** The tabs in order. General has no query, so `/settings` opens it. */
 const TABS = [
@@ -33,14 +34,16 @@ export default async function SettingsPage({
   searchParams: Promise<{ tab?: string | string[] }>
 }) {
   const { tab } = await searchParams
-  const current = TABS.find((item) => item.value === tab)?.value ?? "general"
+  // Its voices are only of use where they can speak.
+  const tabs = TABS.filter((item) => item.value !== "audio" || canSpeak)
+  const current = tabs.find((item) => item.value === tab)?.value ?? "general"
 
   return (
     <>
       <PageHeader
         title="Settings"
         titleAsHeading
-        center={<HeaderTabs label="Settings" tabs={TABS} current={current} />}
+        center={<HeaderTabs label="Settings" tabs={tabs} current={current} />}
       />
       <PageContainer width="narrow">
         {current === "general" ? (

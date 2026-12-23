@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { LoadingIcon } from "@/components/ui/icon"
 import { claimReadAloud } from "@/components/chat/read-aloud-button"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
@@ -193,14 +194,17 @@ export function ReadRepliesToggle({
   onChange: (enabled: boolean) => void
   reader: { state: ReplyReaderState; error: string; stop: () => void }
 }) {
+  const speech = useSpeech()
   const reading = reader.state === "loading" || reader.state === "playing"
+  if (!speech.speak) return null
   return (
     <>
       <DropdownMenuSwitchItem
         checked={enabled}
         onCheckedChange={(checked) => {
-          if (!checked) reader.stop()
-          onChange(checked)
+          if (checked) return speech.whenReady(() => onChange(true))
+          reader.stop()
+          onChange(false)
         }}
         title={reader.state === "error" ? reader.error : undefined}
         className="min-h-11"
@@ -232,6 +236,8 @@ export interface Dictation {
   state: DictationState
   error: string
   toggle: () => void
+  /** Turns the mic off and drops any words still on their way, e.g. once the question is sent. */
+  cancel: () => void
 }
 
 /** Turns a recording failure into copy the learner can act on. */
@@ -297,10 +303,19 @@ export function useDictation(onText: (text: string, final: boolean) => void): Di
     })
   }, [state])
 
-  return { state, error, toggle }
+  const cancel = useCallback(() => {
+    const current = connection.current
+    if (!current) return
+    // Forgotten first, so a transcript that lands after this is ignored rather than refilling the box.
+    connection.current = undefined
+    current.close()
+    setState("idle")
+  }, [])
+
+  return { state, error, toggle, cancel }
 }
 
-/** The mic button beside the question box. */
+/** The mic button beside the question box; nothing where the computer running Blitz can't hear. */
 export function DictationButton({
   dictation,
   disabled,
@@ -308,8 +323,10 @@ export function DictationButton({
   dictation: Dictation
   disabled: boolean
 }) {
+  const speech = useSpeech()
   const listening = dictation.state === "listening"
   const busy = dictation.state === "starting" || dictation.state === "transcribing"
+  if (!speech.listen) return null
   return (
     <Button
       type="button"
@@ -318,7 +335,7 @@ export function DictationButton({
       aria-pressed={listening}
       aria-label={dictation.state === "starting" ? "Cancel microphone" : listening ? "Stop and transcribe" : "Speak your question"}
       disabled={(disabled && !listening && dictation.state !== "starting") || dictation.state === "transcribing"}
-      onClick={dictation.toggle}
+      onClick={() => speech.whenReady(dictation.toggle)}
       className={cn(
         "hover:bg-foreground/10 dark:hover:bg-foreground/10",
         listening &&

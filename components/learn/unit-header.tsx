@@ -11,7 +11,8 @@ import { useState, type ReactNode } from "react"
 
 import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
 import type { BarSegment } from "@/components/progress/progress-path"
-import { projectHref, unitHref, type UnitTab } from "@/components/projects/project-page"
+import { projectHref, unitHref, withoutListen, type UnitTab } from "@/components/projects/project-page"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 
@@ -87,6 +88,7 @@ export function UnitHeader({
   onSegment?: (key: string) => void
 }) {
   const xp = useUnitXp(unit)
+  const { speak } = useSpeech()
   return (
     <PageHeader
       back={{ href: projectHref(unit.projectId), label: unit.projectTitle }}
@@ -108,7 +110,7 @@ export function UnitHeader({
       center={
         <HeaderTabs
           label={unit.title}
-          tabs={(Object.keys(TAB_LABELS) as UnitTab[]).map((value) => ({
+          tabs={withoutListen(Object.keys(TAB_LABELS) as UnitTab[], tab, speak).map((value) => ({
             value,
             label: TAB_LABELS[value],
             href: unitHref(unit.projectId, unit.id, value),

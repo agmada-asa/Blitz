@@ -87,14 +87,14 @@ The worker runs source recovery, Find sources research, and chat thread housekee
 Run the commands from PowerShell or Command Prompt. `npm run desktop:install` installs Blitz for your user only, with no administrator prompt, and adds it to the Start menu. It isn't signed, so Windows may show a SmartScreen warning the first time; choose `More info`, then `Run anyway`. Quit Blitz before installing again. Provider CLIs installed with npm (such as `codex.cmd`) are found on PATH. Claude Code runs the copy bundled with Blitz's Claude SDK and uses your existing Claude sign-in, unless `BLITZ_CLAUDE_CODE_COMMAND` names another. What doesn't work on Windows yet:
 
 - `npm run server` installs a background service on macOS and Linux only, so on Windows Blitz runs and updates while the app is open.
-- Read-aloud and podcasts use a local speech model that runs only on macOS and Linux, and spoken questions need an Apple silicon Mac.
+- Read-aloud and podcasts work only on macOS and Linux, and spoken questions need an Apple silicon Mac, so Blitz leaves their buttons out.
 - Cleaning up processes left behind by a launcher that crashed is macOS and Linux only. If a later start says a port is taken, end the leftover `node` processes in Task Manager.
 
 Signing in to OpenCode or Antigravity from Settings opens a Command Prompt window for the sign-in.
 
 ### Linux
 
-`npm run desktop:install` installs Blitz for your user and adds it to your applications menu. On Ubuntu 23.10 and later, the app's sandbox helper has to be owned by root, so the installer runs `sudo` once and may ask for your password. Read-aloud and podcasts work too: run `sh scripts/setup-kokoro.sh` (on Debian and Ubuntu, first `sudo apt install python3-venv`). See [local Kokoro](docs/local-kokoro.md). What doesn't work on Linux yet:
+`npm run desktop:install` installs Blitz for your user and adds it to your applications menu. On Ubuntu 23.10 and later, the app's sandbox helper has to be owned by root, so the installer runs `sudo` once and may ask for your password. Read-aloud and podcasts work too: Blitz offers to set them up the first time you use one (see [local speech](docs/local-kokoro.md#setup)). What doesn't work on Linux yet:
 
 - Spoken questions and voice mode need an Apple silicon Mac.
 
@@ -168,7 +168,7 @@ This version is a personal local app without account authentication. It is not c
 
 ## Credits
 
-Read aloud and podcasts use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), downloaded on first use. Spoken questions are transcribed on the Mac with [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) through MLX, also downloaded on first use; see [local speech](docs/local-kokoro.md). The voice previews in `public/audio/voices/` were generated with Kokoro.
+Read aloud and podcasts use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), downloaded on first use. Spoken questions are transcribed on the Mac with [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml) by FluidInference and Moondream (CC BY 4.0) and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) through MLX, also downloaded on first use; see [local speech](docs/local-kokoro.md). The voice previews in `public/audio/voices/` were generated with Kokoro.
 
 ## License
 

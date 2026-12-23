@@ -1,14 +1,17 @@
 /**
  * Turns a spoken question into text on the Mac, for dictation in Teach.
  *
- * `POST` with a 16 kHz mono WAV body returns `{ text }`. `POST ?warm=1` with
- * no body starts the local model ahead of the first question, which on first
- * use downloads it. Audio never leaves the Mac and is not kept.
+ * `POST` with a 16 kHz mono WAV body returns `{ text }`. `POST ?caption=1`
+ * does the same for unfinished speech and adds `live`, which says whether
+ * captions are quick enough to ask for several times a second. `POST ?warm=1`
+ * with no body loads the local models ahead of the first question, which on
+ * first use downloads them. Audio never leaves the Mac and is not kept.
  */
 
 import { KokoroUnavailableError } from "@/lib/server/kokoro"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import {
+  captionSpeech,
   MAX_SPEECH_RECORDING_BYTES,
   SpeechRecordingError,
   transcribeSpeech,
@@ -41,14 +44,18 @@ export async function POST(request: Request): Promise<Response> {
       { status: 403 }
     )
   try {
-    if (new URL(request.url).searchParams.get("warm") === "1") {
+    const query = new URL(request.url).searchParams
+    if (query.get("warm") === "1") {
       await warmSpeechToText()
       return Response.json({ ready: true })
     }
     const recording = await readRecording(request)
     const prompt = decodeURIComponent(request.headers.get("x-voice-vocabulary") ?? "").slice(0, 2000)
-    const text = await transcribeSpeech(recording, request.signal, prompt)
-    return Response.json({ text }, { headers: { "Cache-Control": "no-store" } })
+    const result =
+      query.get("caption") === "1"
+        ? await captionSpeech(recording, request.signal, prompt)
+        : { text: await transcribeSpeech(recording, request.signal, prompt) }
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } })
   } catch (error) {
     if (error instanceof KokoroUnavailableError)
       return Response.json({ error: error.message }, { status: 503 })

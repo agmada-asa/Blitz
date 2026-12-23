@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
 import { spokenMarkdownText } from "@/lib/spoken-markdown"
@@ -54,6 +55,7 @@ export function ReadAloudButton({
   /** Shows the icon alone, for beside a heading. */
   compact?: boolean
 }) {
+  const speech = useSpeech()
   const savedSettings = useQuery(api.audioSettings.get)
   const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
   const chunks = useMemo(
@@ -85,7 +87,7 @@ export function ReadAloudButton({
 
   /** Prepares only the opening, using the same text and voice as foreground playback. */
   const prepareOpening = useCallback(() => {
-    if (savedSettings === undefined || !chunks[0]) return
+    if (!speech.ready || savedSettings === undefined || !chunks[0]) return
     const key = JSON.stringify([voiceId, chunks[0]])
     if (preparationKeyRef.current === key) return
     releasePreparationRef.current?.()
@@ -95,7 +97,7 @@ export function ReadAloudButton({
       release()
       preparationKeyRef.current = undefined
     }
-  }, [chunks, savedSettings, voiceId])
+  }, [chunks, savedSettings, speech.ready, voiceId])
 
   useEffect(() => {
     if (!prepare || savedSettings === undefined) return
@@ -171,9 +173,10 @@ export function ReadAloudButton({
   /** Stops this item or starts it after releasing any other active read aloud control. */
   function togglePlayback() {
     if (requestRef.current) stopPlayback()
-    else void startPlayback()
+    else speech.whenReady(() => void startPlayback())
   }
 
+  if (!speech.speak) return null
   return (
     <span className="inline-flex flex-col items-start">
       <Button

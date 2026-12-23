@@ -1,7 +1,9 @@
-/** Owns the local Kokoro process and bounded read-aloud cache used by speech routes. */
+/**
+ * Owns the local Kokoro voice, from `voice-engines`, and the bounded read-aloud cache used by speech
+ * routes. This module decides what is spoken when and what is kept; the package runs the model.
+ */
 
 import { createHash, randomUUID } from "node:crypto"
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import {
   access,
   chmod,
@@ -18,10 +20,18 @@ import {
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { isKokoroVoiceId, type KokoroVoiceId } from "@/lib/kokoro-voices"
+import { Kokoro, KOKORO_VERSION, WorkerError } from "voice-engines"
 import { SpeechQueue, type SpeechQueueOptions } from "./speech-queue"
-import { KokoroWorker, KokoroUnavailableError } from "./kokoro-worker"
+import { canSpeak } from "./speech-support"
 
-export { KokoroUnavailableError } from "./kokoro-worker"
+/** Describes a local speech failure suitable for an API response. */
+export class KokoroUnavailableError extends Error {
+  /** Creates a recoverable speech error with a useful message. */
+  constructor(message: string) {
+    super(message)
+    this.name = "KokoroUnavailableError"
+  }
+}
 
 /** Maximum text accepted by a single inference request; callers can submit multiple chunks. */
 export const KOKORO_MAX_TEXT_LENGTH = 12_000
@@ -50,7 +60,6 @@ const READ_ALOUD_CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 const READ_ALOUD_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000
 /** Removes abandoned atomic-write files after one hour. */
 const READ_ALOUD_TEMP_MAX_AGE_MS = 60 * 60 * 1_000
-const workerScript = join(process.cwd(), "scripts", "kokoro-worker.py")
 /** Python that runs the local speech workers, Kokoro's and speech to text. */
 export const pythonExecutable =
   process.env.BLITZ_KOKORO_PYTHON?.trim() ||
@@ -58,7 +67,7 @@ export const pythonExecutable =
 
 /** One process-wide runtime survives development reloads and shares startup with route bundles. */
 type KokoroState = {
-  runtime?: KokoroWorker
+  runtime?: Kokoro
   queue: SpeechQueue
   readAloudCacheMaintenance: Promise<void>
   readAloudCacheReady?: Promise<boolean>
@@ -77,11 +86,8 @@ function validateRequest(
   text: string,
   voiceId: string
 ): asserts voiceId is KokoroVoiceId {
-  if (process.platform === "win32") {
-    throw new KokoroUnavailableError(
-      "Local Kokoro speech is currently available on macOS and Linux only."
-    )
-  }
+  if (!canSpeak)
+    throw new KokoroUnavailableError("Speech isn't available on this computer yet.")
   if (typeof text !== "string" || !text.trim()) {
     throw new Error("Speech text must not be empty.")
   }
@@ -95,16 +101,27 @@ function validateRequest(
   }
 }
 
-/** Shares bounded worker ownership across development reloads and route bundles. */
-const runtime = (state.runtime ??= new KokoroWorker({
-  idleTimeoutMs: 10 * 60_000,
-  spawnWorker: () =>
-    spawn(/* turbopackIgnore: true */ pythonExecutable, [workerScript], {
-      cwd: dirname(workerScript),
-      env: { ...process.env, BLITZ_KOKORO_DIR: dataDirectory },
-      stdio: ["pipe", "pipe", "pipe"],
-    }) as ChildProcessWithoutNullStreams,
+/** Shares one loaded voice across development reloads and route bundles. */
+const runtime = (state.runtime ??= new Kokoro({
+  python: pythonExecutable,
+  dir: dataDirectory,
 }))
+
+/** Turns a model failure into copy for the learner. */
+function speechFailure(error: unknown): unknown {
+  if (!(error instanceof WorkerError)) return error
+  if (error.kind === "missing")
+    return new KokoroUnavailableError(
+      "Speech isn't set up on this computer. Reload the page, then try again to set it up."
+    )
+  if (error.kind === "timeout")
+    return new KokoroUnavailableError(
+      "Speech generation took too long. Try a shorter section."
+    )
+  return new KokoroUnavailableError(
+    `Local speech could not run. ${error.message}`
+  )
+}
 
 /** Runs one bounded inference; queued cancellation preserves other speech consumers. */
 async function runSynthesis(request: {
@@ -112,12 +129,29 @@ async function runSynthesis(request: {
   voiceId: KokoroVoiceId
   outputPath: string
 }): Promise<void> {
-  await runtime.synthesize(request)
+  try {
+    await runtime.speakTo(request.outputPath, {
+      text: request.text,
+      voice: request.voiceId,
+    })
+  } catch (error) {
+    throw speechFailure(error)
+  }
+}
+
+/** Loads the voice, downloading its model if it isn't there yet. */
+export async function loadKokoro(): Promise<void> {
+  await runtime.warm()
+}
+
+/** Ends the voice's process, so the next request starts one in the Python environment there now. */
+export async function stopKokoro(): Promise<void> {
+  await runtime.stop()
 }
 
 /** Loads installed assets ahead of the first click without downloading anything at server startup. */
 export async function warmKokoro(): Promise<void> {
-  if (process.platform === "win32") return
+  if (!canSpeak) return
   try {
     await Promise.all([
       access(pythonExecutable),
@@ -127,7 +161,7 @@ export async function warmKokoro(): Promise<void> {
   } catch {
     return
   }
-  await Promise.all([runtime.start(), prepareReadAloudCache()])
+  await Promise.all([runtime.warm(), prepareReadAloudCache()])
 }
 
 /** Writes one WAV file using the persistent local Kokoro model. */
@@ -296,7 +330,11 @@ export async function synthesizeKokoroWav(
   validateRequest(options.text, options.voiceId)
   options.signal?.throwIfAborted()
   const key = createHash("sha256")
-    .update(`read-aloud-v2-trimmed\0${options.voiceId}\0${options.text}`, "utf8")
+    // The package's version is part of the key, so speech made before the voice changed isn't reused.
+    .update(
+      `read-aloud-engines-${KOKORO_VERSION}\0${options.voiceId}\0${options.text}`,
+      "utf8"
+    )
     .digest("hex")
   const cacheAvailable = await prepareReadAloudCache()
 
