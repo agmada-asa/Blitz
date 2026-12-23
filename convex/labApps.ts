@@ -31,6 +31,19 @@ export type LabAppState = {
   revision: number
 }
 
+/**
+ * Finds when the last reply in a chat ended. Failures often read the same, and
+ * a reply that is carried on is the same message, so only this tells them apart.
+ */
+async function lastReplyAt(ctx: Pick<QueryCtx, "db">, chatId: Id<"workspaceChats">): Promise<number | undefined> {
+  const last = await ctx.db
+    .query("workspaceChatMessages")
+    .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chatId))
+    .order("desc")
+    .first()
+  return last?.updatedAt
+}
+
 /** Reads how the work on an app lab stands. Null for a single-file lab. */
 export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): Promise<LabAppState | null> {
   if (!lab.app) return null
@@ -43,7 +56,9 @@ export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): 
     (chat.agentAutonomy === "full" || (chat.activeMessageId !== undefined && chat.activeMessageId === work?.messageId))
   const message = replying && chat.activeMessageId ? await ctx.db.get(chat.activeMessageId) : null
   const starting = !replying && work !== undefined && !work.messageId
-  const chatError = chat?.lastError && chat.lastError !== lab.app.dismissed ? chat.lastError : null
+  const putAway =
+    chat?.lastError && lab.app.dismissed ? (await lastReplyAt(ctx, chat._id)) === lab.app.dismissed : false
+  const chatError = (!putAway && chat?.lastError) || null
   return {
     chatId: chat?._id ?? null,
     workingSince: replying ? (message?.createdAt ?? chat.updatedAt) : starting ? work.since : null,
@@ -105,7 +120,11 @@ async function inFolder(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, fo
   return labs.find((lab) => lab.app?.folder === folder)
 }
 
-/** Lists a project's app labs with what is needed to compare them with its folder. */
+/**
+ * Lists a project's app labs with what is needed to compare them with its
+ * folder. `workingIn` is the chat an agent is working on the lab in, `starting`
+ * when there is none yet, or null when nobody is.
+ */
 export const known = query({
   args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
@@ -113,9 +132,15 @@ export const known = query({
       .query("labs")
       .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
       .collect()
-    return labs.flatMap(({ _id, app, title }) =>
-      app ? [{ labId: _id, folder: app.folder, code: app.code ?? null, ready: Boolean(title) }] : []
+    const found = await Promise.all(
+      labs.map(async (lab) => {
+        const state = await labAppState(ctx, lab)
+        if (!lab.app || !state) return []
+        const workingIn = state.starting ? ("starting" as const) : state.workingSince ? state.chatId : null
+        return [{ labId: lab._id, folder: lab.app.folder, code: lab.app.code ?? null, ready: Boolean(lab.title), workingIn }]
+      })
     )
+    return found.flat()
   },
 })
 
@@ -205,8 +230,8 @@ export const dismissError = mutation({
   handler: async (ctx, { labId }) => {
     const lab = await ctx.db.get(labId)
     if (!lab?.app) return
-    const chat = lab.app.chatId ? await ctx.db.get(lab.app.chatId) : null
-    await ctx.db.patch(labId, { app: { ...lab.app, error: undefined, dismissed: chat?.lastError } })
+    const dismissed = lab.app.chatId ? await lastReplyAt(ctx, lab.app.chatId) : undefined
+    await ctx.db.patch(labId, { app: { ...lab.app, error: undefined, dismissed } })
   },
 })
 
@@ -220,6 +245,7 @@ function sameCover(a: Infer<typeof labCoverFields> | undefined, b: Infer<typeof 
 
 /**
  * Saves a lab found in the project's folder, adding it when it is new.
+ * @param labId The lab, when it was known before the folder was read. If it has been deleted since, it isn't added again.
  * @param cover Its picture on the Labs page, or nothing when it has none.
  * @param code A summary of its code, given when it is first found and once an agent has finished with it.
  * @param agent The chat an agent is working in and when that turn began, credited with a lab nobody else made since.
@@ -227,6 +253,7 @@ function sameCover(a: Infer<typeof labCoverFields> | undefined, b: Infer<typeof 
 export const save = mutation({
   args: {
     projectId: v.id("projects"),
+    labId: v.optional(v.id("labs")),
     folder: v.string(),
     title: v.string(),
     summary: v.string(),
@@ -234,8 +261,9 @@ export const save = mutation({
     code: v.optional(v.string()),
     agent: v.optional(v.object({ chatId: v.id("workspaceChats"), since: v.number() })),
   },
-  handler: async (ctx, { projectId, folder, title, summary, cover, code, agent }) => {
+  handler: async (ctx, { projectId, labId, folder, title, summary, cover, code, agent }) => {
     if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
+    if (labId && !(await ctx.db.get(labId))) return
     const now = Date.now()
     const lab = await inFolder(ctx, projectId, folder)
     if (!lab?.app) {

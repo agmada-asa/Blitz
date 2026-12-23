@@ -46,8 +46,8 @@ export const labAppFields = v.object({
   work: v.optional(v.object({ since: v.number(), messageId: v.optional(v.id("workspaceChatMessages")) })),
   /** Why work on it couldn't start. */
   error: v.optional(v.string()),
-  /** What went wrong in its chat, once the learner has put the message away. */
-  dismissed: v.optional(v.string()),
+  /** When the reply failed that the learner has put away the news of. One that fails later is said again. */
+  dismissed: v.optional(v.number()),
   /** Its picture on the Labs page; unset when the page should pick an icon. */
   cover: v.optional(labCoverFields),
 })
