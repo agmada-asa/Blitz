@@ -1,0 +1,147 @@
+/**
+ * Starts one lab app and waits until it answers.
+ *
+ * Used by Blitz when a lab is opened (`app-server.ts`) and by the check an
+ * agent runs while building one (`scripts/check-lab.ts`), so both see the same
+ * environment. It has no Blitz imports for that reason.
+ */
+import { spawn } from "node:child_process"
+import { get } from "node:http"
+import { createServer } from "node:net"
+import { delimiter, dirname, join } from "node:path"
+
+/** The address a lab listens on: this computer only. */
+export const LAB_HOST = "127.0.0.1"
+
+/** How long a lab has to answer after it is started. */
+const START_TIMEOUT_MS = 90_000
+
+/** Most characters kept of what a lab prints. */
+const LOG_CHARACTERS = 20_000
+
+/** A lab that is running, or trying to. */
+export type LabProcess = {
+  port: number
+  /** Settles when the lab answers; rejects with a `LabStartError` when it can't. */
+  ready: Promise<void>
+  /** Settles when the lab's process has ended. */
+  ended: Promise<void>
+  /** The end of what the lab has printed. */
+  log: () => string
+  stop: () => void
+}
+
+/** A lab that didn't start, with a reason for the learner. */
+export class LabStartError extends Error {}
+
+/** Settings that belong to Blitz or could change how a lab's own tools run. */
+const PRIVATE_SETTING =
+  /^(BLITZ_|CONVEX_|NEXT_|__NEXT|NODE_ENV$|NODE_OPTIONS$|PORT$|HOST$|HOSTNAME$|TURBOPACK$)|(API_KEY|TOKEN|SECRET|PASSWORD)$/i
+
+/** Builds a lab's environment: the learner's own, without Blitz's settings or anything named as a secret. */
+export function labEnvironment(port: number, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const kept = Object.entries(base).filter(([name]) => !PRIVATE_SETTING.test(name))
+  return {
+    ...Object.fromEntries(kept),
+    // The Node that runs Blitz is always there, even when the login shell's PATH isn't.
+    PATH: [base.PATH, dirname(process.execPath)].filter(Boolean).join(delimiter),
+    PORT: String(port),
+    HOST: LAB_HOST,
+    HOSTNAME: LAB_HOST,
+    NODE_ENV: "production",
+    NEXT_TELEMETRY_DISABLED: "1",
+  }
+}
+
+/** Finds a port nothing is using. */
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.once("error", reject)
+    server.listen(0, LAB_HOST, () => {
+      const address = server.address()
+      server.close(() =>
+        address && typeof address === "object" ? resolve(address.port) : reject(new Error("No free port"))
+      )
+    })
+  })
+}
+
+/** Returns the status a lab's page answers with, or nothing when it doesn't answer. */
+export function pageStatus(port: number, host = LAB_HOST): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const request = get({ host, port, path: "/", timeout: 5_000 }, (response) => {
+      response.resume()
+      resolve(response.statusCode)
+    })
+    request.on("error", () => resolve(undefined))
+    request.on("timeout", () => {
+      request.destroy()
+      resolve(undefined)
+    })
+  })
+}
+
+/** Waits a moment. */
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/**
+ * Starts a lab.
+ * @param folder The lab's folder, absolute.
+ * @param start Its start command.
+ * @param runner Path of `scripts/run-lab.mjs`, which stops everything the lab started when this process goes.
+ */
+export async function startLabProcess(
+  folder: string,
+  start: string,
+  runner = join(process.cwd(), "scripts", "run-lab.mjs")
+): Promise<LabProcess> {
+  const port = await freePort()
+  const child = spawn(process.execPath, [runner, start], {
+    cwd: folder,
+    // Inside the Mac app, Blitz's own Node is Electron, which needs this to run a script.
+    env: { ...labEnvironment(port), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  })
+  let output = ""
+  let over = false
+  /** Keeps the end of what the lab prints. */
+  const keep = (chunk: Buffer) => {
+    output = (output + chunk.toString("utf8")).slice(-LOG_CHARACTERS)
+  }
+  child.stdout.on("data", keep)
+  child.stderr.on("data", keep)
+  // Closing its input is how the lab is stopped, and it may have gone first.
+  child.stdin.on("error", () => undefined)
+  const ended = new Promise<void>((resolve) => {
+    const end = () => {
+      over = true
+      resolve()
+    }
+    child.once("error", (error) => {
+      output += error.message
+      end()
+    })
+    child.once("exit", end)
+  })
+
+  /** Asks for the page until it answers. */
+  async function answer(): Promise<void> {
+    const deadline = Date.now() + START_TIMEOUT_MS
+    let status: number | undefined
+    while (Date.now() < deadline) {
+      if (over) throw new LabStartError("It stopped as soon as it started.")
+      status = await pageStatus(port)
+      if (status !== undefined && status < 500) return
+      await pause(250)
+    }
+    throw new LabStartError(
+      status ? `Its page answers with an error (${status}).` : "It started but never answered on the port Blitz gave it."
+    )
+  }
+  const ready = answer()
+  // A caller may stop the lab without waiting for it.
+  ready.catch(() => undefined)
+  return { port, ready, ended, log: () => output, stop: () => child.stdin.end() }
+}
