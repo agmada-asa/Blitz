@@ -110,6 +110,14 @@ test("a lab's code is summed up when it is found and when an agent has finished"
   const after = fakeClient(known)
   await syncLabApps(after.client, projectId, { agent, finished: true })
   assert.equal(typeof saved(after, "old")?.code, "string")
+
+  // One that another chat is still changing isn't started from half-written code.
+  const elsewhere = fakeClient([{ ...known[0], workingIn: "another chat" }])
+  await syncLabApps(elsewhere.client, projectId, { agent, finished: true })
+  assert.equal(saved(elsewhere, "old")?.code, undefined)
+  const own = fakeClient([{ ...known[0], workingIn: "chat" }])
+  await syncLabApps(own.client, projectId, { agent, finished: true })
+  assert.equal(typeof saved(own, "old")?.code, "string")
 })
 
 test("using a lab doesn't count as changing it, and changing it does", async (context) => {

@@ -210,8 +210,10 @@ export async function syncLabApps(
   for (const { folder, manifest } of labs) {
     const path = await labFolderPath(projectId, folder)
     const before = known.find((lab) => lab.folder === folder)
+    // Another agent may be part way through changing this one. Its own turn's end will compare it.
+    const unfinished = Boolean(before?.workingIn && before.workingIn !== options.agent?.chatId)
     // Also taken the first time, so that later work can be told from none.
-    const code = options.finished || !before?.code ? await fingerprint(path, manifest) : undefined
+    const code = (options.finished && !unfinished) || !before?.code ? await fingerprint(path, manifest) : undefined
     // Stopped before its page hears of the change, or that page would join the old one again.
     if (before?.code && code && before.code !== code) await stopLabApp(before.labId)
     const cover = await resolveLabCover(path, manifest.cover)
