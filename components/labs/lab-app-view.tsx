@@ -38,6 +38,7 @@ import {
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { LabAppState } from "@/convex/labApps"
+import { useLabsSync } from "@/hooks/use-labs-sync"
 import { labContext } from "@/lib/ask-blitz"
 import { changeLabApp, removeLabApp } from "@/lib/client/labs"
 
@@ -64,6 +65,7 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
   const { title } = lab
   const working = app.workingSince !== null
   const problem = error || app.error
+  useLabsSync(projectId, working)
 
   /** Opens a chat about the lab, with what is on its screen attached. */
   async function askAbout(question?: string) {

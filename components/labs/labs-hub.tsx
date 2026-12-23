@@ -7,7 +7,7 @@
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Link from "next/link"
-import { useEffect, useId, useState, type FormEvent } from "react"
+import { useId, useState, type FormEvent } from "react"
 
 import { labAppProblem, LabAppWorking } from "@/components/labs/lab-app-status"
 import { LabRunStatus, labRunError } from "@/components/labs/lab-run-status"
@@ -31,8 +31,9 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { LabAppState } from "@/convex/labApps"
 import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
+import { useLabsSync } from "@/hooks/use-labs-sync"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
-import { createLabApp, runLab, syncLabApps } from "@/lib/client/labs"
+import { createLabApp, runLab } from "@/lib/client/labs"
 import { LAB_EXAMPLES } from "@/lib/labs/examples"
 import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
 
@@ -58,14 +59,8 @@ export function LabsHub({ projectId }: { projectId: string }) {
   const labs = projectHref(projectId, "labs")
   const ask = useAskBlitz()
 
-  // Labs made or deleted outside Blitz are noticed when the page opens or is come back to.
-  useEffect(() => {
-    /** Reads the folder. The list shows what changed; a failure leaves it as it was. */
-    const sync = () => void syncLabApps(projectId)
-    sync()
-    window.addEventListener("focus", sync)
-    return () => window.removeEventListener("focus", sync)
-  }, [projectId])
+  // Notices labs made or deleted outside Blitz, and work that stopped when Blitz was closed.
+  useLabsSync(projectId, data?.labs.some((lab) => lab.app && lab.app.workingSince !== null) ?? false)
 
   return (
     <ProjectPage projectId={projectId} tab="labs" ask={ask}>

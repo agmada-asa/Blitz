@@ -17,6 +17,8 @@ import {
   labRequestMessage,
   parseLabManifest,
 } from "../lib/labs/app.ts"
+import { registerChatRun } from "../lib/server/chat-run-registry.ts"
+import { endStrandedLabWork } from "../lib/server/labs/app-build.ts"
 import { LAB_BRIDGE, openLabGateway } from "../lib/server/labs/app-gateway.ts"
 import { labGuide, labInstructions } from "../lib/server/labs/app-guide.ts"
 import { labEnvironment, LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
@@ -226,6 +228,38 @@ test("the gateway lets in only a page with the key, and hides Blitz from the lab
   assert.equal(seen.origin, `http://localhost:${appPort}`)
   assert.equal(await upgrade(""), "")
   assert.equal(await upgrade(`Cookie: ${cookie}\r\nOrigin: http://elsewhere.example\r\n`), "")
+})
+
+test("only work this server isn't doing is ended", async () => {
+  const old = Date.now() - 60_000
+  /** A lab as the list returns it, being worked on in a chat of the same name. */
+  const lab = (name: string, workingSince: number | null) => ({
+    app: { chatId: name, workingMessageId: workingSince === null ? null : `${name}-reply`, workingSince },
+  })
+  const labs = [
+    lab("stranded", old),
+    lab("stranded", old),
+    lab("running", old),
+    lab("carried-on", old),
+    lab("just-started", Date.now()),
+    lab("finished", null),
+  ]
+  const ended: string[] = []
+  const client = {
+    query: async () => ({ labs }),
+    mutation: async (_name: unknown, args: { chatId: string }) => void ended.push(args.chatId),
+  } as unknown as Parameters<typeof endStrandedLabWork>[0]
+
+  const expiresAt = Date.now() + 60_000
+  const running = registerChatRun("running", "running-reply", new AbortController(), expiresAt)
+  const check = endStrandedLabWork(client, "project" as Parameters<typeof endStrandedLabWork>[1], 50)
+  // Registered between the two looks, as a reply being carried on is.
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  const carriedOn = registerChatRun("carried-on", "carried-on-reply", new AbortController(), expiresAt)
+  await check
+  running()
+  carriedOn()
+  assert.deepEqual(ended, ["stranded"])
 })
 
 test("the script added to a lab's pages parses", () => {

@@ -37,7 +37,7 @@ The guide says what makes a good lab, how it has to run, and to check it with `s
 
 ### From the Labs page
 
-`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access. **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat. A lab's progress is its chat's: `labAppState` reads whether that chat is running, and a lab whose chat ended without a `lab.json` says so and links to it.
+`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access. **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat. A lab's progress is its chat's: `labAppState` reads whether that chat is running, and a lab whose chat ended without a `lab.json` says so and links to it. While an agent is said to be working, the Labs page and the lab's own page have the server check every 15 seconds (`hooks/use-labs-sync.ts`), so work cut off by closing Blitz is shown as stopped within about a minute (`endStrandedLabWork`).
 
 The first **Make lab** in each browser shows a warning (`hooks/use-lab-consent.ts`).
 

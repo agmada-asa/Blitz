@@ -90,22 +90,38 @@ export async function startLabWork(
 /** How old a turn is before it is expected to be registered here. */
 const REGISTERED_AFTER_MS = 30_000
 
+/** How long to wait before looking again at a turn that isn't registered. */
+const LOOK_AGAIN_MS = 2_000
+
 /**
  * Ends work on labs that this server is no longer doing, because it was
  * restarted part way. Without this the lab would say it is being made for ever.
+ *
+ * An old reply being carried on is saved as running a moment before it is
+ * registered, so a turn is only ended when it is still missing on a second look.
+ * @param lookAgainMs How long to wait before that second look.
  */
-export async function endStrandedLabWork(client: ConvexHttpClient, projectId: Id<"projects">): Promise<void> {
+export async function endStrandedLabWork(
+  client: Pick<ConvexHttpClient, "query" | "mutation">,
+  projectId: Id<"projects">,
+  lookAgainMs = LOOK_AGAIN_MS
+): Promise<void> {
   const listed = await client.query(api.labs.list, { projectId })
-  const ended = new Set<string>()
+  // Keyed by chat, since several labs can come from one.
+  const missing = new Map<Id<"workspaceChats">, Id<"workspaceChatMessages">>()
   for (const { app } of listed?.labs ?? []) {
     if (!app?.chatId || !app.workingMessageId || !app.workingSince) continue
-    // Several labs can come from one chat.
-    if (ended.has(app.chatId) || app.workingSince > Date.now() - REGISTERED_AFTER_MS) continue
-    if (hasChatRun(app.chatId, app.workingMessageId)) continue
-    ended.add(app.chatId)
+    if (app.workingSince > Date.now() - REGISTERED_AFTER_MS) continue
+    if (!hasChatRun(app.chatId, app.workingMessageId)) missing.set(app.chatId, app.workingMessageId)
+  }
+  if (!missing.size) return
+  await new Promise((resolve) => setTimeout(resolve, lookAgainMs))
+  for (const [chatId, messageId] of missing) {
+    if (hasChatRun(chatId, messageId)) continue
+    // Does nothing if the turn has finished in the meantime.
     await client.mutation(api.workspaceChats.fail, {
-      chatId: app.chatId,
-      messageId: app.workingMessageId,
+      chatId,
+      messageId,
       error: "Blitz was closed before this finished. Ask it to carry on.",
       reason: "interrupted",
     })
