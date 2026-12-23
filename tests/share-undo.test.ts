@@ -56,25 +56,28 @@ test("an import Blitz was closed in the middle of is taken back at the next star
   }
 })
 
-test("cards written from an answer to the learner stay behind", () => {
+test("cards go only from a lesson where nothing was asked", () => {
   const outline = { title: "Packets", sections: [{ id: "s1", title: "Layers" }, { id: "s2", title: "Delay" }] }
   /** Makes a saved message. */
   const message = (id: string, role: "user" | "assistant", content: string) =>
     ({ id, role, status: "completed", content, clientMessageId: id, citations: [] }) as unknown as SharedMessage
-  const opening = message("m1", "assistant", "```section\ns1\n```\n\nLayers wrap data.\n\nEach adds a header.")
-  const asked = message("m2", "user", "I failed this last year, explain again")
-  const answer = message("m3", "assistant", "Since you failed this last year, start with the envelope.")
-  const card = (passage: string) => ({ sectionId: "s1", concept: "c", front: passage, idea: "i", passage, citations: [] })
+  const lesson = [
+    message("m1", "user", "Teach me this unit."),
+    message("m2", "assistant", "```section\ns1\n```\n\nLayers wrap data."),
+    message("m3", "user", "Teach section 2: Delay"),
+    message("m4", "assistant", "```section\ns2\n```\n\nDelay adds up."),
+  ]
   const deck = {
-    intro: { lede: "You found this hard last year.", thread: "t" },
-    sections: [{ id: "s1", title: "Layers", why: "You asked twice." }],
-    cards: [card("Layers wrap data.\n\nEach adds a header."), card(answer.content)],
+    intro: { lede: "l", thread: "t" },
+    sections: [{ id: "s1", title: "Layers", why: "w" }],
+    cards: [{ sectionId: "s1", concept: "c", front: "f", idea: "i", passage: "Layers wrap data.", citations: [] }],
   }
-  const shared = shareCards(deck, { outline }, [opening, asked, answer])!
-  assert.deepEqual(shared.cards, [deck.cards[0]])
-  assert.doesNotMatch(JSON.stringify(shared), /last year|asked twice/)
-  // A lesson nobody asked anything in goes as it is, and one that has gone can't be checked.
-  assert.deepEqual(shareCards({ ...deck, cards: [deck.cards[0]] }, { outline }, [opening])!.intro, deck.intro)
+  assert.equal(shareCards(deck, { outline }, lesson), deck)
+  // A question the tutor answered by moving to another section leaves no extra reply behind it.
+  const asked = [message("m0", "user", "I failed this last year"), ...lesson.slice(1)]
+  assert.equal(shareCards(deck, { outline }, asked), null)
+  assert.equal(shareCards(deck, { outline }, [...lesson, message("m5", "assistant", "Since you failed last year")]), null)
+  // A lesson that has gone can't be checked.
   assert.equal(shareCards(deck, null, []), null)
 })
 

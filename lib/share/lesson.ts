@@ -11,6 +11,7 @@ import {
   isTeachPrecheck,
   parseTeachOutline,
   parseTeachSectionMarker,
+  TEACH_QUICK_REPLIES,
   type TeachOutline,
 } from "../teach.ts"
 import { arrangeTeachReplacements, type TeachArrangedMessage } from "../teach-updates.ts"
@@ -139,42 +140,40 @@ export function shareLesson(
   }
 }
 
-/** Reduces Markdown to its words, so spacing between blocks doesn't matter. */
-const words = (markdown: string) => markdown.replace(/\s+/g, " ").trim()
+/** What the learner can send that only moves a lesson along. */
+const MOVES_ON = new Set<string>([
+  "",
+  TEACH_QUICK_REPLIES.start,
+  TEACH_QUICK_REPLIES.next,
+  TEACH_QUICK_REPLIES.precheckDone,
+  TEACH_QUICK_REPLIES.skipPrecheck,
+])
+
+/** Whether the learner asked the tutor anything in a lesson, or had it explain something another way. */
+function askedAnything(outline: TeachOutline, messages: readonly SharedMessage[]): boolean {
+  return (
+    messages.some(({ role, content }) => {
+      const sent = content.trim()
+      return role === "user" && !MOVES_ON.has(sent) && !/^Teach section \d+:/i.test(sent)
+    }) || [...taughtReplies(outline, messages).values()].some((section) => section.length > 1)
+  )
+}
 
 /**
- * Keeps the refresher cards that can be shared.
+ * Returns the refresher cards if they can be shared.
  *
- * Cards are written from everything the tutor said in a section, answers to the
- * learner's own questions included. Only a card whose passage is wholly in the
- * reply that opened its section goes, since that reply is all that is shared of
- * the section. The lines written about the lesson as a whole stay behind when
- * the learner asked anything in it.
+ * Cards are written from everything the tutor said, answers to the learner's
+ * own questions included, and in the model's own words, so there is no telling
+ * which cards an answer went into. They go only from a lesson where nothing
+ * was asked. The other person's Blitz can write its own.
  *
  * @param lesson The lesson the cards were written from. Without it nothing can be checked, so nothing goes.
  * @param messages The lesson's messages, oldest first.
- * @returns The cards to share, or null when there are none.
  */
 export function shareCards(
   deck: RefreshDeck,
   lesson: { outline: TeachOutline } | null,
   messages: readonly SharedMessage[]
 ): RefreshDeck | null {
-  if (!lesson) return null
-  const replies = taughtReplies(lesson.outline, messages)
-  const openings = new Map([...replies].map(([id, [opening]]) => [id, words(opening?.content ?? "")]))
-  const cards = deck.cards.filter((card) => {
-    const opening = openings.get(card.sectionId)
-    return Boolean(opening) && card.passage.split(/\n{2,}/).every((block) => opening!.includes(words(block)))
-  })
-  if (!cards.length) return null
-  const asked = [...replies.values()].some((section) => section.length > 1)
-  const kept = new Set(cards.map((card) => card.sectionId))
-  return {
-    intro: asked ? { lede: "", thread: "" } : deck.intro,
-    sections: deck.sections
-      .filter((section) => kept.has(section.id))
-      .map((section) => (asked ? { ...section, why: "" } : section)),
-    cards,
-  }
+  return lesson && deck.cards.length && !askedAnything(lesson.outline, messages) ? deck : null
 }

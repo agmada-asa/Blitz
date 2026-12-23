@@ -21,13 +21,13 @@ A `.blitz` file is a zip with a `manifest.json` that says what is in it (`lib/sh
 
 **Share** in a menu calls `openShare` (`lib/client/share.ts`), and `ShareHost` shows the dialog over whatever page is open. `POST /api/share/contents` lists what there is, `POST /api/share/export` writes what was ticked, and `GET /api/share/export/<token>` downloads it. Finished files wait in `Exports/<token>/` in the data folder and are deleted within a day or so.
 
-What goes in is picked field by field, not copied from the database, so answers, progress, chats and marks stay behind. A lesson travels as its outline, its opening and the newest finished reply for each section (`lib/share/lesson.ts`). The outline is always whole, so the other person's agent knows what the missing sections are about. Refresher cards are written from everything the tutor said, so only the ones taken from those same section replies go. A course file's web address goes without its query, where sign-in tokens are.
+What goes in is picked field by field, not copied from the database, so answers, progress, chats and marks stay behind. A lesson travels as its outline, its opening and the newest finished reply for each section (`lib/share/lesson.ts`). The outline is always whole, so the other person's agent knows what the missing sections are about. Refresher cards are written from everything the tutor said, answers to questions included, so they go only from a lesson where the learner asked nothing. A course file's web address goes without its query, where sign-in tokens are.
 
 In the Mac app, **Share** opens the system's share menu (`desktop:share-file` in `electron/main.mjs`). A browser can only download.
 
 ## Adding one
 
-`POST /api/share/import` keeps a copy in `Imports/<token>/` and reads only its manifest, for the dialog. `POST /api/share/import/<token>` adds it, to a project or to a new one. Everything added is taken out again if any part fails (`lib/server/share/undo.ts`). What has been added is noted in `Imports/<token>/undo.jsonl` as it goes, so an import that Blitz was closed in the middle of is taken out as it next starts. No model is called and nothing in the file is run.
+`POST /api/share/import` keeps a copy in `Imports/<token>/` and reads only its manifest, for the dialog. `POST /api/share/import/<token>` adds it, to a project or to a new one. Everything added is taken out again if any part fails (`lib/server/share/undo.ts`). What has been added is noted in `Imports/<token>/undo.jsonl` as it goes, so an import that Blitz was closed in the middle of is taken out as it next starts, once the database answers. Notes are never kept for a later start than that, when the learner could be using what was added. No model is called and nothing in the file is run.
 
 The Mac app opens `.blitz` files from Finder: it sends the file to the same route, then loads `/?import=<token>` (`electron/shared-files.mjs`).
 
