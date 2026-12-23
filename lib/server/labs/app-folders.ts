@@ -24,7 +24,7 @@ import { labCoverType } from "../../labs/cover.ts"
 import { ensureProjectDirectory } from "../project-files.ts"
 import { resolveLabCover } from "./app-cover.ts"
 import { labGuide } from "./app-guide.ts"
-import { labNodeMissing } from "./app-node.ts"
+import { usesLabNode } from "./app-node.ts"
 import { stopLabApp } from "./app-server.ts"
 
 /** How long the course material written for agents counts as fresh. */
@@ -103,7 +103,8 @@ export async function prepareLabsFolder(client: ConvexHttpClient, projectId: Id<
   const labs = join(await ensureProjectDirectory(projectId), LABS_DIRECTORY)
   const look = join(labs, "look")
   await mkdir(look, { recursive: true })
-  await writeFile(join(labs, "AGENTS.md"), labGuide(scriptCommand("check-lab.ts"), labNodeMissing() ? scriptCommand("setup-lab-node.ts") : undefined))
+  const setUp = usesLabNode() ? scriptCommand("setup-lab-node.ts") : undefined
+  await writeFile(join(labs, "AGENTS.md"), labGuide(scriptCommand("check-lab.ts"), setUp))
   // Claude Code reads CLAUDE.md when it is opened here by hand.
   await writeFile(join(labs, "CLAUDE.md"), "@AGENTS.md\n")
   const font = "node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2"

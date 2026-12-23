@@ -6,7 +6,7 @@ import { delimiter, join } from "node:path"
 import test, { type TestContext } from "node:test"
 
 import { labGuide } from "../lib/server/labs/app-guide.ts"
-import { ensureLabNode, LabNodeError, labNodeMissing, withLabNode, type LabNodeHost } from "../lib/server/labs/app-node.ts"
+import { ensureLabNode, LabNodeError, labNodeMissing, usesLabNode, withLabNode, type LabNodeHost } from "../lib/server/labs/app-node.ts"
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm"
 
@@ -72,7 +72,15 @@ test("a download that isn't the file expected is thrown away", { skip: process.p
   assert.equal(labNodeMissing(), true)
 })
 
-test("the guide has an agent set Node.js up only when it is missing", () => {
+test("the guide sends an agent to Blitz's Node.js only where labs run on it", async (context) => {
+  const folder = await temporary(context)
+  const own = { PATH: await addNpm(join(folder, "own")) }
+  const host: LabNodeHost = { build: "darwin-arm64", electron: false, folder: join(folder, "node") }
+  assert.equal(usesLabNode(own, host), false)
+  assert.equal(usesLabNode({ PATH: join(folder, "nothing") }, host), true)
+  // Set up or not, the Mac app's labs run on the copy, so an agent there always has to use it.
+  await addNpm(join(host.folder, "v24.24.0-darwin-arm64", "bin"), "npm")
+  assert.equal(usesLabNode(own, { ...host, electron: true }), true)
   assert.doesNotMatch(labGuide("node check-lab.ts"), /setup-lab-node|Before you start/)
   assert.match(labGuide("node check-lab.ts", "node setup-lab-node.ts"), /## Before you start[\s\S]+node setup-lab-node\.ts[\s\S]+## The course/)
 })

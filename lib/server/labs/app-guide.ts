@@ -15,7 +15,7 @@ import { LAB_COLOR_NAMES, LAB_COLORS, LAB_COVER_FILE, LAB_ICON_NAMES, LAB_PICTUR
 /**
  * Writes the guide for one project.
  * @param checkCommand Shell command that tries a lab out; the lab's folder goes after it.
- * @param setupCommand Shell command that gives this computer Node.js and npm, when it still needs them.
+ * @param setupCommand Shell command that gets the agent Blitz's own Node.js, where labs run on that.
  */
 export function labGuide(checkCommand: string, setupCommand?: string): string {
   return `# Making a lab
@@ -27,7 +27,7 @@ ${
   setupCommand
     ? `
 ## Before you start
-This computer still needs the Node.js and npm that labs run on. Before you use either, run this and do what it prints. It downloads a copy that only Blitz uses, which can take a few minutes, so give it time. Don't install Node.js any other way. If it fails, tell the student what it says and stop.
+Labs here run on Blitz's own copy of Node.js and npm. Before you use either, run this and do what it prints, even if your shell already has a Node.js: packages built with another version may not load. The first time, it downloads the copy, which can take a few minutes, so give it time. If it fails, tell the student what it says and stop.
 
 \`\`\`
 ${setupCommand}

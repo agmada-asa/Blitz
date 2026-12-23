@@ -8,8 +8,8 @@
  * gets the official Node.js in Blitz's own data folder. Nothing outside that
  * folder changes, and only labs and agents are pointed at it.
  *
- * `scripts/setup-lab-node.ts` does the same for an agent that finds npm missing
- * part way through a chat. This has no Blitz imports, so the script can run it.
+ * `scripts/setup-lab-node.ts` does the same for an agent making a lab in a
+ * chat. This has no Blitz imports, so the script can run it.
  */
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
@@ -89,6 +89,14 @@ function needsCopy(environment: Record<string, string | undefined>, host: LabNod
   return (host.electron && host.build in NODE_BUILDS) || !hasNpm(environment)
 }
 
+/**
+ * Whether labs run on Blitz's own copy here, set up yet or not. An agent has to
+ * build with the same one, and its shell may find another first.
+ */
+export function usesLabNode(environment: Record<string, string | undefined> = process.env, host = labNodeHost()): boolean {
+  return needsCopy(environment, host)
+}
+
 /** Whether labs still have to be given a Node.js before one can be made or opened. */
 export function labNodeMissing(environment: Record<string, string | undefined> = process.env, host = labNodeHost()): boolean {
   return needsCopy(environment, host) && !canRun(join(copyPrograms(host), "npm"))
@@ -117,11 +125,22 @@ type WithSetup = typeof globalThis & { [SETTING_UP]?: Promise<void> }
  * @throws {LabNodeError} When they can't have one, with the reason.
  */
 export async function ensureLabNode(): Promise<void> {
+  if (labNodeMissing()) await setUpLabNode()
+}
+
+/**
+ * Sets up Blitz's copy whatever else this computer has, unless it is there.
+ * @returns The folder of its programs.
+ * @throws {LabNodeError} When it can't be, with the reason.
+ */
+export async function setUpLabNode(): Promise<string> {
   const host = labNodeHost()
-  if (!labNodeMissing(process.env, host)) return
+  const programs = copyPrograms(host)
+  if (canRun(join(programs, "npm"))) return programs
   const target = globalThis as WithSetup
   target[SETTING_UP] ??= setUp(host).finally(() => delete target[SETTING_UP])
   await target[SETTING_UP]
+  return programs
 }
 
 /** Downloads, checks and tries out Node.js in a temporary folder, then moves it into place. */
