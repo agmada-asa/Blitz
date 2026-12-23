@@ -2,9 +2,9 @@
  * Puts a lab's folder into a `.blitz` file and takes one out of it.
  *
  * Only the lab's own code goes: not the learner's work in `data/`, installed
- * packages, databases, logs, or anything with a dot in front, which is where
- * passwords and pictures of the learner's work are. The same names are left
- * out on the way in, whatever the file says.
+ * packages, databases, logs, files named as keys or passwords, or anything with
+ * a dot in front, which is where settings and pictures of the learner's work
+ * are. The same names are left out on the way in, whatever the file says.
  */
 import { lstat, mkdir, readdir, rename, rm } from "node:fs/promises"
 import { join } from "node:path"
@@ -24,9 +24,20 @@ const MAX_LAB_BYTES = 500_000_000
 /** How much smaller code gets once it is compressed. */
 const CODE_RATIO = 0.35
 
+/** Names people give to keys and passwords: certificates, SSH keys, and the credentials files cloud services hand out. */
+const SECRET_FILE =
+  /\.(pem|key|p12|pfx|jks|keystore|ppk)$|^id_(rsa|dsa|ecdsa|ed25519)|^(credentials?|secrets?|service[-_]?account.*|client[-_]secret.*|token)\.(json|ya?ml|toml|ini|txt)$/i
+
 /** Whether a file or folder stays behind, by its name and whether it is at the top of the lab. */
 function staysBehind(name: string, top: boolean): boolean {
-  return name.startsWith(".") || NOT_CODE.has(name) || WRITTEN_BY_LAB.test(name) || (top && name === "data")
+  return (
+    name.startsWith(".") ||
+    NOT_CODE.has(name) ||
+    WRITTEN_BY_LAB.test(name) ||
+    SECRET_FILE.test(name) ||
+    // `Data` is the same folder on a Mac.
+    (top && name.toLowerCase() === "data")
+  )
 }
 
 /** Lists the files of a lab that are shared, as paths inside its folder. */

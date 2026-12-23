@@ -6,7 +6,7 @@
  * tutor answered to them, and every quiz answer stay behind.
  */
 import { citationLinkProse, type ChatCitation } from "../citations.ts"
-import { taughtReplies } from "../refresh.ts"
+import { taughtReplies, type RefreshDeck } from "../refresh.ts"
 import {
   isTeachPrecheck,
   parseTeachOutline,
@@ -136,5 +136,45 @@ export function shareLesson(
     ...(recap && sections.size === outline.sections.length
       ? { recap: shareReply(recap.content, recap.citations, sourceKeys) }
       : {}),
+  }
+}
+
+/** Reduces Markdown to its words, so spacing between blocks doesn't matter. */
+const words = (markdown: string) => markdown.replace(/\s+/g, " ").trim()
+
+/**
+ * Keeps the refresher cards that can be shared.
+ *
+ * Cards are written from everything the tutor said in a section, answers to the
+ * learner's own questions included. Only a card whose passage is wholly in the
+ * reply that opened its section goes, since that reply is all that is shared of
+ * the section. The lines written about the lesson as a whole stay behind when
+ * the learner asked anything in it.
+ *
+ * @param lesson The lesson the cards were written from. Without it nothing can be checked, so nothing goes.
+ * @param messages The lesson's messages, oldest first.
+ * @returns The cards to share, or null when there are none.
+ */
+export function shareCards(
+  deck: RefreshDeck,
+  lesson: { outline: TeachOutline } | null,
+  messages: readonly SharedMessage[]
+): RefreshDeck | null {
+  if (!lesson) return null
+  const replies = taughtReplies(lesson.outline, messages)
+  const openings = new Map([...replies].map(([id, [opening]]) => [id, words(opening?.content ?? "")]))
+  const cards = deck.cards.filter((card) => {
+    const opening = openings.get(card.sectionId)
+    return Boolean(opening) && card.passage.split(/\n{2,}/).every((block) => opening!.includes(words(block)))
+  })
+  if (!cards.length) return null
+  const asked = [...replies.values()].some((section) => section.length > 1)
+  const kept = new Set(cards.map((card) => card.sectionId))
+  return {
+    intro: asked ? { lede: "", thread: "" } : deck.intro,
+    sections: deck.sections
+      .filter((section) => kept.has(section.id))
+      .map((section) => (asked ? { ...section, why: "" } : section)),
+    cards,
   }
 }

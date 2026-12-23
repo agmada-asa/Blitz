@@ -1,12 +1,13 @@
 /** Checks what of a lab is shared, and that a received one can't run before the learner agrees. */
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 
 import { acceptSharedLab, isUntrustedLab, prepareSharedLab } from "../lib/server/labs/app-shared.ts"
-import { openLabApp } from "../lib/server/labs/app-server.ts"
+import { openLabApp, withLabStopped } from "../lib/server/labs/app-server.ts"
 import { labFolderPath } from "../lib/server/labs/app-folders.ts"
 import { ShareArchive, ShareArchiveError, ShareArchiveWriter } from "../lib/server/share/archive.ts"
 import { addSharedLab, writeSharedLab } from "../lib/server/share/labs.ts"
@@ -40,6 +41,10 @@ test("a lab is shared without the learner's work, and waits for them to agree", 
     "node_modules/thing/index.js": "x",
     "progress.sqlite": "x",
     "debug.log": "x",
+    "credentials.json": "x",
+    "certs/server.pem": "x",
+    "config/service-account-prod.json": "x",
+    "src/tokens.js": "export {}",
   })
   const path = join(root, "lab.blitz")
   const writer = await ShareArchiveWriter.create(path)
@@ -50,6 +55,7 @@ test("a lab is shared without the learner's work, and waits for them to agree", 
     "labs/l1/lab.json",
     "labs/l1/server.js",
     "labs/l1/src/data/routes.json",
+    "labs/l1/src/tokens.js",
   ])
 
   const first = await addSharedLab(archive, "l1", "Packet race", "project1")
@@ -62,6 +68,10 @@ test("a lab is shared without the learner's work, and waits for them to agree", 
 
   assert.equal(await isUntrustedLab(folder), true)
   await assert.rejects(prepareSharedLab(folder), /agreed to run/)
+  // Nor can an agent's check of it, which is a way of running it.
+  const check = spawnSync(process.execPath, ["--experimental-strip-types", "scripts/check-lab.ts", folder], { encoding: "utf8" })
+  assert.equal(check.status, 1)
+  assert.match(check.stdout, /hasn't agreed to run it/)
   const refused = await openLabApp("lab1", folder, async () => "node server.js")
   assert.ok("error" in refused && /agreed to run/.test(refused.error))
   await acceptSharedLab(folder)
@@ -69,6 +79,31 @@ test("a lab is shared without the learner's work, and waits for them to agree", 
   await prepareSharedLab(folder)
   // A lab made here has no marker and is never asked about.
   assert.equal(await isUntrustedLab(lab), false)
+})
+
+test("deleting a shared lab doesn't wait for its packages to install", async () => {
+  const lab = join(root, "slow")
+  await write(lab, {
+    "lab.json": manifest,
+    ".shared.json": '{"accepted":true,"installed":false}',
+    "wait.js": "require('fs').writeFileSync('started', ''); setTimeout(() => undefined, 60_000)",
+    "package.json": JSON.stringify({
+      name: "slow",
+      version: "1.0.0",
+      dependencies: { dep: "file:./dep" },
+      scripts: { preinstall: "node wait.js" },
+    }),
+    "dep/package.json": '{"name":"dep","version":"1.0.0"}',
+  })
+  const opened = openLabApp("slow", lab, async () => "node server.js")
+  const again = openLabApp("slow", lab, async () => "node server.js")
+  for (let tries = 0; tries < 100 && !(await readdir(lab)).includes("started"); tries += 1)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.ok((await readdir(lab)).includes("started"))
+  const began = Date.now()
+  await withLabStopped("slow", () => rm(lab, { recursive: true, force: true }))
+  assert.ok(Date.now() - began < 5_000)
+  for (const door of await Promise.all([opened, again])) assert.ok("error" in door)
 })
 
 test("a file can't arrive with a lab already agreed to, or without a lab in it", async () => {
