@@ -42,7 +42,7 @@ The sidebar (or the bar at the bottom on a phone) has four places:
 - **Library**: the start page, with your streak, the lesson to continue, Review and your projects.
 - **Chat**: conversations about your material, or anything else.
 - **Notifications**: finished files, searches, recordings and other background work, each linking to its result.
-- **Settings**: **General** (daily goal, reminder, theme and accent colour), **Audio** (voices), **AI** (agents and models) and **Guide**.
+- **Settings**: **General** (daily goal, reminder, theme, accent colour and updates), **Audio** (voices), **AI** (agents and models) and **Guide**.
 
 ### Projects and units
 
@@ -61,6 +61,8 @@ Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain tex
 A unit's menu also has **Rename unit**, **Move its material to** and **Remove unit**. Files can be opened, renamed or deleted from the Sources tab. A file that couldn't be read has **Try again** in the list and on its own page. A web page that couldn't be added, or a search that failed, has **Try again** too.
 
 A file can belong to more than one unit, such as a formula sheet that several weeks use. In the file's menu choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
+
+A project's **⋯** menu has **Rename project**, **Archive project** and **Delete project**. Archive a course you've finished: it moves to **Archived** in the Library, its questions leave Review, and **Unarchive project** brings it back with everything in place. Deleting removes its lessons, questions, chats and study history for good.
 
 ### Sharing
 
@@ -87,7 +89,7 @@ Open a unit, or choose **Start lesson** on a project.
 - Claims cite your sources. Choose a citation to open the passage beside the lesson.
 - **Next section** moves on. On the last section it reads **Finish lesson**.
 - To ask about something, select the text and choose **Ask Blitz**, use the Blitz mark in the margin, or use **Ask Blitz** in the header. The answer opens at the side, so the lesson doesn't change and you keep your place.
-- The **⋯** menu in the header has **Sources**, **Read replies aloud**, **Voice lesson**, **End session** and **Restart lesson**.
+- The **⋯** menu in the header has **Sources**, **Read replies aloud**, **Voice lesson**, **Share unit**, **End session** and **Restart lesson**.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept. If an update fails, **Dismiss** clears the message and the lesson stays as it was.
 
 Each section earns 25 XP, and finishing a unit earns 50.
@@ -116,7 +118,9 @@ Questions are mostly single choice, multiple answers or true and false, with fil
 
 **Review**, at the top of the Library, is a feed of questions from every project that it's time to see again. A picker narrows it to one project.
 
-XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section and 50 for each unit. Reaching your daily goal, set in **Settings › General**, keeps your streak going. You earn a streak freeze every 7 days, up to two, and each covers a missed day. The desktop app can remind you in the evening if you haven't met your goal.
+- **XP**: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section and 50 for each unit. From the third correct answer in a row, each one earns a bonus of 2 to 10 more.
+- **Streak**: any study keeps it going, even one question. Every 7 days you earn a streak freeze, up to two, and each covers a missed day.
+- **Daily goal**: an XP target of your own, set in **Settings › General**. Missing it doesn't end your streak. The desktop app can remind you in the evening if you haven't met it.
 
 ### Labs
 
@@ -125,7 +129,7 @@ XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section 
 - Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you. The box works like the one in chat: **+**, pasting or dropping adds files, images or another project, and the model's name chooses which model makes labs.
 - Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
 
-The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. Until it has a cover, its tile on the Labs tab shows the last few things the agent did. That often takes ten minutes or more, and a larger model tends to make a richer lab. When it says it has finished, Blitz opens the lab itself, and sends the agent back if it doesn't start. You can leave the page. Keep Blitz running.
+The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and its tile on the Labs tab shows the latest steps. A larger model tends to make a richer lab. You can leave the page, but keep Blitz running. When the agent says it has finished, Blitz checks that the lab opens, and sends the agent back if it doesn't.
 
 - A finished lab is on the Labs tab. It starts when you open it, on your computer or your phone, and stops by itself when nobody has used it for a while. What you do in it is saved.
 - **Ask Blitz** opens a chat beside the lab that can see what's on its screen.
@@ -135,7 +139,11 @@ The agent reads your material, then builds and tries out the app in a chat you c
 - Each lab is a folder in the project's `Labs` folder, so you can also open it in your own editor or coding agent. A lab made there appears in Blitz too.
 - Each lab has a cover: art the agent drew, an icon on a colour, or a picture of the lab. To get a different one, ask in **Change this lab**, such as "make the cover a rocket".
 
-To build a lab the agent has full access to your computer: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one. Labs run on Node.js. On a Mac that doesn't have it, and in the Mac app you download, Blitz gets its own copy before the first lab (about 53 MB) and leaves the rest of your computer alone. On Windows and Linux, install [Node.js](https://nodejs.org) first. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
+**To build a lab, the agent has full access to your computer.** It installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one.
+
+Labs are written by AI, so check a fact that surprises you against your material. Their scores don't count towards XP or reviews.
+
+Labs run on Node.js. On a Mac without it, and in the downloaded Mac app, Blitz gets its own copy before the first lab (about 53 MB). On Windows and Linux, install [Node.js](https://nodejs.org) first.
 
 ### Exams
 
@@ -161,42 +169,71 @@ Chat is a conversation with your AI agent, using your material as evidence.
 
 ### Listen
 
-A project's **Listen** tab turns material into audio. An **audiobook** reads a file from start to finish, and a **podcast** is a conversation between two hosts (15 to 90 minutes) about the whole project or one unit. You can start playing a podcast a minute or two after creating it, while the rest is still being made. To save it as an audio file, choose **Download audio** from its menu, or **Download when finished** if it's still being made and you're staying on the page. You can follow the transcript, skip back or forward 15 seconds, change the speed (0.75× to 2×, remembered for next time), and ask Blitz about the part you're hearing. **Space** plays and pauses. If a recording fails, **Try again** makes it again with the same choices. Until then, you can still play whatever was made of a podcast. Audio is made on your computer, on macOS and Linux; on Windows, Listen and the other ways to hear Blitz aren't shown yet.
+A project's **Listen** tab turns material into audio. An **audiobook** reads a file from start to finish. A **podcast** is a conversation about the whole project or one unit, with one or two hosts, lasting 15 to 90 minutes.
+
+- You can start playing a podcast a minute or two after creating it, while the rest is still being made.
+- Follow the transcript, skip 15 seconds either way, change the speed (0.75× to 2×, remembered for next time), and ask Blitz about the part you're hearing. **Space** plays and pauses.
+- To save the audio, choose **Download audio** from its menu, or **Download when finished** while it's being made, and stay on the page.
+- If a recording fails, **Try again** makes it again with the same choices. Until then, you can still play whatever was made of a podcast.
+
+Audio is made on your computer, on macOS and Linux. On Windows, Listen and the other ways to hear Blitz aren't shown yet.
 
 Choose the podcast hosts and the narrator in **Settings › Audio**. The narrator also reads lessons and replies aloud. On an Apple silicon Mac, **Young** and **American** sound the most like a person. Choosing either downloads both, about 0.7 GB, and Heart reads aloud until they're ready.
 
 ### Voice
 
-The microphone in the message box types what you say; it never sends on its own. **Talk**, the sound wave beside it, starts a spoken conversation. Both show only when the computer running Blitz is an Apple silicon Mac, and on a phone they need a secure (HTTPS) connection.
+The microphone in the message box types what you say; it never sends on its own. **Talk**, the sound wave beside it, starts a spoken conversation. Both show only when the computer running Blitz is an Apple silicon Mac with macOS 14 or later, and on a phone they need [a secure (HTTPS) connection](https://github.com/agmada-asa/Blitz/blob/main/docs/voice.md#phone-access).
 
-The first time you use a voice button, Blitz offers to set speech up. Choose **Set up** and it downloads what it needs to the computer running Blitz: about 3 GB on an Apple silicon Mac, or 500 MB on another Mac or Linux. You can keep studying while it does.
+The first time you use a voice button, Blitz offers to set speech up. Choose **Set up** and it downloads what it needs to the computer running Blitz. You can keep studying while it does.
+
+- On an Apple silicon Mac, that's about 3 GB, and it needs 7 GB free to unpack.
+- On another Mac or Linux, it's about 500 MB, and it needs 2 GB free.
 
 ### Your AI agent
 
 Blitz doesn't need an API key. It uses an AI coding agent you already have installed and signed in to: Claude Code, Codex, OpenCode or Antigravity. In **Settings › AI**:
 
-- **AI agents** shows each one as Connected, Sign in needed or Not installed. Choose **Connect** to sign in. Nothing can be taught until one is connected.
+- **AI agents** shows whether each one is connected, needs you to sign in, needs an update or isn't installed. Choose **Connect** to sign in. Nothing can be taught until one is connected.
 - **Models** sets the model and reasoning for lessons and chat, for labs, for practice questions, and for finding sources. Labs use the lessons and chat model until you pick one for them. Until you pick one for the others, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
 - **Access in chat** sets what each agent may do in a chat.
 - If Claude Code uses an API key, a spending limit caps what one background task can use.
 
 ### Your data
 
-Your projects, progress and files stay in a database and folders on your computer. The material for each lesson, question or chat is sent to the AI agent you chose so it can answer, under that provider's own terms.
+Your projects, progress and chats stay in a database on your computer, and the files you add are in `Documents/Blitz`. The material for each lesson, question or chat is sent to the AI agent you chose so it can answer, under that provider's own terms.
+
+Blitz has no accounts, so it doesn't sync between computers. Anyone on your network who can open its address can use it, so keep it to networks you trust.
 
 ### On a phone
 
-Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, or anywhere over Tailscale. To use it without the desktop app open, run `npm run server -- install` in the Blitz folder once (macOS and Linux), and Blitz keeps running in the background and starts when you log in. Your projects and progress are the same on every device.
+Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, or anywhere over Tailscale, with the same projects and progress. The computer has to be on and awake.
+
+This needs Blitz installed from GitHub, on macOS or Linux. Run `npm run server -- install` once in the folder you installed it from. Blitz then runs in the background and starts when you log in. Open `http://<your computer's address>:3007` on the phone.
+
+The downloaded Mac app can't be opened from a phone. It also keeps its own projects, so ones you made in it don't appear in a Blitz installed from GitHub. To move one across, use **Share** and **Import**. That brings the lessons and questions, not your answers or progress.
 
 ### Updates
 
-While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own. It waits for replies and labs to finish, then restarts for a few seconds. A page that was already open keeps working as before until you press **Reload** in the notice that Blitz has updated.
+Blitz updates itself, and your projects and progress stay in place. [What's new](https://blitz.allenasa.com/releases) lists the changes in each version.
 
-**Settings › General › Updates** shows the version you have, when Blitz last checked, and each step of an update. Press **Check for updates** there to check now, from your phone too. **Check for updates…** in the Blitz menu opens the same place in its own window, so the page you're on stays as it is. On Windows, use the menu. If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.
+**The downloaded Mac app** checks when it opens and every few hours, or when you choose **Check for updates…** in the Blitz menu. When a new version is ready it asks to restart, or installs it the next time you quit.
 
-To get new features as soon as they're added, before they're fully tested, turn on **Beta updates** in **Settings › General**. If you turn it off again, Blitz stays as it is until the next version comes out. The setting isn't in the downloaded Mac app, which only gets finished versions.
+**Blitz installed from GitHub** checks every 15 minutes while it's running. It waits for replies and labs to finish, then restarts for a few seconds. A page that was already open keeps working until you press **Reload** in the notice.
 
-The downloaded Mac app checks when it opens and every few hours instead, or when you choose **Check for updates…** in the Blitz menu, and has no Updates section in Settings. When a new version is ready it asks to restart, or installs it the next time you quit. Your projects and progress stay in place.
+- **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows, use the Blitz menu.
+- If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.
+- **Beta updates**, in the same place, gives you changes as soon as they're added, before they're fully tested. If you turn it off, Blitz stays as it is until the next version comes out.
+
+### If something isn't working
+
+- **"Can't reach Blitz" or "Reconnecting to Blitz…"**: the page has lost the computer running Blitz. Check that it's awake and Blitz is open. On a phone, check that both are on the same Wi‑Fi or Tailscale.
+- **Lessons and chat won't start**: open **Settings › AI** and check that an agent is connected and up to date.
+- **You've hit a usage limit**: choose another agent where Blitz offers one, or wait for your plan's limit to reset. Review, drills and tests on questions you already have don't use your plan.
+- **A PDF can't be read**: it's probably a scan. Run OCR on it elsewhere and add it again.
+- **There's no microphone or Talk button**: the computer running Blitz isn't an Apple silicon Mac.
+- **An older Blitz won't open your data**: a newer version has already changed it. Install the newest version.
+
+If it's something else, [open an issue](https://github.com/agmada-asa/Blitz/issues) and say which version you have.
 
 ### See the walkthrough again
 
