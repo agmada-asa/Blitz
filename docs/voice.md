@@ -2,7 +2,7 @@
 
 Dictation, spoken conversations and voice lessons. Speech is recognised and made on the computer running Blitz, with no cloud speech service. A spoken question goes through the same chat, provider and saved history as a typed one, so the provider sees the transcript and the sources, never the audio.
 
-Listening needs an Apple silicon Mac on macOS 14 or later. Elsewhere its buttons are left out (see [what shows where](local-speech.md#what-shows-where)). [Local speech](local-speech.md) covers setup, the models and their workers.
+Listening needs an Apple silicon Mac on macOS 14 or later. On other computers its buttons are left out, and on an older macOS setup says what it needs (see [what shows where](local-speech.md#what-shows-where)). [Local speech](local-speech.md) covers setup, the models and their workers.
 
 ## Controls
 

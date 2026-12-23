@@ -10,7 +10,7 @@ It runs on your computer and uses the AI coding agent you already have (Codex, C
 
 ## Install
 
-You need one supported agent installed and signed in. Codex and Claude Code work with a ChatGPT or Claude subscription. The Mac download comes with both, so there you only sign in.
+You need one supported agent installed and signed in. Codex and Claude Code work with a ChatGPT or Claude subscription. The Mac download comes with Codex, so there you only sign in. To use another agent, install it first.
 
 ### Mac
 
@@ -104,7 +104,7 @@ This runs Blitz from your checkout and reloads as you edit. [Development](docs/d
 - Speech recognition: [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml) by FluidInference and Moondream (CC BY 4.0) and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT).
 - Font: Instrument Sans ([license](public/licenses/instrument-sans.txt)).
 
-The speech models are downloaded when you first set speech up, not shipped with Blitz.
+The speech models aren't shipped with Blitz. They're downloaded when you first set speech up, or, for Chatterbox Turbo, when you choose one of its voices.
 
 ## License
 

@@ -1,17 +1,24 @@
 # Configuration
 
-Blitz needs no configuration. Settings a learner changes live in the app. These environment variables are for running it differently. Set them in your shell profile: the background server and an app opened from Finder or a Linux applications menu read them from your login shell. The checkout's `.env.local` reaches only Next and the worker, so ports and folders set there are half applied.
+Blitz needs no configuration. Settings a learner changes live in the app. These environment variables are for running it differently. Set them in your shell profile: the background server and an app opened from Finder or a Linux applications menu read them from your login shell, with the exceptions [below](#set-too-early-for-a-shell-profile). The checkout's `.env.local` reaches only Next and the worker, so ports and folders set there are half applied.
 
 ## Where Blitz runs
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
 | `BLITZ_PORT` | 3007, or 3008 for the desktop app's own copy | The web port. Voice uses the port 100 above it |
-| `BLITZ_LAN_ADDRESS` | This computer's address for the server and `npm run dev`, none for the desktop app | Setting it lets the desktop app's own copy be opened from other devices |
+| `BLITZ_LAN_ADDRESS` | This computer's address for the server and `npm run dev`, none for the desktop app | The address other devices use. Setting it lets the desktop app's own copy be opened from them |
 | `BLITZ_TAILNET_HOST` | Found with `tailscale status` | This computer's Tailscale name, when the CLI isn't available. `npm run dev` only |
 | `BLITZ_CONVEX_URL` | Set by the launcher | Where server code and the worker reach Convex. `NEXT_PUBLIC_CONVEX_URL`, then `CONVEX_URL`, are used without it |
 | `BLITZ_DESKTOP_HEALTH_TIMEOUT_MS` | 60000 | How long startup waits for its services |
 | `BLITZ_DESKTOP_HANDOFF` | on | `0` stops pages handing themselves to the desktop app |
+
+### Set too early for a shell profile
+
+Some are read before the login shell's variables are:
+
+- **The desktop app** reads `BLITZ_PORT`, `BLITZ_LAN_ADDRESS` and `BLITZ_APP_DATA_DIR` as it starts, so opening it from Finder or an applications menu ignores a shell profile. Start its executable from a terminal that has them set.
+- **The background server** keeps the port and `BLITZ_HOME` it was installed with. Run `npm run server -- install --port <port>` again to change the port.
 
 ## Where files go
 
@@ -25,7 +32,7 @@ Blitz needs no configuration. Settings a learner changes live in the app. These 
 | `BLITZ_KOKORO_DIR` | `~/Library/Application Support/Blitz/kokoro`, or `~/.local/share/blitz/kokoro` on Linux | The speech software |
 | `BLITZ_LAB_NODE_DIR` | `~/Library/Application Support/Blitz/node` | The Node.js that labs run on, when Blitz downloads one |
 
-The database isn't in any of these. It's in `.convex/local/default` of the checkout Blitz was installed from.
+The downloaded Mac app keeps its database in `BLITZ_APP_DATA_DIR`. Any other Blitz keeps it in `.convex/local/default` of the checkout it was installed from.
 
 ## Agents and models
 

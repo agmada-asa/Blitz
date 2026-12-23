@@ -129,7 +129,15 @@ test("reads subtitles whatever type the browser gives them", async () => {
         contentType,
         sizeBytes: Buffer.byteLength(text),
       })
-      assert.match(result.extractedText, /0:01[\s\S]*Packets share links\./, `${filename} as ${contentType}`)
+      const linked = await extractDownloadedSource({
+        bytes: new TextEncoder().encode(text),
+        contentType,
+        url: `https://example.com/${filename}`,
+      })
+      for (const { extractedText } of [result, linked]) {
+        assert.match(extractedText, /0:01[\s\S]*Packets share links\./, `${filename} as ${contentType}`)
+        assert.doesNotMatch(extractedText, /-->/)
+      }
     }
   } finally {
     await rm(root, { recursive: true, force: true })

@@ -1,6 +1,6 @@
 # Releasing
 
-One version covers everything: the Mac download, and every Blitz installed from GitHub, which updates to the newest version tag (see [versions and Beta updates](local-server.md#versions-and-beta-updates)). Publishing the Mac app makes the tag, so **publishing releases to everyone within about 15 minutes**. Merging to `main` alone reaches only people with Beta updates on.
+One version covers everything: the Mac download, and every Blitz installed from GitHub, which updates to the newest version tag (see [versions and Beta updates](local-server.md#versions-and-beta-updates)). Publishing the Mac app makes the tag, so **publishing releases to everyone**: installs from GitHub within about 15 minutes, and Mac downloads within about four hours or at their next launch. Merging to `main` alone reaches only people with Beta updates on.
 
 ## Publishing a version
 
@@ -29,7 +29,7 @@ To withdraw a version, delete its tag. That stops anyone who hasn't installed it
 
 `x64` is Intel and `arm64` is Apple silicon. Without `--arch` it builds for the Mac you're on. To try a build without publishing it, leave out `--publish`. `--no-sign` skips signing, and the result only opens on the Mac that built it. `--identity` picks a certificate, and `--no-codex` leaves out the Codex CLI.
 
-The app holds a production build, its runtime dependencies for that processor and the Codex CLI. Claude Code comes with the Claude Agent SDK. Its services run on Electron's own Node.js, so the person needs only the app and a signed-in agent. The first launch downloads the Convex backend for that Mac, so it needs the internet once.
+The app holds a production build, its runtime dependencies for that processor and the Codex CLI. It runs Claude Code only if `claude` is installed on the Mac: the copy inside the Claude Agent SDK is used on Windows alone. Its services run on Electron's own Node.js, so the person needs only the app and a signed-in agent. The first launch downloads the Convex backend for that Mac, so it needs the internet once.
 
 [The downloaded Mac app](desktop-app.md#the-downloaded-mac-app) covers how it runs and updates. Its bundle ID, `dev.blitz.app`, must never change, or installed copies stop updating.
 

@@ -41,8 +41,8 @@ The sidebar (or the bar at the bottom on a phone) has four places:
 
 - **Library**: the start page, with your streak, the lesson to continue, Review and your projects.
 - **Chat**: conversations about your material, or anything else.
-- **Notifications**: finished files, searches, recordings and other background work, each linking to its result.
-- **Settings**: **General** (daily goal, reminder, theme, accent colour and updates), **Audio** (voices), **AI** (agents and models) and **Guide**.
+- **Notifications**: finished questions, exam papers, marking, searches, web imports and chat replies, each linking to its result.
+- **Settings**: **General** (daily goal, reminder, theme and accent colour, and updates when Blitz was installed from GitHub), **Audio** (voices), **AI** (agents and models) and **Guide**.
 
 ### Projects and units
 
@@ -58,7 +58,7 @@ Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain tex
 
 **Find sources** (on a project's Sources tab, or in a unit's menu) searches the web for material on a topic. You review the links and choose which to import. Sources that aren't in a unit yet can be sent to one with **Group into a unit**.
 
-A unit's menu also has **Rename unit**, **Move its material to** and **Remove unit**. Files can be opened, renamed or deleted from the Sources tab. A file that couldn't be read has **Try again** in the list and on its own page. A web page that couldn't be added, or a search that failed, has **Try again** too.
+A unit's menu also has **Rename**, **Move earlier**, **Move later** and **Remove unit**, which asks where its material should go. Files can be opened, renamed or deleted from the Sources tab. A file that couldn't be read has **Try again** in the list and on its own page. A web page that couldn't be added, or a search that failed, has **Try again** too.
 
 A file can belong to more than one unit, such as a formula sheet that several weeks use. In the file's menu choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
@@ -182,7 +182,7 @@ Choose the podcast hosts and the narrator in **Settings › Audio**. The narrato
 
 ### Voice
 
-The microphone in the message box types what you say; it never sends on its own. **Talk**, the sound wave beside it, starts a spoken conversation. Both show only when the computer running Blitz is an Apple silicon Mac with macOS 14 or later, and on a phone they need [a secure (HTTPS) connection](https://github.com/agmada-asa/Blitz/blob/main/docs/voice.md#phone-access).
+The microphone in the message box types what you say; it never sends on its own. **Talk**, the sound wave beside it, starts a spoken conversation. Both show only when the computer running Blitz is an Apple silicon Mac. It needs macOS 14 or later, and on a phone they need [a secure (HTTPS) connection](https://github.com/agmada-asa/Blitz/blob/main/docs/voice.md#phone-access).
 
 The first time you use a voice button, Blitz offers to set speech up. Choose **Set up** and it downloads what it needs to the computer running Blitz. You can keep studying while it does.
 
@@ -219,6 +219,8 @@ Blitz updates itself, and your projects and progress stay in place. [What's new]
 **The downloaded Mac app** checks when it opens and every few hours, or when you choose **Check for updates…** in the Blitz menu. When a new version is ready it asks to restart, or installs it the next time you quit.
 
 **Blitz installed from GitHub** checks every 15 minutes while it's running. It waits for replies and labs to finish, then restarts for a few seconds. A page that was already open keeps working until you press **Reload** in the notice.
+
+These apply to Blitz installed from GitHub. The downloaded Mac app doesn't have them.
 
 - **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows, use the Blitz menu.
 - If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.

@@ -9,14 +9,14 @@ How Blitz works, for anyone changing it. Start with [architecture](architecture.
 - [Architecture](architecture.md): processes, the background worker, code layout and data model
 - [Development](development.md): running a checkout, tests, CI and the website
 - [Test host](test-host.md): an isolated Blitz with sample data, for trying a change and taking screenshots
-- [Configuration](configuration.md): every environment variable
+- [Configuration](configuration.md): the environment variables you can set
 - [Releasing](releasing.md): publishing a version
 
 ## Running Blitz
 
 - [Local server and updates](local-server.md): the background server, releases and how an update works
 - [Desktop app](desktop-app.md): the app, its services and ports, links and project folders
-- [MCP server](../mcp/README.md): letting other agents read and add material
+- [MCP server](../mcp/README.md): letting other agents read, add to and organise the Library
 
 ## AI
 

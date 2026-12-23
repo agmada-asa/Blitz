@@ -1,14 +1,17 @@
 #!/usr/bin/env node
 /**
  * Serves Blitz to agents outside the app (Codex, Claude and Gemini agents) over
- * MCP stdio, using the official SDK: what's due today, the Library, a module's
- * units and gaps, recent material, weak concepts and exam papers; creating
- * modules, adding material to a unit, updating a unit's lesson from files that
- * arrived after it was planned, and tidying modules, units and sources. It also
- * returns the learner's guide to how Blitz works (BLITZ.md). Each
- * tool declares how risky it is through annotations. The reads also return
- * their data as `structuredContent`, so a client with a UI can use the tool an
- * agent reads.
+ * MCP stdio, using the official SDK. The tools cover what a learner can add,
+ * read, change and delete in the app: modules, units, sources, lessons, practice
+ * questions, cards, exams, recordings, Find sources, `.blitz` files and chats.
+ * Studying itself (lessons, answers, exams) stays in the app, and so does
+ * making a lab, which needs the learner's agreement. The server also returns
+ * the learner's guide to how Blitz works (BLITZ.md).
+ *
+ * The work is in `blitz.mjs` (progress, material and organising), `read.mjs`,
+ * `make.mjs` and `remove.mjs`. Each tool declares how risky it is through
+ * annotations. The progress reads also return their data as
+ * `structuredContent`, so a client with a UI can use the tool an agent reads.
  * It needs Blitz running on this Mac and holds no state of its own.
  *
  * An optional local module, `host-plugin.mjs`, can add what one host's mini app
@@ -38,6 +41,27 @@ import {
   updateUnit,
   weakConcepts,
 } from "./blitz.mjs"
+import {
+  addPastPaper,
+  CHAT_ACTIONS,
+  findSources,
+  importSources,
+  makeCards,
+  makeMockExam,
+  makeQuestions,
+  makeRecording,
+  MOCK_MINUTES,
+  openShared,
+  organiseChat,
+  PODCAST_MINUTES,
+  retry,
+  RETRY_KINDS,
+  setGoal,
+  share,
+  SHARE_KINDS,
+} from "./make.mjs"
+import { listChats, listMade, readCards, readChat, readLesson, searchMaterial } from "./read.mjs"
+import { DELETE_KINDS, remove, restartLesson } from "./remove.mjs"
 
 /** The MCP Apps extension's name in a client's capabilities. */
 const APPS_EXTENSION = "io.modelcontextprotocol/ui"
@@ -51,7 +75,11 @@ const INSTRUCTIONS =
   "A unit that has already been taught doesn't use new files until its lesson is updated: add_material and read_module say when that's needed, and update_unit does it, keeping progress and past answers. " +
   "Adding a file that's already in the unit is skipped, so it's safe to add a week's files again. " +
   "To help the user decide what to study: today splits what's due by module, read_module lists gaps in a module's weeks, recent_material shows what's new and untaught, and weak_concepts what isn't sticking. " +
+  "read_lesson, read_cards and search_material return the content itself, so use them to answer questions about the course. " +
+  "The make tools and find_sources run in the background on the user's AI plan, so start one only when the user asks; list_made (or exams, for papers) shows how it got on, and retry tries a failed one again. " +
   "organise renames, archives and moves things, but only when the user asks. " +
+  "delete and restart_lesson can't be undone: use them only when the user has named exactly what to delete or start over, and prefer organise's archive_module when they only want a module out of the way. " +
+  "Studying happens in the app: give the user the link to teach a unit, drill, sit an exam or make a lab. " +
   "When the user asks how Blitz works or where something is in it, read how_blitz_works first. " +
   "Every other tool needs Blitz running on the Mac; if it isn't, say so rather than retrying."
 
@@ -66,6 +94,21 @@ const WRITES = {
   readOnlyHint: false,
   destructiveHint: false,
   openWorldHint: false,
+}
+
+/** Annotations for a tool whose change can't be undone, so a client asks the user first. */
+const DESTROYS = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  openWorldHint: false,
+}
+
+/** The arguments of a tool that works on one unit. */
+const UNIT_INPUT = {
+  module: z.string().describe("The module's title or id."),
+  unit: z
+    .string()
+    .describe("The unit's title (or part of it, if only one matches) or id."),
 }
 
 /** The address links start from, reachable from the user's phone where possible. */
@@ -243,6 +286,20 @@ const EXAMS_OUTPUT = {
 }
 
 /**
+ * Words a failed tool for the agent. The app's own refusals, which Convex
+ * carries as an error's `data`, read as they are; anything else says Blitz
+ * failed, without Convex's request details or stack.
+ */
+function failureText(error) {
+  if (error instanceof BlitzError) return error.message
+  const reason = typeof error?.data === "string" ? error.data : error?.data?.message
+  if (typeof reason === "string") return reason
+  const message = error instanceof Error ? error.message : String(error)
+  const thrown = message.match(/Uncaught Error: ([^\n]+)/)
+  return `Blitz failed: ${thrown ? thrown[1].replace(/\s+at handler.*$/, "") : message}`
+}
+
+/**
  * Wraps a tool's work: connects to Blitz afresh, so a Blitz started after the
  * agent still works, and turns failures into results the agent can read.
  * Expected failures read as they are; anything else is reported without internals.
@@ -261,11 +318,7 @@ function tool(work) {
         structuredContent: result.data,
       }
     } catch (error) {
-      const text =
-        error instanceof BlitzError
-          ? error.message
-          : `Blitz failed: ${error instanceof Error ? error.message : String(error)}`
-      return { content: [{ type: "text", text }], isError: true }
+      return { content: [{ type: "text", text: failureText(error) }], isError: true }
     }
   }
 }
@@ -382,7 +435,7 @@ server.registerTool(
   "add_material",
   {
     description:
-      "Adds lecture slides, notes, transcripts or readings to a unit, ready to teach: local files (PDF, PowerPoint, Markdown, text, HTML), " +
+      "Adds lecture slides, notes, transcripts or readings to a unit, ready to teach: local files (PDF, PowerPoint, Word, Markdown, text, HTML, .vtt or .srt subtitles, CSV, JSON or code), " +
       "public links, and/or notes written out. Creates the unit when no existing unit has that title. Reports each item separately.",
     inputSchema: {
       module: z.string().describe("The module's title or id."),
@@ -491,7 +544,8 @@ server.registerTool(
   {
     description:
       "Tidies the Library without deleting anything: rename_module, archive_module or restore_module (archiving keeps material, answers and review schedules); " +
-      "rename_unit; move_unit to a position in the learning path; move_source to another unit, or out of every unit when no unit is given. " +
+      "create_unit, empty; rename_unit; move_unit to a position in the learning path; move_source to another unit, or out of every unit when no unit is given; " +
+      "share_source with one more unit; make_reference, so a source backs up every unit; rename_source. " +
       "Use read_module first to see the names.",
     inputSchema: {
       action: z.enum(ORGANISE_ACTIONS).describe("What to change."),
@@ -500,12 +554,12 @@ server.registerTool(
         .string()
         .optional()
         .describe(
-          "rename_unit and move_unit: the unit's title or id. move_source: the unit it moves to; leave out to unsort it."
+          "rename_unit and move_unit: the unit's title or id. move_source: the unit it moves to; leave out to unsort it. share_source: the unit that should use it too."
         ),
       title: z
         .string()
         .optional()
-        .describe("rename_module and rename_unit: the new title."),
+        .describe("rename_module, rename_unit, rename_source and create_unit: the new title."),
       position: z
         .number()
         .optional()
@@ -514,12 +568,347 @@ server.registerTool(
         .string()
         .optional()
         .describe(
-          "move_source: the source's id, or its file name (or part of it) when no other source shares it."
+          "The source actions: the source's id, or its file name (or part of it) when no other source shares it."
         ),
     },
     annotations: WRITES,
   },
   tool((blitz, args) => organise(blitz, args))
+)
+
+server.registerTool(
+  "read_lesson",
+  {
+    description:
+      "What a unit's lesson says: its sections, which have been taught, and their text. For a long lesson, ask for one section.",
+    inputSchema: {
+      ...UNIT_INPUT,
+      section: z
+        .number()
+        .optional()
+        .describe("Only this section, by its number from 1. Optional: every section."),
+    },
+    annotations: READS,
+  },
+  tool((blitz, args) => readLesson(blitz, args))
+)
+
+server.registerTool(
+  "search_material",
+  {
+    description:
+      "Finds passages in the user's own course material, with the file and the page, slide or time each is from. Use it to answer from their sources.",
+    inputSchema: {
+      query: z.string().describe("What to look for: a few key words or a question."),
+      module: z
+        .string()
+        .optional()
+        .describe("A module's title or id. Optional: every module, with fewer passages from each."),
+    },
+    annotations: READS,
+  },
+  tool((blitz, args) => searchMaterial(blitz, args))
+)
+
+server.registerTool(
+  "read_cards",
+  {
+    description: "A unit's cards: the question, the idea, and any example or common mistake.",
+    inputSchema: UNIT_INPUT,
+    annotations: READS,
+  },
+  tool((blitz, args) => readCards(blitz, args))
+)
+
+server.registerTool(
+  "list_made",
+  {
+    description:
+      "What Blitz has made for a module or is making now, with ids and links: practice questions and cards by unit, recordings, labs, and Find sources searches with their numbered results. Exam papers are in exams.",
+    inputSchema: { module: z.string().describe("The module's title or id.") },
+    annotations: READS,
+  },
+  tool((blitz, args) => listMade(blitz, args))
+)
+
+server.registerTool(
+  "list_chats",
+  {
+    description: "The user's 60 most recent chats in Blitz, with their module, ids and links. Lessons aren't listed.",
+    inputSchema: {
+      archived: z.boolean().optional().describe("List archived chats instead. Optional."),
+    },
+    annotations: READS,
+  },
+  tool((blitz, args) => listChats(blitz, args))
+)
+
+server.registerTool(
+  "read_chat",
+  {
+    description: "The latest messages of one of the user's chats in Blitz, oldest first.",
+    inputSchema: {
+      chat: z.string().describe("The chat's title (or part of it, if only one matches) or id."),
+      limit: z.number().optional().describe("How many messages, 1 to 200. Optional: 20."),
+    },
+    annotations: READS,
+  },
+  tool((blitz, args) => readChat(blitz, args))
+)
+
+server.registerTool(
+  "organise_chat",
+  {
+    description:
+      "Changes one chat without deleting it: rename, pin, unpin, archive, restore, or file it under a module (only a chat that isn't under one yet).",
+    inputSchema: {
+      action: z.enum(CHAT_ACTIONS).describe("What to change."),
+      chat: z.string().describe("The chat's title or id."),
+      title: z.string().optional().describe("rename: the new title."),
+      module: z.string().optional().describe("file: the module's title or id."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => organiseChat(blitz, args))
+)
+
+server.registerTool(
+  "make_questions",
+  {
+    description:
+      "Writes more practice questions for a unit from its material. Runs in the background on the user's AI plan.",
+    inputSchema: {
+      ...UNIT_INPUT,
+      count: z.number().optional().describe("How many, 1 to 30. Optional: 15."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => makeQuestions(blitz, args))
+)
+
+server.registerTool(
+  "make_cards",
+  {
+    description:
+      "Writes a unit's cards from its lesson, replacing the ones it has, which can't be brought back. The unit needs at least one taught section. Runs in the background on the user's AI plan.",
+    inputSchema: UNIT_INPUT,
+    // The unit's present cards are gone once the new ones are written.
+    annotations: DESTROYS,
+  },
+  tool((blitz, args) => makeCards(blitz, args))
+)
+
+server.registerTool(
+  "make_mock_exam",
+  {
+    description:
+      "Writes a mock exam from a module's units, in the style of its past papers when it has any. Runs in the background on the user's AI plan; exams shows when it's ready.",
+    inputSchema: {
+      module: z.string().describe("The module's title or id."),
+      units: z
+        .array(z.string())
+        .optional()
+        .describe("Titles or ids of the units it covers. Optional: every unit with material."),
+      minutes: z
+        .literal(MOCK_MINUTES)
+        .optional()
+        .describe("How long it lasts: 30, 60 or 90. Optional: 60."),
+      instructions: z
+        .string()
+        .optional()
+        .describe('What the paper should be like, e.g. "only written questions". Up to 1,000 characters. Optional.'),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => makeMockExam(blitz, args))
+)
+
+server.registerTool(
+  "add_past_paper",
+  {
+    description:
+      "Adds a past exam paper, with its mark scheme if there is one, to a module's exams so the user can sit it. Scanned PDFs work with some AI providers. Its questions are read in the background on the user's AI plan.",
+    inputSchema: {
+      module: z.string().describe("The module's title or id."),
+      file: z.string().describe("Absolute path of the paper on this Mac: PDF, text or Markdown."),
+      mark_scheme: z
+        .string()
+        .optional()
+        .describe("Absolute path of its mark scheme or solutions. Optional."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => addPastPaper(blitz, args))
+)
+
+server.registerTool(
+  "make_recording",
+  {
+    description:
+      "Makes a podcast about a module or unit, or an audiobook that reads one source aloud. Runs in the background, one at a time for each module; a podcast's script is written on the user's AI plan.",
+    inputSchema: {
+      module: z.string().describe("The module's title or id."),
+      kind: z.enum(["podcast", "audiobook"]).describe("Which to make."),
+      unit: z
+        .string()
+        .optional()
+        .describe("podcast: the unit it covers. Optional: the whole module."),
+      minutes: z
+        .literal(PODCAST_MINUTES)
+        .optional()
+        .describe("podcast: 15, 30, 60 or 90. Optional: 15."),
+      focus: z
+        .string()
+        .optional()
+        .describe("podcast: what to concentrate on, up to 500 characters. Optional."),
+      source: z.string().optional().describe("audiobook: the source's file name or id."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => makeRecording(blitz, args))
+)
+
+server.registerTool(
+  "find_sources",
+  {
+    description:
+      "Searches the web for sources on a topic for a module. Nothing is added: list_made shows the results, and import_sources adds the ones the user wants. Runs in the background on the user's AI plan.",
+    inputSchema: {
+      module: z.string().describe("The module's title or id."),
+      request: z
+        .string()
+        .describe('What to find, e.g. "worked examples of B+ tree deletion". Up to 2,000 characters.'),
+    },
+    annotations: { ...WRITES, openWorldHint: true },
+  },
+  tool((blitz, args) => findSources(blitz, args))
+)
+
+server.registerTool(
+  "import_sources",
+  {
+    description:
+      "Adds chosen results of a finished find_sources search to a unit. Show the user the results from list_made and let them choose first.",
+    inputSchema: {
+      module: z.string().describe("The module's title or id."),
+      search: z.string().describe("The search's id, or what was asked for."),
+      numbers: z.array(z.number()).describe("Which results to add, by their numbers in list_made."),
+      unit: z
+        .string()
+        .optional()
+        .describe("The unit to add them to, by title or id. Optional: a new unit for the search."),
+    },
+    annotations: { ...WRITES, openWorldHint: true },
+  },
+  tool((blitz, args) => importSources(blitz, args))
+)
+
+server.registerTool(
+  "retry",
+  {
+    description:
+      "Tries something again that failed: a source that couldn't be read, an exam paper, a recording or a Find sources search.",
+    inputSchema: {
+      kind: z.enum(RETRY_KINDS).describe("What failed."),
+      module: z.string().describe("The module it's in, by title or id."),
+      name: z.string().describe("Its title or id."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => retry(blitz, args))
+)
+
+server.registerTool(
+  "share",
+  {
+    description:
+      "Saves a module, unit, exam paper, lab or recording as a .blitz file on this Mac, for the user to send to someone else with Blitz. It leaves out answers, progress and chats. It never replaces a file, and nothing is sent.",
+    inputSchema: {
+      kind: z.enum(SHARE_KINDS).describe("What to share."),
+      module: z.string().describe("The module, or the module it's in, by title or id."),
+      name: z
+        .string()
+        .optional()
+        .describe("The unit, paper, lab or recording, by title or id. Not needed for a module."),
+      originals: z
+        .boolean()
+        .optional()
+        .describe("Include the course files themselves, not only their text. Optional: left out."),
+      folder: z.string().optional().describe("Where to save it. Optional: Downloads."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => share(blitz, args))
+)
+
+server.registerTool(
+  "open_shared",
+  {
+    description: "Adds everything in a .blitz file someone shared to a module, or to a new one.",
+    inputSchema: {
+      file: z.string().describe("Absolute path of the .blitz file on this Mac."),
+      module: z
+        .string()
+        .optional()
+        .describe("The module to add it to, by title or id. Optional: a new one named after the file."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => openShared(blitz, args))
+)
+
+server.registerTool(
+  "set_goal",
+  {
+    description: "Sets the user's daily XP goal, the hour of their desktop reminder, or both. Returns both.",
+    inputSchema: {
+      daily_goal: z.number().optional().describe("XP a day, 10 to 500. Optional."),
+      reminder_hour: z
+        .number()
+        .nullable()
+        .optional()
+        .describe("The hour to remind them, 0 to 23, or null to turn the reminder off. Optional."),
+    },
+    annotations: WRITES,
+  },
+  tool((blitz, args) => setGoal(blitz, args))
+)
+
+server.registerTool(
+  "restart_lesson",
+  {
+    description:
+      "Starts a unit's lesson over from a new plan the next time it's opened. The current lesson can't be brought back; answers and XP are kept. To add new files to a lesson, use update_unit instead.",
+    inputSchema: {
+      module: z.string().describe("The module's whole title or its id."),
+      unit: z.string().describe("The unit's whole title or its id."),
+    },
+    annotations: DESTROYS,
+  },
+  tool((blitz, args) => restartLesson(blitz, args))
+)
+
+server.registerTool(
+  "delete",
+  {
+    description:
+      "Deletes a module, unit, source, exam paper, recording, lab, failed source search or chat. It can't be undone, so use it only when the user has asked to delete exactly this. " +
+      "Deleting a module also takes its study out of the user's XP and streak. A unit's files are kept; a lab's folder goes with it. To put a module away, use organise's archive_module instead.",
+    inputSchema: {
+      kind: z.enum(DELETE_KINDS).describe("What to delete."),
+      name: z.string().describe("Its whole title or its id. Part of a title isn't enough, and a chat needs its id from list_chats."),
+      module: z
+        .string()
+        .optional()
+        .describe("The module it's in, by whole title or id. Not needed for a module or a chat."),
+      move_to: z
+        .string()
+        .optional()
+        .describe("unit: the unit that takes its files and questions, by whole title or id. Optional: they're left unsorted."),
+    },
+    annotations: DESTROYS,
+  },
+  tool((blitz, args) => remove(blitz, args))
 )
 
 // The local module's tools stay off until the client has introduced itself. Their `enabled` flag

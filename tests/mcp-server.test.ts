@@ -51,12 +51,33 @@ test("a plain client sees the agent tools, each with its risk", async (t) => {
     exams: true,
     organise: false,
     how_blitz_works: true,
+    read_lesson: true,
+    search_material: true,
+    read_cards: true,
+    list_made: true,
+    list_chats: true,
+    read_chat: true,
+    organise_chat: false,
+    make_questions: false,
+    make_cards: false,
+    make_mock_exam: false,
+    add_past_paper: false,
+    make_recording: false,
+    find_sources: false,
+    import_sources: false,
+    retry: false,
+    share: false,
+    open_shared: false,
+    set_goal: false,
+    restart_lesson: false,
+    delete: false,
   })
-  // Nothing an agent can do deletes material.
-  for (const tool of tools)
-    assert.notEqual(tool.annotations?.destructiveHint, true, tool.name)
-  for (const tool of tools)
-    assert.equal(tool.annotations?.openWorldHint, false, tool.name)
+  /** The tools with one hint set, so a client knows which to ask about. */
+  const hinted = (hint: "destructiveHint" | "openWorldHint") =>
+    tools.filter((tool) => tool.annotations?.[hint]).map((tool) => tool.name)
+  // Only these can lose anything, and only these reach the web by themselves.
+  assert.deepEqual(hinted("destructiveHint"), ["make_cards", "restart_lesson", "delete"])
+  assert.deepEqual(hinted("openWorldHint"), ["find_sources", "import_sources"])
 })
 
 test("the reads declare the shape of their structured results", async (t) => {

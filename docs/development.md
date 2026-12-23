@@ -13,7 +13,7 @@ You need Git, Node.js 22.13 or newer (CI uses 24), and one agent installed and s
 | OpenCode | 2.3.0, within v2 |
 | Antigravity CLI | 1.5.0 |
 
-Claude Code runs the copy that comes with the Claude Agent SDK, signed in as you already are. [Providers](providers.md) covers how each one is run.
+Blitz runs the `claude` on your `PATH`, signed in as you already are. On Windows it runs the copy that comes with the Claude Agent SDK. [Providers](providers.md) covers how each one is run.
 
 ```bash
 npm ci

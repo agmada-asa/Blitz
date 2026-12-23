@@ -200,7 +200,7 @@ restarting a unit cannot earn them again.
 
 `progress.today` groups XP by the learner's local day (the browser sends its
 timezone offset). The **streak** counts consecutive days with any study; the
-daily goal (default 50 XP, 10 to 500, set in **Settings › General**) is a separate target. Every
+daily goal (default 50 XP; **Settings › General** offers 30, 50, 100 or 150, and the server accepts 10 to 500) is a separate target. Every
 seven streak days earn a **streak freeze** (at most two), and a day with no
 study uses one instead of breaking the streak; the week chart marks it with a
 snowflake. An unfinished today never breaks the streak. `progress.today` also
