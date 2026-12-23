@@ -477,7 +477,7 @@ export function VoiceBar({ session, hint, onNext, nextLabel = "Next section", on
 export function VoiceError({ session, onTypeInstead }: { session: VoiceSession; onTypeInstead?: () => void }) {
   if (!session.error || session.phase !== "off") return null
   return (
-    <div role="alert" className="mb-2 rounded-2xl border border-destructive/40 bg-destructive/5 p-3 text-sm">
+    <div role="alert" className="mb-2 rounded-2xl border border-destructive/40 bg-background p-3 text-sm">
       <p className="text-foreground">{session.error}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" className="min-h-11 rounded-full" onClick={session.start}>Try again</Button>
@@ -489,23 +489,20 @@ export function VoiceError({ session, onTypeInstead }: { session: VoiceSession; 
   )
 }
 
-/** Starts a spoken conversation: a pill beside the composer's mic, or a header button in Teach. */
-export function TalkButton({ session, children = "Talk", disabled, className }: {
-  session: VoiceSession
-  children?: React.ReactNode
-  disabled?: boolean
-  className?: string
-}) {
+/** Starts a spoken conversation: the sound wave beside the composer's mic. */
+export function TalkButton({ session, disabled }: { session: VoiceSession; disabled?: boolean }) {
   return (
     <Button
       type="button"
-      variant="outline"
+      size="icon-pill"
+      variant="ghost"
+      aria-label="Talk"
+      title="Talk"
       disabled={disabled || session.phase !== "off"}
       onClick={session.start}
-      className={cn("min-h-11 shrink-0 gap-1.5 rounded-full px-3.5", className)}
+      className="hover:bg-foreground/10 dark:hover:bg-foreground/10"
     >
-      <HugeiconsIcon icon={AudioWave01Icon} size={16} aria-hidden="true" />
-      {children}
+      <HugeiconsIcon icon={AudioWave01Icon} aria-hidden="true" />
     </Button>
   )
 }

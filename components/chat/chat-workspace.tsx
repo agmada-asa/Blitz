@@ -451,8 +451,10 @@ export function ChatWorkspace({
   }) as ChatHistoryItem[] | undefined
   const archivedCount = archivedChats?.length ?? 0
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const messageEndRef = useRef<HTMLDivElement>(null)
-  const conversationRef = useRef<HTMLElement>(null)
+  /** Scrolls the messages, with the composer floating over its bottom edge. */
+  const conversationRef = useRef<HTMLDivElement>(null)
+  /** The side pane's own area, which the chat list opens in the middle of. */
+  const [pane, setPane] = useState<HTMLElement | null>(null)
   /** Replies in flight, read synchronously by stream callbacks. */
   const inFlightRepliesRef = useRef<InFlightReply[]>([])
   const [inFlightReplies, setInFlightReplies] = useState<InFlightReply[]>([])
@@ -1008,14 +1010,15 @@ export function ChatWorkspace({
     const distanceFromBottom =
       container.scrollHeight - container.scrollTop - container.clientHeight
     if (distanceFromBottom <= 96) {
-      messageEndRef.current?.scrollIntoView({ block: "end", behavior: "auto" })
+      container.scrollTo({ top: container.scrollHeight, behavior: "auto" })
     }
     updateScrollToBottomVisibility()
   }, [messages.length, lastMessageContent, updateScrollToBottomVisibility])
 
   /** Moves the conversation to its latest content and restores automatic following. */
   const scrollToLatestMessage = (): void => {
-    messageEndRef.current?.scrollIntoView({ block: "end", behavior: "smooth" })
+    const container = conversationRef.current
+    container?.scrollTo({ top: container.scrollHeight, behavior: "smooth" })
     setShowScrollToBottom(false)
   }
 
@@ -2160,10 +2163,11 @@ export function ChatWorkspace({
 
   return (
     <main
+      ref={embedded ? setPane : undefined}
       className={cn(
         "flex min-h-0 w-full overflow-hidden",
         embedded
-          ? "h-full"
+          ? "relative h-full"
           : "h-[calc(100svh-68px-env(safe-area-inset-bottom))] md:h-svh"
       )}
     >
@@ -2365,823 +2369,830 @@ export function ChatWorkspace({
           ) : null}
         </header>
 
-        <section
+        {/* The composer sticks to the bottom of this scroller, so messages pass behind it. */}
+        <div
           ref={conversationRef}
           onScroll={updateScrollToBottomVisibility}
-          aria-label="Conversation"
-          className={cn(
-            "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5",
-            !embedded && "md:px-8 md:py-10"
-          )}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
-          {activeChat?.isArchived && (
-            <div className="mx-auto mb-6 flex w-full max-w-174 shrink-0 items-center justify-between gap-3 rounded-2xl bg-muted py-2.5 pr-2.5 pl-4 text-[15px] text-muted-foreground">
-              <span>This chat is archived. Restore it to continue.</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="pill-sm"
-                className="text-foreground"
-                onClick={() => chatManagement.toggleArchived(activeChat.id, false)}
-              >
-                Restore
-              </Button>
-            </div>
-          )}
-          {activeChatId && activeChat === undefined ? (
-            <div
-              className="m-auto flex items-center gap-2 text-[15px] text-muted-foreground"
-              role="status"
-            >
-              <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
-              Loading chat…
-            </div>
-          ) : activeChatId && activeChat === null ? (
-            <div className="m-auto max-w-sm text-center">
-              <h2 className="text-xl font-semibold">Chat not found</h2>
-              <Button variant="secondary" size="pill" className="mt-5" onClick={startNewChat}>
-                New chat
-              </Button>
-            </div>
-          ) : !messages.length ? (
-            embedded ? (
-              <p className="m-auto max-w-xs text-center text-base text-muted-foreground">
-                {contextualCard
-                  ? `Ask about ${contextualCard.label}`
-                  : contextualProject
-                    ? `Ask about ${contextualProject.label}`
-                    : "Ask about what you’re working on"}
-              </p>
-            ) : (
-              <div className="m-auto flex flex-col items-center gap-5.5 text-center">
-                <h2 className="text-[28px] font-semibold tracking-tight md:text-4xl">New chat</h2>
-                <ul aria-label="Suggestions" className="flex flex-wrap justify-center gap-2">
-                  {NEW_CHAT_SUGGESTIONS.map((suggestion) => (
-                    <li key={suggestion}>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="pill-sm"
-                        onClick={() => {
-                          setDraft(suggestion)
-                          composerRef.current?.focus()
-                        }}
-                      >
-                        {suggestion}
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )
-          ) : (
-            <div
-              className={cn(
-                "mx-auto flex w-full max-w-174 flex-col",
-                embedded ? "gap-6" : "gap-6 md:gap-7"
-              )}
-              aria-live="polite"
-            >
-              {messages.map((message, index) => {
-                const editing = editingMessageId === message.id
-                const latest = index === messages.length - 1
-                const actionPending = messageActionId === message.id
-                const messageAnnotations: FloatingAnnotation[] = [
-                  ...sentAnnotations
-                    .filter((a) => a.messageId === message.id)
-                    .map((a) => ({ ...a, isDraft: false })),
-                  ...draftAnnotations
-                    .filter((a) => a.messageId === message.id)
-                    .map((a) => ({ ...a, isDraft: true })),
-                ]
-                const persistedProviderEvents =
-                  "providerEvents" in message &&
-                  Array.isArray(message.providerEvents)
-                    ? (message.providerEvents as ProviderActivityEvent[])
-                    : []
-                const messageEvents =
-                  message.status === "running" && streamProviderEvents.length
-                    ? streamProviderEvents
-                    : persistedProviderEvents
-                const messageRequests =
-                  "agentRequests" in message &&
-                  Array.isArray(message.agentRequests)
-                    ? message.agentRequests
-                        .map((value) => agentRequestFromValue(value))
-                        .filter(
-                          (request): request is AgentRequest =>
-                            request !== undefined &&
-                            request.status !== "pending"
-                        )
-                    : []
-                const messageAttachments =
-                  message.role === "user"
-                    ? persistedAttachments.filter((attachment) => {
-                        // The learner is looking at the lesson; a chip for it adds nothing.
-                        if (attachment.label.startsWith(LESSON_SECTION_LABEL_PREFIX))
-                          return false
-                        if (
-                          attachment.clientMessageId &&
-                          userClientMessageIds.has(attachment.clientMessageId)
-                        ) {
-                          return (
-                            attachment.clientMessageId ===
-                            message.clientMessageId
-                          )
-                        }
-                        const firstUserMessage = messages.find(
-                          (m) => m.role === "user"
-                        )
-                        return firstUserMessage?.id === message.id
-                      })
-                    : []
-                return (
-                  <article
-                    key={message.id}
-                    className={cn(
-                      "group leading-relaxed",
-                      message.role === "user"
-                        ? "ml-auto flex max-w-[88%] flex-col items-end text-base sm:max-w-[78%]"
-                        : cn(
-                            "mr-auto w-full min-w-0 text-base",
-                            !embedded && "text-[17px] md:text-lg md:leading-[1.68]"
-                          )
-                    )}
-                  >
-                    {message.role === "user" && messageAttachments.length > 0 ? (
-                      <ul
-                        aria-label="Attached files and context"
-                        className="mb-1.5 flex min-w-0 flex-wrap items-center justify-end gap-1.5"
-                      >
-                        {messageAttachments.map((attachment) => (
-                          <AttachmentChip
-                            key={attachment.id}
-                            kind={attachment.kind}
-                            label={attachment.label}
-                            previewUrl={
-                              attachment.documentId &&
-                              attachment.mimeType?.startsWith("image/")
-                                ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
-                                : undefined
-                            }
-                            href={
-                              attachment.documentId
-                                ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
-                                : attachment.url ?? undefined
-                            }
-                          />
-                        ))}
-                      </ul>
-                    ) : null}
-                    <div
-                      className={cn(
-                        message.role === "user" &&
-                          "rounded-[18px] bg-muted px-4 py-3 font-medium",
-                        editing && "w-full",
-                        message.status === "failed" &&
-                          message.role === "assistant" &&
-                          "text-destructive"
-                      )}
-                    >
-                      {message.role === "assistant" ? (
-                        <>
-                          {message.continuedWith ? (
-                            <ContinuedWithNote
-                              providerId={message.continuedWith.providerId}
-                            />
-                          ) : null}
-                          <ThoughtTrace
-                            thought={message.thought}
-                            durationMs={message.durationMs}
-                            status={message.status}
-                            startedAt={message.createdAt}
-                            events={messageEvents}
-                            requests={messageRequests}
-                          />
-                          <TurnNotices
-                            notices={
-                              "notices" in message && Array.isArray(message.notices)
-                                ? (message.notices as TurnNotice[])
-                                : []
-                            }
-                            context="chat"
-                          />
-                          {message.content ? (
-                            <InteractiveBlocksProvider
-                              value={{
-                                streaming: message.status === "running",
-                                quizSaving: quizSavingFor(message),
-                                answeredQuizzes: quizAnswers[message.id],
-                                onQuizAnswer: (block, selected) =>
-                                  answerQuiz(message.id, block, selected),
-                                // Suggested follow-ups send a new message from the latest reply only.
-                                ...(latest && !isRunning
-                                  ? {
-                                      onFollowUp: (text: string) =>
-                                        void sendMessage({ message: text }),
-                                    }
-                                  : {}),
-                              }}
-                            >
-                            <AnnotatedAssistantMessage
-                              messageId={message.id}
-                              content={message.content}
-                              citations={message.citations}
-                              annotations={messageAnnotations}
-                              allChatAnnotations={allChatAnnotations}
-                              expandedAnnotationId={expandedAnnotationId}
-                              isReadOnly={isRunning}
-                              onToggleExpand={toggleExpandAnnotation}
-                              onCitation={(citation) => {
-                                if (!activeChatId) return
-                                const selection: SourceSelection = {
-                                    chatId: activeChatId,
-                                    messageId: message.id,
-                                    citationId: citation.id,
-                                }
-                                if (onOpenSource) onOpenSource(selection)
-                                else setSourceSelection(selection)
-                              }}
-                              onAddAnnotation={(selectedText) =>
-                                addAnnotation(message.id, selectedText)
-                              }
-                              onSaveAnnotation={saveAnnotation}
-                              onDeleteAnnotation={deleteAnnotation}
-                            />
-                            </InteractiveBlocksProvider>
-                          ) : message.status === "failed" ? (
-                            // The chat's error belongs to its latest reply. An earlier one left
-                            // empty, or one the learner stopped, such as by talking over it, just
-                            // says so rather than reporting a failure.
-                            latest && activeChat?.lastErrorReason !== "aborted" ? (
-                              <p>
-                                {activeChat?.lastError ||
-                                  "Blitz could not finish this reply."}
-                              </p>
-                            ) : (
-                              <p className="text-muted-foreground">
-                                {latest ? "Stopped." : "No reply."}
-                              </p>
-                            )
-                          ) : null}
-                          {latest &&
-                          message.status === "failed" &&
-                          activeChat?.lastErrorReason === "usage-limit" &&
-                          activeChatId ? (
-                            <ProviderHandoffOffer
-                              chatId={activeChatId}
-                              messageId={message.id}
-                              providerId={activeChat.providerId}
-                              disabled={isRunning || Boolean(messageActionId)}
-                              onContinue={() => continueResponse(message.id)}
-                            />
-                          ) : null}
-                        </>
-                      ) : editing ? (
-                        <div className="space-y-2">
-                          <Textarea
-                            aria-label="Edit message"
-                            autoFocus
-                            maxLength={4_000}
-                            rows={3}
-                            value={editDraft}
-                            disabled={actionPending}
-                            className="max-h-48 min-w-[min(28rem,70vw)] resize-y rounded-xl border-0 bg-background text-base font-normal md:text-base"
-                            onChange={(event) =>
-                              setEditDraft(event.target.value)
-                            }
-                          />
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="pill-sm"
-                              className="hover:bg-foreground/10"
-                              disabled={actionPending}
-                              onClick={() => {
-                                setEditingMessageId(undefined)
-                                setEditDraft("")
-                              }}
-                            >
-                              Cancel
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="brand"
-                              size="pill-sm"
-                              disabled={!editDraft.trim() || actionPending}
-                              onClick={() => void saveEditedMessage(message.id)}
-                            >
-                              {actionPending ? (
-                                <LoadingIcon className="animate-spin motion-reduce:animate-none" />
-                              ) : null}
-                              Save and send
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <UserMessageBody
-                          content={message.content}
-                          annotations={
-                            "annotations" in message &&
-                            Array.isArray(message.annotations)
-                              ? (message.annotations as FloatingAnnotation[])
-                              : []
-                          }
-                        />
-                      )}
-                    </div>
-
-                    {!editing ? (
-                      <MessageActions
-                        role={message.role}
-                        status={message.status}
-                        content={message.content}
-                        time={
-                          typeof message.createdAt === "number"
-                            ? {
-                                label: formatMessageTime(message.createdAt),
-                                iso: new Date(message.createdAt).toISOString(),
-                              }
-                            : undefined
-                        }
-                        latest={latest}
-                        copied={copiedMessageId === message.id}
-                        disabled={isRunning || Boolean(messageActionId)}
-                        pending={actionPending}
-                        // Beside a page being studied, a drill would take the learner away from it.
-                        drillHref={
-                          !embedded && activeChat?.projectId
-                            ? `/projects/${activeChat.projectId}/practice/drill`
-                            : undefined
-                        }
-                        onCopy={() => void copyMessage(message.id, message.content)}
-                        onEdit={() => beginEditing(message.id, message.content)}
-                        onContinue={() => void continueResponse(message.id)}
-                        onQuiz={() => void sendMessage({ message: QUIZ_ME_MESSAGE })}
-                        onBranch={() => void branchFromResponse(message.id)}
-                      />
-                    ) : null}
-                  </article>
-                )
-              })}
-              <div ref={messageEndRef} />
-            </div>
-          )}
-        </section>
-
-        <div
-          className={cn(
-            "relative mx-auto w-full max-w-180 shrink-0 px-3 pb-2",
-            !embedded && "md:pb-3"
-          )}
-        >
-          {messages.length > 0 && (showScrollToBottom || isStreaming) ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="icon"
-              aria-label={isStreaming ? "Generating response" : "Scroll to latest message"}
-              title={isStreaming ? "Generating response" : "Scroll to latest message"}
-              disabled={isStreaming}
-              onClick={scrollToLatestMessage}
-              className="absolute -top-12 left-1/2 z-10 size-10 -translate-x-1/2 rounded-full"
-            >
-              {isStreaming ? (
-                <span className="flex items-center gap-0.5" aria-hidden="true">
-                  <span className="size-1 animate-bounce rounded-full bg-current motion-reduce:animate-none" />
-                  <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:120ms] motion-reduce:animate-none" />
-                  <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:240ms] motion-reduce:animate-none" />
-                </span>
-              ) : (
-                <HugeiconsIcon icon={ArrowDown01Icon} size={16} aria-hidden="true" />
-              )}
-            </Button>
-          ) : null}
-          {orphanAttachments.length ||
-          unsentAttachments.length ||
-          draftAnnotations.length ? (
-            <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-              <ul
-                aria-label="Attached context"
-                className="flex min-w-0 flex-wrap items-center gap-2"
-              >
-                {orphanAttachments.map((attachment) => (
-                  <AttachmentChip
-                    key={attachment.id}
-                    kind={attachment.kind}
-                    label={attachment.label}
-                    previewUrl={
-                      attachment.documentId &&
-                      attachment.mimeType?.startsWith("image/")
-                        ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
-                        : undefined
-                    }
-                    href={
-                      attachment.documentId
-                        ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
-                        : attachment.url ?? undefined
-                    }
-                  />
-                ))}
-                {unsentAttachments.map((attachment) => (
-                  <AttachmentChip
-                    key={attachment.id}
-                    kind={attachment.kind}
-                    label={attachment.label}
-                    previewUrl={attachment.previewUrl}
-                    onRemove={
-                      // A file already saved into the chat's project keeps the chat there.
-                      attachment.kind === "project" &&
-                      attachment.projectId === newChatProjectId &&
-                      attachments.some((item) => item.documentId && !item.ownerToken)
-                        ? undefined
-                        : () => removeAttachment(attachment)
-                    }
-                  />
-                ))}
-                {draftAnnotations.length ? (
-                  <AnnotationAttachmentChip
-                    annotations={draftAnnotations}
-                    onSelect={(id) => setExpandedAnnotationId(id)}
-                    onRemove={() => {
-                      setDraftAnnotations([])
-                      setExpandedAnnotationId(undefined)
-                    }}
-                  />
-                ) : null}
-              </ul>
-            </div>
-          ) : null}
-          {visibleComposerRequest ? (
-            <AgentRequestPanel
-              key={visibleComposerRequest.request.id}
-              request={visibleComposerRequest.request}
-              busy={approvalBusy === visibleComposerRequest.request.id}
-              onSubmit={(submission) => {
-                void decideAgentRequest(
-                  visibleComposerRequest.request,
-                  visibleComposerRequest.messageId,
-                  submission
-                )
-              }}
-            />
-          ) : null}
-          {queuedMessage ? (
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 text-[15px]">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 text-muted-foreground">
-                  Next:
-                </span>
-                <span className="truncate text-foreground">
-                  {queuedMessage.message ||
-                    (queuedMessage.attachments.length
-                      ? `${queuedMessage.attachments.length} ${queuedMessage.attachments.length === 1 ? "attachment" : "attachments"}`
-                      : "Queued message")}
-                </span>
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="pill-sm"
-                className="px-3 text-muted-foreground hover:text-destructive"
-                onClick={deleteQueuedMessage}
-                aria-label="Delete queued message"
-              >
-                Delete
-              </Button>
-            </div>
-          ) : null}
-          {continuableMessage ? (
-            <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 text-[15px]">
-              <span className="text-muted-foreground">Reply paused</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="pill-sm"
-                className="px-3"
-                onClick={() => setDismissedContinuationId(continuableMessage.id)}
-              >
-                Ask something else
-              </Button>
-            </div>
-          ) : null}
-          <VoiceError session={voice} onTypeInstead={() => composerRef.current?.focus()} />
-          {lessonVoice?.bar ?? null}
-          {voiceOn ? (
-            <VoiceBar
-              session={voice}
-              hint="Ask anything. Blitz answers out loud."
-              onTypeInstead={() => {
-                voice.stop()
-                window.requestAnimationFrame(() => composerRef.current?.focus())
-              }}
-            />
-          ) : null}
-          <div
+          <section
+            aria-label="Conversation"
             className={cn(
-              "rounded-3xl bg-muted p-2 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
-              draggingFiles && "ring-2 ring-brand",
-              (voiceOn || lessonVoice?.bar) && "hidden"
+              // Tabbing to something in a message scrolls it clear of the composer.
+              "flex shrink-0 grow flex-col px-4 py-5 [&_:is(a,button,textarea)]:scroll-mb-44",
+              !embedded && "md:px-8 md:pt-10 md:pb-8"
             )}
           >
-            {lesson?.quote ? (
-              <div className="flex items-start gap-1 pt-1.5 pl-3">
-                <blockquote className="line-clamp-3 min-w-0 flex-1 border-l-2 border-brand pl-3 text-sm whitespace-pre-line text-muted-foreground">
-                  <QuotedPassage text={lesson.quote.text} />
-                </blockquote>
+            {activeChat?.isArchived && (
+              <div className="mx-auto mb-6 flex w-full max-w-174 shrink-0 items-center justify-between gap-3 rounded-2xl bg-muted py-2.5 pr-2.5 pl-4 text-[15px] text-muted-foreground">
+                <span>This chat is archived. Restore it to continue.</span>
                 <Button
                   type="button"
                   variant="ghost"
-                  className="-mt-1.5 size-9 rounded-full p-0 text-muted-foreground"
-                  aria-label="Remove quoted passage"
-                  onClick={() => {
-                    lesson.onQuoteCleared()
-                    composerRef.current?.focus()
-                  }}
+                  size="pill-sm"
+                  className="text-foreground"
+                  onClick={() => chatManagement.toggleArchived(activeChat.id, false)}
                 >
-                  <CancelIcon aria-hidden="true" />
+                  Restore
                 </Button>
               </div>
-            ) : null}
-            {/* File drops bubble to the chat pane's single drop handler. */}
-            <Textarea
-              ref={composerRef}
-              aria-label="Message Blitz"
-              autoFocus={embedded}
-              value={draft}
-              maxLength={4_000}
-              rows={1}
-              disabled={
-                uploadingFiles ||
-                savingReplySettings ||
-                Boolean(messageActionId)
-              }
-              placeholder={
-                isStreaming
-                  ? isMac
-                    ? "Enter sends next, ⌘Enter sends now"
-                    : "Enter sends next, Ctrl+Enter sends now"
-                  : continuableMessage
-                    ? "Add a note, or press play to continue"
-                    : lesson?.quote
-                      ? "Ask about this, or just press Enter"
-                      : "Message Blitz"
-              }
-              className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent dark:disabled:bg-transparent"
-              onChange={(event) => {
-                setDraft(event.target.value)
-                keepDraft(event.target.value)
-              }}
-              onPaste={handleComposerPaste}
-              onKeyDown={handleComposerKeyDown}
-            />
-            <div className="flex items-center justify-between gap-2 pt-1">
-              <div className="flex min-w-0 flex-1 items-center">
-                <Input
-                  ref={fileInputRef}
-                  className="sr-only"
-                  type="file"
-                  multiple
-                  tabIndex={-1}
-                  aria-hidden="true"
-                  onChange={(event) =>
-                    void chooseFiles(Array.from(event.target.files ?? []))
-                  }
-                />
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-pill"
-                      className="hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
-                      disabled={isRunning || Boolean(continuableMessage)}
-                      aria-label="Add to this message"
+            )}
+            {activeChatId && activeChat === undefined ? (
+              <div
+                className="m-auto flex items-center gap-2 text-[15px] text-muted-foreground"
+                role="status"
+              >
+                <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
+                Loading chat…
+              </div>
+            ) : activeChatId && activeChat === null ? (
+              <div className="m-auto max-w-sm text-center">
+                <h2 className="text-xl font-semibold">Chat not found</h2>
+                <Button variant="secondary" size="pill" className="mt-5" onClick={startNewChat}>
+                  New chat
+                </Button>
+              </div>
+            ) : !messages.length ? (
+              embedded ? (
+                <p className="m-auto max-w-xs text-center text-base text-muted-foreground">
+                  {contextualCard
+                    ? `Ask about ${contextualCard.label}`
+                    : contextualProject
+                      ? `Ask about ${contextualProject.label}`
+                      : "Ask about what you’re working on"}
+                </p>
+              ) : (
+                <div className="m-auto flex flex-col items-center gap-5.5 text-center">
+                  <h2 className="text-[28px] font-semibold tracking-tight md:text-4xl">New chat</h2>
+                  <ul aria-label="Suggestions" className="flex flex-wrap justify-center gap-2">
+                    {NEW_CHAT_SUGGESTIONS.map((suggestion) => (
+                      <li key={suggestion}>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="pill-sm"
+                          onClick={() => {
+                            setDraft(suggestion)
+                            composerRef.current?.focus()
+                          }}
+                        >
+                          {suggestion}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            ) : (
+              <div
+                className={cn(
+                  "mx-auto flex w-full max-w-174 flex-col",
+                  embedded ? "gap-6" : "gap-6 md:gap-7"
+                )}
+                aria-live="polite"
+              >
+                {messages.map((message, index) => {
+                  const editing = editingMessageId === message.id
+                  const latest = index === messages.length - 1
+                  const actionPending = messageActionId === message.id
+                  const messageAnnotations: FloatingAnnotation[] = [
+                    ...sentAnnotations
+                      .filter((a) => a.messageId === message.id)
+                      .map((a) => ({ ...a, isDraft: false })),
+                    ...draftAnnotations
+                      .filter((a) => a.messageId === message.id)
+                      .map((a) => ({ ...a, isDraft: true })),
+                  ]
+                  const persistedProviderEvents =
+                    "providerEvents" in message &&
+                    Array.isArray(message.providerEvents)
+                      ? (message.providerEvents as ProviderActivityEvent[])
+                      : []
+                  const messageEvents =
+                    message.status === "running" && streamProviderEvents.length
+                      ? streamProviderEvents
+                      : persistedProviderEvents
+                  const messageRequests =
+                    "agentRequests" in message &&
+                    Array.isArray(message.agentRequests)
+                      ? message.agentRequests
+                          .map((value) => agentRequestFromValue(value))
+                          .filter(
+                            (request): request is AgentRequest =>
+                              request !== undefined &&
+                              request.status !== "pending"
+                          )
+                      : []
+                  const messageAttachments =
+                    message.role === "user"
+                      ? persistedAttachments.filter((attachment) => {
+                          // The learner is looking at the lesson; a chip for it adds nothing.
+                          if (attachment.label.startsWith(LESSON_SECTION_LABEL_PREFIX))
+                            return false
+                          if (
+                            attachment.clientMessageId &&
+                            userClientMessageIds.has(attachment.clientMessageId)
+                          ) {
+                            return (
+                              attachment.clientMessageId ===
+                              message.clientMessageId
+                            )
+                          }
+                          const firstUserMessage = messages.find(
+                            (m) => m.role === "user"
+                          )
+                          return firstUserMessage?.id === message.id
+                        })
+                      : []
+                  return (
+                    <article
+                      key={message.id}
+                      className={cn(
+                        "group leading-relaxed",
+                        message.role === "user"
+                          ? "ml-auto flex max-w-[88%] flex-col items-end text-base sm:max-w-[78%]"
+                          : cn(
+                              "mr-auto w-full min-w-0 text-base",
+                              !embedded && "text-[17px] md:text-lg md:leading-[1.68]"
+                            )
+                      )}
                     >
-                      <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent side="top" align="start">
-                    <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                      <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
-                      File or image
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setProjectDialogOpen(true)}>
-                      <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
-                      Project
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="pill-sm"
-                      className="min-w-0 shrink px-3 font-normal max-sm:gap-1 max-sm:px-2 text-muted-foreground hover:bg-foreground/10 hover:text-foreground aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
-                      disabled={Boolean(continuableMessage)}
-                    >
-                      <span className="sr-only">Reply options, </span>
-                      <ReplyModelName />
-                      <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent
-                    side="top"
-                    align="start"
-                    className="w-[min(32rem,calc(100vw-2rem))] rounded-2xl p-5"
-                  >
-                    <div className="space-y-5">
-                      <section className="space-y-2.5">
-                        <h2 className="text-[15px] font-medium">Model</h2>
-                        {/* Settings are read when a turn starts, so changes made
-                            during a reply apply to the next message. */}
-                        <ReplyModelPicker
-                          disabled={Boolean(continuableMessage)}
-                          onSaveStateChange={setSavingReplySettings}
-                        />
-                      </section>
-                      <section className="space-y-2.5">
-                        <h2 className="text-[15px] font-medium">Project Blitz can edit</h2>
-                        <ChatAgentControls
-                          autonomy={effectiveAgentAutonomy}
-                          additionalInstructions={effectiveAgentInstructions}
-                          workingProjectId={effectiveWorkingProjectId}
-                          planFirst={effectivePlanFirst}
-                          onPlanFirstChange={
-                            canPlanFirst
-                              ? (value) => {
-                                  // The first change keeps the chat's saved
-                                  // settings rather than this draft's defaults.
-                                  if (!agentSettingsTouched) {
-                                    setAgentAutonomy(effectiveAgentAutonomy)
-                                    setAgentInstructions(effectiveAgentInstructions)
-                                    setWorkingProjectId(effectiveWorkingProjectId)
+                      {message.role === "user" && messageAttachments.length > 0 ? (
+                        <ul
+                          aria-label="Attached files and context"
+                          className="mb-1.5 flex min-w-0 flex-wrap items-center justify-end gap-1.5"
+                        >
+                          {messageAttachments.map((attachment) => (
+                            <AttachmentChip
+                              key={attachment.id}
+                              kind={attachment.kind}
+                              label={attachment.label}
+                              previewUrl={
+                                attachment.documentId &&
+                                attachment.mimeType?.startsWith("image/")
+                                  ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
+                                  : undefined
+                              }
+                              href={
+                                attachment.documentId
+                                  ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
+                                  : attachment.url ?? undefined
+                              }
+                            />
+                          ))}
+                        </ul>
+                      ) : null}
+                      <div
+                        className={cn(
+                          message.role === "user" &&
+                            "rounded-[18px] bg-muted px-4 py-3 font-medium",
+                          editing && "w-full",
+                          message.status === "failed" &&
+                            message.role === "assistant" &&
+                            "text-destructive"
+                        )}
+                      >
+                        {message.role === "assistant" ? (
+                          <>
+                            {message.continuedWith ? (
+                              <ContinuedWithNote
+                                providerId={message.continuedWith.providerId}
+                              />
+                            ) : null}
+                            <ThoughtTrace
+                              thought={message.thought}
+                              durationMs={message.durationMs}
+                              status={message.status}
+                              startedAt={message.createdAt}
+                              events={messageEvents}
+                              requests={messageRequests}
+                            />
+                            <TurnNotices
+                              notices={
+                                "notices" in message && Array.isArray(message.notices)
+                                  ? (message.notices as TurnNotice[])
+                                  : []
+                              }
+                              context="chat"
+                            />
+                            {message.content ? (
+                              <InteractiveBlocksProvider
+                                value={{
+                                  streaming: message.status === "running",
+                                  quizSaving: quizSavingFor(message),
+                                  answeredQuizzes: quizAnswers[message.id],
+                                  onQuizAnswer: (block, selected) =>
+                                    answerQuiz(message.id, block, selected),
+                                  // Suggested follow-ups send a new message from the latest reply only.
+                                  ...(latest && !isRunning
+                                    ? {
+                                        onFollowUp: (text: string) =>
+                                          void sendMessage({ message: text }),
+                                      }
+                                    : {}),
+                                }}
+                              >
+                              <AnnotatedAssistantMessage
+                                messageId={message.id}
+                                content={message.content}
+                                citations={message.citations}
+                                annotations={messageAnnotations}
+                                allChatAnnotations={allChatAnnotations}
+                                expandedAnnotationId={expandedAnnotationId}
+                                isReadOnly={isRunning}
+                                onToggleExpand={toggleExpandAnnotation}
+                                onCitation={(citation) => {
+                                  if (!activeChatId) return
+                                  const selection: SourceSelection = {
+                                      chatId: activeChatId,
+                                      messageId: message.id,
+                                      citationId: citation.id,
                                   }
-                                  setAgentSettingsTouched(true)
-                                  setAgentPlanFirst(value)
+                                  if (onOpenSource) onOpenSource(selection)
+                                  else setSourceSelection(selection)
+                                }}
+                                onAddAnnotation={(selectedText) =>
+                                  addAnnotation(message.id, selectedText)
+                                }
+                                onSaveAnnotation={saveAnnotation}
+                                onDeleteAnnotation={deleteAnnotation}
+                              />
+                              </InteractiveBlocksProvider>
+                            ) : message.status === "failed" ? (
+                              // The chat's error belongs to its latest reply. An earlier one left
+                              // empty, or one the learner stopped, such as by talking over it, just
+                              // says so rather than reporting a failure.
+                              latest && activeChat?.lastErrorReason !== "aborted" ? (
+                                <p>
+                                  {activeChat?.lastError ||
+                                    "Blitz could not finish this reply."}
+                                </p>
+                              ) : (
+                                <p className="text-muted-foreground">
+                                  {latest ? "Stopped." : "No reply."}
+                                </p>
+                              )
+                            ) : null}
+                            {latest &&
+                            message.status === "failed" &&
+                            activeChat?.lastErrorReason === "usage-limit" &&
+                            activeChatId ? (
+                              <ProviderHandoffOffer
+                                chatId={activeChatId}
+                                messageId={message.id}
+                                providerId={activeChat.providerId}
+                                disabled={isRunning || Boolean(messageActionId)}
+                                onContinue={() => continueResponse(message.id)}
+                              />
+                            ) : null}
+                          </>
+                        ) : editing ? (
+                          <div className="space-y-2">
+                            <Textarea
+                              aria-label="Edit message"
+                              autoFocus
+                              maxLength={4_000}
+                              rows={3}
+                              value={editDraft}
+                              disabled={actionPending}
+                              className="max-h-48 min-w-[min(28rem,70vw)] resize-y rounded-xl border-0 bg-background text-base font-normal md:text-base"
+                              onChange={(event) =>
+                                setEditDraft(event.target.value)
+                              }
+                            />
+                            <div className="flex justify-end gap-2">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="pill-sm"
+                                className="hover:bg-foreground/10"
+                                disabled={actionPending}
+                                onClick={() => {
+                                  setEditingMessageId(undefined)
+                                  setEditDraft("")
+                                }}
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="brand"
+                                size="pill-sm"
+                                disabled={!editDraft.trim() || actionPending}
+                                onClick={() => void saveEditedMessage(message.id)}
+                              >
+                                {actionPending ? (
+                                  <LoadingIcon className="animate-spin motion-reduce:animate-none" />
+                                ) : null}
+                                Save and send
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <UserMessageBody
+                            content={message.content}
+                            annotations={
+                              "annotations" in message &&
+                              Array.isArray(message.annotations)
+                                ? (message.annotations as FloatingAnnotation[])
+                                : []
+                            }
+                          />
+                        )}
+                      </div>
+
+                      {!editing ? (
+                        <MessageActions
+                          role={message.role}
+                          status={message.status}
+                          content={message.content}
+                          time={
+                            typeof message.createdAt === "number"
+                              ? {
+                                  label: formatMessageTime(message.createdAt),
+                                  iso: new Date(message.createdAt).toISOString(),
                                 }
                               : undefined
                           }
-                          projects={projects}
-                          disabled={Boolean(continuableMessage)}
-                          onAutonomyChange={(value) => {
-                            setAgentSettingsTouched(true)
-                            setAgentAutonomy(value)
-                            writeCachedAgentAutonomy(value)
-                          }}
-                          onInstructionsChange={(value) => {
-                            setAgentSettingsTouched(true)
-                            setAgentInstructions(value)
-                          }}
-                          onWorkingProjectChange={(value) => {
-                            setAgentSettingsTouched(true)
-                            setWorkingProjectId(value)
-                            linkChatToWorkingProject(value)
-                          }}
+                          latest={latest}
+                          copied={copiedMessageId === message.id}
+                          disabled={isRunning || Boolean(messageActionId)}
+                          pending={actionPending}
+                          // Beside a page being studied, a drill would take the learner away from it.
+                          drillHref={
+                            !embedded && activeChat?.projectId
+                              ? `/projects/${activeChat.projectId}/practice/drill`
+                              : undefined
+                          }
+                          onCopy={() => void copyMessage(message.id, message.content)}
+                          onEdit={() => beginEditing(message.id, message.content)}
+                          onContinue={() => void continueResponse(message.id)}
+                          onQuiz={() => void sendMessage({ message: QUIZ_ME_MESSAGE })}
+                          onBranch={() => void branchFromResponse(message.id)}
                         />
-                      </section>
-                    </div>
-                  </PopoverContent>
-                </Popover>
+                      ) : null}
+                    </article>
+                  )
+                })}
               </div>
-              {(() => {
-                if (isStreaming) {
-                  const hasDraft = Boolean(
-                    draft.trim() ||
-                      attachments.length > 0 ||
-                      draftAnnotations.some((a) => a.note.trim().length > 0)
-                  )
-                  if (!hasDraft) {
-                    return (
-                      <Button
-                        type="button"
-                        variant="brand"
-                        size="icon-pill"
-                        aria-label="Pause reply"
-                        className="ml-auto"
-                        disabled={Boolean(messageActionId)}
-                        onClick={pauseReply}
-                      >
-                        <HugeiconsIcon
-                          icon={PauseIcon}
-                          size={18}
-                          strokeWidth={2}
-                        />
-                      </Button>
+            )}
+          </section>
+
+          {/* Above the messages' own markers. Its empty edges let clicks through to the messages. */}
+          <div className="pointer-events-none sticky bottom-0 isolate z-40 shrink-0">
+            <div className="relative mx-auto w-full max-w-180 px-3 *:pointer-events-auto">
+              {messages.length > 0 && (showScrollToBottom || isStreaming) ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="icon"
+                  aria-label={isStreaming ? "Generating response" : "Scroll to latest message"}
+                  title={isStreaming ? "Generating response" : "Scroll to latest message"}
+                  disabled={isStreaming}
+                  onClick={scrollToLatestMessage}
+                  className="absolute -top-12 left-1/2 z-10 size-10 -translate-x-1/2 rounded-full"
+                >
+                  {isStreaming ? (
+                    <span className="flex items-center gap-0.5" aria-hidden="true">
+                      <span className="size-1 animate-bounce rounded-full bg-current motion-reduce:animate-none" />
+                      <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:120ms] motion-reduce:animate-none" />
+                      <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:240ms] motion-reduce:animate-none" />
+                    </span>
+                  ) : (
+                    <HugeiconsIcon icon={ArrowDown01Icon} size={16} aria-hidden="true" />
+                  )}
+                </Button>
+              ) : null}
+              {orphanAttachments.length ||
+              unsentAttachments.length ||
+              draftAnnotations.length ? (
+                <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
+                  <ul
+                    aria-label="Attached context"
+                    className="flex min-w-0 flex-wrap items-center gap-2"
+                  >
+                    {orphanAttachments.map((attachment) => (
+                      <AttachmentChip
+                        key={attachment.id}
+                        kind={attachment.kind}
+                        label={attachment.label}
+                        previewUrl={
+                          attachment.documentId &&
+                          attachment.mimeType?.startsWith("image/")
+                            ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
+                            : undefined
+                        }
+                        href={
+                          attachment.documentId
+                            ? `/api/chat/files?documentId=${encodeURIComponent(attachment.documentId)}&${attachment.projectId ? `projectId=${encodeURIComponent(attachment.projectId)}` : `chatId=${encodeURIComponent(activeChatId ?? "")}`}`
+                            : attachment.url ?? undefined
+                        }
+                      />
+                    ))}
+                    {unsentAttachments.map((attachment) => (
+                      <AttachmentChip
+                        key={attachment.id}
+                        kind={attachment.kind}
+                        label={attachment.label}
+                        previewUrl={attachment.previewUrl}
+                        onRemove={
+                          // A file already saved into the chat's project keeps the chat there.
+                          attachment.kind === "project" &&
+                          attachment.projectId === newChatProjectId &&
+                          attachments.some((item) => item.documentId && !item.ownerToken)
+                            ? undefined
+                            : () => removeAttachment(attachment)
+                        }
+                      />
+                    ))}
+                    {draftAnnotations.length ? (
+                      <AnnotationAttachmentChip
+                        annotations={draftAnnotations}
+                        onSelect={(id) => setExpandedAnnotationId(id)}
+                        onRemove={() => {
+                          setDraftAnnotations([])
+                          setExpandedAnnotationId(undefined)
+                        }}
+                      />
+                    ) : null}
+                  </ul>
+                </div>
+              ) : null}
+              {visibleComposerRequest ? (
+                <AgentRequestPanel
+                  key={visibleComposerRequest.request.id}
+                  request={visibleComposerRequest.request}
+                  busy={approvalBusy === visibleComposerRequest.request.id}
+                  onSubmit={(submission) => {
+                    void decideAgentRequest(
+                      visibleComposerRequest.request,
+                      visibleComposerRequest.messageId,
+                      submission
                     )
-                  }
-                  return (
-                    <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                      <Button
-                        type="button"
-                        size="pill"
-                        variant="ghost"
-                        className="px-4 hover:bg-foreground/10 dark:hover:bg-foreground/10"
-                        disabled={Boolean(messageActionId)}
-                        onClick={() => void hotSteerReply()}
-                        title="Stop this reply and send now"
-                      >
-                        Send now
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="brand"
-                        size="icon-pill"
-                        disabled={Boolean(messageActionId)}
-                        onClick={queueDraftMessage}
-                        aria-label="Queue message"
-                      >
-                        <HugeiconsIcon
-                          icon={SendIcon}
-                          size={16}
-                          strokeWidth={2}
-                        />
-                      </Button>
-                    </div>
-                  )
-                }
-                if (continuableMessage) {
-                  const hasDraft = Boolean(draft.trim())
-                  return (
+                  }}
+                />
+              ) : null}
+              {queuedMessage ? (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 text-[15px]">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="shrink-0 text-muted-foreground">
+                      Next:
+                    </span>
+                    <span className="truncate text-foreground">
+                      {queuedMessage.message ||
+                        (queuedMessage.attachments.length
+                          ? `${queuedMessage.attachments.length} ${queuedMessage.attachments.length === 1 ? "attachment" : "attachments"}`
+                          : "Queued message")}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="pill-sm"
+                    className="px-3 text-muted-foreground hover:text-destructive"
+                    onClick={deleteQueuedMessage}
+                    aria-label="Delete queued message"
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ) : null}
+              {continuableMessage ? (
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-muted py-1 pr-1 pl-4 text-[15px]">
+                  <span className="text-muted-foreground">Reply paused</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="pill-sm"
+                    className="px-3"
+                    onClick={() => setDismissedContinuationId(continuableMessage.id)}
+                  >
+                    Ask something else
+                  </Button>
+                </div>
+              ) : null}
+              <VoiceError session={voice} onTypeInstead={() => composerRef.current?.focus()} />
+              {lessonVoice?.bar ?? null}
+              {voiceOn ? (
+                <VoiceBar
+                  session={voice}
+                  hint="Ask anything. Blitz answers out loud."
+                  onTypeInstead={() => {
+                    voice.stop()
+                    window.requestAnimationFrame(() => composerRef.current?.focus())
+                  }}
+                />
+              ) : null}
+              <div
+                className={cn(
+                  "rounded-3xl bg-muted/65 p-2 backdrop-blur-xs has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
+                  draggingFiles && "ring-2 ring-brand",
+                  (voiceOn || lessonVoice?.bar) && "hidden"
+                )}
+              >
+                {lesson?.quote ? (
+                  <div className="flex items-start gap-1 pt-1.5 pl-3">
+                    <blockquote className="line-clamp-3 min-w-0 flex-1 border-l-2 border-brand pl-3 text-sm whitespace-pre-line text-muted-foreground">
+                      <QuotedPassage text={lesson.quote.text} />
+                    </blockquote>
                     <Button
                       type="button"
-                      variant="brand"
-                      size="icon-pill"
-                      aria-label={hasDraft ? "Send and continue reply" : "Continue reply"}
-                      className="ml-auto"
-                      disabled={Boolean(messageActionId) || isRunning}
-                      onClick={() =>
-                        void continueResponse(
-                          continuableMessage.id,
-                          hasDraft ? draft.trim() : undefined
+                      variant="ghost"
+                      className="-mt-1.5 size-9 rounded-full p-0 text-muted-foreground"
+                      aria-label="Remove quoted passage"
+                      onClick={() => {
+                        lesson.onQuoteCleared()
+                        composerRef.current?.focus()
+                      }}
+                    >
+                      <CancelIcon aria-hidden="true" />
+                    </Button>
+                  </div>
+                ) : null}
+                {/* File drops bubble to the chat pane's single drop handler. */}
+                <Textarea
+                  ref={composerRef}
+                  aria-label="Message Blitz"
+                  autoFocus={embedded}
+                  value={draft}
+                  maxLength={4_000}
+                  rows={1}
+                  disabled={
+                    uploadingFiles ||
+                    savingReplySettings ||
+                    Boolean(messageActionId)
+                  }
+                  placeholder={
+                    isStreaming
+                      ? isMac
+                        ? "Enter sends next, ⌘Enter sends now"
+                        : "Enter sends next, Ctrl+Enter sends now"
+                      : continuableMessage
+                        ? "Add a note, or press play to continue"
+                        : lesson?.quote
+                          ? "Ask about this, or just press Enter"
+                          : "Message Blitz"
+                  }
+                  className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent dark:disabled:bg-transparent"
+                  onChange={(event) => {
+                    setDraft(event.target.value)
+                    keepDraft(event.target.value)
+                  }}
+                  onPaste={handleComposerPaste}
+                  onKeyDown={handleComposerKeyDown}
+                />
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex min-w-0 flex-1 items-center">
+                    <Input
+                      ref={fileInputRef}
+                      className="sr-only"
+                      type="file"
+                      multiple
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      onChange={(event) =>
+                        void chooseFiles(Array.from(event.target.files ?? []))
+                      }
+                    />
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-pill"
+                          className="hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
+                          disabled={isRunning || Boolean(continuableMessage)}
+                          aria-label="Add to this message"
+                        >
+                          <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent side="top" align="start">
+                        <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+                          <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
+                          File or image
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setProjectDialogOpen(true)}>
+                          <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
+                          Project
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="pill-sm"
+                          className="min-w-0 shrink px-3 font-normal max-sm:gap-1 max-sm:px-2 text-muted-foreground hover:bg-foreground/10 hover:text-foreground aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
+                          disabled={Boolean(continuableMessage)}
+                        >
+                          <span className="sr-only">Reply options, </span>
+                          <ReplyModelName />
+                          <HugeiconsIcon icon={ArrowDown01Icon} aria-hidden="true" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        side="top"
+                        align="start"
+                        className="w-[min(32rem,calc(100vw-2rem))] rounded-2xl p-5"
+                      >
+                        <div className="space-y-5">
+                          <section className="space-y-2.5">
+                            <h2 className="text-[15px] font-medium">Model</h2>
+                            {/* Settings are read when a turn starts, so changes made
+                                during a reply apply to the next message. */}
+                            <ReplyModelPicker
+                              disabled={Boolean(continuableMessage)}
+                              onSaveStateChange={setSavingReplySettings}
+                            />
+                          </section>
+                          <section className="space-y-2.5">
+                            <h2 className="text-[15px] font-medium">Working project</h2>
+                            <ChatAgentControls
+                              autonomy={effectiveAgentAutonomy}
+                              additionalInstructions={effectiveAgentInstructions}
+                              workingProjectId={effectiveWorkingProjectId}
+                              planFirst={effectivePlanFirst}
+                              onPlanFirstChange={
+                                canPlanFirst
+                                  ? (value) => {
+                                      // The first change keeps the chat's saved
+                                      // settings rather than this draft's defaults.
+                                      if (!agentSettingsTouched) {
+                                        setAgentAutonomy(effectiveAgentAutonomy)
+                                        setAgentInstructions(effectiveAgentInstructions)
+                                        setWorkingProjectId(effectiveWorkingProjectId)
+                                      }
+                                      setAgentSettingsTouched(true)
+                                      setAgentPlanFirst(value)
+                                    }
+                                  : undefined
+                              }
+                              projects={projects}
+                              disabled={Boolean(continuableMessage)}
+                              onAutonomyChange={(value) => {
+                                setAgentSettingsTouched(true)
+                                setAgentAutonomy(value)
+                                writeCachedAgentAutonomy(value)
+                              }}
+                              onInstructionsChange={(value) => {
+                                setAgentSettingsTouched(true)
+                                setAgentInstructions(value)
+                              }}
+                              onWorkingProjectChange={(value) => {
+                                setAgentSettingsTouched(true)
+                                setWorkingProjectId(value)
+                                linkChatToWorkingProject(value)
+                              }}
+                            />
+                          </section>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                  {(() => {
+                    if (isStreaming) {
+                      const hasDraft = Boolean(
+                        draft.trim() ||
+                          attachments.length > 0 ||
+                          draftAnnotations.some((a) => a.note.trim().length > 0)
+                      )
+                      if (!hasDraft) {
+                        return (
+                          <Button
+                            type="button"
+                            variant="brand"
+                            size="icon-pill"
+                            aria-label="Pause reply"
+                            className="ml-auto"
+                            disabled={Boolean(messageActionId)}
+                            onClick={pauseReply}
+                          >
+                            <HugeiconsIcon
+                              icon={PauseIcon}
+                              size={18}
+                              strokeWidth={2}
+                            />
+                          </Button>
                         )
                       }
-                    >
-                      <HugeiconsIcon
-                        icon={PlayIcon}
-                        size={18}
-                        strokeWidth={2}
-                      />
-                    </Button>
-                  )
-                }
-                return (
-                  <>
-                    <DictationButton dictation={dictation} disabled={isRunning} />
-                    {lesson ? null : (
-                      <TalkButton
-                        session={voice}
-                        disabled={dictation.state !== "idle"}
-                        className="border-0 bg-transparent px-3 text-[15px] max-sm:[&_svg]:hidden hover:bg-foreground/10 dark:bg-transparent dark:hover:bg-foreground/10"
-                      />
-                    )}
-                    <Button
-                      type="button"
-                      variant="brand"
-                      size="icon-pill"
-                      aria-label="Send message"
-                      disabled={
-                        (!draft.trim() &&
-                          !draftAnnotations.length &&
-                          !lesson?.quote) ||
-                        isRunning
-                      }
-                      onClick={() => void sendMessage()}
-                    >
-                      <HugeiconsIcon
-                        icon={SendIcon}
-                        size={18}
-                        strokeWidth={2}
-                      />
-                    </Button>
-                  </>
-                )
-              })()}
+                      return (
+                        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="pill"
+                            variant="ghost"
+                            className="px-4 hover:bg-foreground/10 dark:hover:bg-foreground/10"
+                            disabled={Boolean(messageActionId)}
+                            onClick={() => void hotSteerReply()}
+                            title="Stop this reply and send now"
+                          >
+                            Send now
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="brand"
+                            size="icon-pill"
+                            disabled={Boolean(messageActionId)}
+                            onClick={queueDraftMessage}
+                            aria-label="Queue message"
+                          >
+                            <HugeiconsIcon
+                              icon={SendIcon}
+                              size={16}
+                              strokeWidth={2}
+                            />
+                          </Button>
+                        </div>
+                      )
+                    }
+                    if (continuableMessage) {
+                      const hasDraft = Boolean(draft.trim())
+                      return (
+                        <Button
+                          type="button"
+                          variant="brand"
+                          size="icon-pill"
+                          aria-label={hasDraft ? "Send and continue reply" : "Continue reply"}
+                          className="ml-auto"
+                          disabled={Boolean(messageActionId) || isRunning}
+                          onClick={() =>
+                            void continueResponse(
+                              continuableMessage.id,
+                              hasDraft ? draft.trim() : undefined
+                            )
+                          }
+                        >
+                          <HugeiconsIcon
+                            icon={PlayIcon}
+                            size={18}
+                            strokeWidth={2}
+                          />
+                        </Button>
+                      )
+                    }
+                    return (
+                      <>
+                        {lesson ? null : (
+                          <TalkButton session={voice} disabled={dictation.state !== "idle"} />
+                        )}
+                        <DictationButton dictation={dictation} disabled={isRunning} />
+                        <Button
+                          type="button"
+                          variant="brand"
+                          size="icon-pill"
+                          aria-label="Send message"
+                          disabled={
+                            (!draft.trim() &&
+                              !draftAnnotations.length &&
+                              !lesson?.quote) ||
+                            isRunning
+                          }
+                          onClick={() => void sendMessage()}
+                        >
+                          <HugeiconsIcon
+                            icon={SendIcon}
+                            size={18}
+                            strokeWidth={2}
+                          />
+                        </Button>
+                      </>
+                    )
+                  })()}
+                </div>
+              </div>
             </div>
-          </div>
-          <div className="min-h-6 px-3 pt-2">
-            {voiceOn ? null : <DictationStatus dictation={dictation} />}
-            {uploadingFiles ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Saving and reading files…
-              </p>
-            ) : null}
-            {startingElsewhere ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                Sending your question…
-              </p>
-            ) : null}
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : (
-              <p className="text-center text-[13px] text-muted-foreground">
-                Blitz can make mistakes. Check important details.
-              </p>
-            )}
+            {/* Messages fade out before this line, so it stays readable. */}
+            <div
+              className={cn(
+                "relative bg-background pb-2 before:absolute before:inset-x-0 before:bottom-full before:-z-10 before:h-10 before:bg-linear-to-t before:from-background before:to-transparent",
+                !embedded && "md:pb-3"
+              )}
+            >
+              <div className="pointer-events-auto mx-auto min-h-6 w-full max-w-180 px-6 pt-2">
+                {voiceOn ? null : <DictationStatus dictation={dictation} />}
+                {uploadingFiles ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Saving and reading files…
+                  </p>
+                ) : null}
+                {startingElsewhere ? (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Sending your question…
+                  </p>
+                ) : null}
+                {error ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    {error}
+                  </p>
+                ) : (
+                  <p className="text-center text-[13px] text-muted-foreground">
+                    Blitz can make mistakes. Check important details.
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -3196,7 +3207,8 @@ export function ChatWorkspace({
 
       <Dialog open={embedded && historyOpen} onOpenChange={setHistoryOpen}>
         <DialogContent
-          className="h-[min(680px,calc(100svh-2rem))] min-w-0 overflow-hidden p-0 sm:max-w-sm"
+          container={pane}
+          className="h-[min(680px,calc(100%-2rem))] min-w-0 overflow-hidden p-0 sm:w-[calc(100%-2rem)] sm:max-w-sm sm:p-0"
           showCloseButton={false}
           aria-describedby={undefined}
         >

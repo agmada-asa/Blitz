@@ -92,7 +92,7 @@ export function ChatAgentControls({
           disabled={disabled || projects.length === 0}
         >
           <SelectTrigger
-            aria-label="Project Blitz can edit"
+            aria-label="Working project"
             className="h-11 rounded-xl border-0 bg-muted px-3.5 text-[15px] dark:bg-muted"
           >
             <SelectValue />

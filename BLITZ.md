@@ -133,7 +133,7 @@ Choose the podcast hosts and the narrator in **Settings › Audio**. The narrato
 
 ### Voice
 
-The microphone in the message box types what you say; it never sends on its own. **Talk** starts a spoken conversation. Spoken input needs an Apple silicon Mac, and on a phone it needs a secure (HTTPS) connection.
+The microphone in the message box types what you say; it never sends on its own. **Talk**, the sound wave beside it, starts a spoken conversation. Spoken input needs an Apple silicon Mac, and on a phone it needs a secure (HTTPS) connection.
 
 ### Your AI agent
 
