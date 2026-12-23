@@ -1,6 +1,7 @@
 /**
- * Verifies production releases and automatic updates: building releases from a
- * real temporary Git repository, the updater's switch-over order and failure
+ * Verifies production releases and automatic updates: picking a version or
+ * commit and building releases from a real temporary Git repository, the Beta
+ * updates setting, the updater's switch-over order and failure
  * handling, and the supervisor's production mode, relocation, and database guard.
  */
 
@@ -12,19 +13,24 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { AutoUpdater, requestUpdate, waitForCheck } from "../electron/auto-update.mjs"
+import { AutoUpdater, requestUpdate, RETRY_FAILED_MS, waitForCheck } from "../electron/auto-update.mjs"
 import {
   currentRelease,
+  newestVersion,
+  readServerConfig,
   RELEASE_MARKER,
   ReleaseManager,
   runCommand,
   runNextBuild,
+  updateSource,
 } from "../electron/release-manager.mjs"
 import {
   DatabaseInUseError,
   ServiceManager,
 } from "../electron/service-manager.mjs"
+import { readBetaUpdates, saveBetaUpdates } from "../lib/server/update-settings.ts"
 import { processGroupExists, processStartTime } from "../scripts/process-groups.mjs"
+import { publishableCommit } from "../scripts/release-tag.mjs"
 
 /** Runs Git in a directory for fixture setup. */
 function git(cwd: string, ...args: string[]) {
@@ -46,8 +52,9 @@ async function commit(source: string, files: Record<string, string>) {
  * Creates a source repository, a bare release repository cloned from it, a
  * shared checkout with settings, and a release manager whose only fakes are
  * the slow steps: npm, `next build`, and the `node_modules` clone.
+ * @param beta Whether every commit counts, or only tagged versions.
  */
-async function releaseFixture() {
+async function releaseFixture(beta = true) {
   const root = await mkdtemp(join(tmpdir(), "blitz-releases-"))
   const source = join(root, "source")
   const shared = join(root, "shared")
@@ -65,7 +72,7 @@ async function releaseFixture() {
   const calls: string[] = []
   const manager = new ReleaseManager({
     home,
-    config: { repository: source, branch: "main", sharedRoot: shared },
+    config: { repository: source, branch: "main", sharedRoot: shared, beta },
     run: async (command, args, options = {}) => {
       if (command === "git") return runCommand(command, args, options)
       calls.push([command, ...args].join(" "))
@@ -90,10 +97,127 @@ test("builds with nice on macOS and runs Node directly on Windows, which has no 
   assert.match(calls[1], /^node .*next build$/)
 })
 
+test("the newest version is picked by number, and unfinished ones don't count", () => {
+  const tags = ["v0.9.0", "v0.10.0", "v0.10.0-beta.1", "v1.0.0-rc.1", "v2", "version", "v0.2.11"]
+  assert.deepEqual(newestVersion(tags.map((tag) => ({ tag, commit: `at ${tag}` }))), {
+    commit: "at v0.10.0",
+    version: "0.10.0",
+  })
+  assert.equal(newestVersion([{ tag: "v1.0.0-rc.1", commit: "a" }]), undefined)
+})
+
+test("without Beta updates, only a newer version on main is installed", async () => {
+  const { root, source, first, manager } = await releaseFixture(false)
+  try {
+    git(source, "tag", "v0.1.0", first)
+    const beta = await commit(source, { "README.md": "beta\n" })
+    // A first install takes the version, not the newest commit.
+    assert.deepEqual(await manager.fetchTarget(), { commit: first, version: "0.1.0" })
+    // The version already running is named, and a commit after it waits.
+    assert.deepEqual(await manager.fetchTarget(first), { commit: first, version: "0.1.0" })
+    assert.equal(await manager.fetchTarget(beta), undefined)
+
+    // Tags that aren't versions, or aren't on main, are not releases.
+    git(source, "tag", "v0.2.0-beta.1", beta)
+    git(source, "switch", "-qc", "side", first)
+    git(source, "tag", "v9.0.0", await commit(source, { "side.md": "side\n" }))
+    git(source, "switch", "-q", "main")
+    assert.equal(await manager.fetchTarget(beta), undefined)
+
+    // An annotated tag counts as the commit it names, and 0.10 is newer than 0.9.
+    const nine = await commit(source, { "README.md": "nine\n" })
+    git(source, "tag", "v0.9.0", nine)
+    const ten = await commit(source, { "README.md": "ten\n" })
+    git(source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-am", "Ten", "v0.10.0", ten)
+    await commit(source, { "README.md": "after\n" })
+    assert.deepEqual(await manager.fetchTarget(beta), { commit: ten, version: "0.10.0" })
+    assert.deepEqual(await manager.fetchTarget(first), { commit: ten, version: "0.10.0" })
+
+    // A version withdrawn before anyone installed it is forgotten.
+    git(source, "tag", "-d", "v0.10.0")
+    assert.deepEqual(await manager.fetchTarget(beta), { commit: nine, version: "0.9.0" })
+    assert.equal(await manager.fetchTarget(ten), undefined, "but nobody who has it goes back")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("a build from a branch waits for a version newer than where it left main", async () => {
+  const { root, source, home, first, manager } = await releaseFixture(false)
+  try {
+    git(source, "tag", "v0.1.0", first)
+    git(source, "switch", "-qc", "review")
+    const review = await commit(source, { "review.md": "under review\n" })
+    git(home, "--git-dir", "repo.git", "fetch", "-q", source, "review")
+    git(source, "switch", "-q", "main")
+    assert.equal(await manager.fetchTarget(review), undefined, "0.1.0 is older than the branch")
+
+    const next = await commit(source, { "README.md": "next\n" })
+    git(source, "tag", "v0.2.0", next)
+    assert.deepEqual(await manager.fetchTarget(review), { commit: next, version: "0.2.0" })
+    assert.equal(await manager.fetchTarget("f".repeat(40)), undefined, "an unknown commit can't be compared")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("a tagged side commit that lacks what is running is not installed", async () => {
+  const { root, source, first, manager } = await releaseFixture(false)
+  try {
+    const running = await commit(source, { "README.md": "newer than the fix's base\n" })
+    // A fix released from an older commit, then merged into main.
+    git(source, "switch", "-qc", "fix", first)
+    git(source, "tag", "v0.1.1", await commit(source, { "fix.md": "fix\n" }))
+    git(source, "switch", "-q", "main")
+    git(source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "merge", "-q", "--no-edit", "fix")
+    assert.equal(await manager.fetchTarget(running), undefined)
+    assert.equal((await manager.fetchTarget(first))?.version, "0.1.1")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("Beta updates and other branches take every commit", async () => {
+  const { root, source, first, manager } = await releaseFixture()
+  try {
+    git(source, "tag", "v0.1.0", first)
+    const newest = await commit(source, { "README.md": "newest\n" })
+    assert.deepEqual(await manager.fetchTarget(first), { commit: newest })
+
+    git(source, "branch", "next", first)
+    manager.config = { ...manager.config, beta: false, branch: "next" }
+    assert.deepEqual(await manager.fetchTarget(newest), { commit: first })
+
+    assert.equal(updateSource({ branch: "main" }), "each new version")
+    assert.equal(updateSource({ branch: "main", beta: true }), "every change on main (Beta updates is on)")
+    assert.equal(updateSource({ branch: "next" }), "every change on next")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("a first install always finds something no older than the study data", async () => {
+  const { root, source, first, manager } = await releaseFixture(false)
+  try {
+    const second = await commit(source, { "README.md": "second\n" })
+    assert.deepEqual(await manager.fetchFirstTarget({ newDatabase: true }), { commit: second }, "no versions yet")
+    git(source, "tag", "v0.1.0", first)
+    assert.equal((await manager.fetchFirstTarget({ newDatabase: true })).version, "0.1.0")
+    assert.equal((await manager.fetchFirstTarget({ dataCommit: first })).version, "0.1.0")
+    const third = await commit(source, { "README.md": "third\n" })
+    assert.deepEqual(await manager.fetchFirstTarget({ dataCommit: second }), { commit: second })
+    // Not knowing what saved the data, only the newest commit is sure to read it.
+    assert.deepEqual(await manager.fetchFirstTarget(), { commit: third })
+    assert.deepEqual(await manager.fetchFirstTarget({ dataCommit: "f".repeat(40) }), { commit: third })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("builds a release from the tracked branch with the shared settings linked", async () => {
   const { root, source, shared, home, first, manager, calls } = await releaseFixture()
   try {
-    assert.equal(await manager.fetchTarget(), first)
+    assert.deepEqual(await manager.fetchTarget(), { commit: first })
     assert.equal(await manager.canServe(first), true)
     const built = await manager.build(first, { NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:4100" })
     assert.equal(readlinkSync(join(built.directory, ".env.local")), join(shared, ".env.local"))
@@ -107,7 +231,7 @@ test("builds a release from the tracked branch with the shared settings linked",
 
     // A later commit with the same lockfile clones the dependencies instead of installing.
     const second = await commit(source, { "README.md": "next\n" })
-    assert.equal(await manager.fetchTarget(), second)
+    assert.deepEqual(await manager.fetchTarget(first), { commit: second })
     calls.length = 0
     await manager.build(second, { NEXT_PUBLIC_CONVEX_URL: "http://127.0.0.1:4100" })
     assert.ok(calls.some((call) => call.startsWith("cp -cR")))
@@ -116,7 +240,9 @@ test("builds a release from the tracked branch with the shared settings linked",
     // A commit without the runner could not update itself, so it is not served.
     git(source, "rm", "-q", RELEASE_MARKER)
     git(source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "drop")
-    assert.equal(await manager.canServe(await manager.fetchTarget()), false)
+    const dropped = await manager.fetchTarget(second)
+    assert.ok(dropped)
+    assert.equal(await manager.canServe(dropped.commit), false)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -238,8 +364,8 @@ function updaterFixture(home: string, overrides: Record<string, unknown> = {}) {
   const steps: string[] = []
   const current = { commit: "a".repeat(40), id: "a", builtAt: "t0", directory: "/releases/a" }
   const releases = {
-    config: { branch: "main" },
-    fetchTarget: async () => "b".repeat(40),
+    config: { branch: "main", beta: true },
+    fetchTarget: async (): Promise<unknown> => ({ commit: "b".repeat(40) }),
     canServe: async () => true,
     build: async (target: string) => {
       steps.push("build")
@@ -390,7 +516,7 @@ test("a rebuild asked for during a check runs after it and gets its own answer",
     const { updater, steps } = updaterFixture(home, {
       fetchTarget: () =>
         new Promise((resolve) => {
-          releaseFetch = () => resolve("a".repeat(40))
+          releaseFetch = () => resolve({ commit: "a".repeat(40) })
         }),
     })
     const scheduled = updater.check({ reason: "scheduled" })
@@ -492,7 +618,7 @@ test("an update builds, tries, waits for replies, pushes, then switches", async 
   }
 })
 
-test("a failed switch restores the old functions and is not retried until asked", async () => {
+test("a failed switch restores the old functions and is retried once a day, or when asked", async () => {
   const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
   try {
     const { updater, steps } = updaterFixture(home, {
@@ -517,6 +643,16 @@ test("a failed switch restores the old functions and is not retried until asked"
 
     await updater.check({ rebuild: true, reason: "manual" })
     assert.equal(steps[0], "build")
+
+    // The next version can be weeks away, so this one is tried again a day later.
+    steps.length = 0
+    assert.ok(updater.state.failure)
+    updater.state.failure.at = new Date(Date.now() - RETRY_FAILED_MS).toISOString()
+    await updater.check({ reason: "scheduled" })
+    assert.equal(steps[0], "build")
+    steps.length = 0
+    await updater.check({ reason: "scheduled" })
+    assert.deepEqual(steps, [], "and then left alone for another day")
   } finally {
     await rm(home, { recursive: true, force: true })
   }
@@ -544,7 +680,7 @@ test("a build failure leaves the running release alone", async () => {
 test("stays on the current release when it is newest or the branch lacks the runner", async () => {
   const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
   try {
-    const upToDate = updaterFixture(home, { fetchTarget: async () => "a".repeat(40) })
+    const upToDate = updaterFixture(home, { fetchTarget: async () => ({ commit: "a".repeat(40) }) })
     assert.equal((await upToDate.updater.check()).status, "up-to-date")
     const old = updaterFixture(home, { canServe: async () => false })
     const skipped = await old.updater.check()
@@ -556,6 +692,177 @@ test("stays on the current release when it is newest or the branch lacks the run
       },
     })
     assert.equal((await offline.updater.check()).status, "offline")
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("messages name versions, and no newer version means up to date", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  try {
+    const waiting = updaterFixture(home, { fetchTarget: async () => undefined })
+    const waited = await waiting.updater.check()
+    assert.equal(waited.status, "up-to-date")
+    assert.equal(waited.message, "Blitz is up to date (aaaaaaa).")
+    assert.deepEqual(waiting.steps, [])
+    // "Rebuild now" still rebuilds what is running.
+    assert.equal((await waiting.updater.check({ rebuild: true })).commit, "a".repeat(40))
+    assert.equal(waiting.steps[0], "build")
+
+    let version = "0.2.0"
+    const versions = updaterFixture(home, {
+      fetchTarget: async () => ({ commit: (version === "0.2.0" ? "a" : "b").repeat(40), version }),
+    })
+    assert.equal((await versions.updater.check()).message, "Blitz is up to date (0.2.0).")
+    assert.equal((await readState(home)).release.version, "0.2.0")
+    version = "0.3.0"
+    assert.equal((await versions.updater.check()).message, "Blitz updated to 0.3.0.")
+    assert.equal((await readState(home)).release.version, "0.3.0")
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a changed setting is checked after the check under way, which has already read the old one", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  try {
+    const config = { repository: "r", branch: "main", sharedRoot: "/shared" }
+    await writeFile(join(home, "config.json"), JSON.stringify({ ...config, beta: false }))
+    const read: unknown[] = []
+    let release = () => undefined as unknown
+    const { updater } = updaterFixture(home, {
+      fetchTarget: async () => {
+        read.push(updater.releases.config.beta)
+        if (read.length === 1) await new Promise<unknown>((resolve) => (release = () => resolve(undefined)))
+        return undefined
+      },
+    })
+    const scheduled = updater.check({ reason: "scheduled" })
+    while (read.length === 0) await new Promise((resolve) => setTimeout(resolve, 1))
+    await writeFile(join(home, "config.json"), JSON.stringify({ ...config, beta: true }))
+    const changed = updater.check({ settingsChanged: true })
+    assert.equal(updater.check({ settingsChanged: true }), changed, "two changes share the check that hasn't started")
+    release()
+    await Promise.all([scheduled, changed])
+    assert.deepEqual(read, [false, true])
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a launch that fails keeps knowing which release last used the study data", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  try {
+    const last = { commit: "c".repeat(40), id: "c", builtAt: "t", directory: "/releases/c" }
+    await mkdir(join(home, "run"), { recursive: true })
+    await writeFile(join(home, "run", "state.json"), JSON.stringify({ release: last }))
+    // `current` is gone, so each launch has to pick something to build.
+    for (const launch of ["first launch", "launch after it failed"]) {
+      const asked: unknown[] = []
+      const { updater } = updaterFixture(home, {
+        fetchFirstTarget: async (options: unknown) => {
+          asked.push(options)
+          return { commit: last.commit }
+        },
+        build: async () => {
+          throw new Error("Could not install dependencies: offline")
+        },
+      })
+      // A new process starts without a recorded release.
+      updater.state.release = undefined
+      await assert.rejects(updater.prepare(), /offline/)
+      await updater.writeState()
+      assert.deepEqual(asked, [{ dataCommit: last.commit }], launch)
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a version is only published from a clean commit on main that its tag names", async () => {
+  const { root, source, first } = await releaseFixture()
+  try {
+    const checkout = join(root, "checkout")
+    git(root, "clone", "-q", source, checkout)
+    assert.equal(publishableCommit(checkout, "v0.1.0"), first)
+    await writeFile(join(checkout, "notes.txt"), "not committed\n")
+    assert.throws(() => publishableCommit(checkout, "v0.1.0"), /uncommitted changes/)
+    const ahead = await commit(checkout, { "notes.txt": "committed\n" })
+    assert.throws(() => publishableCommit(checkout, "v0.1.0"), /isn't on main on GitHub/)
+
+    git(source, "fetch", "-q", checkout, "HEAD")
+    git(source, "merge", "-q", "--ff-only", ahead)
+    assert.equal(publishableCommit(checkout, "v0.1.0"), ahead)
+    // The other processor's build of a version adds to its release, annotated tag or not.
+    git(source, "tag", "v0.1.0", first)
+    assert.throws(() => publishableCommit(checkout, "v0.1.0"), /already names/)
+    git(source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-am", "Two", "v0.2.0", ahead)
+    assert.equal(publishableCommit(checkout, "v0.2.0"), ahead)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("turning Beta updates off during a beta build drops it, but a version still installs", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  const config = { repository: "r", branch: "main", sharedRoot: "/shared" }
+  try {
+    for (const [version, status] of [[undefined, "skipped"], ["0.3.0", "updated"]] as const) {
+      await writeFile(join(home, "config.json"), JSON.stringify({ ...config, beta: true }))
+      const { updater, steps } = updaterFixture(home, {
+        fetchTarget: async () => ({ commit: "b".repeat(40), version }),
+        services: {
+          // The learner turns it off while the new build is being tried.
+          probe: () => writeFile(join(home, "config.json"), JSON.stringify({ ...config, beta: false })),
+        },
+      })
+      const result = await updater.check()
+      assert.equal(result.status, status)
+      if (status === "skipped") {
+        assert.match(result.message, /staying on aaaaaaa until the next version/)
+        assert.equal(steps.at(-1), "remove /releases/b")
+        assert.ok(!steps.some((step) => step.startsWith("push")))
+        assert.equal((await readState(home)).failure, null)
+      }
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("the Beta updates setting is kept with the home and only offered where it applies", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  try {
+    const directory = join(home, "releases", "a")
+    await mkdir(directory, { recursive: true })
+    const config = { repository: "r", branch: "main", sharedRoot: "/shared" }
+    const asked: string[] = []
+    const options = {
+      directory,
+      home,
+      checkNow: async (target: string) => {
+        asked.push(target)
+        throw new Error("The Blitz server is not running")
+      },
+    }
+    await writeFile(join(home, "config.json"), JSON.stringify(config))
+    // A checkout has no release metadata, so it doesn't update itself.
+    assert.equal(await readBetaUpdates(options), undefined)
+    assert.equal(await saveBetaUpdates(true, options), false)
+
+    await writeFile(join(directory, ".blitz-release.json"), JSON.stringify({ commit: "a".repeat(40) }))
+    assert.equal(await readBetaUpdates(options), false)
+    assert.equal(await saveBetaUpdates(true, options), true)
+    assert.equal(await readBetaUpdates(options), true)
+    assert.deepEqual(await readServerConfig(home), { ...config, beta: true })
+    assert.deepEqual(asked, [home])
+    assert.equal(await saveBetaUpdates(false, options), true)
+    assert.equal(await readBetaUpdates(options), false)
+    assert.equal(asked.length, 1, "turning it off has nothing to install")
+
+    // A home that follows another branch already takes every change there.
+    await writeFile(join(home, "config.json"), JSON.stringify({ ...config, branch: "next" }))
+    assert.equal(await readBetaUpdates(options), undefined)
   } finally {
     await rm(home, { recursive: true, force: true })
   }

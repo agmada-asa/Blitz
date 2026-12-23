@@ -1,10 +1,12 @@
 /**
- * Keeps a production Blitz stack on the newest commit of the tracked branch.
+ * Keeps a production Blitz stack on the newest version, or on the newest
+ * commit when Beta updates is on or another branch than `main` is tracked.
  *
- * On launch and every 15 minutes the updater fetches the branch. When it has
- * moved, the new commit is built into a fresh release beside the running one
- * (`release-manager.mjs`), then switched to in this order, so a broken commit
- * never replaces a working server:
+ * On launch and every 15 minutes the updater fetches the repository. When
+ * there is something newer than what is running (`fetchTarget` in
+ * `release-manager.mjs`), it is built into a fresh release beside the running
+ * one, then switched to in this order, so a broken commit never replaces a
+ * working server:
  *
  * 1. Build. A failed install or `next build` leaves everything running.
  * 2. Try the new Next server on a spare port; it must serve `/`.
@@ -15,6 +17,9 @@
  * 5. Restart every service from the new release (a few seconds offline).
  * 6. Point `current` at the new release.
  *
+ * If Beta updates was turned off before step 4, a commit that isn't a version
+ * is dropped there instead.
+ *
  * Steps 4 to 6 are one handover. If any of them fails, including a push that
  * times out after the backend may already have taken the new functions, the
  * services, the functions, and `current` are all returned to the previous
@@ -22,8 +27,8 @@
  * it: the next launch serves `current`, still the previous release, and
  * starting its Convex service pushes that release's functions again.
  *
- * A failed commit is not retried every 15 minutes; a newer commit or
- * "Rebuild now" tries again. The outcome is written to `run/state.json`, which
+ * A failed commit is retried once a day, not every 15 minutes; a newer one or
+ * "Rebuild now" tries again sooner. The outcome is written to `run/state.json`, which
  * the desktop app and `npm run server` read. `requestUpdate` asks the process
  * hosting the updater to check now: it writes a request file and sends `SIGUSR2`.
  */
@@ -32,10 +37,16 @@ import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { processStartTime } from "../scripts/process-groups.mjs"
-import { currentRelease, homePaths, readServerConfig } from "./release-manager.mjs"
+import { currentRelease, followsVersions, homePaths, readServerConfig } from "./release-manager.mjs"
 
 /** How often the tracked branch is fetched. */
 export const CHECK_INTERVAL_MS = 15 * 60_000
+
+/**
+ * How long a release that failed is left alone. The next version can be weeks
+ * away, so one lost to a dropped connection or a full disk is tried again.
+ */
+export const RETRY_FAILED_MS = 24 * 60 * 60_000
 
 /**
  * The files that make up the updater and supervisor. When an update changes
@@ -58,10 +69,13 @@ const KEPT_ANSWERS = 20
 /**
  * @typedef {"up-to-date" | "updated" | "failed" | "skipped" | "offline"} CheckStatus
  * @typedef {{status: CheckStatus, message: string, commit?: string, target?: string, logPath?: string, at: string, reason: string}} CheckResult
- * @typedef {{pid: number, processStartedAt?: string, host: string, port: number, branch: string, startedAt: string, release?: {commit: string, id: string, builtAt: string, directory: string}, phase?: {name: string, target?: string, since: string}, lastCheck?: CheckResult, answers?: Record<string, CheckResult>, failure?: {commit?: string, message: string, logPath?: string, at: string} | null}} ServerState
+ * @typedef {{pid: number, processStartedAt?: string, host: string, port: number, branch: string, startedAt: string, release?: {commit: string, version?: string, id: string, builtAt: string, directory: string}, phase?: {name: string, target?: string, since: string}, lastCheck?: CheckResult, answers?: Record<string, CheckResult>, failure?: {commit?: string, message: string, logPath?: string, at: string} | null}} ServerState
  *   `processStartedAt` tells the updater's process from a later one that reused
  *   its ID. `answers` holds the results of recent requests by request ID.
- * @typedef {{id?: string, action: "check" | "rebuild"}} UpdateRequest
+ *   `release.version` is set once a check has found the release's version tag.
+ * @typedef {"check" | "rebuild" | "settings-changed"} UpdateAction
+ *   `settings-changed` is a check that must read `config.json` after the request.
+ * @typedef {{id?: string, action: UpdateAction}} UpdateRequest
  * @typedef {"trial" | "push" | "relocate" | "activate"} HandoverStep
  *   The update step that was under way when the switch-over failed.
  * @typedef {{rebuild: boolean, reason: string, requestIds: string[], settled: boolean, promise: Promise<CheckResult>}} CheckRun
@@ -74,6 +88,14 @@ const KEPT_ANSWERS = 20
  */
 export function shortCommit(commit) {
   return commit ? commit.slice(0, 7) : "unknown"
+}
+
+/**
+ * Names a release in messages: its version when it has one, else its commit.
+ * @param {{commit: string, version?: string} | undefined} release A release or a target to install.
+ */
+export function releaseName(release) {
+  return release?.version ?? shortCommit(release?.commit)
 }
 
 /**
@@ -91,11 +113,11 @@ export async function readServerState(home) {
 
 /**
  * Asks the process hosting the updater to check for updates now, or to
- * rebuild the newest commit even when it is already running or failed before.
+ * rebuild the newest one even when it is already running or failed before.
  * Each request is its own file, so two requests in quick succession are both
  * answered, and one that arrives while the updater is starting waits for it.
  * @param {string} home The Blitz home directory.
- * @param {"check" | "rebuild"} action What to do.
+ * @param {UpdateAction} action What to do.
  * @returns {Promise<string>} The request ID, to pass to `waitForCheck`.
  * @throws When no updater is running.
  */
@@ -203,7 +225,7 @@ async function hashRunner(directory) {
   return hash.digest("hex")
 }
 
-/** Checks the tracked branch and moves the supervised stack to new releases. */
+/** Checks the repository and moves the supervised stack to new releases. */
 export class AutoUpdater {
   /**
    * @param {{
@@ -278,18 +300,23 @@ export class AutoUpdater {
     if (previous?.failure) this.state.failure = previous.failure
     if (previous?.answers) this.state.answers = previous.answers
     if (previous?.lastCheck) this.state.lastCheck = previous.lastCheck
+    // Until a release is recorded, keep the last one: if it is lost and this
+    // launch fails, the next still knows how new the study data is.
+    if (previous?.release) this.state.release = previous.release
     const buildEnvironment = await this.buildEnvironment()
     let release = await currentRelease(this.home)
     if (!release || release.convexUrl !== buildEnvironment.NEXT_PUBLIC_CONVEX_URL) {
-      const commit = release?.commit ?? (await this.releases.fetchTarget())
+      const target =
+        release ?? (await this.releases.fetchFirstTarget({ dataCommit: previous?.release?.commit }))
+      const { commit } = target
       if (!release && !(await this.releases.canServe(commit)))
         throw new Error(
-          `${this.releases.config.branch} (${shortCommit(commit)}) does not include the Blitz server yet. Install from a branch that does with npm run server -- install --ref <branch>.`
+          `Blitz ${releaseName(target)} does not include the Blitz server yet. Install from a branch that does with npm run server -- install --ref <branch>.`
         )
       this.log(
         release
           ? "The database moved to another port, so Blitz is rebuilding for it."
-          : `Building Blitz ${shortCommit(commit)}. This takes about a minute.`
+          : `Building Blitz ${releaseName(target)}. This takes about a minute.`
       )
       this.setPhase("building", commit)
       await this.writeState()
@@ -300,6 +327,9 @@ export class AutoUpdater {
     }
     this.services.cwd = release.directory
     this.recordRelease(release)
+    // The launch check looks the version up again; until then, keep what is known.
+    if (previous?.release?.commit === release.commit)
+      this.state.release.version = previous.release.version
     await this.writeState()
     return release
   }
@@ -354,7 +384,7 @@ export class AutoUpdater {
         await rm(path, { force: true })
         requests.push({
           id: typeof request?.id === "string" ? request.id : undefined,
-          action: request?.action === "rebuild" ? "rebuild" : "check",
+          action: ["rebuild", "settings-changed"].includes(request?.action) ? request.action : "check",
         })
       } catch {
         // Taken by an earlier signal's handler, or unreadable.
@@ -375,6 +405,7 @@ export class AutoUpdater {
   answer(request) {
     void this.check({
       rebuild: request.action === "rebuild",
+      settingsChanged: request.action === "settings-changed",
       reason: "manual",
       requestId: request.id,
     })
@@ -412,18 +443,20 @@ export class AutoUpdater {
   }
 
   /**
-   * Fetches the branch and updates when it moved. A call joins the check
-   * under way when that check does what it asks; a rebuild asked for during a
-   * plain check runs after it instead, so it is never answered by a check that
-   * did not rebuild. A call after a check has recorded its result starts a new
-   * one, so its request ID is never missed.
-   * @param {{rebuild?: boolean, reason?: string, requestId?: string}} [options]
-   *   `rebuild` builds the newest commit even when it is running or failed
+   * Fetches the repository and updates when there is something newer. A call
+   * joins the check under way when that check does what it asks. A rebuild
+   * asked for during a plain check runs after it instead, so it is never
+   * answered by a check that did not rebuild, and so does a check for changed
+   * settings, which the one under way has already read. A call after a check
+   * has recorded its result starts a new one, so its request ID is never missed.
+   * @param {{rebuild?: boolean, settingsChanged?: boolean, reason?: string, requestId?: string}} [options]
+   *   `rebuild` builds the newest release even when it is running or failed
    *   before. `requestId` records the result for `waitForCheck`.
    * @returns {Promise<CheckResult>}
    */
-  check({ rebuild = false, reason = "manual", requestId } = {}) {
+  check({ rebuild = false, settingsChanged = false, reason = "manual", requestId } = {}) {
     let run = this.next ?? (this.running && !this.running.settled ? this.running : undefined)
+    if (settingsChanged && run === this.running) run = undefined
     if (run && rebuild && !run.rebuild) {
       if (run === this.next) {
         // It has not started, so it can still become a rebuild.
@@ -481,7 +514,7 @@ export class AutoUpdater {
     const { rebuild, reason } = run
     this.setPhase("checking")
     await this.writeState()
-    // Pick up edits to config.json, such as another branch, without a restart.
+    // Pick up edits to config.json, such as Beta updates or another branch, without a restart.
     const config = await readServerConfig(this.home)
     if (config) {
       this.releases.config = config
@@ -521,8 +554,8 @@ export class AutoUpdater {
   }
 
   /**
-   * Fetches, builds, and switches to the newest commit. See the file comment
-   * for the order of steps.
+   * Fetches, builds, and switches to the newest version or commit. See the
+   * file comment for the order of steps.
    * @param {{rebuild: boolean}} options
    * @throws With `target` and `logPath` when the update failed. The previous
    * release is serving again, unless it would not start, in which case the new
@@ -530,24 +563,34 @@ export class AutoUpdater {
    */
   async update({ rebuild }) {
     const current = this.state.release
-    const branch = this.releases.config.branch
-    let target
+    let newest
     try {
-      target = await this.releases.fetchTarget()
+      newest = await this.releases.fetchTarget(current?.commit)
     } catch (error) {
       return {
         status: "offline",
         message: `Could not check for updates: ${firstLine(error)}`,
       }
     }
-    if (!rebuild && target === current?.commit)
+    // A commit can get its version tag after it was installed.
+    if (current && newest?.commit === current.commit) current.version = newest.version
+    if (!rebuild && (!newest || newest.commit === current?.commit))
       return {
         status: "up-to-date",
-        commit: target,
-        message: `Blitz is up to date (${shortCommit(target)}).`,
+        commit: current?.commit,
+        message: `Blitz is up to date (${releaseName(current)}).`,
       }
+    // With no newer version, a rebuild builds what is running again.
+    const wanted = newest ?? current
+    if (!wanted)
+      return {
+        status: "skipped",
+        message: "There is no version of Blitz to install yet.",
+      }
+    const target = wanted.commit
+    const name = releaseName(wanted)
     const failure = this.state.failure
-    if (!rebuild && failure?.commit === target)
+    if (!rebuild && failure?.commit === target && Date.now() - Date.parse(failure.at) < RETRY_FAILED_MS)
       return {
         status: "failed",
         target,
@@ -559,7 +602,7 @@ export class AutoUpdater {
       return {
         status: "skipped",
         target,
-        message: `The newest ${branch} commit (${shortCommit(target)}) does not include the Blitz server, so Blitz is staying on ${shortCommit(current?.commit)}.`,
+        message: `Blitz ${name} does not include the Blitz server, so Blitz is staying on ${releaseName(current)}.`,
       }
 
     this.setPhase("building", target)
@@ -568,7 +611,7 @@ export class AutoUpdater {
     try {
       built = await this.releases.build(target, await this.buildEnvironment())
     } catch (error) {
-      throw Object.assign(new Error(`Blitz could not build ${shortCommit(target)}. ${firstLine(error)}`), {
+      throw Object.assign(new Error(`Blitz could not build ${name}. ${firstLine(error)}`), {
         target,
         logPath: error?.logPath,
       })
@@ -583,6 +626,14 @@ export class AutoUpdater {
       this.setPhase("waiting for replies to finish", target)
       await this.writeState()
       await this.waitForIdle()
+      if (await this.betaTurnedOff(wanted, current)) {
+        await this.releases.remove(built.directory)
+        return {
+          status: "skipped",
+          target,
+          message: `Beta updates was turned off, so Blitz is staying on ${releaseName(current)} until the next version.`,
+        }
+      }
       this.setPhase("switching", target)
       await this.writeState()
       // From here the backend may hold the new functions, even when the push
@@ -602,20 +653,20 @@ export class AutoUpdater {
       const reason = firstLine(error)
       if (this.services.cwd === built.directory) {
         // The previous release would not start again, so the new one stays.
-        this.recordRelease(built)
+        this.recordRelease({ ...built, version: wanted.version })
         throw Object.assign(
-          new Error(`Blitz switched to ${shortCommit(target)} but could not finish the update or go back to ${shortCommit(current?.commit)}. It restarts on ${shortCommit(current?.commit)} next time. ${reason}`),
+          new Error(`Blitz switched to ${name} but could not finish the update or go back to ${releaseName(current)}. It restarts on ${releaseName(current)} next time. ${reason}`),
           { target, logPath: built.logPath }
         )
       }
       await this.releases.remove(built.directory)
       throw Object.assign(
-        new Error(`Blitz built ${shortCommit(target)} but could not switch to it, so it is still running ${shortCommit(current?.commit)}. ${reason}`),
+        new Error(`Blitz built ${name} but could not switch to it, so it is still running ${releaseName(current)}. ${reason}`),
         { target, logPath: built.logPath }
       )
     }
 
-    this.recordRelease(built)
+    this.recordRelease({ ...built, version: wanted.version })
     const runnerChanged =
       Boolean(current) && (await hashRunner(current.directory)) !== (await hashRunner(built.directory))
     await this.releases.prune(current ? [current.directory] : [])
@@ -623,8 +674,21 @@ export class AutoUpdater {
       status: "updated",
       commit: target,
       runnerChanged,
-      message: `Blitz updated to ${shortCommit(target)}.`,
+      message: `Blitz updated to ${name}.`,
     }
+  }
+
+  /**
+   * Returns whether an update that isn't a version should be dropped because
+   * Beta updates was turned off since the check began. Building and waiting
+   * for replies can take over an hour.
+   * @param {import("./release-manager.mjs").ReleaseTarget} wanted The release about to take over.
+   * @param {ServerState["release"]} current The release serving now.
+   */
+  async betaTurnedOff(wanted, current) {
+    if (wanted.version || wanted.commit === current?.commit) return false
+    const config = await readServerConfig(this.home)
+    return Boolean(config && followsVersions(config) && !followsVersions(this.releases.config))
   }
 
   /**
@@ -693,10 +757,10 @@ export class AutoUpdater {
 
   /**
    * Records the release being served in the state.
-   * @param {{commit: string, id: string, builtAt: string, directory: string}} release
+   * @param {{commit: string, version?: string, id: string, builtAt: string, directory: string}} release
    */
-  recordRelease({ commit, id, builtAt, directory }) {
-    this.state.release = { commit, id, builtAt, directory }
+  recordRelease({ commit, version, id, builtAt, directory }) {
+    this.state.release = { commit, version, id, builtAt, directory }
   }
 
   /**

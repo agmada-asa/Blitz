@@ -19,7 +19,7 @@ npm run desktop:install
 
 That's the whole setup. It creates the local database, builds Blitz (a few minutes the first time), and installs the app: in `~/Applications` on macOS, the Start menu on Windows, and the applications menu on Linux. Open Blitz from there, create a project, add a week's material, and open its first unit to start a Teach session.
 
-While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own, so you don't need to install it again to get updates. The Blitz menu also has `Check for updates…`. See [the desktop app](docs/local-desktop-host.md#the-desktop-app).
+While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own, so you don't need to install it again to get updates. To get every change as it's merged instead, turn on **Beta updates** in Settings. The Blitz menu also has `Check for updates…`. See [the desktop app](docs/local-desktop-host.md#the-desktop-app).
 
 ### Keeping it running in the background
 

@@ -7,7 +7,7 @@
 # The desktop jobs are the slowest (Windows takes about 11 minutes), so a pull
 # request runs them only when it touches the install path; see `changes` below.
 # Pushes to main, scheduled runs and manual runs always run them, because
-# installed copies update from main.
+# copies with Beta updates on install every commit there.
 # npm caching reuses downloaded packages; npm ci still installs the lockfile.
 # Test failures propagate directly to the job, and Node prints the test totals.
 #

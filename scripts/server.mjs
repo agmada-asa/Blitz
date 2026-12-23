@@ -5,7 +5,7 @@
  * (`~/.blitz`, or `BLITZ_HOME`; see `install-home.mjs`): a bare clone of the
  * repository, a first production release, and a per-user service (a
  * launchd agent on macOS, a systemd user unit on Linux) that
- * serves it on port 3007 and keeps it on the newest commit of `main`. Coding
+ * serves it on port 3007 and keeps it on the newest version. Coding
  * in this checkout then never affects the running app. The other commands
  * report on and control that agent; see `docs/local-server.md`.
  */
@@ -28,7 +28,7 @@ import {
   supportsBackgroundServer,
   uninstallService,
 } from "../electron/background-server.mjs"
-import { blitzHome, homePaths, readServerConfig } from "../electron/release-manager.mjs"
+import { blitzHome, homePaths, readServerConfig, updateSource } from "../electron/release-manager.mjs"
 import { ensureLocalDatabase, setUpHome } from "./install-home.mjs"
 import { mainCheckout } from "./main-checkout.mjs"
 
@@ -74,11 +74,12 @@ async function install() {
     throw new Error("The background server runs on macOS and Linux only. On Windows, run npm run desktop:install and use the Blitz app, which updates itself while it's open.")
   const sharedRoot = resolve(option("shared-root") ?? mainCheckout(checkout))
   const port = Number(option("port") ?? process.env.BLITZ_PORT ?? 3007)
-  await ensureLocalDatabase(sharedRoot)
+  const newDatabase = await ensureLocalDatabase(sharedRoot)
   await setUpHome({
     home,
     checkout,
     sharedRoot,
+    newDatabase,
     repository: option("repository"),
     branch: option("branch"),
     ref: option("ref"),
@@ -96,7 +97,7 @@ async function install() {
   })
   console.log(`Installed ${serviceFilePath()}. Waiting for Blitz to start…`)
   if (await waitForServer(port, 3 * 60_000))
-    console.log(`Blitz is running at http://localhost:${port} and updates itself from ${config?.branch ?? "main"}.`)
+    console.log(`Blitz is running at http://localhost:${port} and updates itself to ${updateSource(config ?? { branch: "main" })}.`)
   else
     console.log(
       `Blitz has not answered yet. If another Blitz is serving the database, stop it; the server starts when it can. Logs: ${join(paths.logs, "server.log")}`
@@ -126,8 +127,10 @@ async function status() {
         : "Stopped. Start it with npm run server -- start."
   )
   if (state?.release)
-    console.log(`Release: ${shortCommit(state.release.commit)}, built ${state.release.builtAt}`)
-  if (config) console.log(`Updates from: ${config.branch} at ${config.repository}`)
+    console.log(
+      `Release: ${state.release.version ? `${state.release.version} (${shortCommit(state.release.commit)})` : shortCommit(state.release.commit)}, built ${state.release.builtAt}`
+    )
+  if (config) console.log(`Updates to: ${updateSource(config)}, from ${config.repository}`)
   if (state?.phase) console.log(`Now: ${state.phase.name}${state.phase.target ? ` ${shortCommit(state.phase.target)}` : ""}`)
   if (state?.lastCheck)
     console.log(`Last check (${state.lastCheck.at}): ${state.lastCheck.message}`)

@@ -31,7 +31,7 @@ Kokoro, Chatterbox, Parakeet Ultra and Whisper run in worker processes, from the
 
 The same supervisor runs under three launchers:
 
-- **The background server** (`npm run server -- install`, macOS and Linux) serves the newest `main` on port 3007 and updates itself. See [local server](local-server.md).
+- **The background server** (`npm run server -- install`, macOS and Linux) serves the newest version on port 3007 and updates itself. See [local server](local-server.md).
 - **The desktop app** opens whichever Blitz is already serving, or runs its own copy on 3008. See [local desktop host](local-desktop-host.md).
 - **`npm run dev`** runs `next dev` from the checkout, on 3009 if another copy is already serving the database. `npm run dev:lan` runs a production build instead.
 

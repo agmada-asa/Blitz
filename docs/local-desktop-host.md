@@ -91,14 +91,15 @@ commands if that fails.
 The shell holds Electron, the icon and a small entry point. The entry loads
 `electron/main.mjs` from the current release (`~/.blitz/current`), so the app
 runs released code rather than whatever branch the checkout is on, and hosts
-the stack with the updater: while it is open, it checks `main` every 15
-minutes and switches to each new commit as the
+the stack with the updater: while it is open, it checks every 15 minutes and
+switches to each new version, or every commit with
+[Beta updates](local-server.md#versions-and-beta-updates) on, as the
 [background server](local-server.md#how-an-update-works) does. Without a
 release it runs from the checkout it was built in, including uncommitted
 edits. Installing again is only needed after Electron's version changes. On
 Windows, quit Blitz first, since Windows locks a running program's files.
-`--ref <branch>` builds the first release from a local branch instead of
-`main`; CI uses it to install the commit under test. The shell is unsigned and
+`--ref <branch>` builds the first release from a local branch instead of the
+newest version; CI uses it to install the commit under test. The shell is unsigned and
 for the computer that built it, not an installer to share (see
 [a Mac app to share](#a-mac-app-to-share)); Windows may show a SmartScreen
 warning the first time.
@@ -166,7 +167,11 @@ Macs, `arm64` for Apple silicon (the default is the Mac that builds it).
 `--publish` uploads both to the GitHub Release `v<version>` of the
 repository `origin` points at, creating it if needed, so building the other
 processor's copy of the same version adds to the same release. Each release
-needs a higher `--version` than the last. The app inside holds a
+needs a higher `--version` than the last. A new release tags the commit the app
+was built from, and Blitz installed from GitHub updates to that tag
+([Versions and Beta updates](local-server.md#versions-and-beta-updates)), so
+publishing stops unless the checkout has no changes and its commit is on
+`main`. The app inside holds a
 production build and the runtime dependencies for that processor, plus the
 Codex CLI (`--no-codex` leaves it out; Claude Code already comes with the
 Claude Agent SDK). It runs its services on Electron's own Node.js, so the
