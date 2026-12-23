@@ -29,7 +29,7 @@ In the Mac app, **Share** opens the system's share menu (`desktop:share-file` in
 
 `POST /api/share/import` keeps a copy in `Imports/<token>/` and reads only its manifest, for the dialog. `POST /api/share/import/<token>` adds it, to a project or to a new one. Everything added is taken out again if any part fails (`lib/server/share/undo.ts`). What has been added is noted in `Imports/<token>/undo.jsonl` as it goes, so an import that Blitz was closed in the middle of is taken out as it next starts, once the database answers. Notes are never kept for a later start than that, when the learner could be using what was added. No model is called and nothing in the file is run.
 
-The Mac app opens `.blitz` files from Finder: it sends the file to the same route, then loads `/?import=<token>` (`electron/shared-files.mjs`).
+The Mac app opens `.blitz` files from Finder: it sends the file to the same route, then loads `/?import=<token>` (`electron/shared-files.mjs`). Their icon is drawn from the app's as each Mac app is built (`renderFileIcon` in `scripts/desktop-icons.mjs`).
 
 ### A shared lesson
 

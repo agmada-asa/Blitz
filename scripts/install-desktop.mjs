@@ -31,9 +31,9 @@ import { dirname, join, resolve } from "node:path"
 import sharp from "sharp"
 import { isServerInstalled } from "../electron/background-server.mjs"
 import { blitzHome, readServerConfig, updateSource } from "../electron/release-manager.mjs"
-import { SHARED_FILE_INFO } from "../electron/shared-files.mjs"
+import { SHARED_FILE_ICON, SHARED_FILE_INFO } from "../electron/shared-files.mjs"
 import { desktopExecQuote, packIco } from "./desktop-files.mjs"
-import { buildIcns, FLAT_ICON, renderIcon } from "./desktop-icons.mjs"
+import { buildIcns, FLAT_ICON, renderFileIcon, renderIcon } from "./desktop-icons.mjs"
 import { ensureLocalDatabase, setUpHome } from "./install-home.mjs"
 import { mainCheckout } from "./main-checkout.mjs"
 
@@ -197,6 +197,7 @@ async function packageShell(checkout, workDirectory) {
           appCategoryType: "public.app-category.education",
           protocols: [{ name: APP_NAME, schemes: [LINK_SCHEME] }],
           extendInfo: SHARED_FILE_INFO,
+          extraResource: [await buildIcns(icon, workDirectory, SHARED_FILE_ICON, renderFileIcon)],
           usageDescription: {
             Microphone:
               "Blitz listens when you ask the tutor a question with the mic. Recordings stay on this Mac.",

@@ -16,6 +16,9 @@ const EXTENSION = "blitz"
 /** The type macOS knows them by. */
 const FILE_TYPE = "dev.blitz.share"
 
+/** Name of the files' Finder icon in the app's resources. `scripts/desktop-icons.mjs` draws it. */
+export const SHARED_FILE_ICON = "BlitzFile"
+
 /**
  * `Info.plist` entries that make `.blitz` files open in Blitz with a
  * double-click. Used by both scripts that build the Mac app.
@@ -25,6 +28,7 @@ export const SHARED_FILE_INFO = {
     {
       UTTypeIdentifier: FILE_TYPE,
       UTTypeDescription: "Blitz file",
+      UTTypeIconFile: `${SHARED_FILE_ICON}.icns`,
       // Not a zip archive, or Archive Utility and mail apps would offer to unpack it.
       UTTypeConformsTo: ["public.data"],
       UTTypeTagSpecification: { "public.filename-extension": [EXTENSION] },
@@ -33,6 +37,7 @@ export const SHARED_FILE_INFO = {
   CFBundleDocumentTypes: [
     {
       CFBundleTypeName: "Blitz file",
+      CFBundleTypeIconFile: `${SHARED_FILE_ICON}.icns`,
       CFBundleTypeRole: "Viewer",
       LSHandlerRank: "Owner",
       LSItemContentTypes: [FILE_TYPE],
