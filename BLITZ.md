@@ -105,15 +105,21 @@ XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section 
 
 ### Labs
 
-**Labs** are small interactive apps Blitz makes for a project when you ask: a simulator, a game, a marked exercise, a tool to try an idea out. Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and choose **Make lab**.
+**Labs** are apps your AI agent builds for a project when you ask: practise SQL in a real editor on a real database, run a simulation, play a game, try an idea out. There are two ways to ask:
 
-- Making one usually takes one to five minutes, depending on the model you use for lessons and chat, and longer if something needs fixing. A larger model takes longer and tends to make a richer lab. You can leave the page; Blitz tries the lab out before you get it and tells you when it's ready. Keep a Blitz window open for that last part.
-- Your answers, progress and scores are saved as you go, so you can close a lab and carry on later on any device. A lab runs in one place at a time: if you open it somewhere else, choose **Carry on here** to bring it back.
+- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and choose **Make lab**.
+- Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
+
+The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and a larger model tends to make a richer lab. You can leave the page. Keep Blitz running.
+
+- A finished lab is on the Labs tab. It starts when you open it, on your computer or your phone, and stops by itself when nobody has used it for a while. What you do in it is saved.
 - **Ask Blitz** opens a chat beside the lab that can see what's on its screen.
-- In the lab's **⋯** menu, **Change this lab** has Blitz alter it while you keep using the current version, **Undo last change** goes back, and **Start over** clears your progress but keeps your scores.
-- **Examples** under your labs were each made from the one request shown, across different subjects. Open one to try it, or **Add to project** to keep it.
+- In the lab's **⋯** menu, **Change this lab** has the agent alter it while you keep using it, and **Open its chat** goes to where it was made.
+- If a lab won't start, **Fix it** sends the agent what went wrong.
+- Each lab is a folder in the project's `Labs` folder, so you can also open it in your own editor or coding agent. A lab made there appears in Blitz too.
+- **Examples** under your labs are small ones Blitz comes with, across different subjects. Open one to try it, or **Add to project** to keep it.
 
-Labs run walled off from your files, the internet and the rest of Blitz. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
+To build a lab the agent has full access to your computer: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one. Labs need [Node.js](https://nodejs.org) installed. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
 
 ### Exams
 

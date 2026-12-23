@@ -1,18 +1,75 @@
 # Labs
 
-A lab is a small interactive app made for one project: a simulator, a game, a marked exercise or a tool. The learner asks for it in a sentence, an agent writes it, Blitz tries it out, and it stays in the project to open again.
+A lab is an interactive app made for one project: a real tool to practise with, a simulator, a game or a marked exercise. The learner asks for it in a sentence, an agent makes it, and it stays in the project to open again.
+
+There are two kinds, listed together:
+
+- **App labs** are what Blitz makes now: whole apps a coding agent builds in the project's folder with whatever tools suit them. Blitz starts them, shows them and otherwise stays out of the way.
+- **Single-file labs** are the ten examples and labs made before app labs. An agent wrote one file against a kit, and it runs in a sandbox in the page. They can still be used, changed and fixed.
 
 ## The screens
 
-- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box, the project's labs with their best score or what is happening to them, and the examples.
-- `/projects/[projectId]/labs/[labId]` renders `LabView`: the shared `PageHeader` over the lab, which fills the rest of the screen. It counts as a study page (`lib/study-routes.ts`), so on phones the bottom navigation is hidden, as in Teach.
+- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box, the project's labs with what is happening to them, and the examples.
+- `/projects/[projectId]/labs/[labId]` renders `LabScreen`, which picks `LabAppView` or `LabView` by kind: the shared `PageHeader` over the lab, which fills the rest of the screen. It counts as a study page (`lib/study-routes.ts`), so on phones the bottom navigation is hidden, as in Teach.
 - `/projects/[projectId]/labs/examples/[slug]` renders `ExampleView`. Nothing is saved until **Add to project** copies the example into the project as an ordinary lab.
 
-**Ask Blitz** opens a chat beside the lab with the text on the lab's screen attached (`labContext` in `lib/ask-blitz.ts`). A lab can also offer its own question through `askBlitz`, which opens the same chat with the question typed and not sent. Answers never go inside a lab.
+**Ask Blitz** opens a chat beside the lab with the text on the lab's screen attached (`labContext` in `lib/ask-blitz.ts`). A lab can also offer its own question, which opens the same chat with the question typed and not sent. Answers never go inside a lab.
+
+## App labs
+
+Each folder in a project's `Labs/` folder with a readable `lab.json` is a lab, whoever made it. The folder is the record: `syncLabApps` (`lib/server/labs/app-folders.ts`) copies what it finds to the `labs` table (`convex/labApps.ts`), where the screens read it. It runs every 15 seconds while an agent with full access works in the project, when that turn ends, and when the Labs page opens or gets focus.
+
+`lab.json` has a `title`, a `summary` and a `start` command. `start` serves the app at `/` on `$HOST:$PORT`. The agent writes it last, because it is what puts the lab in front of the learner.
+
+### What the agent gets
+
+A turn with full access to a project's folder may build labs. Before it starts, `prepareLabsFolder` writes into `Labs/`:
+
+- `AGENTS.md`, the guide (`lib/server/labs/app-guide.ts`), and a `CLAUDE.md` that points to it. A coding agent opened in the folder by hand gets the same instructions.
+- `material/`, the text of the project's material with a file per unit. Blitz writes it again when it is over five minutes old.
+- `look/`, Blitz's colours and font.
+
+The guide says what makes a good lab, how it has to run, and to check it with `scripts/check-lab.ts`, which starts it the way Blitz does, photographs it at phone and computer size, and reports errors, sideways scrolling, anything loaded from the internet and a server open to the network. It sets no stack and no list of components. To change how labs turn out, change the guide.
+
+### From a chat
+
+`labInstructions` is part of every chat's instructions, but not a lesson's. A chat with full access to a project builds the lab itself. Any other chat replies with a `lab` block, shown as a card with **Make lab**. The button is the learner's consent: it gives that chat full access to the chosen project and sends the go-ahead.
+
+### From the Labs page
+
+`POST /api/labs/apps` picks a folder name, adds the lab and sends the request to `POST /api/chat` as a new chat's first message with full access. **Change this lab**, **Fix it** and **Try again** go through `POST /api/labs/apps/change` to the same chat. A lab's progress is its chat's: `labAppState` reads whether that chat is running, and a lab whose chat ended without a `lab.json` says so and links to it.
+
+The first **Make lab** in each browser shows a warning (`hooks/use-lab-consent.ts`).
+
+### Opening one
+
+`POST /api/labs/apps/open` starts the lab (`app-server.ts`) and returns a port and a key. The lab listens on this computer only. `openLabGateway` (`app-gateway.ts`) gives it a port of its own from 43000 to 43999, the same one each time when it is free, and passes requests and web sockets on. So the lab is an ordinary site at `/` with its own origin: any framework works, and it can't read Blitz's page. The gateway listens on the network only when Blitz does (`BLITZ_LAN_ADDRESS`), and passes nothing on without the key, which it keeps in a cookie.
+
+The gateway adds a small script to the lab's pages (`LAB_BRIDGE`). It sets the theme (`dark` and `data-accent` on `<html>`), tells Ask Blitz what is on screen, offers `window.blitz.ask(question)`, and reports the lab as in use while it can be seen. A lab nobody has used for 20 minutes is stopped, and at most four run at once. The page starts it again when the learner comes back.
+
+`scripts/run-lab.mjs` runs the start command and stops everything it started when Blitz stops the lab, quits or crashes.
+
+### What this trusts
+
+An app lab's code runs with the learner's permissions, as anything their coding agent makes does. That is a decision, not an oversight: a sandbox would limit what agents can build and differs on each system. What Blitz does do:
+
+- Asks first, and says what full access means.
+- Leaves its own settings and anything named like a secret out of the lab's environment.
+- Keeps the lab's port closed to anyone without the key.
+
+### Limits
+
+- The learner needs Node.js and npm. The Mac app has its own Node but no npm.
+- There is no undo for a change to an app lab.
+- The lab is served over HTTP, so a Blitz page opened over HTTPS can't show it.
+
+## Single-file labs
+
+The rest of this page is about single-file labs.
 
 ## The kit
 
-Labs are written in JSX against a fixed set of components, not raw HTML and CSS. `lib/labs/api.d.ts` is the whole of what a lab can import from `"blitz"`, and it does three jobs: it is what the agent reads in its prompt, what the agent's code is type-checked against, and the type `components/labs/kit/index.tsx` must satisfy. Change it and all three follow.
+Single-file labs are written in JSX against a fixed set of components, not raw HTML and CSS. `lib/labs/api.d.ts` is the whole of what a lab can import from `"blitz"`, and it does three jobs: it is what the agent reads in its prompt, what the agent's code is type-checked against, and the type `components/labs/kit/index.tsx` must satisfy. Change it and all three follow.
 
 The kit's components are built from Blitz's own (`components/ui`) and tokens (`app/theme.css`), so labs follow the theme, the accent and any later change to those components. `Stage` is an SVG surface for whatever the kit can't draw. `className` does nothing in a lab.
 
@@ -30,11 +87,11 @@ A model wrote the code, possibly after reading a document someone else wrote, so
 
 What this doesn't cover: WebRTC isn't governed by the policy. The compiler refuses `RTCPeerConnection`, but that is a check on names, not a boundary. Neither are hints to look up an address's name (`dns-prefetch`), which the document asks the browser not to follow. The frame holds only the lab's own code, its saved progress and its scores. A frame also shares a process with Blitz, so a lab stuck in a loop would freeze the page; `compileLab` puts a limit of two seconds in every loop, after which the lab stops with an error.
 
-Anything that needs real Python, MySQL or a compiler doesn't fit here and isn't supported. It needs a disposable virtual machine.
+Anything that needs real Python, MySQL or a compiler doesn't fit here. An app lab can use them.
 
 ## Making one
 
-Runs are kept on the lab (`run` in `convex/labs.ts`). `POST /api/labs` creates a lab and `POST /api/labs/run` starts a change, a fix or a retry; both return at once and run `runLabBuild` (`lib/server/labs/build.ts`) with `after()`.
+Runs are kept on the lab (`run` in `convex/labs.ts`). `POST /api/labs` creates a lab, which no screen does now, and `POST /api/labs/run` starts a change, a fix or a retry; both return at once and run `runLabBuild` (`lib/server/labs/build.ts`) with `after()`.
 
 1. The agent gets the rules, the kit's API, the module's name and units, the chosen unit's material (up to `MAX_LAB_MATERIAL_CHARACTERS`) and the request. It uses the **Teaching and chat** model with reasoning raised to at least high. It is only asked for text, and replies with a title, a summary and one file. Claude Code gets no tools; Codex runs in a read-only sandbox with no network, as Blitz's other background work does.
 2. `compileLab` (`lib/server/labs/compile.ts`) type-checks the file against the kit, refuses imports and globals a lab can't use, requires exported `checks`, and adds the loop limits. Problems go back to the agent with their lines, up to twice.

@@ -42,7 +42,7 @@ Editing a user message branches the chat just before it and sends the edit there
 
 The chat saves its own provider, model and reasoning (`workspaceChats.replySelection`), so later messages stay on it. When a reply stops at a provider's usage limit, the chat offers to move to another signed-in provider (`components/chat/provider-handoff-offer.tsx`, `workspaceChats.handOff`), which carries the conversation over with `handoffPrompt`.
 
-A chat turn has ten minutes. A reply cut short by a blocked tool, a refusal or a safety check shows a short notice (`lib/turn-notices.ts`); other runtime notices go to the server log.
+A chat turn has ten minutes, or an hour when it has full access to a project's folder, where it may be building a [lab](labs.md). A reply cut short by a blocked tool, a refusal or a safety check shows a short notice (`lib/turn-notices.ts`); other runtime notices go to the server log.
 
 ## Saving and failures
 
@@ -50,7 +50,7 @@ A chat turn has ten minutes. A reply cut short by a blocked tool, a refusal or a
 
 A failed turn shows recovery copy from `lastError`. The chat also keeps `lastErrorReason` (such as `turn-failed`, `transport`, `interrupted` or `usage-limit`) and `lastErrorDetail` with the provider's own message. Neither is shown; read them with `npx convex run workspaceChats:get '{"chatId":"..."}'`. A new turn clears all three.
 
-When a chat with a working project finishes, Blitz refreshes the project's artifact list, skipping `Sources`, `attachments` and `Audio`. A failure there is logged and never loses the reply.
+When a chat with a working project finishes, Blitz refreshes the project's artifact list, skipping `Sources`, `attachments`, `Audio` and `Labs`. A failure there is logged and never loses the reply.
 
 ## The sidebar and chat menu
 
