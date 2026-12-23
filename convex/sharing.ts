@@ -325,7 +325,8 @@ export const addLesson = mutation({
       teachTaughtSectionIds: [],
       teachReceivedSectionIds: [],
       // The sender's lesson was planned from these, so none of them is new to it.
-      teachCoveredSourceIds: covered.map((source) => source._id),
+      // One that couldn't be read wasn't in the lesson, and may be readable later.
+      teachCoveredSourceIds: covered.filter((source) => !source.unsupported).map((source) => source._id),
       isUnread: false,
       isPinned: false,
       agentAutonomy: "approval",
