@@ -112,6 +112,7 @@ function publicItem(manifest: AudioManifest): ProjectAudioItem {
     ...(manifest.error ? { error: manifest.error } : {}),
     ...(manifest.audioUrl ? { audioUrl: manifest.audioUrl } : {}),
     ...(manifest.sourceId ? { sourceId: manifest.sourceId } : {}),
+    ...(manifest.unitId ? { unitId: manifest.unitId } : {}),
     ...(manifest.stage ? { stage: manifest.stage } : {}),
     ...(manifest.completedChunks === undefined
       ? {}
