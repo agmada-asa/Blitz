@@ -90,7 +90,7 @@ export async function renderFileIcon(sourceSvg) {
   <path d="${page}" fill="#0c0c0e" filter="url(#shadow)"/>
   <path d="${page}" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="8"/>
   <path d="M596 48V252A64 64 0 0 0 660 316H864Z" fill="#3a3a40"/>
-  <svg x="132" y="236" width="760" height="760" viewBox="0 0 1000 1000" fill="none">${readMark(sourceSvg)}</svg>
+  <svg x="152" y="152" width="720" height="720" viewBox="0 0 1000 1000" fill="none">${readMark(sourceSvg)}</svg>
 </svg>`)
   )
     .png()
