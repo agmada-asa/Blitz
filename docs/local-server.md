@@ -142,8 +142,8 @@ during these steps needs no recovery: the next launch serves `current`, still
 the previous release, and Convex pushes its functions as it starts.
 
 An update that fails is tried again once a day, not every 15 minutes; a newer
-one, `rebuild`, or `Rebuild Blitz now` tries sooner. The desktop app shows a notification with
-the build log. When an update changes the server code itself
+one, `rebuild`, `Try again` in Settings, or `Rebuild Blitz now` tries sooner. The desktop app shows a
+notification with the build log. When an update changes the server code itself
 (`RUNNER_FILES` in `electron/auto-update.mjs`), the server exits after
 switching and launchd or systemd starts it again from the new release.
 
@@ -155,6 +155,27 @@ plain check runs after that check, instead of being answered by it.
 
 A commit that does not contain `electron/release-manager.mjs` is never served,
 since it could not update itself again.
+
+## What the learner sees
+
+Settings › General › Updates shows the release being served, the last check and
+each step of an update as it happens, on a phone too. `GET /api/updates`
+(`lib/server/update-status.ts`) reads it from `run/state.json`, leaving out
+paths and error output, and `lib/update-status.ts` picks the one thing to say.
+`POST /api/updates/check` writes the same request as `check`, or `rebuild` to
+try a failed update again. Windows can't signal the updater, so there Settings
+has no button and the Blitz menu does it. The section only shows in a Blitz
+that updates itself this way, like Beta updates.
+
+A page keeps running the build it was loaded from. `UpdateNotice`
+(`components/update-notice.tsx`) compares that with the installed one every
+minute and offers a reload, and Settings has its own button for it. Neither
+does while the services restart, since the update can still be undone.
+
+A release is named by its version, or by the version it follows and its commit
+(`0.3.0 beta 01019eb`) when it has no tag of its own (`describe` in
+`electron/release-manager.mjs`), so every check fetches the version tags, also
+with Beta updates on.
 
 ## Convex
 
