@@ -124,6 +124,8 @@ export function hostEnvironment(paths, ports, inherited = process.env) {
     BLITZ_VOICE_PORT: String(ports.voice),
     BLITZ_DATA_DIR: paths.data,
     BLITZ_VOICE_DIR: join(paths.root, "voice"),
+    // The desktop app opens the learner's own Blitz, so a test page must stay in its browser.
+    BLITZ_DESKTOP_HANDOFF: "0",
     BLITZ_CODEX_WORKSPACE: paths.workspace,
     BLITZ_HOME: join(paths.root, "home"),
     BLITZ_NEXT_DIST_DIR: DIST_DIR,
