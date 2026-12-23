@@ -76,7 +76,7 @@ export const CHECKOUT_DIST_DIR = ".next-production"
 /**
  * @typedef {{repository: string, branch: string, sharedRoot: string, beta?: boolean}} ServerConfig
  *   `beta` installs every commit of `main` instead of only its tagged versions.
- * @typedef {{commit: string, version?: string}} ReleaseTarget A commit to install, and its version (`0.3.0`) when it was picked by its tag.
+ * @typedef {{commit: string, version?: string, baseVersion?: string}} ReleaseTarget A commit to install, its version (`0.3.0`) when it was picked by its tag, and the version it follows once `describe` has found it.
  * @typedef {Record<string, string | undefined>} BuildEnvironment Variables inlined into the browser bundle, at least `NEXT_PUBLIC_CONVEX_URL`.
  * @typedef {{commit: string, id: string, builtAt: string, convexUrl: string, convexSiteUrl?: string, lockfileHash: string}} ReleaseMetadata
  * @typedef {{trackGroup: (pid: number) => void, untrackGroup: (pid: number) => void}} ProcessTracker
@@ -479,10 +479,12 @@ export class ReleaseManager {
         "--quiet",
         "--no-tags",
         // Forgets a version whose tag was deleted, such as one found to be broken.
-        ...(versions ? ["--prune"] : []),
+        "--prune",
         repository,
         `+refs/heads/${branch}:${this.branchRef}`,
-        ...(versions ? [`+refs/tags/v*:${VERSION_REFS}/v*`] : []),
+        // Every home needs the tags: one that takes every commit names them by
+        // the version they follow (`describe`).
+        `+refs/tags/v*:${VERSION_REFS}/v*`,
       ],
       { timeoutMs: 2 * 60_000 }
     )
@@ -491,23 +493,45 @@ export class ReleaseManager {
     const base = running && (await this.branchBase(running))
     // Without shared history there is no telling whether a version is older.
     if (running && !base) return undefined
+    const newest = await this.newestVersionIn(this.branchRef, base)
+    // A build that adds its own commits to a version is newer than that version.
+    return newest?.commit === base && base !== running ? undefined : newest
+  }
+
+  /**
+   * Finds the newest fetched version whose commit is part of `ref`.
+   * @param {string} ref A branch or commit.
+   * @param {string} [containing] Only counts versions that contain this commit.
+   */
+  async newestVersionIn(ref, containing) {
     const tags = await this.git([
       "for-each-ref",
       "--merged",
-      this.branchRef,
-      ...(base ? ["--contains", base] : []),
+      ref,
+      ...(containing ? ["--contains", containing] : []),
       // An annotated tag names its commit in the second hash; a plain one has only the first.
       "--format=%(refname:lstrip=3) %(objectname) %(*objectname)",
       VERSION_REFS,
     ])
-    const newest = newestVersion(
+    return newestVersion(
       tags
         .split("\n")
         .map((line) => line.trim().split(" "))
         .map(([tag, object, commit]) => ({ tag, commit: commit || object }))
     )
-    // A build that adds its own commits to a version is newer than that version.
-    return newest?.commit === base && base !== running ? undefined : newest
+  }
+
+  /**
+   * Finds what to call a commit from the versions fetched last: its own
+   * version, or the one it was built after. Only names depend on it, so a
+   * repository that can't answer gives neither instead of failing.
+   * @param {string} commit Any commit.
+   * @returns {Promise<{version?: string, baseVersion?: string}>} At most one of the two.
+   */
+  async describe(commit) {
+    const newest = await this.newestVersionIn(commit).catch(() => undefined)
+    if (!newest) return {}
+    return newest.commit === commit ? { version: newest.version } : { baseVersion: newest.version }
   }
 
   /**

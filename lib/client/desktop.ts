@@ -1,4 +1,4 @@
-/** Types the isolated Electron bridge used by project file actions. */
+/** Types the isolated Electron bridge used by project file actions and Settings › Updates. */
 
 export {}
 
@@ -13,6 +13,8 @@ declare global {
       shareFile?: (token: string) => Promise<void>
       /** Looks for a new version, as the app menu does. Absent in older apps. */
       checkForUpdates?: () => Promise<void>
+      /** Missing until an app opened before this was added is reopened. */
+      showBuildLog?: () => Promise<void>
     }
   }
 }

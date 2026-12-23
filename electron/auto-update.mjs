@@ -68,11 +68,13 @@ const KEPT_ANSWERS = 20
 
 /**
  * @typedef {"up-to-date" | "updated" | "failed" | "skipped" | "offline"} CheckStatus
- * @typedef {{status: CheckStatus, message: string, commit?: string, target?: string, logPath?: string, at: string, reason: string}} CheckResult
- * @typedef {{pid: number, processStartedAt?: string, host: string, port: number, branch: string, startedAt: string, release?: {commit: string, version?: string, id: string, builtAt: string, directory: string}, phase?: {name: string, target?: string, since: string}, lastCheck?: CheckResult, answers?: Record<string, CheckResult>, failure?: {commit?: string, message: string, logPath?: string, at: string} | null}} ServerState
+ * @typedef {{status: CheckStatus, message: string, commit?: string, target?: string, targetName?: string, logPath?: string, at: string, reason: string}} CheckResult
+ * @typedef {{pid: number, processStartedAt?: string, host: string, port: number, branch: string, startedAt: string, release?: {commit: string, version?: string, baseVersion?: string, id: string, builtAt: string, directory: string}, phase?: {name: string, target?: string, targetName?: string, since: string}, lastCheck?: CheckResult, answers?: Record<string, CheckResult>, failure?: {commit?: string, message: string, logPath?: string, at: string} | null}} ServerState
  *   `processStartedAt` tells the updater's process from a later one that reused
  *   its ID. `answers` holds the results of recent requests by request ID.
- *   `release.version` is set once a check has found the release's version tag.
+ *   `release.version` is set once a check has found the release's version tag,
+ *   and `release.baseVersion` once one has found the version a release without
+ *   a tag of its own follows. `targetName` is the `releaseName` of `target`.
  * @typedef {"check" | "rebuild" | "settings-changed"} UpdateAction
  *   `settings-changed` is a check that must read `config.json` after the request.
  * @typedef {{id?: string, action: UpdateAction}} UpdateRequest
@@ -91,11 +93,14 @@ export function shortCommit(commit) {
 }
 
 /**
- * Names a release in messages: its version when it has one, else its commit.
- * @param {{commit: string, version?: string} | undefined} release A release or a target to install.
+ * Names a release in messages: its version (`0.3.0`), the version it follows
+ * with its commit (`0.3.0 beta 01019eb`), or only its commit when neither is known.
+ * @param {{commit: string, version?: string, baseVersion?: string} | undefined} release A release or a target to install.
  */
 export function releaseName(release) {
-  return release?.version ?? shortCommit(release?.commit)
+  if (release?.version) return release.version
+  const commit = shortCommit(release?.commit)
+  return release?.baseVersion ? `${release.baseVersion} beta ${commit}` : commit
 }
 
 /**
@@ -172,7 +177,7 @@ function requestDirectory(home) {
  * which a `SIGUSR2` would terminate.
  * @param {ServerState} state A state from `readServerState`.
  */
-function isUpdaterProcess(state) {
+export function isUpdaterProcess(state) {
   if (!Number.isInteger(state.pid) || !isAlive(state.pid)) return false
   // States written before the start time was recorded are trusted on the ID alone.
   return !state.processStartedAt || processStartTime(state.pid) === state.processStartedAt
@@ -271,6 +276,8 @@ export class AutoUpdater {
     this.started = false
     /** @type {UpdateRequest[]} */
     this.waitingRequests = []
+    /** @type {string | undefined} What the check under way is installing, by name, once it knows. */
+    this.targetName = undefined
     /** @type {(() => void) | undefined} Ends a `waitForRequest` early. */
     this.wake = undefined
     /** @type {ServerState} */
@@ -328,8 +335,10 @@ export class AutoUpdater {
     this.services.cwd = release.directory
     this.recordRelease(release)
     // The launch check looks the version up again; until then, keep what is known.
-    if (previous?.release?.commit === release.commit)
+    if (previous?.release?.commit === release.commit) {
       this.state.release.version = previous.release.version
+      this.state.release.baseVersion = previous.release.baseVersion
+    }
     await this.writeState()
     return release
   }
@@ -512,6 +521,7 @@ export class AutoUpdater {
    */
   async runCheck(run) {
     const { rebuild, reason } = run
+    this.targetName = undefined
     this.setPhase("checking")
     await this.writeState()
     // Pick up edits to config.json, such as Beta updates or another branch, without a restart.
@@ -532,7 +542,7 @@ export class AutoUpdater {
         logPath: error?.logPath,
       }
     }
-    const result = { ...outcome, at: new Date().toISOString(), reason }
+    const result = { ...outcome, targetName: this.targetName, at: new Date().toISOString(), reason }
     // From here a caller starts a new check instead of joining this one, so
     // every request that joined is in `requestIds` now.
     run.settled = true
@@ -573,7 +583,12 @@ export class AutoUpdater {
       }
     }
     // A commit can get its version tag after it was installed.
-    if (current && newest?.commit === current.commit) current.version = newest.version
+    if (current) {
+      const known = await this.releases.describe(current.commit)
+      if (newest?.commit === current.commit) current.version = newest.version
+      current.version ??= known.version
+      current.baseVersion = known.baseVersion
+    }
     if (!rebuild && (!newest || newest.commit === current?.commit))
       return {
         status: "up-to-date",
@@ -581,14 +596,21 @@ export class AutoUpdater {
         message: `Blitz is up to date (${releaseName(current)}).`,
       }
     // With no newer version, a rebuild builds what is running again.
-    const wanted = newest ?? current
-    if (!wanted)
+    const picked = newest ?? current
+    if (!picked)
       return {
         status: "skipped",
         message: "There is no version of Blitz to install yet.",
       }
-    const target = wanted.commit
+    const target = picked.commit
+    const known = await this.releases.describe(target)
+    const wanted = {
+      commit: target,
+      version: picked.version ?? known.version,
+      baseVersion: known.baseVersion,
+    }
     const name = releaseName(wanted)
+    this.targetName = name
     const failure = this.state.failure
     if (!rebuild && failure?.commit === target && Date.now() - Date.parse(failure.at) < RETRY_FAILED_MS)
       return {
@@ -653,7 +675,7 @@ export class AutoUpdater {
       const reason = firstLine(error)
       if (this.services.cwd === built.directory) {
         // The previous release would not start again, so the new one stays.
-        this.recordRelease({ ...built, version: wanted.version })
+        this.recordRelease({ ...built, ...wanted })
         throw Object.assign(
           new Error(`Blitz switched to ${name} but could not finish the update or go back to ${releaseName(current)}. It restarts on ${releaseName(current)} next time. ${reason}`),
           { target, logPath: built.logPath }
@@ -666,7 +688,7 @@ export class AutoUpdater {
       )
     }
 
-    this.recordRelease({ ...built, version: wanted.version })
+    this.recordRelease({ ...built, ...wanted })
     const runnerChanged =
       Boolean(current) && (await hashRunner(current.directory)) !== (await hashRunner(built.directory))
     await this.releases.prune(current ? [current.directory] : [])
@@ -757,10 +779,10 @@ export class AutoUpdater {
 
   /**
    * Records the release being served in the state.
-   * @param {{commit: string, version?: string, id: string, builtAt: string, directory: string}} release
+   * @param {{commit: string, version?: string, baseVersion?: string, id: string, builtAt: string, directory: string}} release
    */
-  recordRelease({ commit, version, id, builtAt, directory }) {
-    this.state.release = { commit, version, id, builtAt, directory }
+  recordRelease({ commit, version, baseVersion, id, builtAt, directory }) {
+    this.state.release = { commit, version, baseVersion, id, builtAt, directory }
   }
 
   /**
@@ -769,16 +791,23 @@ export class AutoUpdater {
    * @param {string} [target] The commit being installed.
    */
   setPhase(name, target) {
-    this.state.phase = name ? { name, target, since: new Date().toISOString() } : undefined
+    this.state.phase = name
+      ? { name, target, targetName: this.targetName, since: new Date().toISOString() }
+      : undefined
   }
 
   /**
    * Writes `run/state.json`. Writes run one at a time, each with the state as
    * it is then, so an older state never replaces a newer one. A failed write
    * only hides status from the desktop app and `npm run server`.
+   *
+   * The start time is read again each time: `ps` prints it in the computer's
+   * time zone, so after a change of zone the one recorded at launch would no
+   * longer match, and this updater would look stopped until it restarted.
    */
   writeState() {
     this.writing = (this.writing ?? Promise.resolve()).then(async () => {
+      this.state.processStartedAt = processStartTime(process.pid) ?? this.state.processStartedAt
       try {
         const run = homePaths(this.home).run
         await mkdir(run, { recursive: true })

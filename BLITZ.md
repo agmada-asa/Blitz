@@ -190,11 +190,13 @@ Blitz runs on your computer and works in a phone's browser on the same Wi‑Fi, 
 
 ### Updates
 
-While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own. On a Mac, the Blitz menu also has **Check for updates…**.
+While it's open, Blitz checks for a new version every 15 minutes and switches to it on its own. It waits for replies and labs to finish, then restarts for a few seconds. A page that was already open keeps working as before until you press **Reload** in the notice that Blitz has updated.
+
+**Settings › General › Updates** shows the version you have, when Blitz last checked, and each step of an update. Press **Check for updates** there to check now, from your phone too. **Check for updates…** in the Blitz menu opens the same place in its own window, so the page you're on stays as it is. On Windows, use the menu. If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.
 
 To get new features as soon as they're added, before they're fully tested, turn on **Beta updates** in **Settings › General**. If you turn it off again, Blitz stays as it is until the next version comes out. The setting isn't in the downloaded Mac app, which only gets finished versions.
 
-The downloaded Mac app checks when it opens and every few hours instead. When a new version is ready it asks to restart, or installs it the next time you quit. Your projects and progress stay in place.
+The downloaded Mac app checks when it opens and every few hours instead, or when you choose **Check for updates…** in the Blitz menu, and has no Updates section in Settings. When a new version is ready it asks to restart, or installs it the next time you quit. Your projects and progress stay in place.
 
 ### See the walkthrough again
 

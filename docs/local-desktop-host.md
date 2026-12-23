@@ -105,9 +105,18 @@ for the computer that built it, not an installer to share (see
 warning the first time.
 
 The Blitz menu has `Check for updates…` and `Rebuild Blitz now`. They ask the
-background server (or the app's own updater when it hosts the stack) and report
-the outcome; a failed build offers its log. Updates and failures that happen in
-the background appear as notifications.
+background server (or the app's own updater when it hosts the stack) and open
+Settings › Updates, which [shows the progress and the
+outcome](local-server.md#what-the-learner-sees); both are greyed out until it
+finishes. Settings opens in a window of its own unless one already shows it, so
+an unsent message or a half-typed answer stays where it is. A dialog appears
+only when no updater is running to ask. Failures in the background appear as
+notifications, and so do updates while the window isn't in front; when it is,
+its own notice says so.
+
+About Blitz shows the release being served, such as `Version 0.3.0 (beta
+01019eb)`, not the version of the shell, which is installed once and stays the
+same while Blitz updates.
 
 The app also sends the daily study reminder (`electron/reminders.mjs`): every
 ten minutes it checks whether today's XP goal is met, and at or after the
@@ -205,7 +214,8 @@ Electron's updater asks update.electronjs.org, the free update service for
 open-source Electron apps on GitHub, for a newer release for its processor,
 downloads the zip in the background and asks to restart. An update left
 waiting installs the next time Blitz quits. `Check for updates…` in the Blitz
-menu checks straight away. Updates need a signed app in Applications, so
+menu checks straight away, with a sheet that says it is checking or downloading
+until there is an outcome. Updates need a signed app in Applications, so
 opened from anywhere else, the app first offers to move itself there.
 Updating replaces only the app; the learner's data stays where it is. The
 app's bundle ID is `dev.blitz.app`, not the installed shell's

@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("blitzDesktop", {
   /** Reveals one existing file inside the selected project in Finder. */
   revealFile: (projectId, path) =>
     ipcRenderer.invoke("desktop:reveal-file", { projectId, path }),
+  /** Reveals the log of the last update that failed. */
+  showBuildLog: () => ipcRenderer.invoke("desktop:show-build-log"),
   // Only macOS has a share menu.
   ...(process.platform === "darwin"
     ? {

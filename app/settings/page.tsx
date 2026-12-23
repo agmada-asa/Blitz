@@ -17,6 +17,7 @@ import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
 import { UpdateSettings } from "@/components/settings/update-settings"
 import { canSpeak, canSpeakLifelike } from "@/lib/server/speech-support"
 import { readBetaUpdates } from "@/lib/server/update-settings"
+import { readUpdateStatus } from "@/lib/server/update-status"
 
 /** The tabs in order. General has no query, so `/settings` opens it. */
 const TABS = [
@@ -39,7 +40,8 @@ export default async function SettingsPage({
   // Its voices are only of use where they can speak.
   const tabs = TABS.filter((item) => item.value !== "audio" || canSpeak)
   const current = tabs.find((item) => item.value === tab)?.value ?? "general"
-  const beta = current === "general" ? await readBetaUpdates() : undefined
+  const [updates, beta] =
+    current === "general" ? await Promise.all([readUpdateStatus(), readBetaUpdates()]) : []
 
   return (
     <>
@@ -54,7 +56,7 @@ export default async function SettingsPage({
             <StudyGoalSettings />
             <AppearanceSettings />
             <DesktopLinkSettings />
-            {beta === undefined ? null : <UpdateSettings initialBeta={beta} />}
+            {updates || beta !== undefined ? <UpdateSettings status={updates} beta={beta} /> : null}
           </>
         ) : current === "audio" ? (
           <VoiceSettings lifelike={canSpeakLifelike} />
