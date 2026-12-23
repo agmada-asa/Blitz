@@ -29,6 +29,10 @@ One `<audio>` element is used throughout, because phones only let a page start o
 
 If a section can't be written, the ones before it are still spoken, and the podcast then fails with that audio still playable. **Try again** starts over and discards it. The new episode has the same ID but a higher `retries`, so saved positions and copies of the first one aren't used for it, and a room still open on the first reopens.
 
+## Shared recordings
+
+A recording that came in a [`.blitz` file](sharing.md) has its script but no audio, and the status `script`. **Make audio** posts to the retry route. It speaks the saved script with this computer's voices and skips the writing, so it uses no provider credits. A podcast plays from its first half minute as usual.
+
 ## Listening
 
 The listening room at `/projects/[projectId]/listen/[audioId]` follows the timed transcript during playback and can seek to any passage. WAV part lengths are measured, then the shorter displayed passages receive approximate times within each part based on their speech text length. Users can ask about the current passage or select up to twelve passages. Both actions pause playback and open the same Ask Blitz panel used by the learning path, beside the transcript on desktop and full screen on mobile. The selected reader-facing text, speaker labels, and timestamps attach to a new project chat through `/api/chat`; the full recording and project sources are not attached. The shared composer supports streaming replies, model settings, and source citations. Selecting different passages starts a fresh draft. After the first message, the conversation is saved in project chat history and remains available after closing the panel. Questions use provider credits.

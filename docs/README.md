@@ -26,6 +26,7 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 - [Source ingestion](source-ingestion.md): normalizing, passages and public URL fetching
 - [Find sources](research.md): research proposals and approved imports
 - [Generation evals](generation-evals.md): measuring what extraction keeps
+- [Sharing](sharing.md): `.blitz` files, what goes in one and what happens when it is added
 
 ## Teaching
 

@@ -35,6 +35,10 @@ citations, interactive blocks, and quizzes that count as study evidence.
    `learning.recordAnswerEvent`. Review scheduling, Practice, and the feed read
    these like any other question. `teach.answeredQuizzes` restores answered state.
 
+A lesson that came in a `.blitz` file starts with its outline and quick check in
+place, and shows the sections it came with instead of having them written. See
+[sharing](sharing.md#a-shared-lesson).
+
 ## The Teach screen
 
 A unit is one page with four tabs: **Lesson**, **Test** (a drill on the unit),
