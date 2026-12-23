@@ -1,33 +1,36 @@
-/** Checks transcription file ownership when callers cancel queued or active inference. */
+/** Checks what the app does around the recogniser: validation, cancellation, captions and error copy. */
 
 import assert from "node:assert/strict"
-import { access, readFile, writeFile } from "node:fs/promises"
-import { dirname } from "node:path"
 import test from "node:test"
+import { WorkerError } from "voice-engines"
 
-import { SpeechQueue } from "../lib/server/speech-queue.ts"
 import { encodePcm16Wav } from "../lib/speech-wav.ts"
 
-/** Creates a barrier so the fake worker can outlive its cancelled request. */
-function barrier() {
-  let release!: () => void
-  const promise = new Promise<void>((resolve) => { release = resolve })
-  return { promise, release }
+/** The shared state the module keeps its recogniser in, so a test can put its own there first. */
+const shared = globalThis as typeof globalThis & {
+  __blitzSpeechToText?: { recognizer: object; whisper: object }
 }
 
-type WorkerRequest = { inputPath: string; outputPath: string }
-const queue = new SpeechQueue()
-let synthesize: (request: WorkerRequest) => Promise<void>
-const fakeWorker = {
-  start: async () => undefined,
-  synthesize: (request: WorkerRequest) => synthesize(request),
+/** The recogniser as the module uses it. */
+type FakeRecognizer = {
+  warm: () => Promise<void>
+  transcribe: (pcm: Uint8Array, options: object) => Promise<{ text: string }>
+  caption: (pcm: Uint8Array) => Promise<string | undefined>
+  killNow: () => void
+}
+/** What the fake recogniser does next; each test replaces what it needs. */
+const fake: FakeRecognizer = {
+  warm: async () => undefined,
+  transcribe: async () => ({ text: "" }),
+  caption: async () => undefined,
   killNow: () => undefined,
 }
+/** Setup's own wait for Whisper; a test replaces it. */
+const whisper = { warm: async () => undefined as void }
+shared.__blitzSpeechToText = { recognizer: fake, whisper }
 
-/** Installs the fake persistent worker before loading the real transcription entry point. */
-async function loadTranscriber() {
-  const target = globalThis as typeof globalThis & { __blitzSpeechToText?: unknown }
-  target.__blitzSpeechToText = { queue, worker: fakeWorker, exitHandlerInstalled: true }
+/** Loads the real module, resolving the app's extensionless and aliased imports as the bundler does. */
+async function load() {
   type Context = { conditions: string[]; parentURL?: string }
   type Result = { url: string; format?: string }
   const { registerHooks } = await import("node:module") as unknown as {
@@ -51,65 +54,70 @@ async function loadTranscriber() {
     },
   })
   try {
-    return (await import("../lib/server/speech-to-text.ts")).transcribeSpeech
+    return await import("../lib/server/speech-to-text.ts")
   } finally {
     hook.deregister()
   }
 }
 
-test("cancelled active transcription keeps files until inference ends, then removes late output", { skip: process.platform !== "darwin" }, async () => {
-  const transcribe = await loadTranscriber()
-  const started = barrier()
-  const finish = barrier()
-  let directory = ""
-  const wav = encodePcm16Wav(new Float32Array(160))
-  synthesize = async ({ inputPath, outputPath }) => {
-    directory = dirname(inputPath)
-    started.release()
-    await finish.promise
-    assert.deepEqual(new Uint8Array(await readFile(inputPath)), wav)
-    await writeFile(outputPath, "  a late transcript  ")
+/** A hundredth of a second of silence in the one format the module takes. */
+const wav = encodePcm16Wav(new Float32Array(160))
+
+test("the recogniser gets bare samples and the lesson's words, and its transcript is tidied", async () => {
+  const { transcribeSpeech } = await load()
+  let heard: { bytes: number; options: object } | undefined
+  fake.transcribe = async (pcm, options) => {
+    heard = { bytes: pcm.byteLength, options }
+    return { text: "  a\n question  " }
   }
-  const controller = new AbortController()
-  const pending = transcribe(wav, controller.signal)
-  const aborted = assert.rejects(pending, { name: "AbortError" })
-  try {
-    await started.promise
-    controller.abort()
-    await aborted
-    await access(directory)
-  } finally {
-    finish.release()
-    // This task starts only after the active worker and its cleanup settle.
-    await queue.enqueue("drain", async () => undefined)
-  }
-  await assert.rejects(access(directory), { code: "ENOENT" })
+  assert.equal(await transcribeSpeech(wav, undefined, "heuristics"), "a question")
+  assert.deepEqual(heard, { bytes: 320, options: { fast: true, prompt: "heuristics" } })
 })
 
-test("a pending cancellation skips inference, and normal and failed work clean up", { skip: process.platform !== "darwin" }, async () => {
-  const transcribe = await loadTranscriber()
-  const gate = barrier()
-  const active = queue.enqueue("hold", () => gate.promise)
+test("a cancelled transcription stops waiting at once, and one cancelled beforehand never starts", async () => {
+  const { transcribeSpeech } = await load()
   let calls = 0
-  let directory = ""
-  synthesize = async ({ inputPath, outputPath }) => {
-    calls += 1
-    directory = dirname(inputPath)
-    await writeFile(outputPath, "  a\n question  ")
-  }
+  let finish!: (words: { text: string }) => void
+  fake.transcribe = () => { calls++; return new Promise(resolve => { finish = resolve }) }
   const controller = new AbortController()
-  const cancelled = transcribe(encodePcm16Wav(new Float32Array(160)), controller.signal)
-  const aborted = assert.rejects(cancelled, { name: "AbortError" })
+  const pending = transcribeSpeech(wav, controller.signal)
   controller.abort()
-  gate.release()
-  await Promise.all([active, aborted])
-  assert.equal(calls, 0)
-  assert.equal(await transcribe(encodePcm16Wav(new Float32Array(160))), "a question")
-  await assert.rejects(access(directory), { code: "ENOENT" })
-  synthesize = async ({ inputPath }) => {
-    directory = dirname(inputPath)
-    throw new Error("inference failed")
+  await assert.rejects(pending, { name: "AbortError" })
+  finish({ text: "too late" })
+  await assert.rejects(transcribeSpeech(wav, controller.signal), { name: "AbortError" })
+  assert.equal(calls, 1)
+})
+
+test("a caption is live from the quick recogniser, and a full transcript without it", async () => {
+  const { captionSpeech } = await load()
+  fake.transcribe = async () => ({ text: "slower words" })
+  fake.caption = async () => " so the "
+  assert.deepEqual(await captionSpeech(wav), { text: "so the", live: true })
+  fake.caption = async () => ""
+  assert.deepEqual(await captionSpeech(wav), { text: "", live: true })
+  fake.caption = async () => undefined
+  assert.deepEqual(await captionSpeech(wav), { text: "slower words", live: false })
+})
+
+test("setup waits for Whisper even when the quick recogniser is ready, and fails if it can't load", async () => {
+  const { loadSpeechToText } = await load()
+  let loaded = false
+  whisper.warm = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    loaded = true
   }
-  await assert.rejects(transcribe(encodePcm16Wav(new Float32Array(160))), /inference failed/)
-  await assert.rejects(access(directory), { code: "ENOENT" })
+  await loadSpeechToText()
+  assert.equal(loaded, true)
+  whisper.warm = async () => { throw new WorkerError("stopped", "Whisper stopped.") }
+  await assert.rejects(loadSpeechToText(), { name: "KokoroUnavailableError" })
+})
+
+test("failures say what to do, and a bad recording is refused before any model sees it", async () => {
+  const { transcribeSpeech } = await load()
+  fake.transcribe = async () => { throw new WorkerError("missing", "Whisper isn't installed.") }
+  await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /isn't set up/ })
+  fake.transcribe = async () => { throw new WorkerError("timeout", "Whisper didn't answer in time.") }
+  await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /too long/ })
+  fake.transcribe = async () => assert.fail("a bad recording reached the recogniser")
+  await assert.rejects(transcribeSpeech(new Uint8Array(100)), { name: "SpeechRecordingError" })
 })

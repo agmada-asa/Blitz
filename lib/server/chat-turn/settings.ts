@@ -11,7 +11,10 @@ import {
   type AiModelSettings,
   type AiProviderId,
 } from "../../ai-model-settings.ts"
-import type { ProjectAgentAutonomy } from "../project-agent.ts"
+import {
+  projectAgentInstructions,
+  type ProjectAgentAutonomy,
+} from "../project-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
 import type { RunProviderTextTurnRequest } from "../providers/run-text-turn.ts"
 import type { WorkspaceChatRequest } from "../workspace-chat.ts"
@@ -34,7 +37,10 @@ export type SavedAgentSettings = {
  * @param teach - Whether the chat is a Teach session.
  */
 export function turnAgentSettings(
-  input: WorkspaceChatRequest,
+  input: Pick<
+    WorkspaceChatRequest,
+    "autonomy" | "additionalInstructions" | "workingProjectId" | "planFirst"
+  >,
   saved: SavedAgentSettings,
   teach: boolean
 ): {
@@ -61,9 +67,13 @@ export function turnAgentSettings(
   }
 }
 
+/** Names Codex gives its fast models; the catalogue lists the newest first. */
+const FAST_CODEX_MODEL = /luna|mini|spark/i
+
 /**
  * Moves a spoken turn to the selected provider's fast option, so a voice
- * reply needs no other account. `BLITZ_VOICE_MODEL` overrides the choice.
+ * reply needs no other account. A chat already on one of Codex's fast models
+ * keeps it and its effort. `BLITZ_VOICE_MODEL` overrides the choice.
  *
  * @param selection - The turn's provider selection; updated in place.
  */
@@ -77,9 +87,12 @@ export async function applySpokenModel(selection: {
     selection.effort = undefined
   } else if (selection.providerId === "codex") {
     const models = await getCodexModelCatalog()
+    const chosen = models.find(
+      (model) => model.id === process.env.BLITZ_VOICE_MODEL
+    )
+    if (!chosen && FAST_CODEX_MODEL.test(selection.model)) return
     const fast =
-      models.find((model) => model.id === process.env.BLITZ_VOICE_MODEL) ??
-      models.find((model) => /mini|spark/i.test(model.id))
+      chosen ?? models.find((model) => FAST_CODEX_MODEL.test(model.id))
     if (fast) {
       selection.model = fast.id
       selection.effort = fast.reasoningEfforts?.includes("low")
@@ -126,10 +139,51 @@ export function turnSandbox(
   return autonomy === "project" ? "workspace-write" : "read-only"
 }
 
+/** Whether a chat's agent can build labs: it needs full access to a project's folder. */
+export function mayBuildLabs(
+  autonomy: ProjectAgentAutonomy | undefined,
+  workingProjectId: Id<"projects"> | undefined
+): workingProjectId is Id<"projects"> {
+  return autonomy === "full" && workingProjectId !== undefined
+}
+
+/**
+ * The access and instructions an ordinary chat's thread runs with. The chat
+ * route and opening a chat's thread early both use this, so a thread opened
+ * early matches the turn that takes it.
+ *
+ * @param options.workspaceDirectory - Folder the chat's agent works in.
+ * @param options.workingProjectId - The project that folder belongs to, if it is one's.
+ */
+export function chatThreadSettings(options: {
+  providerId: AiProviderId
+  workspaceDirectory: string
+  approvalPolicy: AiApprovalPolicy
+  autonomy: ProjectAgentAutonomy
+  additionalInstructions: string
+  workingProjectId: Id<"projects"> | undefined
+}): Pick<
+  RunProviderTextTurnRequest,
+  "sandbox" | "approvalPolicy" | "developerInstructions"
+> {
+  const { providerId, approvalPolicy, autonomy } = options
+  return {
+    sandbox: turnSandbox(false, providerId, approvalPolicy, autonomy),
+    approvalPolicy,
+    developerInstructions: projectAgentInstructions(
+      options.workspaceDirectory,
+      options.additionalInstructions,
+      providerId === "codex",
+      mayBuildLabs(autonomy, options.workingProjectId) ? "build" : "offer"
+    ),
+  }
+}
+
 /**
  * Adds the spoken-conversation guidance to a prompt: short sentences and
- * maths in words, and for ordinary chats no Markdown. Teach keeps its lesson
- * Markdown for the screen.
+ * maths in words, and for ordinary chats no Markdown and no interactive
+ * blocks, even when typed replies earlier in the chat had them. Teach keeps
+ * its lesson Markdown for the screen.
  *
  * @param prompt - The turn's prompt.
  * @param teach - Whether the chat is a Teach session.
@@ -145,7 +199,7 @@ export function spokenPrompt(
     "\n\nThis is a spoken conversation. Recognition may contain small errors. Use short sentences and say maths in words. " +
     (teach
       ? "Keep lesson Markdown for the screen."
-      : "Lead with the answer. Avoid Markdown, tables, code and links. Keep replies brief unless asked for detail.") +
+      : "Lead with the answer. Keep replies brief unless asked for detail. Write only what should be heard: no Markdown, tables, code, links, or fenced blocks such as quizzes, steps, diagrams, graphs, lab buttons or follow-up questions, whatever earlier replies in this chat used. If they ask for a lab, don't make one in the call: say they can ask for it on the Labs page or by typing in a chat. Don't end by testing the learner or offering more. Only if they ask to be quizzed, ask one question aloud and wait for their answer.") +
     (voiceNote ? `\n\n${voiceNote}` : "")
   )
 }

@@ -23,6 +23,7 @@ import {
 } from "@/components/projects/ask-blitz-pane"
 import { ProjectActions } from "@/components/projects/project-actions"
 import { Button } from "@/components/ui/button"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 
@@ -54,6 +55,18 @@ export type UnitTab = "lesson" | "test" | "cards" | "listen"
 export function unitHref(projectId: string, unitId: string, tab: UnitTab = "lesson"): string {
   const base = `/projects/${encodeURIComponent(projectId)}/learn/${encodeURIComponent(unitId)}`
   return tab === "lesson" ? base : `${base}?tab=${tab}`
+}
+
+/**
+ * Leaves the Listen tab out where the computer running Blitz can't make recordings, unless it's the
+ * one that's open, as from an old link.
+ */
+export function withoutListen<Tab extends ProjectTab | UnitTab>(
+  tabs: readonly Tab[],
+  current: Tab,
+  speak: boolean
+): Tab[] {
+  return tabs.filter((tab) => tab !== "listen" || speak || current === "listen")
 }
 
 /** Says where a unit stands: complete, part way, or not started. */
@@ -97,6 +110,7 @@ export function ProjectPage({
   // An unknown project has no units to read, so the second query waits for the first.
   const data = useQuery(api.units.listForProject, project ? { projectId: id } : "skip")
   const units = data?.units ?? []
+  const { speak } = useSpeech()
 
   if (project === null) return <ProjectNotFound />
 
@@ -111,7 +125,7 @@ export function ProjectPage({
             <HeaderTabs
               label="Project"
               current={tab}
-              tabs={(Object.keys(TAB_LABELS) as ProjectTab[]).map((value) => ({
+              tabs={withoutListen(Object.keys(TAB_LABELS) as ProjectTab[], tab, speak).map((value) => ({
                 value,
                 label: TAB_LABELS[value],
                 href: projectHref(projectId, value),

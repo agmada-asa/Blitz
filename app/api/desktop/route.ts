@@ -13,9 +13,14 @@ import {
 /** The app can be installed or replaced at any time, so never cache the answer. */
 export const dynamic = "force-dynamic"
 
-/** Returns `{ opensLinks }` for the installed desktop app, false for other machines. */
+/**
+ * Returns `{ opensLinks }` for the installed desktop app, false for other machines
+ * and for a test host (`BLITZ_DESKTOP_HANDOFF=0`), whose pages the app can't open:
+ * it would show the learner's own Blitz instead.
+ */
 export async function GET(request: Request): Promise<Response> {
   const opensLinks =
+    process.env.BLITZ_DESKTOP_HANDOFF !== "0" &&
     isThisMachine(request.headers.get("x-forwarded-for")) &&
     (await desktopAppOpensLinks())
   return Response.json(

@@ -46,6 +46,8 @@ A chat turn has ten minutes, or an hour when it has full access to a project's f
 
 ## Saving and failures
 
+Typing the first letter of a message, or pressing Talk, opens the chat's agent through `POST /api/chat/open`, so the reply doesn't wait for it to load (see [agent engines](agent-engines.md#lifetime)). A new chat has no ID yet, so the browser names its folder (`lib/chat-folder.ts`) and sends the name again with the first message.
+
 `app/api/chat/route.ts` saves the user's message before the provider starts, and the thread and turn IDs as soon as the provider accepts the turn. Streamed text is saved as it arrives, so the reply survives a reload. If the saved thread can't be resumed, the next message carries a bounded copy of the transcript (the latest 24 messages and 8 attachments) into a new session.
 
 A failed turn shows recovery copy from `lastError`. The chat also keeps `lastErrorReason` (such as `turn-failed`, `transport`, `interrupted` or `usage-limit`) and `lastErrorDetail` with the provider's own message. Neither is shown; read them with `npx convex run workspaceChats:get '{"chatId":"..."}'`. A new turn clears all three.

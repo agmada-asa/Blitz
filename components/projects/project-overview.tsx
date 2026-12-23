@@ -55,6 +55,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
@@ -284,6 +285,7 @@ function UnitListItem({
   const [removeError, setRemoveError] = useState("")
   const [busy, setBusy] = useState(false)
   const fileCount = unit.sources.length
+  const { speak } = useSpeech()
   const now = useMinuteClock()
   const [updateError, setUpdateError] = useState<string | null>(null)
   const lessonUpdate = unit.teach?.update ?? null
@@ -401,9 +403,11 @@ function UnitListItem({
               <Link href={unitHref(projectId, unit.id, "cards")}>Cards</Link>
             </DropdownMenuItem>
           ) : null}
-          <DropdownMenuItem asChild>
-            <Link href={unitHref(projectId, unit.id, "listen")}>Listen</Link>
-          </DropdownMenuItem>
+          {speak ? (
+            <DropdownMenuItem asChild>
+              <Link href={unitHref(projectId, unit.id, "listen")}>Listen</Link>
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onAddMaterial}>Add material</DropdownMenuItem>
           {newFiles && !updating ? (

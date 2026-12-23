@@ -41,9 +41,11 @@ const nextConfig: NextConfig = {
   // PDF.js loads its worker relative to the installed package at runtime.
   // agent-engines starts Codex and the Claude Agent SDK's bundled Claude Code
   // from their installed packages, so Node loads them rather than the bundler.
+  // voice-engines starts its Python and Swift workers the same way.
   serverExternalPackages: [
     "pdfjs-dist",
     "agent-engines",
+    "voice-engines",
     "@anthropic-ai/claude-agent-sdk",
   ],
   // Keep the development badge from covering the full-screen feed controls.
