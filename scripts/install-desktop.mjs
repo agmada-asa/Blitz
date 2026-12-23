@@ -4,7 +4,7 @@
  * `npm ci`:
  *
  * 1. Creates the local database if this checkout has none (`install-home.mjs`).
- * 2. Sets up the Blitz home (`~/.blitz`) with a release built from `main`.
+ * 2. Sets up the Blitz home (`~/.blitz`) with the newest version, built here.
  * 3. Packages a small Electron shell and installs it where the system looks
  *    for apps: `~/Applications/Blitz.app` on macOS, the Start menu on Windows,
  *    the applications menu on Linux. Each registers `blitz://` links (see
@@ -12,13 +12,13 @@
  *
  * The shell holds Electron, the icon and a small entry point. The entry runs
  * `electron/main.mjs` from the current release (`~/.blitz/current`), so the
- * app runs released code and updates itself from `main` while it is open; it
- * falls back to this checkout only when there is no release. Installing again
+ * app runs released code and updates itself to each new version while it is
+ * open; it falls back to this checkout only when there is no release. Installing again
  * is only needed after Electron's version changes. The shell is unsigned and
  * built for the computer that runs this command, not for sharing.
  *
  * `--ref <branch>` builds the first release from a local branch or commit
- * instead of `main`, such as one under review; the app still updates from `main`.
+ * instead, such as one under review; the app still updates to the next version.
  */
 
 import { packager } from "@electron/packager"
@@ -29,7 +29,7 @@ import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import sharp from "sharp"
 import { isServerInstalled } from "../electron/background-server.mjs"
-import { blitzHome, readServerConfig } from "../electron/release-manager.mjs"
+import { blitzHome, readServerConfig, updateSource } from "../electron/release-manager.mjs"
 import { desktopExecQuote, packIco } from "./desktop-files.mjs"
 import { buildIcns, FLAT_ICON, renderIcon } from "./desktop-icons.mjs"
 import { ensureLocalDatabase, setUpHome } from "./install-home.mjs"
@@ -376,10 +376,10 @@ async function main() {
   if (!install) throw new Error(`Blitz has no desktop app for ${process.platform}.`)
   const checkout = resolve(import.meta.dirname, "..")
   const sharedRoot = mainCheckout(checkout)
-  await ensureLocalDatabase(sharedRoot)
-  await setUpHome({ home: blitzHome(), checkout, sharedRoot, ref: option("ref") })
-  // A home set up earlier may follow another branch, which it keeps.
-  const branch = (await readServerConfig(blitzHome()))?.branch ?? "main"
+  const newDatabase = await ensureLocalDatabase(sharedRoot)
+  await setUpHome({ home: blitzHome(), checkout, sharedRoot, newDatabase, ref: option("ref") })
+  // A home set up earlier may follow another branch or Beta updates, which it keeps.
+  const config = (await readServerConfig(blitzHome())) ?? { branch: "main" }
 
   console.log("Packaging the app…")
   const workDirectory = await mkdtemp(join(tmpdir(), "blitz-desktop-"))
@@ -389,7 +389,7 @@ async function main() {
     console.log(
       isServerInstalled()
         ? "It opens the background server, which keeps Blitz up to date."
-        : `While it is open, Blitz updates itself from ${branch} every 15 minutes.`
+        : `While it is open, Blitz checks every 15 minutes and updates itself to ${updateSource(config)}.`
     )
   } finally {
     await rm(workDirectory, { recursive: true, force: true })

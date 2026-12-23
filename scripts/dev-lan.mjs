@@ -16,8 +16,8 @@
  *   (`npm run dev:verbose`, or `BLITZ_VERBOSE=1`) keeps the full output as it
  *   was before, and `--no-open` (or `BLITZ_OPEN=0`) keeps the browser closed.
  * - `--service`: the background server's entry, run by launchd or systemd. It serves
- *   `~/.blitz/current` and keeps it on the newest tracked commit
- *   (`electron/auto-update.mjs`).
+ *   `~/.blitz/current` and keeps it on the newest version, or on every change
+ *   with Beta updates on (`electron/auto-update.mjs`).
  *
  * Without a network connection Blitz still runs on this computer; phone access needs Wi-Fi.
  */
@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url"
 import { createProblemFilter, displayPath, followLog, openInBrowser, tailLog } from "./dev-console.mjs"
 import { findLanAddress } from "./lan-address.mjs"
 import { formatTerminalQr } from "./lan-qr.mjs"
-import { AutoUpdater, CHECK_INTERVAL_MS, readServerState, shortCommit } from "../electron/auto-update.mjs"
+import { AutoUpdater, CHECK_INTERVAL_MS, readServerState, releaseName, shortCommit } from "../electron/auto-update.mjs"
 import { isServerInstalled, RESTART_EXIT_CODE, serverProcess, startServer } from "../electron/background-server.mjs"
 import { loadLoginEnvironment } from "../electron/login-environment.mjs"
 import {
@@ -49,6 +49,7 @@ import {
   homePaths,
   readServerConfig,
   ReleaseManager,
+  updateSource,
 } from "../electron/release-manager.mjs"
 import { DatabaseInUseError, ServiceManager } from "../electron/service-manager.mjs"
 
@@ -115,11 +116,11 @@ try {
  */
 async function runProduction() {
   if (isServerInstalled()) {
-    const state = await readServerState(home)
+    const [state, config] = await Promise.all([readServerState(home), readServerConfig(home)])
     if (!(await serverProcess()).pid) await startServer()
     const port = state?.port ?? configuredPort
     console.log(
-      `\nBlitz runs in the background${state?.release ? ` (${shortCommit(state.release.commit)})` : ""} and updates itself from ${state?.branch ?? "main"}.`
+      `\nBlitz runs in the background${state?.release ? ` (${releaseName(state.release)})` : ""} and updates itself to ${updateSource(config ?? { branch: "main" })}.`
     )
     await printAddresses(port)
     console.log(

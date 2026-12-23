@@ -35,8 +35,8 @@ import { join } from "node:path"
 import {
   AutoUpdater,
   readServerState,
+  releaseName,
   requestUpdate,
-  shortCommit,
   waitForCheck,
 } from "./auto-update.mjs"
 import { isServerInstalled, startServer } from "./background-server.mjs"
@@ -337,7 +337,7 @@ function watchServerState() {
     if (release && shownRelease && release !== shownRelease) {
       const notification = new Notification({
         title: "Blitz updated",
-        body: `Now running ${shortCommit(release)}. Click to reload.`,
+        body: `Now running ${releaseName(state.release)}. Click to reload.`,
       })
       notification.on("click", () => mainWindow?.reload())
       notification.show()

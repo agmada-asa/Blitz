@@ -21,7 +21,8 @@
  *    the installed app downloads (`electron/bundle-updates.mjs`). With
  *    `--publish`, uploads the image and the zip to the GitHub Release
  *    `v<version>`, creating it if needed, which is what the installed apps
- *    update from. Publishing needs a notarized build and the GitHub CLI.
+ *    update from. Publishing needs a notarized build, the GitHub CLI, and a
+ *    checkout without changes of a commit on `main` (`release-tag.mjs`).
  *
  * Options: `--arch x64|arm64` (default: this Mac's), `--version <x.y.z>`
  * (default: `package.json`'s; each release needs a higher one),
@@ -57,6 +58,7 @@ import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { BUNDLE_BIN, BUNDLE_CONVEX_PORTS, BUNDLE_MARKER } from "../electron/bundle.mjs"
 import { buildIcns } from "./desktop-icons.mjs"
+import { publishableCommit } from "./release-tag.mjs"
 
 /** Display name, bundle name and executable name. */
 const APP_NAME = "Blitz"
@@ -324,12 +326,16 @@ function githubRepository() {
  * Uploads files to the GitHub Release `v<version>`, creating the release if
  * it doesn't exist, so an Intel and an Apple silicon build of one version
  * can be published one after the other. Files already there are replaced.
+ *
+ * A new release also tags the packaged commit, and every Blitz installed from
+ * GitHub updates to that tag once it's on `main` (`release-manager.mjs`).
  * @param {string} repository `owner/repo`.
  * @param {string} version The release's version.
+ * @param {string} commit The commit the app was built from, which must be pushed.
  * @param {string[]} files The disk image and the update zip.
  * @throws When the GitHub CLI fails, such as when it isn't signed in.
  */
-function publishRelease(repository, version, files) {
+function publishRelease(repository, version, commit, files) {
   const tag = `v${version}`
   console.log(`Publishing ${tag} to ${repository}…`)
   const exists =
@@ -343,6 +349,9 @@ function publishRelease(repository, version, files) {
       ...files,
       "--repo",
       repository,
+      // Without it, GitHub tags the newest commit, which may not be this one.
+      "--target",
+      commit,
       "--title",
       `Blitz ${version}`,
       "--notes",
@@ -366,6 +375,10 @@ async function main() {
   if (publish && !notaryProfile)
     throw new Error("Only notarized builds are published, since installed apps update to them. Add --notary-profile.")
   if (publish && !repository) throw new Error("origin isn't a GitHub repository, so there is nowhere to publish.")
+  // Read before the sources are copied, so it names the code that is packaged.
+  const commit = publish
+    ? publishableCommit(checkout, `v${version}`)
+    : execFileSync("git", ["rev-parse", "HEAD"], { cwd: checkout, encoding: "utf8" }).trim()
 
   const output = join(checkout, "out", "mac", arch)
   rmSync(output, { recursive: true, force: true })
@@ -379,7 +392,6 @@ async function main() {
     copySources(stage)
     buildStage(stage, arch, convexUrl)
     if (!flag("no-codex")) addCodex(stage, arch, workDirectory)
-    const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: checkout, encoding: "utf8" }).trim()
     const builtAt = new Date().toISOString()
     writeFileSync(
       join(stage, BUNDLE_MARKER),
@@ -478,7 +490,7 @@ async function main() {
     console.log(
       `Built ${dmg} and ${zip}${notaryProfile ? ", notarized" : identity ? ", signed but not notarized" : ", unsigned"}.`
     )
-    if (publish) publishRelease(repository, version, [dmg, zip])
+    if (publish) publishRelease(repository, version, commit, [dmg, zip])
   } finally {
     rmSync(workDirectory, { recursive: true, force: true })
   }

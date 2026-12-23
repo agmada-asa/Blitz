@@ -6,6 +6,7 @@
 
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
+import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -100,10 +101,14 @@ test("a home whose database is gone switches to this checkout and builds again",
 
     // Reaching the build step, which this empty commit can't pass, shows the
     // release linking the missing database was not kept.
-    await assert.rejects(
-      setUpHome({ home, checkout, sharedRoot: checkout, log: () => undefined }),
-      /does not include the Blitz server/
-    )
+    // Trying again must not take that release for one built for this database.
+    for (const attempt of ["first attempt", "retry"])
+      await assert.rejects(
+        setUpHome({ home, checkout, sharedRoot: checkout, log: () => undefined }),
+        /does not include the Blitz server/,
+        attempt
+      )
+    assert.ok(existsSync(release), "only the link to it is removed")
     const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"))
     assert.equal(config.sharedRoot, checkout)
   } finally {
@@ -125,7 +130,7 @@ test("installing again keeps the home's settings and its release for this databa
     git(checkout, "remote", "add", "origin", "git@github.com:someone/Blitz.git")
     git(checkout, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "start")
 
-    // A home set up earlier to follow another branch, already serving a release.
+    // A home set up earlier with its own choices, already serving a release.
     const release = join(home, "releases", "abc")
     await mkdir(release, { recursive: true })
     await writeFile(
@@ -133,16 +138,56 @@ test("installing again keeps the home's settings and its release for this databa
       JSON.stringify({ commit: "a".repeat(40), id: "abc", builtAt: "t", convexUrl: "http://127.0.0.1:4100" })
     )
     await symlink(release, join(home, "current"))
-    await writeFile(
-      join(home, "config.json"),
-      JSON.stringify({ repository: "https://example.com/fork.git", branch: "beta", sharedRoot: checkout })
-    )
     git(root, "clone", "-q", "--bare", checkout, join(home, "repo.git"))
+    for (const saved of [
+      { repository: "https://example.com/fork.git", branch: "next", sharedRoot: checkout },
+      { repository: "https://example.com/fork.git", branch: "main", sharedRoot: checkout, beta: true },
+    ]) {
+      await writeFile(join(home, "config.json"), JSON.stringify(saved))
+      const current = await setUpHome({ home, checkout, sharedRoot: checkout, log: () => undefined })
+      assert.equal(current.directory, release)
+      assert.deepEqual(JSON.parse(await readFile(join(home, "config.json"), "utf8")), saved)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
-    const current = await setUpHome({ home, checkout, sharedRoot: checkout, log: () => undefined })
-    assert.equal(current.directory, release)
-    const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"))
-    assert.deepEqual(config, { repository: "https://example.com/fork.git", branch: "beta", sharedRoot: checkout })
+test("a first install takes the newest version, unless the database was already used", async () => {
+  const root = await mkdtemp(join(tmpdir(), "blitz-home-"))
+  try {
+    const checkout = join(root, "checkout")
+    await mkdir(join(checkout, ".convex", "local", "default"), { recursive: true })
+    await writeFile(
+      join(checkout, ".convex", "local", "default", "config.json"),
+      JSON.stringify({ ports: { cloud: 4100, site: 4101 } })
+    )
+    git(checkout, "init", "-q", "-b", "main")
+    git(checkout, "remote", "add", "origin", checkout)
+    const commit = () =>
+      git(checkout, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "change")
+    commit()
+    git(checkout, "tag", "v0.1.0")
+    commit()
+    const ran = git(checkout, "rev-parse", "HEAD")
+    commit()
+    const tip = git(checkout, "rev-parse", "HEAD")
+    // The checkout is often far behind what an installed Blitz updated itself to.
+    git(checkout, "branch", "published")
+    git(checkout, "reset", "-q", "--hard", "v0.1.0")
+    const repository = join(root, "origin.git")
+    git(root, "clone", "-q", "--bare", checkout, repository)
+    git(repository, "update-ref", "refs/heads/main", tip)
+
+    // These empty commits can't be built, and the message names what was picked.
+    const install = (home: string, newDatabase: boolean) =>
+      setUpHome({ home: join(root, home), checkout, sharedRoot: checkout, repository, newDatabase, log: () => undefined })
+    await assert.rejects(install("new", true), /^Error: 0\.1\.0 \(/)
+    await assert.rejects(install("used", false), new RegExp(`^Error: main \\(${tip.slice(0, 7)}\\)`))
+    // The home remembers what it last ran, even when that release is gone.
+    await mkdir(join(root, "lost", "run"), { recursive: true })
+    await writeFile(join(root, "lost", "run", "state.json"), JSON.stringify({ release: { commit: ran } }))
+    await assert.rejects(install("lost", false), new RegExp(`^Error: main \\(${ran.slice(0, 7)}\\)`))
   } finally {
     await rm(root, { recursive: true, force: true })
   }

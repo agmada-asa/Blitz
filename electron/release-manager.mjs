@@ -1,6 +1,10 @@
 /**
  * Builds immutable Blitz releases from the tracked branch, outside the coding checkout.
  *
+ * A home that follows `main` installs the versions tagged on it (`v0.3.0`), or
+ * every commit once Beta updates is on (`beta` in `config.json`). A home that
+ * follows any other branch installs every commit of it. See `fetchTarget`.
+ *
  * A long-lived `next dev` keeps every compiled route and hot-reload state in
  * memory and recompiles whenever an agent commits or switches branches in the
  * checkout, so the always-on server runs `next start` from a release instead: a
@@ -9,8 +13,9 @@
  * beside the running one, and `current` points at the release being served.
  *
  * Layout of the Blitz home (`BLITZ_HOME`, default `~/.blitz`):
- * - `config.json`: the repository URL, the tracked branch, and `sharedRoot`, the
- *   checkout whose `.env.local` and local Convex database every release uses.
+ * - `config.json`: the repository URL, the tracked branch, whether Beta updates
+ *   is on, and `sharedRoot`, the checkout whose `.env.local` and local Convex
+ *   database every release uses.
  * - `repo.git`: a bare clone that releases are checked out from.
  * - `releases/<commit>-<time>`: one worktree per build attempt.
  * - `current`: a symlink to the release being served.
@@ -23,7 +28,7 @@
  */
 
 import { execFile } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { createWriteStream, existsSync } from "node:fs"
 import {
   copyFile,
@@ -47,6 +52,12 @@ import { join, resolve } from "node:path"
 /** A commit is served only if it contains this file, so a release can always update itself. */
 export const RELEASE_MARKER = "electron/release-manager.mjs"
 
+/** The branch whose version tags are releases. Other branches have none, so every commit counts. */
+const RELEASE_BRANCH = "main"
+
+/** Where the repository's version tags are kept in `repo.git`, apart from any tags cloned with it. */
+const VERSION_REFS = "refs/blitz/versions"
+
 /** Written into each finished release; its absence marks an incomplete build. */
 const RELEASE_METADATA = ".blitz-release.json"
 
@@ -63,7 +74,9 @@ const KEPT_BUILD_LOGS = 10
 export const CHECKOUT_DIST_DIR = ".next-production"
 
 /**
- * @typedef {{repository: string, branch: string, sharedRoot: string}} ServerConfig
+ * @typedef {{repository: string, branch: string, sharedRoot: string, beta?: boolean}} ServerConfig
+ *   `beta` installs every commit of `main` instead of only its tagged versions.
+ * @typedef {{commit: string, version?: string}} ReleaseTarget A commit to install, and its version (`0.3.0`) when it was picked by its tag.
  * @typedef {Record<string, string | undefined>} BuildEnvironment Variables inlined into the browser bundle, at least `NEXT_PUBLIC_CONVEX_URL`.
  * @typedef {{commit: string, id: string, builtAt: string, convexUrl: string, convexSiteUrl?: string, lockfileHash: string}} ReleaseMetadata
  * @typedef {{trackGroup: (pid: number) => void, untrackGroup: (pid: number) => void}} ProcessTracker
@@ -129,6 +142,65 @@ export async function readServerConfig(home) {
   } catch {
     return undefined
   }
+}
+
+/**
+ * Writes the server configuration through a temporary file and rename, so an
+ * update check that reads it at the same moment never sees half a file.
+ * @param {string} home The Blitz home directory.
+ * @param {ServerConfig} config The whole configuration.
+ */
+export async function writeServerConfig(home, config) {
+  const { config: path } = homePaths(home)
+  const pending = `${path}.${process.pid}.${randomUUID()}.tmp`
+  try {
+    await writeFile(pending, JSON.stringify(config, null, 2))
+    await rename(pending, path)
+  } catch (error) {
+    await rm(pending, { force: true })
+    throw error
+  }
+}
+
+/**
+ * Returns whether a home installs only tagged versions, rather than every
+ * commit of the branch it follows.
+ * @param {Pick<ServerConfig, "branch" | "beta">} config The home's configuration.
+ */
+export function followsVersions({ branch, beta }) {
+  return branch === RELEASE_BRANCH && beta !== true
+}
+
+/**
+ * Says what a home installs, to end a sentence such as "Blitz updates itself to …".
+ * @param {Pick<ServerConfig, "branch" | "beta">} config The home's configuration.
+ */
+export function updateSource(config) {
+  if (followsVersions(config)) return "each new version"
+  return config.branch === RELEASE_BRANCH
+    ? "every change on main (Beta updates is on)"
+    : `every change on ${config.branch}`
+}
+
+/**
+ * Picks the newest version from tag names and their commits. Names that aren't
+ * a finished version, such as `v0.3.0-beta.1`, don't count.
+ * @param {Array<{tag: string, commit: string}>} tags The candidates, in any order.
+ * @returns {{commit: string, version: string} | undefined} Nothing when no tag is a version.
+ */
+export function newestVersion(tags) {
+  /** @type {{commit: string, version: string, parts: number[]} | undefined} */
+  let newest
+  for (const { tag, commit } of tags) {
+    const match = tag.match(/^v(\d+)\.(\d+)\.(\d+)$/)
+    if (!match) continue
+    const parts = match.slice(1).map(Number)
+    const difference = newest
+      ? parts.map((part, index) => part - newest.parts[index]).find((step) => step !== 0)
+      : 1
+    if (difference && difference > 0) newest = { commit, version: parts.join("."), parts }
+  }
+  return newest && { commit: newest.commit, version: newest.version }
 }
 
 /**
@@ -384,26 +456,96 @@ export class ReleaseManager {
   }
 
   /**
-   * Fetches the tracked branch from the repository named in `config.json`,
-   * so editing that file is enough to follow another repository or branch.
-   * @returns {Promise<string>} The branch's newest commit.
+   * Fetches from the repository named in `config.json` and returns what to
+   * install, so editing that file is enough to follow something else.
+   *
+   * A home that follows versions gets the newest version tag on `main` that
+   * contains everything `running` took from `main`. An older one is never
+   * returned, even to replace a commit that has no version yet (one from Beta
+   * updates, or from before versions were followed), because an older Blitz can
+   * refuse study data a newer one saved. Any other home gets its branch's
+   * newest commit.
+   * @param {string} [running] The commit being served, or whose data is in use.
+   * @returns {Promise<ReleaseTarget | undefined>} Nothing when no version is as new as `running`.
+   *   The version `running` already is counts, so its name is known.
    * @throws When the network or repository is unavailable.
    */
-  async fetchTarget() {
+  async fetchTarget(running) {
     const { branch, repository } = this.config
+    const versions = followsVersions(this.config)
     await this.git(
       [
         "fetch",
         "--quiet",
         "--no-tags",
+        // Forgets a version whose tag was deleted, such as one found to be broken.
+        ...(versions ? ["--prune"] : []),
         repository,
-        `+refs/heads/${branch}:refs/remotes/origin/${branch}`,
+        `+refs/heads/${branch}:${this.branchRef}`,
+        ...(versions ? [`+refs/tags/v*:${VERSION_REFS}/v*`] : []),
       ],
       { timeoutMs: 2 * 60_000 }
     )
-    return (
-      await this.git(["rev-parse", `refs/remotes/origin/${branch}^{commit}`])
-    ).trim()
+    if (!versions) return { commit: await this.resolveCommit(this.branchRef) }
+
+    const base = running && (await this.branchBase(running))
+    // Without shared history there is no telling whether a version is older.
+    if (running && !base) return undefined
+    const tags = await this.git([
+      "for-each-ref",
+      "--merged",
+      this.branchRef,
+      ...(base ? ["--contains", base] : []),
+      // An annotated tag names its commit in the second hash; a plain one has only the first.
+      "--format=%(refname:lstrip=3) %(objectname) %(*objectname)",
+      VERSION_REFS,
+    ])
+    const newest = newestVersion(
+      tags
+        .split("\n")
+        .map((line) => line.trim().split(" "))
+        .map(([tag, object, commit]) => ({ tag, commit: commit || object }))
+    )
+    // A build that adds its own commits to a version is newer than that version.
+    return newest?.commit === base && base !== running ? undefined : newest
+  }
+
+  /**
+   * Fetches and returns what a home without a release should install. Unlike
+   * `fetchTarget` it always finds something. When no version is known to be new
+   * enough for the study data, that is the branch's newest commit, which is
+   * never older than what saved it.
+   * @param {{newDatabase?: boolean, dataCommit?: string}} [options]
+   *   `newDatabase` says there is no study data yet, so any version will do.
+   *   `dataCommit` is the commit whose Blitz last used the database, when known.
+   * @returns {Promise<ReleaseTarget>}
+   * @throws When the network or repository is unavailable.
+   */
+  async fetchFirstTarget({ newDatabase = false, dataCommit } = {}) {
+    const target = await this.fetchTarget(newDatabase ? undefined : dataCommit)
+    if (target && (newDatabase || dataCommit)) return target
+    if (!newDatabase && dataCommit && (await this.branchBase(dataCommit)) === dataCommit)
+      return { commit: dataCommit }
+    return { commit: await this.resolveCommit(this.branchRef) }
+  }
+
+  /** The fetched copy of the tracked branch in `repo.git`. */
+  get branchRef() {
+    return `refs/remotes/origin/${this.config.branch}`
+  }
+
+  /**
+   * Finds the newest commit a commit shares with the tracked branch: itself
+   * when it is on the branch, otherwise where it left the branch.
+   * @param {string} commit Any commit.
+   * @returns {Promise<string | undefined>} Nothing when they share no history or `repo.git` lacks the commit.
+   */
+  async branchBase(commit) {
+    try {
+      return (await this.git(["merge-base", commit, this.branchRef])).trim() || undefined
+    } catch {
+      return undefined
+    }
   }
 
   /**

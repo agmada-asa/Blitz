@@ -14,7 +14,9 @@ import { KokoroVoiceSettings } from "@/components/settings/kokoro-voice-settings
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
+import { UpdateSettings } from "@/components/settings/update-settings"
 import { canSpeak } from "@/lib/server/speech-support"
+import { readBetaUpdates } from "@/lib/server/update-settings"
 
 /** The tabs in order. General has no query, so `/settings` opens it. */
 const TABS = [
@@ -37,6 +39,7 @@ export default async function SettingsPage({
   // Its voices are only of use where they can speak.
   const tabs = TABS.filter((item) => item.value !== "audio" || canSpeak)
   const current = tabs.find((item) => item.value === tab)?.value ?? "general"
+  const beta = current === "general" ? await readBetaUpdates() : undefined
 
   return (
     <>
@@ -51,6 +54,7 @@ export default async function SettingsPage({
             <StudyGoalSettings />
             <AppearanceSettings />
             <DesktopLinkSettings />
+            {beta === undefined ? null : <UpdateSettings initialBeta={beta} />}
           </>
         ) : current === "audio" ? (
           <KokoroVoiceSettings />
