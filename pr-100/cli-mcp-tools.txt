@@ -1,0 +1,35 @@
+The MCP server from this branch, run against a test host with made-up data.
+Links and ids are shortened.
+
+> add_past_paper  paper.md + scheme.md
+Added paper.md to Live check's exams. Its questions are being read; exams shows when it's ready to sit.
+> make_mock_exam  30 minutes, "Only three short questions."
+Writing a 30 minute mock exam for Live check.
+> exams
+- Mock exam 1: Checksums and TCP (mock, 3 questions, 3 marks): not sat yet
+- Computer Networks: practice paper (past paper, 3 questions, 6 marks): not sat yet
+
+> find_sources, then import_sources [1] into Week 1
+  1. RFC 9293: Transmission Control Protocol (TCP) [imported]
+> import_sources [1] into another unit
+Nothing new to add. Already added earlier and left where it is: 1.
+
+> share  unit "How packets travel"
+Saved How packets travel.blitz. It has no answers, progress or chats in it.
+> open_shared  into an existing module
+Added "How packets travel" to Live check: 1 unit, 1 file.
+
+> make_questions  "Week 1", when two units have that title
+[refused] Several units in Live check match "Week 1". Give one by id: ...
+> delete chat, by its title
+[refused] Deleting a chat needs its id, not its title: list_chats shows them.
+> delete source_search "One short"
+[refused] No search is called "One short".
+> delete lab / recording / chat by id / module, by whole title or id
+Deleted each; list_made, list_chats and list_modules no longer show them.
+
+> add_material  a transcript that was refused earlier, and a link served as text/vtt
+- refused.vtt: added
+- View_From_A_Blue_Moon_Trailer-HD.en.vtt.txt: added
+> search_material
+[0:01] A switch forwards frames.
