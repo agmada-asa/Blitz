@@ -214,6 +214,10 @@ test("thread start failures map to recovery reasons", async () => {
     "Claude does not offer opus with low effort."
   )
   await rejectsWith((await run(engine)).result, "invalid-input")
+  // A model the plan no longer has can be carried on with elsewhere.
+  const gone = new FakeEngine("claude")
+  gone.startError = new RuntimeModelUnavailableError("Claude does not offer opus.")
+  await rejectsWith((await run(gone)).result, "model-unavailable")
   const other = new FakeEngine("codex")
   other.startError = new Error("spawn failed")
   await rejectsWith((await run(other)).result, "transport")

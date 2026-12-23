@@ -1170,9 +1170,16 @@ export const startTurn = mutation({
         ? boundedText(args.steeringPrompt.trim(), "Steering notes", 2_000)
         : undefined
 
-      const canResumeProviderTurn = Boolean(
-        continuation.providerTurnId ?? continuation.codexTurnId
-      )
+      // An unavailable model stops a reply before its request reaches the
+      // session, which is left as it was, so the request is sent there again.
+      // Steering notes would go without that request, so they take the replay.
+      const stoppedBeforeSession =
+        chat.lastErrorReason === "model-unavailable" &&
+        !continuation.content.trim() &&
+        !steeringPrompt
+      const canResumeProviderTurn =
+        Boolean(continuation.providerTurnId ?? continuation.codexTurnId) ||
+        stoppedBeforeSession
       const providerSessionId = canResumeProviderTurn
         ? chat.providerSessionId ?? chat.codexThreadId ?? null
         : null

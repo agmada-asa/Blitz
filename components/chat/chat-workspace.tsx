@@ -3108,7 +3108,7 @@ export function ChatWorkspace({
                 ) : null}
                 {/* An unavailable model is said once, by the offer to change it. */}
                 {error &&
-                !(activeChat?.status === "failed" && activeChat.lastErrorReason === "model-unavailable") ? (
+                !(activeChat?.lastErrorReason === "model-unavailable" && error === activeChat.lastError) ? (
                   <p role="alert" className="text-sm text-destructive">
                     {error}
                   </p>
