@@ -324,12 +324,16 @@ function githubRepository() {
  * Uploads files to the GitHub Release `v<version>`, creating the release if
  * it doesn't exist, so an Intel and an Apple silicon build of one version
  * can be published one after the other. Files already there are replaced.
+ *
+ * A new release also tags the packaged commit, and every Blitz installed from
+ * GitHub updates to that tag once it's on `main` (`release-manager.mjs`).
  * @param {string} repository `owner/repo`.
  * @param {string} version The release's version.
+ * @param {string} commit The commit the app was built from, which must be pushed.
  * @param {string[]} files The disk image and the update zip.
  * @throws When the GitHub CLI fails, such as when it isn't signed in.
  */
-function publishRelease(repository, version, files) {
+function publishRelease(repository, version, commit, files) {
   const tag = `v${version}`
   console.log(`Publishing ${tag} to ${repository}…`)
   const exists =
@@ -343,6 +347,9 @@ function publishRelease(repository, version, files) {
       ...files,
       "--repo",
       repository,
+      // Without it, GitHub tags the newest commit, which may not be this one.
+      "--target",
+      commit,
       "--title",
       `Blitz ${version}`,
       "--notes",
@@ -478,7 +485,7 @@ async function main() {
     console.log(
       `Built ${dmg} and ${zip}${notaryProfile ? ", notarized" : identity ? ", signed but not notarized" : ", unsigned"}.`
     )
-    if (publish) publishRelease(repository, version, [dmg, zip])
+    if (publish) publishRelease(repository, version, commit, [dmg, zip])
   } finally {
     rmSync(workDirectory, { recursive: true, force: true })
   }

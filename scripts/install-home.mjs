@@ -8,22 +8,24 @@
  *   has none, the way the first `npm run dev` would, and stops it again.
  * - `setUpHome` writes `config.json` in the Blitz home (see
  *   `electron/release-manager.mjs`), clones the repository, and builds and
- *   activates the first release. A home that already has a release for this
+ *   activates the first release: the newest version, unless the database was
+ *   already used by something newer. A home that already has a release for this
  *   database is left as it is, so installing again never fights a running
  *   updater.
  */
 
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
-import { shortCommit } from "../electron/auto-update.mjs"
+import { releaseName, shortCommit } from "../electron/auto-update.mjs"
 import {
   currentRelease,
   homePaths,
   readServerConfig,
   ReleaseManager,
   runCommand,
+  writeServerConfig,
 } from "../electron/release-manager.mjs"
 import { resolveLocalConvexPorts } from "../electron/service-manager.mjs"
 
@@ -114,20 +116,24 @@ export async function ensureLocalDatabase(
 /**
  * Sets up the Blitz home and makes sure `current` is a release built for this
  * database. An existing `config.json` is kept, so a home that follows another
- * repository or branch keeps doing so, unless `repository` or `branch` is given.
- * Its database is kept too, unless that database no longer exists; then the
- * home switches to `sharedRoot` and builds a release that links it.
+ * repository or branch, or has Beta updates on, keeps doing so, unless
+ * `repository` or `branch` is given. Its database is kept too, unless that
+ * database no longer exists; then the home switches to `sharedRoot` and builds
+ * a release that links it.
  * @param {{
  *   home: string,
  *   checkout: string,
  *   sharedRoot: string,
+ *   newDatabase?: boolean,
  *   repository?: string,
  *   branch?: string,
  *   ref?: string,
  *   log?: (message: string) => void,
  * }} options `checkout` is where this command runs; `sharedRoot` holds the
- *   database. `ref` installs a local branch or commit that may not be on the
- *   remote yet, such as one under review.
+ *   database, and `newDatabase` says it was only just created. One that was
+ *   there before may hold data saved by the release or checkout that last ran,
+ *   so nothing older than that is installed. `ref` installs a local branch or
+ *   commit that may not be on the remote yet, such as one under review.
  * @returns {Promise<import("../electron/release-manager.mjs").ReleaseMetadata & {directory: string}>} The release `current` points at.
  * @throws When the database is missing, Git fails, or the build fails.
  */
@@ -135,6 +141,7 @@ export async function setUpHome({
   home,
   checkout,
   sharedRoot,
+  newDatabase = false,
   repository,
   branch,
   ref,
@@ -154,6 +161,7 @@ export async function setUpHome({
   if (savedDatabaseMissing)
     log(`The database this Blitz home used in ${saved.sharedRoot} is gone, so it now uses ${sharedRoot}.`)
   const config = {
+    ...saved,
     repository:
       repository ??
       saved?.repository ??
@@ -166,7 +174,7 @@ export async function setUpHome({
   if (resolve(config.sharedRoot) !== resolve(sharedRoot))
     log(`This Blitz home already uses the database in ${config.sharedRoot}, so it keeps that one.`)
   await mkdir(home, { recursive: true })
-  await writeFile(paths.config, JSON.stringify(config, null, 2))
+  await writeServerConfig(home, config)
 
   if (!existsSync(paths.repository)) {
     log(`Cloning the repository into ${paths.repository}…`)
@@ -186,29 +194,42 @@ export async function setUpHome({
     !savedDatabaseMissing &&
     current.convexUrl === buildEnvironment.NEXT_PUBLIC_CONVEX_URL
   // Without a ref, any release built for this database will do: the updater
-  // moves it to the newest commit on its own, and it may be running right now.
+  // moves it to a newer one on its own, and it may be running right now.
   if (!ref && current && currentFits) {
     log(`Blitz ${shortCommit(current.commit)} is already built.`)
     return current
   }
 
   const releases = new ReleaseManager({ home, config })
-  let commit
-  if (ref) {
-    await releases.git(["fetch", "--quiet", "--no-tags", commonDirectory, `+${ref}:refs/blitz/install`])
-    commit = await releases.resolveCommit("refs/blitz/install")
-  } else {
-    commit = await releases.fetchTarget()
+  /**
+   * Copies a commit from a local repository into the home's.
+   * @param {string} from The repository or checkout.
+   * @param {string} name The branch or commit there.
+   */
+  const copyCommit = async (from, name) => {
+    await releases.git(["fetch", "--quiet", "--no-tags", from, `+${name}:refs/blitz/install`])
+    return releases.resolveCommit("refs/blitz/install")
   }
+  /** @type {import("../electron/release-manager.mjs").ReleaseTarget} */
+  let target
+  if (ref) target = { commit: await copyCommit(commonDirectory, ref) }
+  else {
+    let dataCommit
+    if (current && !savedDatabaseMissing) dataCommit = current.commit
+    else if (!newDatabase || resolve(config.sharedRoot) !== resolve(sharedRoot))
+      dataCommit = await copyCommit(resolve(checkout), "HEAD")
+    target = await releases.fetchFirstTarget(dataCommit)
+  }
+  const { commit } = target
   if (!(await releases.canServe(commit)))
     throw new Error(
-      `${ref ?? config.branch} (${shortCommit(commit)}) does not include the Blitz server yet. Install from a branch that does with --ref <branch>.`
+      `${ref ?? target.version ?? config.branch} (${shortCommit(commit)}) does not include the Blitz server yet. Install from a branch that does with --ref <branch>.`
     )
   if (current && currentFits && current.commit === commit) {
-    log(`Blitz ${shortCommit(commit)} is already built.`)
+    log(`Blitz ${releaseName(target)} is already built.`)
     return current
   }
-  log(`Building Blitz ${shortCommit(commit)}. This takes a few minutes the first time…`)
+  log(`Building Blitz ${releaseName(target)}. This takes a few minutes the first time…`)
   const built = await releases.build(commit, buildEnvironment)
   await releases.activate(built.directory)
   await releases.prune()

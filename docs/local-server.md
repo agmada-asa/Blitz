@@ -11,7 +11,7 @@ hundred megabytes.
 
 | Command | What runs | Port |
 | --- | --- | --- |
-| `npm run server -- install` | The background server: a launchd agent (macOS) or systemd user service (Linux) serving the newest release of `main`, updated automatically | 3007 |
+| `npm run server -- install` | The background server: a launchd agent (macOS) or systemd user service (Linux) serving the newest version, updated automatically | 3007 |
 | `npm run dev:lan` | Points at the background server when it is installed; otherwise builds this checkout into `.next-production` (again only after the code changes) and serves it | 3007 |
 | `npm run dev` | `next dev` from this checkout, for coding | 3007, or 3009 beside a running server |
 | The desktop app (`npm run desktop:install`) | Opens the running server, starting the background server if it is installed; otherwise hosts the newest release itself and updates it while open | 3007, else 3008 |
@@ -39,9 +39,10 @@ code, and the browser does not open. To make that the default for
 `npm run server -- install` and `npm run desktop:install` both set up the Blitz
 home, `~/.blitz` (or `BLITZ_HOME`):
 
-- `config.json`: the repository to fetch, the branch to follow (`main`), and
-  `sharedRoot`, the checkout whose `.env.local` and local Convex database the
-  server uses. Each check rereads it.
+- `config.json`: the repository to fetch, the branch to follow (`main`),
+  `beta` when Beta updates has been changed in Settings, and `sharedRoot`, the
+  checkout whose `.env.local` and local Convex database the server uses. Each
+  check rereads it.
 - `repo.git`: a bare clone that releases are checked out from.
 - `releases/<commit>-<time>`: one detached worktree per build, with its own
   `node_modules` and `.next`. The newest three are kept.
@@ -63,9 +64,8 @@ creates the checkout's local Convex database first if it has none
 that already has a release built for that database keeps it, and keeps its
 `config.json`, so installing the server after the desktop app (or again)
 builds nothing; `--repository` and `--branch` change what it follows. `--ref
-<branch>` builds a local branch that is not on GitHub yet; the server still
-follows `main` afterwards and switches as soon as `main` contains the server
-code. The service file records the Node binary that ran the install, so run
+<branch>` builds a local branch that is not on GitHub yet; the server switches
+to the first version newer than where that branch left `main`. The service file records the Node binary that ran the install, so run
 `install` again after changing Node versions.
 
 On Linux, a new release's dependencies are copied from the previous release
@@ -74,14 +74,42 @@ ext4, so keep a few gigabytes free in `~/.blitz` for the three kept releases.
 Windows, where only the desktop app updates Blitz, always makes a full copy.
 
 Other commands: `status`, `check` (check for updates now), `rebuild` (build
-the newest commit again, even after a failure), `stop`, `start`, and
+the newest release again, even after a failure), `stop`, `start`, and
 `uninstall` (keeps `~/.blitz`). The desktop app has `Check for updates…` and
 `Rebuild Blitz now` in its Blitz menu.
 
+## Versions and Beta updates
+
+A Blitz installed from GitHub updates to the newest version: a tag like
+`v0.3.0` on a commit that is on `main`. Tags on other branches and tags such as
+`v0.3.0-beta.1` don't count. Merging to `main` therefore reaches nobody until a
+version is tagged, and tagging one releases it to everyone within 15 minutes.
+Publishing the Mac app (`scripts/package-mac.mjs --publish`) makes the tag, so
+one version covers the Mac download and installs from GitHub.
+
+**Settings › General › Beta updates** (off by default) makes Blitz take every
+commit on `main` instead. Turning it on checks for updates straight away.
+Turning it off installs nothing: Blitz stays on the commit it has until there
+is a version that contains it. A beta build still being made is dropped.
+
+Blitz never goes back to an older version, because it can refuse study data
+that a newer one saved. A version is installed only when it contains everything
+from `main` that is already running, which also covers a Blitz installed before
+updates followed versions. Deleting a tag withdraws a version from anyone who
+hasn't installed it yet; those who have it stay on it. The first install picks
+the newest version too, unless the database was already used by something
+newer, such as `npm run dev`; then it builds the commit of `main` the checkout is on.
+
+The setting is `beta` in `config.json` (`lib/server/update-settings.ts`). It
+only shows in a Blitz installed from GitHub that follows `main`. One set to
+follow another branch takes every commit there, the downloaded Mac app updates
+from published releases, and a checkout doesn't update itself.
+
 ## How an update works
 
-On launch and every 15 minutes the server fetches `main`. The desktop app does
-the same while it is open and hosting Blitz itself. When `main` has moved:
+On launch and every 15 minutes the server fetches the repository. The desktop
+app does the same while it is open and hosting Blitz itself. When there is
+something newer to install:
 
 1. The new commit is checked out into a fresh release. Dependencies are cloned
    from a kept release with the same `package-lock.json` (APFS copy on write,
