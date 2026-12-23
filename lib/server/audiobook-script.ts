@@ -12,7 +12,7 @@ import {
 } from "../audiobook-text"
 import { arrayOf, STRING, strictObject, type JsonSchema } from "../json-schema"
 import { replyObject } from "../practice"
-import { SPOKEN_AUDIO_GUIDANCE, spokenAudioText } from "../spoken-audio"
+import { headingsAsSentences, SPOKEN_AUDIO_GUIDANCE, spokenAudioText } from "../spoken-audio"
 import { runProviderTextTurn } from "./providers/run-text-turn"
 import type { ProviderSelection } from "./providers/types"
 
@@ -80,7 +80,7 @@ function parseNarration(
       "The narration editor changed the number of source sections"
     )
   return parsed.sections.map((section, index) => {
-    const text = section.text.replace(/\s+/g, " ").trim()
+    const text = headingsAsSentences(section.text).replace(/\s+/g, " ").trim()
     const spokenText = spokenAudioText(text)
     if (text.length > sourceSections[index].text.length * 1.6 + 300)
       throw new Error("The narration editor expanded the source too much")

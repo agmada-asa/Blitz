@@ -7,6 +7,15 @@ import { isLifelike, type VoiceId } from "./voices.ts"
 export const SPOKEN_AUDIO_GUIDANCE =
   'Write the text in ordinary spelling, with complete sentences and natural transitions. Keep words, technical terms, names, and acronyms in their normal written form. The speech engine handles pronunciation. Do not add phonetic respellings, syllable breaks, or pronunciation guides, even for unfamiliar terms. Skip page and slide numbers, repeated headings, QR codes, access instructions, raw URLs, and meaningless identifier strings. Keep meaningful numbers and source facts. Spell "vs" as "versus" in the text. Some PDFs extract "AI" as "Al" with a lowercase L; correct that only when the context means artificial intelligence, and keep real names unchanged. Describe a table, diagram, or image briefly only when supplied text, a caption, or alt text establishes what it shows. Do not guess unseen visual details.'
 
+/** Turns Markdown headings into sentences of their own, since a voice makes up a word for "##". */
+export function headingsAsSentences(text: string): string {
+  return text
+    .replace(/^[ \t]*#{1,6}[ \t]+(.*\S)[ \t]*$/gm, (_, heading: string) =>
+      /[.!?:]$/.test(heading) ? heading : `${heading}.`
+    )
+    .replace(/(?<=\s)#{2,6}\s+/g, "")
+}
+
 /** Tidies text into one line to be spoken, in its normal spelling. */
 export function spokenAudioText(text: string): string {
   return text.replace(/\s+/g, " ").trim()

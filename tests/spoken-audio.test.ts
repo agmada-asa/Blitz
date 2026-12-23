@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { spokenAudioText, textForVoice } from "../lib/spoken-audio.ts"
+import { headingsAsSentences, spokenAudioText, textForVoice } from "../lib/spoken-audio.ts"
 
 test("writes common abbreviations phonetically without changing names", () => {
   assert.equal(
@@ -31,6 +31,13 @@ test("matches checked abbreviations as whole terms without changing nearby words
       "af_heart"
     ),
     "RAIL AIs LLMstack HTML Al Capone. eigh eye, em ell; ell ell em and ell ell ems versus syntax."
+  )
+})
+
+test("reads a Markdown heading as a sentence, without its marks", () => {
+  assert.equal(
+    headingsAsSentences("## Delay\n\nA packet waits in C# and queue #3.\n### Why?\nIt does. ## Layers Protocols stack."),
+    "Delay.\n\nA packet waits in C# and queue #3.\nWhy?\nIt does. Layers Protocols stack."
   )
 })
 
