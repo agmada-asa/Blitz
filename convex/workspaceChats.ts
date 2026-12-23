@@ -12,6 +12,12 @@ import { ConvexError, v } from "convex/values"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import { isChatFolderId } from "../lib/chat-folder"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
+import {
+  MAX_PROVIDER_ACTIVITY_DETAIL,
+  MAX_PROVIDER_ACTIVITY_EVENTS,
+  MAX_PROVIDER_ACTIVITY_TITLE,
+} from "../lib/provider-activity"
+import { isHandoffReason } from "../lib/provider-handoff"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
 import { parseTeachSectionMarker, type TeachRedoStyle } from "../lib/teach"
@@ -24,6 +30,7 @@ import {
 import { addTurnNotice } from "../lib/turn-notices"
 import {
   contextUsageFields,
+  providerEventFields,
   teachRedoStyleField,
   turnNoticeFields,
 } from "./teachFields"
@@ -1932,22 +1939,11 @@ export const saveProviderEvents = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     messageId: v.id("workspaceChatMessages"),
-    events: v.array(
-      v.object({
-        id: v.string(),
-        type: v.literal("tool"),
-        title: v.string(),
-        status: v.union(
-          v.literal("running"),
-          v.literal("completed"),
-          v.literal("failed")
-        ),
-        detail: v.optional(v.string()),
-      })
-    ),
+    events: v.array(providerEventFields),
   },
   handler: async (ctx, args) => {
-    if (args.events.length > 64) throw new Error("Provider activity is too long")
+    if (args.events.length > MAX_PROVIDER_ACTIVITY_EVENTS)
+      throw new Error("Provider activity is too long")
     const chat = await ctx.db.get(args.chatId)
     const message = await ctx.db.get(args.messageId)
     if (
@@ -1961,7 +1957,10 @@ export const saveProviderEvents = mutation({
     const events = args.events.filter((item) => {
       if (seen.has(item.id)) return false
       seen.add(item.id)
-      return item.title.length <= 120 && (item.detail?.length ?? 0) <= 240
+      return (
+        item.title.length <= MAX_PROVIDER_ACTIVITY_TITLE &&
+        (item.detail?.length ?? 0) <= MAX_PROVIDER_ACTIVITY_DETAIL
+      )
     })
     await ctx.db.patch(message._id, { providerEvents: events, updatedAt: Date.now() })
   },

@@ -10,6 +10,7 @@ import { reviewMemoryFields } from "./reviewFields"
 import {
   contextCompactionFields,
   contextUsageFields,
+  providerEventFields,
   teachOutlineFields,
   teachPendingSectionFields,
   teachUpdateRecordFields,
@@ -882,23 +883,7 @@ export default defineSchema({
     /** Cumulative internal thought, reasoning, or commentary trace for assistant messages. */
     thought: v.optional(v.string()),
     /** Bounded provider tool lifecycle records retained for the assistant activity timeline. */
-    providerEvents: v.optional(
-      v.array(
-        v.object({
-          id: v.string(),
-          type: v.literal("tool"),
-          title: v.string(),
-          status: v.union(
-            v.literal("running"),
-            v.literal("completed"),
-            v.literal("failed")
-          ),
-          detail: v.optional(v.string()),
-          startedAt: v.optional(v.number()),
-          completedAt: v.optional(v.number()),
-        })
-      )
-    ),
+    providerEvents: v.optional(v.array(providerEventFields)),
     /** Wall-clock duration of the completed turn in milliseconds. */
     durationMs: v.optional(v.number()),
     status: v.union(
