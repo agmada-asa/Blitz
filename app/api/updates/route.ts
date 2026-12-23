@@ -1,11 +1,26 @@
-/** Saves the Beta updates choice in Settings (`lib/server/update-settings.ts`). */
+/**
+ * Answers what the updater is doing (`lib/server/update-status.ts`) and saves
+ * the Beta updates choice in Settings (`lib/server/update-settings.ts`).
+ */
 
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import { saveBetaUpdates } from "@/lib/server/update-settings"
+import { readUpdateStatus } from "@/lib/server/update-status"
 
-/** Uses Node.js to write the Blitz home's configuration and signal the updater. */
+/** Uses Node.js to read and write the Blitz home and signal the updater. */
 export const runtime = "nodejs"
+
+/** The updater's state changes from second to second, so never cache it. */
+export const dynamic = "force-dynamic"
+
+/** Returns `{ status }`, which is null for a Blitz that doesn't update itself. */
+export async function GET(): Promise<Response> {
+  return Response.json(
+    { status: (await readUpdateStatus()) ?? null },
+    { headers: { "Cache-Control": "no-store" } }
+  )
+}
 
 /**
  * Takes `{ beta: boolean }` and answers with what was saved. Another site's

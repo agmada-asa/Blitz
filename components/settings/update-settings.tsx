@@ -1,20 +1,41 @@
 "use client"
 
-/** Lets the learner get new features before the next version (Beta updates). */
+/**
+ * Settings › Updates: the version in use with a way to check for a newer one
+ * (`update-status-row.tsx`), and the choice to get new features before the
+ * next version (Beta updates).
+ */
 
 import { useRouter } from "next/navigation"
 import { useState } from "react"
 
 import { SectionHeading } from "@/components/page-container"
 import { SettingRow } from "@/components/settings/setting-row"
+import { UpdateStatusRow } from "@/components/settings/update-status-row"
 import { Switch } from "@/components/ui/switch"
+import type { UpdateStatus } from "@/lib/update-status"
 
 /**
- * Renders the Updates section. The switch moves straight away and goes back if
+ * Renders the Updates section, whose id the Blitz menu links to.
+ * @param status What the updater is doing, on a Blitz that updates itself.
+ * @param beta The saved Beta updates choice, where there is one.
+ */
+export function UpdateSettings({ status, beta }: { status?: UpdateStatus; beta?: boolean }) {
+  return (
+    <section id="updates" aria-labelledby="updates-heading" className="scroll-mt-20">
+      <SectionHeading id="updates-heading">Updates</SectionHeading>
+      {status ? <UpdateStatusRow initial={status} /> : null}
+      {beta === undefined ? null : <BetaUpdates initialBeta={beta} />}
+    </section>
+  )
+}
+
+/**
+ * Renders the Beta updates switch. It moves straight away and goes back if
  * the choice can't be saved; the line under it says what happens next.
  * @param initialBeta The saved choice.
  */
-export function UpdateSettings({ initialBeta }: { initialBeta: boolean }) {
+function BetaUpdates({ initialBeta }: { initialBeta: boolean }) {
   const router = useRouter()
   const [beta, setBeta] = useState(initialBeta)
   const [saving, setSaving] = useState(false)
@@ -50,8 +71,7 @@ export function UpdateSettings({ initialBeta }: { initialBeta: boolean }) {
   }
 
   return (
-    <section aria-labelledby="updates-heading">
-      <SectionHeading id="updates-heading">Updates</SectionHeading>
+    <>
       <SettingRow
         title="Beta updates"
         detail="Get new features as soon as they’re added, before they’re fully tested."
@@ -72,6 +92,6 @@ export function UpdateSettings({ initialBeta }: { initialBeta: boolean }) {
           {error}
         </p>
       ) : null}
-    </section>
+    </>
   )
 }
