@@ -79,8 +79,9 @@ export function Button({
       className={cn(
         "h-auto max-w-full text-center whitespace-normal",
         size === "sm" ? "min-h-8 px-3 py-1" : "min-h-10 px-4 py-1.5",
+        // The tint replaces a filled variant's background, so its text colour has to go too.
         pressed &&
-          "border-brand bg-brand/12 hover:bg-brand/18 dark:border-brand dark:bg-brand/18 dark:hover:bg-brand/24"
+          "border-brand bg-brand/12 text-foreground hover:bg-brand/18 dark:border-brand dark:bg-brand/18 dark:hover:bg-brand/24"
       )}
     >
       {children}
