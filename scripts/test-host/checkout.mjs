@@ -123,6 +123,7 @@ export function hostEnvironment(paths, ports, inherited = process.env) {
     BLITZ_CONVEX_SITE_PORT: String(ports.convexSite),
     BLITZ_VOICE_PORT: String(ports.voice),
     BLITZ_DATA_DIR: paths.data,
+    BLITZ_VOICE_DIR: join(paths.root, "voice"),
     BLITZ_CODEX_WORKSPACE: paths.workspace,
     BLITZ_HOME: join(paths.root, "home"),
     BLITZ_NEXT_DIST_DIR: DIST_DIR,
