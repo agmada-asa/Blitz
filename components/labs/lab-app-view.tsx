@@ -1,0 +1,247 @@
+"use client"
+
+/**
+ * One app lab, open: the shared page header over the app, which fills the screen.
+ *
+ * The app keeps the learner's work in its own folder, so this page saves
+ * nothing. It can ask Blitz about what is on screen, have the lab changed or
+ * fixed in the chat that made it, and delete it.
+ */
+import { useQuery } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { useRef, useState } from "react"
+
+import { LabAppFrame, type LabAppHandle } from "@/components/labs/lab-app-frame"
+import { chatHref, labAppProblem, LabAppWorking, LabChatLink } from "@/components/labs/lab-app-status"
+import { ChangeDialog, LabView } from "@/components/labs/lab-view"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
+import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { projectHref } from "@/components/projects/project-page"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
+import type { LabAppState } from "@/convex/labApps"
+import { labContext } from "@/lib/ask-blitz"
+import { changeLabApp, removeLabApp } from "@/lib/client/labs"
+
+/** One lab as its page reads it. */
+type Lab = NonNullable<FunctionReturnType<typeof api.labs.get>>
+
+/** Renders a lab with the page for its kind: an app in the project's folder, or a single file Blitz runs itself. */
+export function LabScreen({ projectId, labId }: { projectId: string; labId: string }) {
+  const lab = useQuery(api.labs.get, { labId: labId as Id<"labs"> })
+  if (lab?.app) return <LabAppView projectId={projectId} labId={labId} lab={lab} app={lab.app} />
+  return <LabView projectId={projectId} labId={labId} />
+}
+
+/** Renders one app lab. */
+function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: string; lab: Lab; app: LabAppState }) {
+  const router = useRouter()
+  const ask = useAskBlitz()
+  const frame = useRef<LabAppHandle>(null)
+  const askButton = useRef<HTMLButtonElement>(null)
+  const [dialog, setDialog] = useState<"change" | "delete" | null>(null)
+  const [error, setError] = useState("")
+  const [deleting, setDeleting] = useState(false)
+  const labs = projectHref(projectId, "labs")
+  const { title } = lab
+  const working = app.workingSince !== null
+  const problem = error || app.error
+
+  /** Opens a chat about the lab, with what is on its screen attached. */
+  async function askAbout(question?: string) {
+    const trigger = askButton.current
+    if (!title || !trigger) return
+    const screen = (await frame.current?.describe()) ?? ""
+    // A chat keeps the screen it started with, so asking from a different one starts another.
+    const key = `lab:${labId}:${screen}`
+    ask.ask(
+      {
+        key,
+        passage: {
+          id: key,
+          projectId: lab.projectId,
+          projectTitle: lab.projectTitle,
+          title: `Lab: ${title}`,
+          text: labContext({ title, summary: lab.summary ?? "", screen }),
+          prompt: question,
+        },
+      },
+      trigger
+    )
+  }
+
+  /** Has an agent work on the lab, and shows why if it couldn't start. */
+  async function work(kind: "create" | "change" | "fix", text?: string): Promise<boolean> {
+    const result = await changeLabApp(labId, kind, text)
+    setError(result.error ?? "")
+    return !result.error
+  }
+
+  /** Deletes the lab and goes back to the list. It stays open with the reason when it can't be. */
+  async function remove() {
+    setDeleting(true)
+    const result = await removeLabApp(labId)
+    setDeleting(false)
+    setDialog(null)
+    if (result.error) setError(result.error)
+    else router.replace(labs)
+  }
+
+  const header = (
+    <PageHeader
+      back={{ href: labs, label: "Labs" }}
+      title={title ?? "New lab"}
+      titleAsHeading
+      actions={
+        <>
+          {title ? (
+            <AskBlitzButton
+              ref={askButton}
+              open={ask.open !== null}
+              onClick={() => (ask.open ? ask.close() : void askAbout())}
+            />
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-pill"
+                className="text-xl leading-none text-muted-foreground"
+                aria-label="Lab actions"
+              >
+                ⋯
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {title ? (
+                <DropdownMenuItem disabled={working} onSelect={() => setDialog("change")}>
+                  Change this lab
+                </DropdownMenuItem>
+              ) : null}
+              {app.chatId ? (
+                <DropdownMenuItem asChild>
+                  <Link href={chatHref(app.chatId)}>Open its chat</Link>
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={working}
+                className="text-destructive data-[highlighted]:text-destructive"
+                onSelect={() => setDialog("delete")}
+              >
+                Delete lab
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      }
+    />
+  )
+
+  return (
+    <AskBlitzLayout ask={ask} header={header} fill>
+      <main className="flex h-full min-w-0 flex-col text-foreground">
+        {title && (working || problem) ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-5 py-2 md:px-8">
+            {app.workingSince !== null ? (
+              <>
+                <LabAppWorking since={app.workingSince} ready />
+                <span className="flex-1 text-[15px] text-muted-foreground max-md:hidden">
+                  You can keep using it. The new version opens when it is ready.
+                </span>
+              </>
+            ) : (
+              <p role="alert" className="min-w-0 flex-1 text-[15px] text-destructive">
+                {problem}
+              </p>
+            )}
+            {app.chatId ? <LabChatLink chatId={app.chatId} /> : null}
+          </div>
+        ) : null}
+
+        <div className="relative min-h-0 flex-1">
+          {title ? (
+            <LabAppFrame
+              key={app.revision}
+              ref={frame}
+              labId={labId}
+              title={title}
+              fixing={working}
+              onAsk={(question) => void askAbout(question)}
+              onFix={(log) => void work("fix", log)}
+            />
+          ) : (
+            <div className="mx-auto max-w-[784px] px-5 pt-7 pb-12 md:px-8 md:pt-13">
+              <p className="text-lg leading-relaxed">{lab.request}</p>
+              <div className="mt-4 space-y-4">
+                {app.workingSince !== null ? (
+                  <>
+                    <LabAppWorking since={app.workingSince} ready={false} />
+                    <p className="text-[15px] text-muted-foreground">
+                      This can take a while. You can leave this page, or open its chat to watch and steer it.
+                    </p>
+                  </>
+                ) : (
+                  <p role="alert" className="text-[15px] text-destructive">
+                    {error || labAppProblem(app)}
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {app.chatId ? <LabChatLink chatId={app.chatId} /> : null}
+                  {working ? null : (
+                    <Button variant="ghost" size="pill-sm" onClick={() => void work("create")}>
+                      Try again
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <ChangeDialog
+          open={dialog === "change"}
+          description="Blitz works on it in the lab's chat, with full access to your computer. What you've done in it is kept."
+          onOpenChange={(open) => setDialog(open ? "change" : null)}
+          onChange={(request) => work("change", request)}
+        />
+        <Dialog open={dialog === "delete"} onOpenChange={(open) => setDialog(open ? "delete" : null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete this lab?</DialogTitle>
+              <DialogDescription>
+                Its folder and everything you&apos;ve done in it are deleted. This can&apos;t be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" className="h-11" onClick={() => setDialog(null)}>
+                Cancel
+              </Button>
+              <Button variant="destructive" className="h-11" disabled={deleting} onClick={() => void remove()}>
+                {deleting ? "Deleting…" : "Delete lab"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </main>
+    </AskBlitzLayout>
+  )
+}

@@ -7,21 +7,32 @@
 import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Link from "next/link"
-import { useId, useState, type FormEvent } from "react"
+import { useEffect, useId, useState, type FormEvent } from "react"
 
+import { labAppProblem, LabAppWorking } from "@/components/labs/lab-app-status"
 import { LabRunStatus, labRunError } from "@/components/labs/lab-run-status"
 import { PageContainer, PageList, PageRow, PageTitle, SectionHeading } from "@/components/page-container"
 import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { ProjectPage, projectHref, type ProjectUnit } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import type { LabAppState } from "@/convex/labApps"
+import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
-import { createLab, runLab } from "@/lib/client/labs"
+import { createLabApp, runLab, syncLabApps } from "@/lib/client/labs"
 import { LAB_EXAMPLES } from "@/lib/labs/examples"
 import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
 
@@ -47,6 +58,15 @@ export function LabsHub({ projectId }: { projectId: string }) {
   const labs = projectHref(projectId, "labs")
   const ask = useAskBlitz()
 
+  // Labs made or deleted outside Blitz are noticed when the page opens or is come back to.
+  useEffect(() => {
+    /** Reads the folder. The list shows what changed; a failure leaves it as it was. */
+    const sync = () => void syncLabApps(projectId)
+    sync()
+    window.addEventListener("focus", sync)
+    return () => window.removeEventListener("focus", sync)
+  }, [projectId])
+
   return (
     <ProjectPage projectId={projectId} tab="labs" ask={ask}>
       <PageContainer>
@@ -62,9 +82,14 @@ export function LabsHub({ projectId }: { projectId: string }) {
           <section aria-labelledby="your-labs">
             <SectionHeading id="your-labs">Your labs</SectionHeading>
             <PageList>
-              {data.labs.map((lab) => (
-                <LabListItem key={lab.id} lab={lab} href={`${labs}/${encodeURIComponent(String(lab.id))}`} />
-              ))}
+              {data.labs.map((lab) => {
+                const href = `${labs}/${encodeURIComponent(String(lab.id))}`
+                return lab.app ? (
+                  <LabAppListItem key={lab.id} lab={lab} app={lab.app} href={href} />
+                ) : (
+                  <LabListItem key={lab.id} lab={lab} href={href} />
+                )
+              })}
             </PageList>
           </section>
         ) : null}
@@ -107,21 +132,29 @@ function LabRequest({ projectId, units }: { projectId: string; units: readonly P
   const [unitId, setUnitId] = useState(WHOLE_PROJECT)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
+  const consent = useLabConsent()
+  const [warning, setWarning] = useState(false)
 
-  /** Starts the lab, and clears the box once it has started. */
-  async function submit(event: FormEvent) {
+  /** Starts the lab, after the warning the first time. */
+  function submit(event: FormEvent) {
     event.preventDefault()
     if (sending || !request.trim()) return
+    if (consent.accepted) void make()
+    else setWarning(true)
+  }
+
+  /** Has an agent start on the lab, and clears the box once it has. */
+  async function make() {
     setSending(true)
     setError("")
-    const result = await createLab(projectId, request, unitId === WHOLE_PROJECT ? undefined : unitId)
+    const result = await createLabApp(projectId, request, unitId === WHOLE_PROJECT ? undefined : unitId)
     setSending(false)
     if (result.error) setError(result.error)
     else setRequest("")
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-7 md:mt-8">
+    <form onSubmit={submit} className="mt-7 md:mt-8">
       <Label htmlFor={`${id}-request`} className="text-[15px]">
         What should Blitz make?
       </Label>
@@ -175,7 +208,48 @@ function LabRequest({ projectId, units }: { projectId: string; units: readonly P
           {error}
         </p>
       ) : null}
+      <Dialog open={warning} onOpenChange={setWarning}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Labs are real apps</DialogTitle>
+            <DialogDescription>{LAB_WARNING}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-11" onClick={() => setWarning(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="h-11"
+              onClick={() => {
+                consent.accept()
+                setWarning(false)
+                void make()
+              }}
+            >
+              Make lab
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </form>
+  )
+}
+
+/** One app lab: a link to it, with how the work on it stands. */
+function LabAppListItem({ lab, app, href }: { lab: LabRow; app: LabAppState; href: string }) {
+  const problem = lab.title ? null : labAppProblem(app)
+  return (
+    <PageRow
+      className={LINK_ROW}
+      title={
+        <Link href={href} className={ROW_LINK}>
+          <span className="line-clamp-2">{lab.title ?? lab.request}</span>
+        </Link>
+      }
+      detail={problem ? <span className="text-destructive">{problem}</span> : lab.summary}
+      actions={app.workingSince !== null ? <LabAppWorking since={app.workingSince} ready={Boolean(lab.title)} /> : null}
+    />
   )
 }
 

@@ -503,12 +503,15 @@ function CrashScreen({
 }
 
 /** Asks what to change about a lab. */
-function ChangeDialog({
+export function ChangeDialog({
   open,
+  description = "Your progress and scores are kept, and you can undo the change.",
   onOpenChange,
   onChange,
 }: {
   open: boolean
+  /** Says what a change means for the learner's work. */
+  description?: string
   onOpenChange: (open: boolean) => void
   /** Starts the change; resolves to whether it did. */
   onChange: (request: string) => Promise<boolean>
@@ -532,7 +535,7 @@ function ChangeDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Change this lab</DialogTitle>
-          <DialogDescription>Your progress and scores are kept, and you can undo the change.</DialogDescription>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={(event) => void submit(event)} className="grid gap-4">
           <div className="grid gap-2">

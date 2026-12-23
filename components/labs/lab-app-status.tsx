@@ -1,0 +1,42 @@
+"use client"
+
+/** Says in words how the work on an app lab stands, and links to the chat doing it. */
+import Link from "next/link"
+
+import { Button } from "@/components/ui/button"
+import { ElapsedTime } from "@/components/ui/elapsed-time"
+import { LoadingIcon } from "@/components/ui/icon"
+import type { LabAppState } from "@/convex/labApps"
+
+/** The address of a chat. */
+export function chatHref(chatId: string): string {
+  return `/chat?chatId=${encodeURIComponent(chatId)}`
+}
+
+/** Returns why a lab isn't ready when nobody is working on it. */
+export function labAppProblem(app: LabAppState): string | null {
+  if (app.workingSince !== null) return null
+  // An agent can finish by asking something, which is waiting in its chat.
+  return app.error ?? "Blitz stopped before this lab was ready. Its chat says why."
+}
+
+/** Shows that an agent is working on a lab, and for how long. */
+export function LabAppWorking({ since, ready }: { since: number; ready: boolean }) {
+  return (
+    <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <LoadingIcon aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
+      <span>
+        {ready ? "Working on it" : "Making the lab"}… <ElapsedTime since={since} />
+      </span>
+    </span>
+  )
+}
+
+/** Opens the chat that works on a lab, to watch, answer or steer it. */
+export function LabChatLink({ chatId }: { chatId: string }) {
+  return (
+    <Button asChild variant="secondary" size="pill-sm">
+      <Link href={chatHref(chatId)}>Open its chat</Link>
+    </Button>
+  )
+}
