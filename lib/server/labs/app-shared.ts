@@ -115,13 +115,14 @@ function npm(folder: string, args: string, signal?: AbortSignal): Promise<{ ok: 
  * Gets a shared lab ready to start, the first time only: installs its packages
  * and builds it. Does nothing for a lab made here.
  * @param signal Stops the installing, for a lab that is being deleted.
+ * @param again Does it over, for a lab that was changed while it was being done.
  * @throws {LabStartError} When it hasn't been agreed to, its packages can't be installed, or it was stopped.
  */
-export async function prepareSharedLab(folder: string, signal?: AbortSignal): Promise<void> {
+export async function prepareSharedLab(folder: string, signal?: AbortSignal, again = false): Promise<void> {
   const shared = await readShared(folder)
   if (!shared) return
   if (!shared.accepted) throw new LabStartError("You haven't agreed to run this lab yet.")
-  if (shared.installed) return
+  if (shared.installed && !again) return
   /** Gives up once the lab has been stopped. */
   const check = () => {
     if (signal?.aborted) throw new LabStartError("It was stopped while it was starting.")

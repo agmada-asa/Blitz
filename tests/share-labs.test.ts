@@ -110,6 +110,35 @@ test("deleting a shared lab doesn't wait for its packages to install", async () 
   for (const door of await Promise.all([opened, again])) assert.ok("error" in door)
 })
 
+test("a shared lab changed while it installs opens as it was changed", async () => {
+  const lab = join(root, "changed")
+  const server = (says: string) =>
+    `require("fs").writeFileSync("ran", "${says}"); require("http").createServer((_, reply) => reply.end()).listen(process.env.PORT, process.env.HOST)`
+  await write(lab, {
+    ".shared.json": '{"accepted":true,"installed":false}',
+    "old.js": server("old"),
+    "new.js": server("new"),
+    "wait.js": "require('fs').appendFileSync('installs', 'x'); setTimeout(() => undefined, 1_000)",
+    "package.json": JSON.stringify({
+      name: "changed",
+      version: "1.0.0",
+      dependencies: { dep: "file:./dep" },
+      scripts: { preinstall: "node wait.js" },
+    }),
+    "dep/package.json": '{"name":"dep","version":"1.0.0"}',
+  })
+  let start = "node old.js"
+  const opened = openLabApp("changed", lab, async () => start)
+  const installs = () => readFile(join(lab, "installs"), "utf8").catch(() => "")
+  for (let tries = 0; tries < 100 && !(await installs()); tries += 1) await new Promise((resolve) => setTimeout(resolve, 100))
+  start = "node new.js"
+  await stopLabApp("changed")
+  assert.ok("port" in (await opened))
+  await stopLabApp("changed")
+  assert.equal(await installs(), "xx")
+  assert.equal(await readFile(join(lab, "ran"), "utf8"), "new")
+})
+
 test("installing a lab's packages ends when Blitz does", async () => {
   const lab = join(root, "orphan")
   await write(lab, {
