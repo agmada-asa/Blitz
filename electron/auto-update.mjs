@@ -67,7 +67,9 @@ const KEPT_ANSWERS = 20
  *   `processStartedAt` tells the updater's process from a later one that reused
  *   its ID. `answers` holds the results of recent requests by request ID.
  *   `release.version` is set once a check has found the release's version tag.
- * @typedef {{id?: string, action: "check" | "rebuild"}} UpdateRequest
+ * @typedef {"check" | "rebuild" | "settings-changed"} UpdateAction
+ *   `settings-changed` is a check that must read `config.json` after the request.
+ * @typedef {{id?: string, action: UpdateAction}} UpdateRequest
  * @typedef {"trial" | "push" | "relocate" | "activate"} HandoverStep
  *   The update step that was under way when the switch-over failed.
  * @typedef {{rebuild: boolean, reason: string, requestIds: string[], settled: boolean, promise: Promise<CheckResult>}} CheckRun
@@ -109,7 +111,7 @@ export async function readServerState(home) {
  * Each request is its own file, so two requests in quick succession are both
  * answered, and one that arrives while the updater is starting waits for it.
  * @param {string} home The Blitz home directory.
- * @param {"check" | "rebuild"} action What to do.
+ * @param {UpdateAction} action What to do.
  * @returns {Promise<string>} The request ID, to pass to `waitForCheck`.
  * @throws When no updater is running.
  */
@@ -292,11 +294,14 @@ export class AutoUpdater {
     if (previous?.failure) this.state.failure = previous.failure
     if (previous?.answers) this.state.answers = previous.answers
     if (previous?.lastCheck) this.state.lastCheck = previous.lastCheck
+    // Until a release is recorded, keep the last one: if it is lost and this
+    // launch fails, the next still knows how new the study data is.
+    if (previous?.release) this.state.release = previous.release
     const buildEnvironment = await this.buildEnvironment()
     let release = await currentRelease(this.home)
     if (!release || release.convexUrl !== buildEnvironment.NEXT_PUBLIC_CONVEX_URL) {
-      // A lost release still says how new the study data is.
-      const target = release ?? (await this.releases.fetchFirstTarget(previous?.release?.commit))
+      const target =
+        release ?? (await this.releases.fetchFirstTarget({ dataCommit: previous?.release?.commit }))
       const { commit } = target
       if (!release && !(await this.releases.canServe(commit)))
         throw new Error(
@@ -373,7 +378,7 @@ export class AutoUpdater {
         await rm(path, { force: true })
         requests.push({
           id: typeof request?.id === "string" ? request.id : undefined,
-          action: request?.action === "rebuild" ? "rebuild" : "check",
+          action: ["rebuild", "settings-changed"].includes(request?.action) ? request.action : "check",
         })
       } catch {
         // Taken by an earlier signal's handler, or unreadable.
@@ -394,6 +399,7 @@ export class AutoUpdater {
   answer(request) {
     void this.check({
       rebuild: request.action === "rebuild",
+      settingsChanged: request.action === "settings-changed",
       reason: "manual",
       requestId: request.id,
     })
@@ -431,18 +437,20 @@ export class AutoUpdater {
   }
 
   /**
-   * Fetches the repository and updates when there is something newer. A call joins the check
-   * under way when that check does what it asks; a rebuild asked for during a
-   * plain check runs after it instead, so it is never answered by a check that
-   * did not rebuild. A call after a check has recorded its result starts a new
-   * one, so its request ID is never missed.
-   * @param {{rebuild?: boolean, reason?: string, requestId?: string}} [options]
+   * Fetches the repository and updates when there is something newer. A call
+   * joins the check under way when that check does what it asks. A rebuild
+   * asked for during a plain check runs after it instead, so it is never
+   * answered by a check that did not rebuild, and so does a check for changed
+   * settings, which the one under way has already read. A call after a check
+   * has recorded its result starts a new one, so its request ID is never missed.
+   * @param {{rebuild?: boolean, settingsChanged?: boolean, reason?: string, requestId?: string}} [options]
    *   `rebuild` builds the newest release even when it is running or failed
    *   before. `requestId` records the result for `waitForCheck`.
    * @returns {Promise<CheckResult>}
    */
-  check({ rebuild = false, reason = "manual", requestId } = {}) {
+  check({ rebuild = false, settingsChanged = false, reason = "manual", requestId } = {}) {
     let run = this.next ?? (this.running && !this.running.settled ? this.running : undefined)
+    if (settingsChanged && run === this.running) run = undefined
     if (run && rebuild && !run.rebuild) {
       if (run === this.next) {
         // It has not started, so it can still become a rebuild.

@@ -148,7 +148,7 @@ test("installing again keeps the home's settings and its release for this databa
   }
 })
 
-test("a first install takes the newest version, unless the database was used by something newer", async () => {
+test("a first install takes the newest version, unless the database was already used", async () => {
   const root = await mkdtemp(join(tmpdir(), "blitz-home-"))
   try {
     const checkout = join(root, "checkout")
@@ -164,13 +164,25 @@ test("a first install takes the newest version, unless the database was used by 
     commit()
     git(checkout, "tag", "v0.1.0")
     commit()
-    const used = git(checkout, "rev-parse", "--short=7", "HEAD")
+    const ran = git(checkout, "rev-parse", "HEAD")
+    commit()
+    const tip = git(checkout, "rev-parse", "HEAD")
+    // The checkout is often far behind what an installed Blitz updated itself to.
+    git(checkout, "branch", "published")
+    git(checkout, "reset", "-q", "--hard", "v0.1.0")
+    const repository = join(root, "origin.git")
+    git(root, "clone", "-q", "--bare", checkout, repository)
+    git(repository, "update-ref", "refs/heads/main", tip)
 
     // These empty commits can't be built, and the message names what was picked.
     const install = (home: string, newDatabase: boolean) =>
-      setUpHome({ home: join(root, home), checkout, sharedRoot: checkout, newDatabase, log: () => undefined })
+      setUpHome({ home: join(root, home), checkout, sharedRoot: checkout, repository, newDatabase, log: () => undefined })
     await assert.rejects(install("new", true), /^Error: 0\.1\.0 \(/)
-    await assert.rejects(install("used", false), new RegExp(`^Error: main \\(${used}\\)`))
+    await assert.rejects(install("used", false), new RegExp(`^Error: main \\(${tip.slice(0, 7)}\\)`))
+    // The home remembers what it last ran, even when that release is gone.
+    await mkdir(join(root, "lost", "run"), { recursive: true })
+    await writeFile(join(root, "lost", "run", "state.json"), JSON.stringify({ release: { commit: ran } }))
+    await assert.rejects(install("lost", false), new RegExp(`^Error: main \\(${ran.slice(0, 7)}\\)`))
   } finally {
     await rm(root, { recursive: true, force: true })
   }

@@ -73,5 +73,5 @@ export async function saveBetaUpdates(
 
 /** Asks the updater to check now. Windows has no signal for it, so there the check every 15 minutes does it. */
 async function askUpdater(home: string): Promise<void> {
-  if (process.platform !== "win32") await requestUpdate(home, "check")
+  if (process.platform !== "win32") await requestUpdate(home, "settings-changed")
 }

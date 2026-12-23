@@ -17,8 +17,8 @@
 import { execFileSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, readFile } from "node:fs/promises"
-import { join, resolve } from "node:path"
-import { releaseName, shortCommit } from "../electron/auto-update.mjs"
+import { dirname, join, resolve } from "node:path"
+import { readServerState, releaseName, shortCommit } from "../electron/auto-update.mjs"
 import {
   currentRelease,
   homePaths,
@@ -60,7 +60,8 @@ function convexConfigPath(root) {
  *   its own executable is Electron (see `electron/bundle.mjs`). `processes`
  *   records the CLI's process group, so an app that quits or crashes during
  *   setup doesn't leave its database server running.
- * @returns {Promise<boolean>} Whether a database was created.
+ * @returns {Promise<boolean>} Whether a new database was created. False when the
+ *   CLI only wrote a lost `.env.local` for one that was already there.
  * @throws When `.env.local` names a Convex cloud or self-hosted deployment,
  *   which `convex dev` would push to instead of making a local database, or
  *   when the Convex CLI fails; its output ends the message.
@@ -71,6 +72,7 @@ export async function ensureLocalDatabase(
 ) {
   const envPath = join(sharedRoot, ".env.local")
   if (existsSync(envPath) && existsSync(convexConfigPath(sharedRoot))) return false
+  const existing = existsSync(dirname(convexConfigPath(sharedRoot)))
   // Anonymous mode only decides what an unconfigured checkout gets; a
   // configured cloud deployment would still receive this checkout's functions.
   const settings = existsSync(envPath) ? await readFile(envPath, "utf8") : ""
@@ -110,7 +112,7 @@ export async function ensureLocalDatabase(
   )
   if (!existsSync(convexConfigPath(sharedRoot)))
     throw new Error(`Convex finished without saving a local database in ${sharedRoot}.`)
-  return true
+  return !existing
 }
 
 /**
@@ -131,8 +133,9 @@ export async function ensureLocalDatabase(
  *   log?: (message: string) => void,
  * }} options `checkout` is where this command runs; `sharedRoot` holds the
  *   database, and `newDatabase` says it was only just created. One that was
- *   there before may hold data saved by the release or checkout that last ran,
- *   so nothing older than that is installed. `ref` installs a local branch or
+ *   there before may hold data from any Blitz, so nothing older than the one
+ *   this home last ran is installed, or the newest commit when it never ran
+ *   one. `ref` installs a local branch or
  *   commit that may not be on the remote yet, such as one under review.
  * @returns {Promise<import("../electron/release-manager.mjs").ReleaseMetadata & {directory: string}>} The release `current` points at.
  * @throws When the database is missing, Git fails, or the build fails.
@@ -201,24 +204,20 @@ export async function setUpHome({
   }
 
   const releases = new ReleaseManager({ home, config })
-  /**
-   * Copies a commit from a local repository into the home's.
-   * @param {string} from The repository or checkout.
-   * @param {string} name The branch or commit there.
-   */
-  const copyCommit = async (from, name) => {
-    await releases.git(["fetch", "--quiet", "--no-tags", from, `+${name}:refs/blitz/install`])
-    return releases.resolveCommit("refs/blitz/install")
-  }
   /** @type {import("../electron/release-manager.mjs").ReleaseTarget} */
   let target
-  if (ref) target = { commit: await copyCommit(commonDirectory, ref) }
-  else {
-    let dataCommit
-    if (current && !savedDatabaseMissing) dataCommit = current.commit
-    else if (!newDatabase || resolve(config.sharedRoot) !== resolve(sharedRoot))
-      dataCommit = await copyCommit(resolve(checkout), "HEAD")
-    target = await releases.fetchFirstTarget(dataCommit)
+  if (ref) {
+    await releases.git(["fetch", "--quiet", "--no-tags", commonDirectory, `+${ref}:refs/blitz/install`])
+    target = { commit: await releases.resolveCommit("refs/blitz/install") }
+  } else {
+    // The checkout says nothing about the data: an installed Blitz updates
+    // itself far past it. The home's own record does, unless it was for a
+    // database that is gone.
+    const last = savedDatabaseMissing ? undefined : (current ?? (await readServerState(home))?.release)
+    target = await releases.fetchFirstTarget({
+      newDatabase: newDatabase && resolve(config.sharedRoot) === resolve(sharedRoot),
+      dataCommit: last?.commit,
+    })
   }
   const { commit } = target
   if (!(await releases.canServe(commit)))

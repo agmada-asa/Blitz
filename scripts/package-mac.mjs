@@ -21,7 +21,8 @@
  *    the installed app downloads (`electron/bundle-updates.mjs`). With
  *    `--publish`, uploads the image and the zip to the GitHub Release
  *    `v<version>`, creating it if needed, which is what the installed apps
- *    update from. Publishing needs a notarized build and the GitHub CLI.
+ *    update from. Publishing needs a notarized build, the GitHub CLI, and a
+ *    checkout without changes of a commit on `main` (`release-tag.mjs`).
  *
  * Options: `--arch x64|arm64` (default: this Mac's), `--version <x.y.z>`
  * (default: `package.json`'s; each release needs a higher one),
@@ -57,6 +58,7 @@ import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { BUNDLE_BIN, BUNDLE_CONVEX_PORTS, BUNDLE_MARKER } from "../electron/bundle.mjs"
 import { buildIcns } from "./desktop-icons.mjs"
+import { publishableCommit } from "./release-tag.mjs"
 
 /** Display name, bundle name and executable name. */
 const APP_NAME = "Blitz"
@@ -373,6 +375,10 @@ async function main() {
   if (publish && !notaryProfile)
     throw new Error("Only notarized builds are published, since installed apps update to them. Add --notary-profile.")
   if (publish && !repository) throw new Error("origin isn't a GitHub repository, so there is nowhere to publish.")
+  // Read before the sources are copied, so it names the code that is packaged.
+  const commit = publish
+    ? publishableCommit(checkout, `v${version}`)
+    : execFileSync("git", ["rev-parse", "HEAD"], { cwd: checkout, encoding: "utf8" }).trim()
 
   const output = join(checkout, "out", "mac", arch)
   rmSync(output, { recursive: true, force: true })
@@ -386,7 +392,6 @@ async function main() {
     copySources(stage)
     buildStage(stage, arch, convexUrl)
     if (!flag("no-codex")) addCodex(stage, arch, workDirectory)
-    const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: checkout, encoding: "utf8" }).trim()
     const builtAt = new Date().toISOString()
     writeFileSync(
       join(stage, BUNDLE_MARKER),

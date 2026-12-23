@@ -30,6 +30,7 @@ import {
 } from "../electron/service-manager.mjs"
 import { readBetaUpdates, saveBetaUpdates } from "../lib/server/update-settings.ts"
 import { processGroupExists, processStartTime } from "../scripts/process-groups.mjs"
+import { publishableCommit } from "../scripts/release-tag.mjs"
 
 /** Runs Git in a directory for fixture setup. */
 function git(cwd: string, ...args: string[]) {
@@ -199,12 +200,15 @@ test("a first install always finds something no older than the study data", asyn
   const { root, source, first, manager } = await releaseFixture(false)
   try {
     const second = await commit(source, { "README.md": "second\n" })
-    assert.deepEqual(await manager.fetchFirstTarget(), { commit: second }, "no versions yet")
+    assert.deepEqual(await manager.fetchFirstTarget({ newDatabase: true }), { commit: second }, "no versions yet")
     git(source, "tag", "v0.1.0", first)
-    assert.equal((await manager.fetchFirstTarget())?.version, "0.1.0")
+    assert.equal((await manager.fetchFirstTarget({ newDatabase: true })).version, "0.1.0")
+    assert.equal((await manager.fetchFirstTarget({ dataCommit: first })).version, "0.1.0")
     const third = await commit(source, { "README.md": "third\n" })
-    assert.deepEqual(await manager.fetchFirstTarget(second), { commit: second })
-    assert.deepEqual(await manager.fetchFirstTarget("f".repeat(40)), { commit: third })
+    assert.deepEqual(await manager.fetchFirstTarget({ dataCommit: second }), { commit: second })
+    // Not knowing what saved the data, only the newest commit is sure to read it.
+    assert.deepEqual(await manager.fetchFirstTarget(), { commit: third })
+    assert.deepEqual(await manager.fetchFirstTarget({ dataCommit: "f".repeat(40) }), { commit: third })
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -706,6 +710,86 @@ test("messages name versions, and no newer version means up to date", async () =
     assert.equal((await readState(home)).release.version, "0.3.0")
   } finally {
     await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a changed setting is checked after the check under way, which has already read the old one", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  try {
+    const config = { repository: "r", branch: "main", sharedRoot: "/shared" }
+    await writeFile(join(home, "config.json"), JSON.stringify({ ...config, beta: false }))
+    const read: unknown[] = []
+    let release = () => undefined as unknown
+    const { updater } = updaterFixture(home, {
+      fetchTarget: async () => {
+        read.push(updater.releases.config.beta)
+        if (read.length === 1) await new Promise<unknown>((resolve) => (release = () => resolve(undefined)))
+        return undefined
+      },
+    })
+    const scheduled = updater.check({ reason: "scheduled" })
+    while (read.length === 0) await new Promise((resolve) => setTimeout(resolve, 1))
+    await writeFile(join(home, "config.json"), JSON.stringify({ ...config, beta: true }))
+    const changed = updater.check({ settingsChanged: true })
+    assert.equal(updater.check({ settingsChanged: true }), changed, "two changes share the check that hasn't started")
+    release()
+    await Promise.all([scheduled, changed])
+    assert.deepEqual(read, [false, true])
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a launch that fails keeps knowing which release last used the study data", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  try {
+    const last = { commit: "c".repeat(40), id: "c", builtAt: "t", directory: "/releases/c" }
+    await mkdir(join(home, "run"), { recursive: true })
+    await writeFile(join(home, "run", "state.json"), JSON.stringify({ release: last }))
+    // `current` is gone, so each launch has to pick something to build.
+    for (const launch of ["first launch", "launch after it failed"]) {
+      const asked: unknown[] = []
+      const { updater } = updaterFixture(home, {
+        fetchFirstTarget: async (options: unknown) => {
+          asked.push(options)
+          return { commit: last.commit }
+        },
+        build: async () => {
+          throw new Error("Could not install dependencies: offline")
+        },
+      })
+      // A new process starts without a recorded release.
+      updater.state.release = undefined
+      await assert.rejects(updater.prepare(), /offline/)
+      await updater.writeState()
+      assert.deepEqual(asked, [{ dataCommit: last.commit }], launch)
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a version is only published from a clean commit on main that its tag names", async () => {
+  const { root, source, first } = await releaseFixture()
+  try {
+    const checkout = join(root, "checkout")
+    git(root, "clone", "-q", source, checkout)
+    assert.equal(publishableCommit(checkout, "v0.1.0"), first)
+    await writeFile(join(checkout, "notes.txt"), "not committed\n")
+    assert.throws(() => publishableCommit(checkout, "v0.1.0"), /uncommitted changes/)
+    const ahead = await commit(checkout, { "notes.txt": "committed\n" })
+    assert.throws(() => publishableCommit(checkout, "v0.1.0"), /isn't on main on GitHub/)
+
+    git(source, "fetch", "-q", checkout, "HEAD")
+    git(source, "merge", "-q", "--ff-only", ahead)
+    assert.equal(publishableCommit(checkout, "v0.1.0"), ahead)
+    // The other processor's build of a version adds to its release, annotated tag or not.
+    git(source, "tag", "v0.1.0", first)
+    assert.throws(() => publishableCommit(checkout, "v0.1.0"), /already names/)
+    git(source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "tag", "-am", "Two", "v0.2.0", ahead)
+    assert.equal(publishableCommit(checkout, "v0.2.0"), ahead)
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })
 

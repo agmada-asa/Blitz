@@ -170,7 +170,8 @@ processor's copy of the same version adds to the same release. Each release
 needs a higher `--version` than the last. A new release tags the commit the app
 was built from, and Blitz installed from GitHub updates to that tag
 ([Versions and Beta updates](local-server.md#versions-and-beta-updates)), so
-build from a commit that is already on `main`. The app inside holds a
+publishing stops unless the checkout has no changes and its commit is on
+`main`. The app inside holds a
 production build and the runtime dependencies for that processor, plus the
 Codex CLI (`--no-codex` leaves it out; Claude Code already comes with the
 Claude Agent SDK). It runs its services on Electron's own Node.js, so the

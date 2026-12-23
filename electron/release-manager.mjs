@@ -512,17 +512,21 @@ export class ReleaseManager {
 
   /**
    * Fetches and returns what a home without a release should install. Unlike
-   * `fetchTarget` it always finds something: when no version is new enough for
-   * the study data, or there are no versions at all, that is a commit of the branch.
-   * @param {string} [dataCommit] The commit whose Blitz last used the database, when it has been used.
+   * `fetchTarget` it always finds something. When no version is known to be new
+   * enough for the study data, that is the branch's newest commit, which is
+   * never older than what saved it.
+   * @param {{newDatabase?: boolean, dataCommit?: string}} [options]
+   *   `newDatabase` says there is no study data yet, so any version will do.
+   *   `dataCommit` is the commit whose Blitz last used the database, when known.
    * @returns {Promise<ReleaseTarget>}
    * @throws When the network or repository is unavailable.
    */
-  async fetchFirstTarget(dataCommit) {
-    const target = await this.fetchTarget(dataCommit)
-    if (target) return target
-    const base = dataCommit && (await this.branchBase(dataCommit))
-    return { commit: base || (await this.resolveCommit(this.branchRef)) }
+  async fetchFirstTarget({ newDatabase = false, dataCommit } = {}) {
+    const target = await this.fetchTarget(newDatabase ? undefined : dataCommit)
+    if (target && (newDatabase || dataCommit)) return target
+    if (!newDatabase && dataCommit && (await this.branchBase(dataCommit)) === dataCommit)
+      return { commit: dataCommit }
+    return { commit: await this.resolveCommit(this.branchRef) }
   }
 
   /** The fetched copy of the tracked branch in `repo.git`. */

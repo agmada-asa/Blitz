@@ -96,9 +96,13 @@ Blitz never goes back to an older version, because it can refuse study data
 that a newer one saved. A version is installed only when it contains everything
 from `main` that is already running, which also covers a Blitz installed before
 updates followed versions. Deleting a tag withdraws a version from anyone who
-hasn't installed it yet; those who have it stay on it. The first install picks
-the newest version too, unless the database was already used by something
-newer, such as `npm run dev`; then it builds the commit of `main` the checkout is on.
+hasn't installed it yet; those who have it stay on it.
+
+The first install picks the newest version too. If the database was already
+there, it installs nothing older than the release `~/.blitz` last ran, and when
+there is no record of one, such as after `npm run dev` or after deleting
+`~/.blitz`, it builds the newest commit of `main` and waits there for the next
+version.
 
 The setting is `beta` in `config.json` (`lib/server/update-settings.ts`). It
 only shows in a Blitz installed from GitHub that follows `main`. One set to
