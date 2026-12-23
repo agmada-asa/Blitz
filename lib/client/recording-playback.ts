@@ -39,6 +39,13 @@ export class RecordingPlayback {
   private measured = false
   /** Whether playback caught up and carries on by itself when there is more. */
   private held = false
+  /**
+   * Whether the listener wants it playing. The element can't say: it is paused at the end of every
+   * copy, and moving a paused one to its end is reported just like playing to it.
+   */
+  private wanted = false
+  /** Whether the listener has chosen a position, which a saved one must not replace. */
+  private chosen = false
   /** The last position that was the listener's own, for recovering from a failure. */
   private position = 0
 
@@ -55,6 +62,8 @@ export class RecordingPlayback {
     audio.addEventListener("loadedmetadata", this.onMeasured)
     audio.addEventListener("seeked", this.onSeeked)
     audio.addEventListener("timeupdate", this.onTime)
+    audio.addEventListener("play", this.onPlay)
+    audio.addEventListener("pause", this.onPause)
   }
 
   /** Stops listening to the element, which its owner is done with. */
@@ -63,6 +72,8 @@ export class RecordingPlayback {
     this.audio.removeEventListener("loadedmetadata", this.onMeasured)
     this.audio.removeEventListener("seeked", this.onSeeked)
     this.audio.removeEventListener("timeupdate", this.onTime)
+    this.audio.removeEventListener("play", this.onPlay)
+    this.audio.removeEventListener("pause", this.onPause)
   }
 
   /** Whether the element's time is the listener's, and not that of a copy still loading. */
@@ -75,6 +86,16 @@ export class RecordingPlayback {
     return this.newest.final && !this.hasMore
   }
 
+  /** Whether the listener has moved it themselves, so it shouldn't go back to a saved position. */
+  get moved(): boolean {
+    return this.chosen
+  }
+
+  /** Whether the element is at the end of its copy. */
+  private get atEnd(): boolean {
+    return this.audio.currentTime >= this.loaded.seconds - SAME_PLACE_SECONDS
+  }
+
   /** Whether there is a longer copy than the one in the element. */
   private get hasMore(): boolean {
     return this.newest.seconds > this.loaded.seconds + SAME_PLACE_SECONDS
@@ -84,21 +105,25 @@ export class RecordingPlayback {
   update(copy: RecordingCopy): void {
     this.newest = copy
     if (!this.held) return
-    if (this.hasMore) this.moveTo(this.loaded.seconds, true)
-    else if (copy.final) this.hold(false)
+    if (this.hasMore) this.moveTo(this.loaded.seconds)
+    else if (copy.final) {
+      this.wanted = false
+      this.hold(false)
+    }
   }
 
   /** Plays from the current position, or waits there when nothing beyond it has been made yet. */
   play(): void {
+    this.wanted = true
     // After an error the file has to be asked for again, which goes back to the start.
-    if (this.audio.error) return this.moveTo(this.target ?? this.position, true)
-    if (this.steady && !this.whole && this.audio.currentTime >= this.loaded.seconds - SAME_PLACE_SECONDS)
-      return this.carryOn()
+    if (this.audio.error) return this.moveTo(this.target ?? this.position)
+    if (this.steady && !this.whole && this.atEnd) return this.carryOn()
     this.start()
   }
 
   /** Pauses, and stops waiting for more. */
   pause(): void {
+    this.wanted = false
     this.hold(false)
     this.audio.pause()
   }
@@ -106,15 +131,15 @@ export class RecordingPlayback {
   /** Moves to a position, no further than has been made, without changing whether it is playing. */
   seek(seconds: number): void {
     const to = Math.max(0, Math.min(seconds, this.newest.seconds))
+    this.chosen = true
     if (this.audio.error) {
       // Nothing can move until play asks for the file again, which is then where it starts.
       this.position = to
       if (this.target !== null) this.target = to
       return
     }
-    const playing = this.held || !this.audio.paused
     if (to > this.loaded.seconds || (this.hasMore && to >= this.loaded.seconds - SAME_PLACE_SECONDS))
-      return this.moveTo(to, playing)
+      return this.moveTo(to)
     // Skipping forward while waiting at the end leaves it waiting there.
     if (this.held && to >= this.loaded.seconds - SAME_PLACE_SECONDS) return
     if (this.target !== null && !this.measured) this.target = to
@@ -127,27 +152,31 @@ export class RecordingPlayback {
 
   /** Goes on from the end of the copy in the element: into a longer one, or by waiting for it. */
   private carryOn(): void {
-    if (this.hasMore) this.moveTo(this.loaded.seconds, true)
+    if (this.hasMore) this.moveTo(this.loaded.seconds)
     else this.hold(true)
   }
 
   /**
-   * Puts the newest copy in the element, at a position. Playing is asked for
-   * straight away, while the press or the `ended` event that led here still
-   * counts as the listener's; no sound comes before the position is set.
+   * Puts the newest copy in the element, at a position. If the listener wants it
+   * playing, that is asked for straight away, while the press or the `ended`
+   * event that led here still counts as theirs; no sound comes before the
+   * position is set.
    */
-  private moveTo(seconds: number, play: boolean): void {
+  private moveTo(seconds: number): void {
     this.hold(false)
     this.loaded = this.newest
     this.target = seconds
     this.measured = false
     this.audio.src = this.loaded.url
-    if (play) this.start()
+    if (this.wanted) this.start()
   }
 
   /** Asks the browser to play. One that declines leaves the player paused, with its button there to press. */
   private start(): void {
-    void this.audio.play().catch(() => undefined)
+    void this.audio.play().catch((error: unknown) => {
+      // Any other failure is this request being replaced by a newer one, or an error the element reports.
+      if (error instanceof DOMException && error.name === "NotAllowedError") this.wanted = false
+    })
   }
 
   /** Records whether playback is waiting for more, telling the owner only of a change. */
@@ -157,9 +186,20 @@ export class RecordingPlayback {
     this.onHeld(held)
   }
 
-  /** Carries on past the end of a copy that isn't the whole recording. */
+  /** Carries on past the end of a copy that isn't the whole recording, if it was playing. */
   private readonly onEnded = (): void => {
-    if (!this.whole) this.carryOn()
+    if (this.whole) this.wanted = false
+    else if (this.wanted) this.carryOn()
+  }
+
+  /** Notices playing started from outside the page, such as from a phone's lock screen. */
+  private readonly onPlay = (): void => {
+    this.wanted = true
+  }
+
+  /** Notices a pause from outside the page. Reaching the end, or changing copy, isn't one. */
+  private readonly onPause = (): void => {
+    if (this.steady && !this.audio.ended && !this.atEnd) this.wanted = false
   }
 
   /** Goes to the position kept from the last copy, now that this one can be moved in. */

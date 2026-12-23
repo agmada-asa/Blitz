@@ -137,6 +137,8 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       try {
         const loaded = await fetchRecording(signal)
         if (signal?.aborted) return
+        setHeld(false)
+        setSelectedIndices(new Set())
         setRecording(loaded)
         setOpened({
           copy: playableCopy(loaded, baseUrl),
@@ -167,7 +169,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   const making = recording !== null && isBeingMade(recording.item)
 
   useEffect(() => {
-    if (!making) return
+    if (!making || !opened) return
     const controller = new AbortController()
     let timer: number | undefined
     /** Asks for what has been made since, then again after a pause. A failed request is just tried again. */
@@ -175,6 +177,9 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       try {
         const latest = await fetchRecording(controller.signal)
         if (controller.signal.aborted) return
+        // It failed and was made again while this page was asleep, so this is a different episode.
+        if (listeningProgressKey(projectId, audioId, latest.item.retries) !== opened.progressKey)
+          return void loadRecording()
         // Straight to the playback, which may be waiting in a tab too far back to render.
         playbackRef.current?.update(playableCopy(latest, baseUrl))
         setRecording(latest)
@@ -188,7 +193,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [baseUrl, fetchRecording, held, making])
+  }, [audioId, baseUrl, fetchRecording, held, loadRecording, making, opened, projectId])
 
   useEffect(() => {
     if (!downloadWhenDone || recording?.item.status !== "completed") return

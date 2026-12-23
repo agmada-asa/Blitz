@@ -23,6 +23,16 @@ class FakeAudio extends EventTarget {
     this.readyState = 1
   }
 
+  get ended(): boolean {
+    return this.currentTime >= this.duration
+  }
+
+  /** Finishes a seek, which browsers follow with `ended` when it went to the end, even if paused. */
+  settle(): void {
+    this.emit("seeked")
+    if (this.ended) this.emit("ended")
+  }
+
   get src(): string {
     return this.url
   }
@@ -58,7 +68,7 @@ class FakeAudio extends EventTarget {
     this.duration = seconds
     this.readyState = 1
     this.emit("loadedmetadata")
-    this.emit("seeked")
+    this.settle()
   }
 
   /** Plays through to the end. */
@@ -190,6 +200,39 @@ test("play after an error goes back to where the listener was", () => {
   assert.equal(audio.currentTime, 42)
 })
 
+test("a paused recording moved to its end stays paused when there is more", () => {
+  const { audio, held, playback } = setUp(copy(30))
+  playback.seek(30)
+  audio.settle()
+  playback.update(copy(60))
+  assert.equal(audio.src, "/file?through=30")
+  playback.seek(60)
+  audio.load(60)
+  playback.update(copy(90))
+  assert.equal(audio.src, "/file?through=60")
+  assert.equal(audio.plays, 0)
+  assert.deepEqual(held, [])
+  playback.play()
+  audio.load(90)
+  assert.equal(audio.currentTime, 60, "play then goes on from there")
+  assert.equal(audio.paused, false)
+})
+
+test("a pause from outside the page is kept, and so is moving to the end while playing", () => {
+  const { audio, held, playback } = setUp(copy(30))
+  playback.play()
+  audio.currentTime = 10
+  audio.pause()
+  playback.seek(30)
+  audio.settle()
+  assert.deepEqual(held, [])
+  playback.seek(5)
+  playback.play()
+  playback.seek(30)
+  audio.settle()
+  assert.deepEqual(held, [true])
+})
+
 test("a seek after an error is where play starts again", () => {
   const { audio, playback } = setUp(copy(600, true))
   playback.play()
@@ -217,6 +260,22 @@ function saveProgress(audio: FakeAudio, playback: RecordingPlayback, saved: Map<
     playback,
   })
 }
+
+test("when the file fails to load, play goes to the saved position unless another was chosen", () => {
+  for (const [sought, expected] of [
+    [undefined, 42],
+    [300, 300],
+  ] as const) {
+    const { audio, playback } = setUp(copy(600, true))
+    audio.readyState = 0
+    saveProgress(audio, playback, new Map([["key", "42"]]))
+    audio.error = { code: 2 }
+    if (sought !== undefined) playback.seek(sought)
+    playback.play()
+    audio.load(600)
+    assert.equal(audio.currentTime, expected)
+  }
+})
 
 test("running off a copy into the finished file isn't finishing", () => {
   const { audio, playback } = setUp(copy(300))

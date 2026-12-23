@@ -27,15 +27,16 @@ export function listeningProgressKey(
 /**
  * Creates event bindings that restore once metadata is ready and save playback changes.
  *
- * @param options.playback Says when the element's time isn't the listener's (`steady`), and
- *   whether its end is the recording's end (`whole`), for a podcast that is still being made.
+ * @param options.playback Says when the element's time isn't the listener's (`steady`) and
+ *   whether its end is the recording's end (`whole`), for a podcast that is still being made, and
+ *   whether the listener has already chosen a position to start from (`moved`).
  */
 export function bindListeningProgress(options: {
   audio: HTMLAudioElement
   storage: ListeningProgressStorage | null
   key: string
   onPosition: (seconds: number) => void
-  playback?: { readonly steady: boolean; readonly whole: boolean }
+  playback?: { readonly steady: boolean; readonly whole: boolean; readonly moved: boolean }
 }): { flush: () => void; dispose: () => void } {
   const { audio, storage, key, onPosition, playback } = options
   let restored = false
@@ -78,6 +79,7 @@ export function bindListeningProgress(options: {
 
     if (
       saved !== null &&
+      !playback?.moved &&
       Number.isFinite(audio.duration) &&
       audio.duration > 0
     ) {
