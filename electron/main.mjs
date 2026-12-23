@@ -34,9 +34,11 @@ import {
 import { join } from "node:path"
 import {
   AutoUpdater,
+  isUpdaterProcess,
   readServerState,
   releaseName,
   requestUpdate,
+  shortCommit,
   waitForCheck,
 } from "./auto-update.mjs"
 import { isServerInstalled, startServer } from "./background-server.mjs"
@@ -85,7 +87,10 @@ let port = desktopPort
 let mainWindow
 let shutdownStarted
 let shutdownFinished = false
-let updateRunning = false
+/** @type {"check" | "rebuild" | undefined} The update action chosen from the menu, while it runs. */
+let runningUpdate
+/** Settings › Updates, as a link this app opens (`./open-links.mjs`). */
+const UPDATES_LINK = `${LINK_SCHEME}://settings#updates`
 /** True once the window shows the app rather than a status page. */
 let appLoaded = false
 /** The newest `blitz://` link that arrived while Blitz was starting. */
@@ -186,13 +191,21 @@ function registerIpc() {
     shell.showItemInFolder(file)
     return file
   })
+  // Takes no path from the page: the log is the one the updater recorded.
+  ipcMain.handle("desktop:show-build-log", async (event) => {
+    assertTrustedSender(event)
+    const logPath = (await readServerState(blitzHome()))?.lastCheck?.logPath
+    if (logPath) shell.showItemInFolder(logPath)
+  })
 }
 
 /**
  * Installs the app menu with the update actions: beside the standard items in
  * macOS's app menu, and in a Blitz menu in the window's menu bar elsewhere.
  * The self-contained app only checks for a new release (`./bundle-updates.mjs`),
- * and has no update actions when it was built without an update feed.
+ * and has no update actions when it was built without an update feed. Others
+ * can't be used while the one last chosen is running; call this again when
+ * `runningUpdate` changes, since Electron can't rename an item in place.
  * A Help menu opens the learner's guide at `/guide`.
  */
 function installMenu() {
@@ -201,8 +214,16 @@ function installMenu() {
       ? [{ label: "Check for updates…", click: () => bundleUpdates?.check() }]
       : []
     : [
-        { label: "Check for updates…", click: () => void runUpdate("check") },
-        { label: "Rebuild Blitz now", click: () => void runUpdate("rebuild") },
+        {
+          label: runningUpdate === "check" ? "Checking for updates…" : "Check for updates…",
+          enabled: !runningUpdate,
+          click: () => void runUpdate("check"),
+        },
+        {
+          label: runningUpdate === "rebuild" ? "Rebuilding Blitz…" : "Rebuild Blitz now",
+          enabled: !runningUpdate,
+          click: () => void runUpdate("rebuild"),
+        },
       ]
   const appMenu =
     process.platform === "darwin"
@@ -241,25 +262,25 @@ function installMenu() {
 
 /**
  * Checks for updates or rebuilds, through this app's own updater or the
- * background server's, and reports the outcome in a dialog.
+ * background server's, and opens Settings › Updates, which shows the progress
+ * and the outcome. Only a check that can't start is reported here, since a
+ * Blitz without an updater has no such section.
  * @param {"check" | "rebuild"} action What the learner chose.
  */
 async function runUpdate(action) {
-  if (updateRunning) return
-  updateRunning = true
+  if (runningUpdate) return
+  runningUpdate = action
+  installMenu()
   try {
-    new Notification({
-      title: action === "rebuild" ? "Rebuilding Blitz" : "Checking for updates",
-      body:
-        action === "rebuild"
-          ? "This takes about a minute. Blitz keeps working until the new build is ready."
-          : "Blitz keeps working while it checks.",
-    }).show()
-    const result = updater
-      ? await updater.check({ rebuild: action === "rebuild", reason: "manual" })
-      : await waitForCheck(blitzHome(), await requestUpdate(blitzHome(), action))
-    if (result.status === "failed") lastFailureAt = result.at
-    await showUpdateResult(result)
+    // Asked for first, so Settings opens with the check already under way.
+    const finished = updater
+      ? updater.check({ rebuild: action === "rebuild", reason: "manual" })
+      : waitForCheck(blitzHome(), await requestUpdate(blitzHome(), action))
+    openLink(UPDATES_LINK)
+    // Not finishing in time, or the server restarting, shows in Settings too.
+    const result = await finished.catch(() => undefined)
+    if (result?.status === "failed") lastFailureAt = result.at
+    showReleaseInAbout(await readServerState(blitzHome()))
   } catch (error) {
     await dialog.showMessageBox({
       type: "warning",
@@ -267,44 +288,27 @@ async function runUpdate(action) {
       detail: error instanceof Error ? error.message : String(error),
     })
   } finally {
-    updateRunning = false
+    runningUpdate = undefined
+    installMenu()
   }
 }
 
 /**
- * Shows one update outcome, offering to reload after an update or to open the build log after a failure.
- * @param {import("./auto-update.mjs").CheckResult} result The finished check.
+ * Puts the release being served in About Blitz, which would otherwise show
+ * the version of the small app around it. That app is installed once and
+ * stays the same while Blitz updates. Without an updater running, a recorded
+ * release says nothing about what this window shows, so About is left alone.
+ * @param {import("./auto-update.mjs").ServerState | undefined} state The updater's state.
  */
-async function showUpdateResult(result) {
-  if (result.status === "updated") {
-    const { response } = await dialog.showMessageBox({
-      type: "info",
-      message: "Blitz updated",
-      detail: result.message,
-      buttons: ["Reload now", "Later"],
-    })
-    if (response === 0) mainWindow?.reload()
-    return
-  }
-  if (result.status === "failed") {
-    const { response } = await dialog.showMessageBox({
-      type: "warning",
-      message: "Blitz couldn't update",
-      detail: `${result.message}\n\nThe current version keeps running.`,
-      buttons: result.logPath ? ["Show build log", "OK"] : ["OK"],
-    })
-    if (response === 0 && result.logPath) shell.showItemInFolder(result.logPath)
-    return
-  }
-  await dialog.showMessageBox({
-    type: result.status === "offline" ? "warning" : "info",
-    message:
-      result.status === "up-to-date"
-        ? "Blitz is up to date"
-        : result.status === "offline"
-          ? "Couldn't check for updates"
-          : "No update to install",
-    detail: result.message,
+function showReleaseInAbout(state) {
+  if (!state?.release || !isUpdaterProcess(state)) return
+  const { commit, version, baseVersion } = state.release
+  const short = shortCommit(commit)
+  const number = version ?? baseVersion
+  // macOS shows these as "Version 0.3.0 (beta 01019eb)".
+  app.setAboutPanelOptions({
+    applicationVersion: number ?? short,
+    version: !number ? "" : version ? short : `beta ${short}`,
   })
 }
 
@@ -314,13 +318,16 @@ let lastFailureAt = launchedAt
 let shownRelease
 
 /**
- * Announces background updates and failed builds every minute: an update
- * offers a reload, and a failure links to its build log.
+ * Follows the updater every minute: keeps About Blitz right, and announces
+ * background updates and failed builds. An update offers a reload, and a
+ * failure links to its build log. While the window is in front, its own notice
+ * announces the update (`components/update-notice.tsx`).
  */
 function watchServerState() {
   const timer = setInterval(async () => {
     const state = await readServerState(blitzHome())
     if (!state) return
+    showReleaseInAbout(state)
     const failure = state.failure
     if (failure?.at && failure.at > lastFailureAt) {
       lastFailureAt = failure.at
@@ -334,7 +341,7 @@ function watchServerState() {
       notification.show()
     }
     const release = state.release?.commit
-    if (release && shownRelease && release !== shownRelease) {
+    if (release && shownRelease && release !== shownRelease && !mainWindow?.isFocused()) {
       const notification = new Notification({
         title: "Blitz updated",
         body: `Now running ${releaseName(state.release)}. Click to reload.`,
@@ -473,7 +480,9 @@ async function boot() {
   // The learner may have closed the window while the services were starting.
   if (!mainWindow) return
   if (!bundle) {
-    shownRelease = (await readServerState(blitzHome()))?.release?.commit
+    const state = await readServerState(blitzHome())
+    shownRelease = state?.release?.commit
+    showReleaseInAbout(state)
     watchServerState()
   }
   const origin = `http://127.0.0.1:${port}`

@@ -15,7 +15,7 @@
  * in the app's data folder (see `./bundle-entry.mjs`), which every build links to.
  */
 
-import { app, autoUpdater, dialog, Notification } from "electron"
+import { app, autoUpdater, dialog } from "electron"
 
 /** How often to check while Blitz is open. */
 const CHECK_INTERVAL_MS = 4 * 60 * 60_000
@@ -69,16 +69,42 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
    * for the running one instead.
    */
   let checking = false
+  /** True once the running check has found an update, which is then downloading. */
+  let downloading = false
+  /** @type {AbortController | undefined} Closes the sheet that says what a check is doing. */
+  let progress
+
+  /** Closes the progress sheet, if it is still open. */
+  const endProgress = () => {
+    progress?.abort()
+    progress = undefined
+  }
+  /**
+   * Says what the check the learner asked for is doing, in a sheet that stays
+   * until its outcome replaces it or the learner hides it. The outcome shows
+   * either way.
+   */
+  const showProgress = () => {
+    endProgress()
+    progress = new AbortController()
+    void ask({
+      type: "info",
+      message: downloading ? "Downloading an update…" : "Checking for updates…",
+      detail: downloading
+        ? "Blitz keeps working while it downloads, and asks before it restarts."
+        : "This takes a few seconds.",
+      buttons: ["Hide"],
+      signal: progress.signal,
+    })
+  }
 
   autoUpdater.on("update-available", () => {
-    if (manual)
-      new Notification({
-        title: "Downloading a Blitz update",
-        body: "Blitz keeps working while it downloads.",
-      }).show()
+    downloading = true
+    if (manual) showProgress()
   })
   autoUpdater.on("update-not-available", () => {
     checking = false
+    endProgress()
     if (!manual) return
     manual = false
     void ask({
@@ -111,7 +137,9 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
 
   autoUpdater.on("update-downloaded", (_event, _notes, releaseName) => {
     checking = false
+    downloading = false
     manual = false
+    endProgress()
     downloaded = true
     downloadedName = releaseName
     void offerRestart(releaseName)
@@ -121,6 +149,8 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
     // next one tries again.
     console.error(`Update check failed: ${error.message}`)
     checking = false
+    downloading = false
+    endProgress()
     if (!manual) return
     manual = false
     void ask({
@@ -149,6 +179,7 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
         return
       }
       manual = true
+      showProgress()
       checkNow()
     },
   }
