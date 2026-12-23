@@ -178,6 +178,17 @@ test("a thread that fails to open, or that nobody takes, is let go", async () =>
   assert.equal(tidied, false)
   await claimOpenThread("tidying")
   assert.equal(tidied, true)
+  // So does a turn that came before the thread opened for it was ready to be used.
+  const early = chat("early")
+  await claimOpenThread("early")
+  await openProviderThread("early", early.request, {
+    ...early.options,
+    onUnused: () => { unused += 1 },
+  })
+  await openProviderThread("last", last.request, last.options)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(early.used()[0].closed, true)
+  assert.equal(unused, 2)
   // OpenCode and Antigravity can't open a thread early.
   assert.equal(
     await openProviderThread("acp", { ...replaced.request, providerId: "opencode" }),
