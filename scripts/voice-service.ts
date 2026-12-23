@@ -82,8 +82,6 @@ sockets.on("connection", socket => {
   let closed = false
   /** What reached the service while a turn's final words were transcribed, to be heard after them in order. */
   let waiting: Array<() => void> = []
-  /** Pieces of the reply on their way to the listener, by id; one that is playing waits for its audio. */
-  const pieces = new Map<number, Promise<void>>()
   /** The last piece announced before playback stopped; none up to it plays any more. */
   let stoppedThrough = 0
   /** When the microphone was muted, or its silence last filled in, by the clock; undefined while it's on. */
@@ -210,19 +208,18 @@ sockets.on("connection", socket => {
       if (message.type === "stop" && turns.mode === "dictate") void turns.take()
       if (message.type === "piece" && Number.isInteger(message.id) && typeof message.text === "string" && typeof message.voiceId === "string")
         // Without its audio a piece can't be told from the learner, but the conversation still works.
-        pieces.set(message.id, fetchPiece(message.id, message.text, message.voiceId).catch(() => undefined))
+        void fetchPiece(message.id, message.text, message.voiceId).catch(() => undefined)
       if (message.type === "playing" && Number.isInteger(message.id)) {
-        const ready = pieces.get(message.id)
-        pieces.delete(message.id)
-        void ready?.then(() => inOrder(() => {
+        // Placed on the mic's clock now, in order with its audio, even if the piece's own audio is still on its
+        // way: waiting for it would line the echo up late, and the reply's first words would pass for the learner's.
+        inOrder(() => {
           if (message.id <= stoppedThrough) return
           passMutedTime()
           listener?.playing(message.id)
-        }))
+        })
       }
       if (message.type === "quiet" && Number.isInteger(message.through)) {
         stoppedThrough = message.through
-        pieces.clear()
         inOrder(() => { passMutedTime(); listener?.quiet() })
       }
       if (message.type === "reply" && typeof message.text === "string")
