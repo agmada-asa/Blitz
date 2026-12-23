@@ -13,7 +13,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { AutoUpdater, requestUpdate, RETRY_FAILED_MS, waitForCheck } from "../electron/auto-update.mjs"
+import {
+  AutoUpdater,
+  isUpdaterProcess,
+  releaseName,
+  requestUpdate,
+  RETRY_FAILED_MS,
+  waitForCheck,
+} from "../electron/auto-update.mjs"
 import {
   currentRelease,
   newestVersion,
@@ -196,6 +203,29 @@ test("Beta updates and other branches take every commit", async () => {
   }
 })
 
+test("a commit without a tag is named by the version it follows", async () => {
+  const { root, source, first, manager } = await releaseFixture()
+  try {
+    await manager.fetchTarget()
+    assert.deepEqual(await manager.describe(first), {}, "no versions yet")
+    git(source, "tag", "v0.1.0", first)
+    const beta = await commit(source, { "README.md": "beta\n" })
+    await manager.fetchTarget(first)
+    assert.deepEqual(await manager.describe(first), { version: "0.1.0" })
+    assert.deepEqual(await manager.describe(beta), { baseVersion: "0.1.0" })
+    assert.equal(releaseName({ commit: beta, baseVersion: "0.1.0" }), `0.1.0 beta ${beta.slice(0, 7)}`)
+
+    // A newer version's tag doesn't rename a commit from before it.
+    const next = await commit(source, { "README.md": "next\n" })
+    git(source, "tag", "v0.2.0", next)
+    await manager.fetchTarget(beta)
+    assert.deepEqual(await manager.describe(beta), { baseVersion: "0.1.0" })
+    assert.deepEqual(await manager.describe("f".repeat(40)), {}, "an unknown commit has no name")
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test("a first install always finds something no older than the study data", async () => {
   const { root, source, first, manager } = await releaseFixture(false)
   try {
@@ -367,6 +397,7 @@ function updaterFixture(home: string, overrides: Record<string, unknown> = {}) {
     config: { branch: "main", beta: true },
     fetchTarget: async (): Promise<unknown> => ({ commit: "b".repeat(40) }),
     canServe: async () => true,
+    describe: async (): Promise<unknown> => ({}),
     build: async (target: string) => {
       steps.push("build")
       return { commit: target, id: "b", builtAt: "t1", directory: "/releases/b", logPath: "/logs/b" }
@@ -592,6 +623,25 @@ test("a request to a process that only reused the server's ID is refused", async
   }
 })
 
+test("a check brings back an updater whose start time reads differently in a new time zone", { skip: backgroundServerOnly }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  const timeZone = process.env.TZ
+  try {
+    process.env.TZ = "Asia/Tokyo"
+    const { updater } = updaterFixture(home, { fetchTarget: async () => ({ commit: "a".repeat(40) }) })
+    await updater.writeState()
+    assert.equal(isUpdaterProcess(await readState(home)), true)
+    process.env.TZ = "America/Lima"
+    assert.equal(isUpdaterProcess(await readState(home)), false)
+    await updater.check()
+    assert.equal(isUpdaterProcess(await readState(home)), true)
+  } finally {
+    if (timeZone === undefined) delete process.env.TZ
+    else process.env.TZ = timeZone
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
 test("an update builds, tries, waits for replies, pushes, then switches", async () => {
   const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
   try {
@@ -718,6 +768,18 @@ test("messages name versions, and no newer version means up to date", async () =
     version = "0.3.0"
     assert.equal((await versions.updater.check()).message, "Blitz updated to 0.3.0.")
     assert.equal((await readState(home)).release.version, "0.3.0")
+
+    // Beta updates: each step and the outcome say what is being installed.
+    const phases: unknown[] = []
+    const beta = updaterFixture(home, {
+      describe: async () => ({ baseVersion: "0.3.0" }),
+      services: { probe: async () => phases.push((await readState(home)).phase.targetName) },
+    })
+    const updated = await beta.updater.check()
+    assert.equal(updated.message, "Blitz updated to 0.3.0 beta bbbbbbb.")
+    assert.equal(updated.targetName, "0.3.0 beta bbbbbbb")
+    assert.deepEqual(phases, ["0.3.0 beta bbbbbbb"])
+    assert.equal((await readState(home)).release.baseVersion, "0.3.0")
   } finally {
     await rm(home, { recursive: true, force: true })
   }

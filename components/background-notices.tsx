@@ -5,6 +5,7 @@
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
+import { LoadingIcon } from "@/components/ui/icon"
 import {
   createContext,
   useCallback,
@@ -24,17 +25,21 @@ type BackgroundNotice = {
   message: string
   href?: string
   label?: string
+  /** Runs when the learner presses `label`. A notice with one stays until it is used or dismissed. */
+  onAction?: () => void
 }
 
 /**
  * Adds one notice to the shared background-job tray.
  * @param key Optional job identity. A notice with a key already showing is replaced rather than stacked.
+ * @param onAction Makes `label` a button that runs this instead of a link, and keeps the notice until it is used or dismissed.
  */
 type NotifyBackgroundNotice = (
   message: string,
   href?: string,
   label?: string,
-  key?: string
+  key?: string,
+  onAction?: () => void
 ) => void
 
 const BackgroundNoticeContext = createContext<NotifyBackgroundNotice | null>(
@@ -42,26 +47,59 @@ const BackgroundNoticeContext = createContext<NotifyBackgroundNotice | null>(
 )
 
 /**
- * Renders an eight-second notice tray for background work. The tray holds at
- * most two notices, one per job key, so it covers a small corner of the page.
+ * Drops the oldest notices that don't fit. One waiting for the learner goes
+ * only when there is no other to drop.
+ * @param notices Every notice, oldest first.
+ */
+function fitTray(notices: BackgroundNotice[]): BackgroundNotice[] {
+  if (notices.length <= MAX_VISIBLE_NOTICES) return notices
+  const dropped = notices.find((notice) => !notice.onAction) ?? notices[0]
+  return fitTray(notices.filter((notice) => notice !== dropped))
+}
+
+/** Renders a notice's button, which shows that it was pressed until its action takes effect. */
+function NoticeAction({ label, onAction }: { label: string; onAction: () => void }) {
+  const [pressed, setPressed] = useState(false)
+  return (
+    <Button
+      type="button"
+      variant="brand"
+      size="pill-sm"
+      className="min-h-11"
+      disabled={pressed}
+      onClick={() => {
+        setPressed(true)
+        onAction()
+      }}
+    >
+      {pressed ? (
+        <LoadingIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
+      ) : null}
+      {label}
+    </Button>
+  )
+}
+
+/**
+ * Renders a notice tray for background work. A notice goes after eight
+ * seconds unless it has an action to take. The tray holds at most two notices,
+ * one per job key, so it covers a small corner of the page.
  */
 export function BackgroundNotices({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<BackgroundNotice[]>([])
   const router = useRouter()
 
   /**
-   * Shows one notice with an optional route action, then removes it automatically.
-   * A keyed notice drops any earlier notice with the same key, and the oldest
-   * notice drops when the tray is full.
+   * Shows one notice with an optional route or action. A keyed notice drops
+   * any earlier notice with the same key, and the oldest drops when the tray is full.
    */
   const notify = useCallback<NotifyBackgroundNotice>(
-    (message, href, label, key) => {
-      const notice = { id: Date.now() + Math.random(), key, message, href, label }
+    (message, href, label, key, onAction) => {
+      const notice = { id: Date.now() + Math.random(), key, message, href, label, onAction }
       setNotices((current) =>
-        [...current.filter((item) => !key || item.key !== key), notice].slice(
-          -MAX_VISIBLE_NOTICES
-        )
+        fitTray([...current.filter((item) => !key || item.key !== key), notice])
       )
+      if (onAction) return
       window.setTimeout(() => {
         setNotices((current) => current.filter((item) => item.id !== notice.id))
       }, 8_000)
@@ -84,7 +122,9 @@ export function BackgroundNotices({ children }: { children: ReactNode }) {
             className="pointer-events-auto flex w-full items-center gap-3 rounded-xl border border-border bg-popover px-4 py-3 text-sm text-popover-foreground shadow-lg"
           >
             <span className="min-w-0 flex-1">{notice.message}</span>
-            {notice.href && notice.label ? (
+            {notice.onAction && notice.label ? (
+              <NoticeAction label={notice.label} onAction={notice.onAction} />
+            ) : notice.href && notice.label ? (
               <Link
                 href={notice.href}
                 onClick={(event) => {
