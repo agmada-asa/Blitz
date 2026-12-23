@@ -14,7 +14,7 @@ import { basename, join } from "node:path"
 const EXTENSION = "blitz"
 
 /** The type macOS knows them by. */
-const FILE_TYPE = "dev.blitz.share"
+const FILE_TYPE = "dev.blitz.file"
 
 /** Name of the files' Finder icon in the app's resources. `scripts/desktop-icons.mjs` draws it. */
 export const SHARED_FILE_ICON = "BlitzFile"
