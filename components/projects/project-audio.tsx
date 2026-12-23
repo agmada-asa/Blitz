@@ -3,8 +3,9 @@
 /**
  * The recordings made from a project or from one unit: a list with the one
  * Create recording action, used by the project's Listen tab and by a unit's.
- * A failed recording can be tried again, and any recording that is not still
- * being made can be downloaded or deleted from its menu.
+ * A podcast opens as soon as there is enough to start on. A failed recording can
+ * be tried again, and any recording that is not still being made can be
+ * downloaded or deleted from its menu.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -45,7 +46,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { listeningProgressKey } from "@/lib/client/listening-progress"
-import type { ProjectAudioItem } from "@/lib/project-audio-types"
+import { madePercent, type ProjectAudioItem } from "@/lib/project-audio-types"
 import { sourceDisplayName } from "@/lib/source-display"
 
 /** Select value for a podcast covering the whole project. */
@@ -59,6 +60,7 @@ const ACTIVE_STATES: readonly ProjectAudioItem["status"][] = ["queued", "generat
 
 /** Names the step a recording is on while it is being made. */
 function generationLabel(item: ProjectAudioItem): string {
+  if (item.audioUrl) return `Ready to play, ${madePercent(item)}% made`
   if (item.status === "queued") return "Waiting to start"
   if (item.stage === "preparing") return "Preparing source"
   if (item.stage === "adapting") return "Preparing narration"
@@ -322,7 +324,9 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
         <PageList aria-labelledby="recordings-heading">
           {shown.map((item) => {
             const active = ACTIVE_STATES.includes(item.status)
-            const playable = item.status === "completed" && Boolean(item.audioUrl)
+            // A podcast that is being made, or that stopped part-way, plays as far as it got.
+            const playable = Boolean(item.audioUrl)
+            const minutes = item.madeSeconds === undefined ? item.durationMinutes : item.madeSeconds / 60
             const failure = retryError?.id === item.id ? retryError.message : item.error
             return (
               <PageRow
@@ -330,7 +334,7 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                 className={playable ? "relative transition-colors hover:bg-muted/40" : undefined}
                 lead={
                   <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-muted">
-                    {active ? (
+                    {active && !playable ? (
                       <LoadingIcon
                         aria-hidden="true"
                         className="size-5 animate-spin text-brand motion-reduce:animate-none"
@@ -357,8 +361,8 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                     <span>{item.kind === "audiobook" ? "Audiobook" : "Podcast"}</span>
                     {active ? (
                       <span>{generationLabel(item)}</span>
-                    ) : item.durationMinutes ? (
-                      <span>{Math.max(1, Math.round(item.durationMinutes))} min</span>
+                    ) : minutes ? (
+                      <span>{Math.max(1, Math.round(minutes))} min</span>
                     ) : null}
                   </span>
                 }
@@ -370,6 +374,8 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                         type="button"
                         variant="secondary"
                         size="pill-sm"
+                        // Above the title's link, which covers the row when part of it can be played.
+                        className="relative z-10"
                         disabled={retryingId !== null || hasActiveJobs}
                         onClick={() => speech.whenReady(() => void retryAudio(item))}
                       >
@@ -390,7 +396,7 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {playable ? (
+                          {item.status === "completed" && playable ? (
                             <DropdownMenuItem asChild>
                               <a href={`${item.audioUrl}?download=1`} download>
                                 Download audio

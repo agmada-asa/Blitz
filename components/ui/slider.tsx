@@ -11,14 +11,16 @@ import { cn } from "@/lib/utils"
  * thumb takes `aria-label` and `aria-valuetext` too, since it is what focus and
  * screen readers land on.
  * @param variant `media` is for a player: a thinner track and a small solid thumb.
+ * @param available How much of the track can be moved to, from 0 to 1, shaded on it. Unset shades nothing.
  */
 export function Slider({
   className,
   variant = "default",
+  available,
   "aria-label": label,
   "aria-valuetext": valueText,
   ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root> & { variant?: "default" | "media" }) {
+}: React.ComponentProps<typeof SliderPrimitive.Root> & { variant?: "default" | "media"; available?: number }) {
   const media = variant === "media"
   return (
     <SliderPrimitive.Root
@@ -36,6 +38,13 @@ export function Slider({
           media ? "h-1.5 bg-foreground/15" : "h-2 bg-muted"
         )}
       >
+        {available === undefined ? null : (
+          <span
+            aria-hidden="true"
+            className="absolute h-full bg-foreground/25"
+            style={{ width: `${Math.min(1, Math.max(0, available)) * 100}%` }}
+          />
+        )}
         <SliderPrimitive.Range className="absolute h-full bg-brand" />
       </SliderPrimitive.Track>
       <SliderPrimitive.Thumb
