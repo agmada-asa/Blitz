@@ -33,10 +33,10 @@ const WHOLE_PROJECT = "project"
 
 /** Makes a row's link cover the whole row, so it can be pressed anywhere. */
 const ROW_LINK =
-  "after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+  "after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
 
 /** A row that is one link, lit across its width when pointed at. */
-const LINK_ROW = "relative -mx-2.5 px-2.5 transition-colors hover:bg-muted/60"
+const LINK_ROW = "relative transition-colors hover:bg-muted/40"
 
 /** Renders a project's Labs tab. */
 export function LabsHub({ projectId }: { projectId: string }) {
