@@ -126,7 +126,7 @@ async function paperFile(path) {
 /**
  * Uploads a paper or mark scheme to the module, in no unit.
  *
- * @returns Its `sourceId`, and whether it's `added` rather than a file the module already had.
+ * @returns Its `sourceId`, and whether this upload `created` it rather than reusing, or reading again, a file the module already had.
  */
 async function uploadPaper(blitz, projectId, location) {
   const type = CONTENT_TYPES[extname(location).toLowerCase()]
@@ -142,8 +142,8 @@ async function uploadPaper(blitz, projectId, location) {
   if (!response.ok)
     throw new BlitzError(await responseError(response, `${basename(location)} couldn't be uploaded.`))
   // A scanned PDF has no text here, but the paper's own run reads the pages, so it's no reason to stop.
-  const { sourceId, duplicate } = await response.json()
-  return { sourceId, added: duplicate !== true }
+  const { sourceId, created } = await response.json()
+  return { sourceId, created: created === true }
 }
 
 /**
@@ -153,7 +153,7 @@ async function uploadPaper(blitz, projectId, location) {
  */
 async function takeBack(blitz, projectId, uploads) {
   for (const upload of uploads)
-    if (upload?.added)
+    if (upload?.created)
       await post(blitz, "/api/sources/delete", { projectId, sourceId: upload.sourceId }, "").catch(
         () => undefined
       )

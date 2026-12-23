@@ -266,9 +266,13 @@ test("a past paper goes to no unit, and a bad mark scheme stops it before anythi
 test("a mark scheme that a paper didn't take isn't left among the sources", async (t) => {
   let fails = false
   const { blitz, sent } = fakeBlitz(t, {
-    // The paper was there already; the mark scheme is new.
+    // The paper was there already and is read again, so it's no duplicate; the mark scheme is new.
     "/api/sources/upload": () =>
-      Response.json({ sourceId: `up${sent.length}`, duplicate: sent.length === 1 }),
+      Response.json({
+        sourceId: `up${sent.length}`,
+        duplicate: false,
+        ...(sent.length === 1 ? {} : { created: true }),
+      }),
     "/api/practice/exam/papers": () =>
       fails ? Response.json({ error: "Down" }, { status: 503 }) : Response.json({ started: false }),
   })

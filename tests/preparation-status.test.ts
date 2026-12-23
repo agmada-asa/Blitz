@@ -32,6 +32,11 @@ class MemoryDb {
     return id
   }
 
+  /** Adds a row as a mutation does. */
+  async insert(table: string, fields: Record<string, unknown>): Promise<string> {
+    return this.add(table, fields)
+  }
+
   /** Reads one row by ID from any table. */
   async get(id: string): Promise<Row | null> {
     const table = id.split(":")[0]
@@ -125,7 +130,14 @@ async function loadModules() {
       listForManager: Handler<{ projectId: string }, ManagerRow[]>
       createOriginalSource: Handler<
         Record<string, unknown>,
-        { sourceId: string; duplicate: boolean; ingestionStatus?: string }
+        {
+          sourceId: string
+          duplicate: boolean
+          created: boolean
+          reference?: boolean
+          ingestionJobId?: string
+          ingestionStatus?: string
+        }
       >
     }
     const preparation = (await import("../convex/preparation.ts")) as unknown as {
@@ -372,8 +384,32 @@ test("a file an older Blitz couldn't read is read when it's added again", async 
   // Its passages are refused while it's still marked unreadable.
   assert.equal((await db.get(sourceId))?.unsupported, false)
 
+  // Reading it again isn't adding it, so nothing may take it back as new.
+  assert.equal(added.created, false)
+
   // Once it has been read, adding it again changes nothing.
   await db.patch(jobId, { status: "completed" })
   await db.patch(sourceId, { status: "ready", unsupported: false })
   assert.equal((await again(false)).duplicate, true)
+  const other = await sources.createOriginalSource._handler({ db }, { ...upload, contentHash: "other" })
+  assert.equal(other.created, true)
+})
+
+test("an unreadable file from a shared module is read when it's added again", async () => {
+  const { sources } = await loadModules()
+  const db = new MemoryDb()
+  const projectId = db.add("projects", {})
+  const file = { projectId, contentHash: "hash", filename: "lecture.vtt" }
+  // Files that come with a shared module have no job.
+  const sourceId = db.add("sources", { ...file, status: "ready", unsupported: true, role: "reference" })
+  const added = await sources.createOriginalSource._handler(
+    { db },
+    { ...file, kind: "text", relativeKey: "Sources/lecture.vtt", sizeBytes: 10, unsupported: false }
+  )
+  assert.deepEqual(
+    [added.sourceId, added.created, added.reference, added.ingestionStatus],
+    [sourceId, false, true, "queued"]
+  )
+  assert.equal((await db.get(added.ingestionJobId!))?.sourceId, sourceId)
+  assert.equal((await db.get(sourceId))?.status, "processing")
 })
