@@ -72,9 +72,10 @@ Each tool describes its own parameters to the agent, from `mcp/server.mjs`.
 
 A module, unit, source or chat can be given by id, by its whole title, or by part of a title when only one matches. If several match, nothing changes and the error lists them with their ids.
 
-Two tools are stricter:
+Some tools are stricter:
 
-- `delete` and `restart_lesson` need the whole title or the id. They're also marked `destructiveHint`, so a client can ask you before each call.
+- `delete` and `restart_lesson` need the whole title or the id, and deleting a chat needs its id.
+- Those two and `make_cards`, which replaces the cards a unit has, are marked `destructiveHint`, so a client can ask you before each call.
 - `add_material` needs a unit's whole title or id. Any other title makes a new unit.
 
 For example:

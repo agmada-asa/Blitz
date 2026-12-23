@@ -123,7 +123,11 @@ async function paperFile(path) {
   return location
 }
 
-/** Uploads a paper or mark scheme to the module, in no unit, and returns its source's id. */
+/**
+ * Uploads a paper or mark scheme to the module, in no unit.
+ *
+ * @returns Its `sourceId`, and whether it's `added` rather than a file the module already had.
+ */
 async function uploadPaper(blitz, projectId, location) {
   const type = CONTENT_TYPES[extname(location).toLowerCase()]
   const response = await fetch(`${blitz.app}/api/sources/upload`, {
@@ -138,8 +142,21 @@ async function uploadPaper(blitz, projectId, location) {
   if (!response.ok)
     throw new BlitzError(await responseError(response, `${basename(location)} couldn't be uploaded.`))
   // A scanned PDF has no text here, but the paper's own run reads the pages, so it's no reason to stop.
-  const { sourceId } = await response.json()
-  return sourceId
+  const { sourceId, duplicate } = await response.json()
+  return { sourceId, added: duplicate !== true }
+}
+
+/**
+ * Takes back uploads that ended up in no paper, so they aren't left among the
+ * module's sources. Blitz refuses to delete a file that a paper uses, and
+ * files the module already had are left alone.
+ */
+async function takeBack(blitz, projectId, uploads) {
+  for (const upload of uploads)
+    if (upload?.added)
+      await post(blitz, "/api/sources/delete", { projectId, sourceId: upload.sourceId }, "").catch(
+        () => undefined
+      )
 }
 
 /**
@@ -152,17 +169,33 @@ export async function addPastPaper(blitz, input) {
   const found = await findModule(blitz, input.module)
   const paper = await paperFile(input.file)
   const scheme = input.mark_scheme ? await paperFile(input.mark_scheme) : null
-  const sourceId = await uploadPaper(blitz, found.id, paper)
-  const solutionsSourceId = scheme ? await uploadPaper(blitz, found.id, scheme) : undefined
-  const { started } = await post(
-    blitz,
-    "/api/practice/exam/papers",
-    { projectId: found.id, sourceId, ...(solutionsSourceId ? { solutionsSourceId } : {}) },
-    "Blitz couldn't add the paper."
+  const uploads = []
+  let started
+  try {
+    uploads.push(await uploadPaper(blitz, found.id, paper))
+    if (scheme) uploads.push(await uploadPaper(blitz, found.id, scheme))
+    const [{ sourceId }, solutions] = uploads
+    const answer = await post(
+      blitz,
+      "/api/practice/exam/papers",
+      { projectId: found.id, sourceId, ...(solutions ? { solutionsSourceId: solutions.sourceId } : {}) },
+      "Blitz couldn't add the paper."
+    )
+    started = answer.started
+  } catch (error) {
+    await takeBack(blitz, found.id, uploads)
+    throw error
+  }
+  if (started)
+    return `Added ${basename(paper)} to ${found.title}'s exams. Its questions are being read; exams shows when it's ready to sit.`
+  // Blitz keeps the paper it has, with the mark scheme it had.
+  await takeBack(blitz, found.id, uploads.slice(1))
+  return (
+    `${basename(paper)} is already in ${found.title}'s exams.` +
+    (scheme
+      ? ` ${basename(scheme)} wasn't added to it. To use it, delete the paper, which also deletes its attempts, and add both again.`
+      : "")
   )
-  return started
-    ? `Added ${basename(paper)} to ${found.title}'s exams. Its questions are being read; exams shows when it's ready to sit.`
-    : `${basename(paper)} is already in ${found.title}'s exams.`
 }
 
 /**
@@ -230,18 +263,32 @@ export async function importSources(blitz, input) {
   if (!numbers.length || numbers.some((number) => !Number.isInteger(number) || number < 1 || number > total))
     throw new BlitzError(`Choose from results 1 to ${total}. list_made shows them.`)
   const unit = input.unit ? (await moduleAndUnit(blitz, input)).unit : null
+  // Blitz leaves a result where it is once it's been added, whatever unit is named now.
+  const imports = await blitz.convex.query(anyApi.research.listImports, {
+    projectId: found.id,
+    requestId: search.id,
+  })
+  const before = new Set(
+    imports.filter((item) => item.status !== "failed").map((item) => item.sourceIndex + 1)
+  )
+  const fresh = numbers.filter((number) => !before.has(number))
+  const already = numbers.filter((number) => before.has(number))
+  const kept = already.length
+    ? `Already added earlier and left where ${already.length === 1 ? "it is" : "they are"}: ${already.join(", ")}. organise's move_source moves a source.`
+    : ""
+  if (!fresh.length) return `Nothing new to add. ${kept}`
   await post(
     blitz,
     "/api/research/proposals/apply",
     {
       projectId: found.id,
       requestId: search.id,
-      sourceIndexes: numbers.map((number) => number - 1),
+      sourceIndexes: fresh.map((number) => number - 1),
       ...(unit ? { unitId: unit.id } : {}),
     },
     "Blitz couldn't add those sources."
   )
-  return `Adding ${numbers.length} source${numbers.length === 1 ? "" : "s"} to ${unit?.title ?? "a unit for this search"} in ${found.title}. ${FOLLOW}`
+  return `Adding ${fresh.length} source${fresh.length === 1 ? "" : "s"} to ${unit?.title ?? "a unit for this search"} in ${found.title}. ${FOLLOW}${kept ? ` ${kept}` : ""}`
 }
 
 /** What `retry` can try again. */
@@ -264,7 +311,7 @@ export async function retry(blitz, input) {
       // Blitz counts a file it can't read as finished, so asking again changes nothing.
       if (source.unreadable)
         throw new BlitzError(
-          `Blitz couldn't read "${source.title}", and retrying won't change that. If Blitz has been updated since, delete it and add it again.`
+          `Blitz couldn't read "${source.title}", and retrying won't change that. If Blitz has been updated since, add the same file again with add_material and it will try once more.`
         )
       const { status } = await post(
         blitz,
@@ -272,9 +319,10 @@ export async function retry(blitz, input) {
         { projectId, sourceId: source.id },
         "Blitz couldn't read the source again."
       )
-      return status === "completed"
-        ? `"${source.title}" has already been read.`
-        : `Read "${source.title}" again. read_module shows whether it worked.`
+      if (status === "completed") return `"${source.title}" has already been read.`
+      if (status === "running" || status === "pending")
+        return `"${source.title}" is already being read. read_module shows whether it worked.`
+      return `Read "${source.title}" again. read_module shows whether it worked.`
     }
     case "exam_paper": {
       const papers = await blitz.convex.query(anyApi.exam.listPapers, { projectId })
@@ -502,6 +550,12 @@ export async function organiseChat(blitz, input) {
 export async function setGoal(blitz, input) {
   if (input.daily_goal === undefined && input.reminder_hour === undefined)
     throw new BlitzError("Give a daily goal, a reminder hour, or both.")
+  // Both are checked first, so a bad hour doesn't leave the goal changed. The limits mirror convex/progress.ts.
+  if (input.daily_goal !== undefined && !(input.daily_goal >= 10 && input.daily_goal <= 500))
+    throw new BlitzError("Choose a goal between 10 and 500 XP. Nothing was changed.")
+  const hour = input.reminder_hour ?? null
+  if (hour !== null && !(Number.isInteger(hour) && hour >= 0 && hour <= 23))
+    throw new BlitzError("Choose an hour between 0 and 23. Nothing was changed.")
   if (input.daily_goal !== undefined)
     await blitz.convex.mutation(anyApi.progress.setDailyGoal, { xp: input.daily_goal })
   if (input.reminder_hour !== undefined)

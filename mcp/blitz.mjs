@@ -1208,12 +1208,18 @@ export function findUnit(module, units, name) {
   const partial = units.filter((unit) =>
     unit.title.toLowerCase().includes(wanted.toLowerCase())
   )
-  const unit = exact[0] ?? (wanted && partial.length === 1 ? partial[0] : null)
-  if (!unit)
-    throw new BlitzError(
-      `No single unit in ${module.title} matches "${wanted}". Units: ${units.map((item) => `"${item.title}"`).join(", ")}.`
-    )
-  return unit
+  if (exact.length === 1) return exact[0]
+  if (!exact.length && wanted && partial.length === 1) return partial[0]
+  // Two units can share a title, so what matched comes with its ids.
+  const matched = exact.length ? exact : wanted ? partial : []
+  const list = (matched.length ? matched : units)
+    .map((item) => `"${item.title}" (id ${item.id})`)
+    .join(", ")
+  throw new BlitzError(
+    matched.length
+      ? `Several units in ${module.title} match "${wanted}". Give one by id: ${list}.`
+      : `No single unit in ${module.title} matches "${wanted}". Units: ${list}.`
+  )
 }
 
 /**
@@ -1416,7 +1422,10 @@ async function organiseSource(blitz, input, { found, path, source, title }) {
     sourceId: source.id,
     ...(target ? { unitId: target.id } : {}),
   })
+  // Moving puts a shared file in one place only, which the user may not expect.
+  const left =
+    source.unitIds.length > 1 ? ` It was shared, and is no longer in ${source.where}${target && source.unitIds.includes(target.id) ? `, apart from ${target.title}` : ""}.` : ""
   return target
-    ? `Moved "${source.title}" to ${target.title}.${demoted} ${lesson}`
-    : `Moved "${source.title}" out of its unit; it's now unsorted in ${found.title}.${demoted}`
+    ? `Moved "${source.title}" to ${target.title}.${left}${demoted} ${lesson}`
+    : `Moved "${source.title}" out of its unit; it's now unsorted in ${found.title}.${left}${demoted}`
 }

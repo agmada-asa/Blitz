@@ -138,7 +138,7 @@ export async function readLesson(blitz, input) {
   return bounded(lines.join("\n"), "Ask for one section at a time with `section`.")
 }
 
-/** Most modules one search covers when none is named. */
+/** Modules searched at once when none is named, so a large Library doesn't flood the database. */
 const SEARCH_MODULES = 12
 
 /**
@@ -155,16 +155,20 @@ export async function searchMaterial(blitz, input) {
   if (input.module) scope = [await findModule(blitz, input.module)]
   else {
     const [all, archived] = await Promise.all([modules(blitz), archivedIds(blitz)])
-    scope = all.filter((item) => !archived.has(item.id)).slice(0, SEARCH_MODULES)
+    scope = all.filter((item) => !archived.has(item.id))
   }
-  const found = await Promise.all(
-    scope.map((item) =>
-      blitz.convex.query(anyApi.chatCitations.projectPassages, {
-        projectId: item.id,
-        question,
-      })
+  const found = []
+  for (let start = 0; start < scope.length; start += SEARCH_MODULES)
+    found.push(
+      ...(await Promise.all(
+        scope.slice(start, start + SEARCH_MODULES).map((item) =>
+          blitz.convex.query(anyApi.chatCitations.projectPassages, {
+            projectId: item.id,
+            question,
+          })
+        )
+      ))
     )
-  )
   const lines = scope.flatMap((item, index) =>
     // One module gets all its passages; a search across several gets the best few of each.
     found[index].results.slice(0, input.module ? undefined : 3).map(({ text, citation }) => {
@@ -300,7 +304,11 @@ export async function listMade(blitz, input) {
       script: "script only; play it in Blitz to make the audio",
       queued: "waiting to be made",
       generating: `being made${item.stage ? `, ${item.stage}` : ""}`,
-      completed: item.durationMinutes ? `${Math.round(item.durationMinutes)} min` : "ready",
+      completed: !item.durationMinutes
+        ? "ready"
+        : item.durationMinutes < 1
+          ? "under a minute"
+          : `${Math.round(item.durationMinutes)} min`,
       failed: `failed${item.error ? `: ${item.error}` : ""}`,
     }[item.status]
     lines.push(`- ${item.title} (${item.kind}, ${state}) · id ${item.id} · ${home}/listen/${item.id}`)
@@ -360,14 +368,27 @@ export async function listChats(blitz, input = {}) {
 }
 
 /**
- * Finds one chat, archived or not.
+ * Finds one chat, archived or not. Blitz lists only the most recent, so an
+ * older one is found by its id alone.
  *
  * @param name The chat's id or title.
- * @param exact Refuse part of a title.
  */
-export async function findChat(blitz, name, exact = false) {
+export async function findChat(blitz, name) {
   const [active, archived] = await Promise.all([chatsOf(blitz), chatsOf(blitz, true)])
-  return pick([...active, ...archived], name, { what: "chat", exact })
+  const listed = [...active, ...archived]
+  if (listed.some((chat) => chat.id === name)) return pick(listed, name, { what: "chat" })
+  return (await chatById(blitz, name)) ?? pick(listed, name, { what: "chat" })
+}
+
+/**
+ * Finds a chat by its id, however old it is.
+ *
+ * @returns The chat, or null when the id is no chat's or is a lesson's, which only its unit may change.
+ */
+export async function chatById(blitz, id) {
+  // Convex throws when it's given a title, which is no id.
+  const chat = await blitz.convex.query(anyApi.workspaceChats.get, { chatId: id }).catch(() => null)
+  return chat && chat.purpose !== "teach" ? chat : null
 }
 
 /** How many of a chat's messages `read_chat` returns by default. */

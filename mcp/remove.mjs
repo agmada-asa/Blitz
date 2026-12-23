@@ -7,7 +7,7 @@
 
 import { anyApi } from "convex/server"
 import { BlitzError, modules, pick, post, responseError, sourcesOf } from "./blitz.mjs"
-import { findChat, labsOf, recordingsOf, searchesOf } from "./read.mjs"
+import { chatById, labsOf, recordingsOf, searchesOf } from "./read.mjs"
 
 /** What `delete` can delete. */
 export const DELETE_KINDS = [
@@ -31,7 +31,7 @@ async function wholeModule(blitz, name) {
  * Deletes one thing from Blitz.
  *
  * @param input.kind One of `DELETE_KINDS`.
- * @param input.name Its whole title or id. For a module, the module.
+ * @param input.name Its whole title or id, or only the id for a chat. For a module, the module.
  * @param input.module The module it's in. Not needed for a module or a chat.
  * @param input.move_to A unit only: the unit its material and questions go to. Optional: left unsorted.
  * @returns A sentence saying what was deleted and what was kept.
@@ -43,7 +43,10 @@ export async function remove(blitz, input) {
     throw new BlitzError(`Unknown kind "${kind}". Use one of: ${DELETE_KINDS.join(", ")}.`)
   if (!String(name ?? "").trim()) throw new BlitzError("Give the whole title or the id of what to delete.")
   if (kind === "chat") {
-    const chat = await findChat(blitz, name, true)
+    // Blitz lists only recent chats, so an older one with the same title wouldn't show up as a second match.
+    const chat = await chatById(blitz, name)
+    if (!chat)
+      throw new BlitzError(`No chat has the id "${name}". Deleting a chat needs its id, not its title: list_chats shows them.`)
     await blitz.convex.mutation(anyApi.workspaceChats.remove, { chatId: chat.id })
     return `Deleted the chat "${chat.title}".`
   }
@@ -56,7 +59,7 @@ export async function remove(blitz, input) {
       { action: "delete", projectId: found.id },
       "Blitz couldn't delete the module."
     )
-    return `Deleted "${found.title}" with its units, answers, exams and chats. Its files are still in its folder on this Mac.`
+    return `Deleted "${found.title}" with its units, answers, exams and chats. Its study no longer counts towards XP or the streak. Its files are still in its folder on this Mac.`
   }
 
   const found = await wholeModule(blitz, input.module)
@@ -97,7 +100,8 @@ export async function remove(blitz, input) {
       const papers = await blitz.convex.query(anyApi.exam.listPapers, { projectId })
       const paper = choose(papers, "paper")
       await blitz.convex.mutation(anyApi.exam.deletePaper, { paperId: paper.id })
-      return `Deleted "${paper.title}" and its ${paper.attemptCount} attempt${paper.attemptCount === 1 ? "" : "s"} from ${found.title}.`
+      const unfinished = paper.inProgressAttemptId ? " and one that wasn't finished" : ""
+      return `Deleted "${paper.title}" from ${found.title}, with ${paper.attemptCount} finished attempt${paper.attemptCount === 1 ? "" : "s"}${unfinished}.`
     }
     case "recording": {
       const item = choose(await recordingsOf(blitz, projectId), "recording")

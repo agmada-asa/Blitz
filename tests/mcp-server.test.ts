@@ -76,7 +76,7 @@ test("a plain client sees the agent tools, each with its risk", async (t) => {
   const hinted = (hint: "destructiveHint" | "openWorldHint") =>
     tools.filter((tool) => tool.annotations?.[hint]).map((tool) => tool.name)
   // Only these can lose anything, and only these reach the web by themselves.
-  assert.deepEqual(hinted("destructiveHint"), ["restart_lesson", "delete"])
+  assert.deepEqual(hinted("destructiveHint"), ["make_cards", "restart_lesson", "delete"])
   assert.deepEqual(hinted("openWorldHint"), ["find_sources", "import_sources"])
 })
 

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { getFunctionName } from "convex/server"
-import { BlitzError, organise } from "../mcp/blitz.mjs"
+import { BlitzError, findUnit, organise } from "../mcp/blitz.mjs"
 import {
   addPastPaper,
   findSources,
@@ -21,6 +21,7 @@ import {
   openShared,
   organiseChat,
   retry,
+  setGoal,
   share,
 } from "../mcp/make.mjs"
 import { lessonSections, searchMaterial } from "../mcp/read.mjs"
@@ -68,6 +69,15 @@ const QUERIES: Record<string, unknown> = {
     { id: "c1", title: "Joins", projectId: "p1", projectTitle: "Databases" },
     { id: "c2", title: "Loose chat" },
   ],
+  // The first result was added earlier; the second has never been.
+  "research:listImports": [{ sourceIndex: 0, status: "imported" }],
+}
+
+/** Chats by id, including ones too old for the list, as `workspaceChats.get` returns them. */
+const CHATS: Record<string, unknown> = {
+  c1: { id: "c1", title: "Joins", purpose: null },
+  old: { id: "old", title: "Joins", purpose: null },
+  lesson: { id: "lesson", title: "Week 1", purpose: "teach" },
 }
 
 /** A request the app received. */
@@ -99,8 +109,13 @@ function fakeBlitz(t: test.TestContext, routes: Record<string, () => Response> =
     app: "http://blitz.test",
     links: "http://blitz.test",
     convex: {
-      query: async (ref: unknown, args: { archived?: boolean }) => {
+      query: async (ref: unknown, args: { archived?: boolean; chatId?: string }) => {
         const name = getFunctionName(ref as never)
+        if (name === "workspaceChats:get") {
+          // Convex refuses an argument that isn't an id.
+          if (!(args.chatId! in CHATS)) throw new Error("ArgumentValidationError")
+          return CHATS[args.chatId!]
+        }
         // The same chats mustn't be listed as archived too.
         if (name === "workspaceChats:list" && args.archived) return []
         assert.ok(name in QUERIES, `unexpected query ${name}`)
@@ -127,12 +142,14 @@ test("deleting needs a whole title or an id", async (t) => {
     { kind: "source", module: "Databases", name: "slides" },
     { kind: "exam_paper", module: "Databases", name: "2025" },
     { kind: "lab", module: "Databases", name: "SQL" },
-    { kind: "chat", name: "Join" },
   ]
   for (const input of half)
     await assert.rejects(remove(blitz, input), refusal(/is called/), JSON.stringify(input))
   for (const name of ["", undefined])
     await assert.rejects(remove(blitz, { kind: "module", name }), BlitzError)
+  // A chat's title isn't enough, because an older one with the same title isn't listed. A lesson isn't a chat.
+  for (const name of ["Joins", "lesson"])
+    await assert.rejects(remove(blitz, { kind: "chat", name }), refusal(/needs its id/))
   assert.deepEqual([sent, mutations], [[], []])
 })
 
@@ -142,7 +159,7 @@ test("each kind is deleted the way the app deletes it", async (t) => {
   await remove(blitz, { kind: "unit", ...inside, name: "week 1", move_to: "Week 2" })
   await remove(blitz, { kind: "unit", ...inside, name: "u2" })
   await remove(blitz, { kind: "exam_paper", ...inside, name: "2025 paper" })
-  await remove(blitz, { kind: "chat", name: "Joins" })
+  await remove(blitz, { kind: "chat", name: "old" })
   await remove(blitz, { kind: "source", ...inside, name: "Slides.pdf" })
   await remove(blitz, { kind: "lab", ...inside, name: "SQL lab" })
   await remove(blitz, { kind: "source_search", ...inside, name: "r1" })
@@ -151,7 +168,7 @@ test("each kind is deleted the way the app deletes it", async (t) => {
     ["units:remove", { unitId: "u1", moveSourcesTo: "u2" }],
     ["units:remove", { unitId: "u2", moveSourcesTo: null }],
     ["exam:deletePaper", { paperId: "e1" }],
-    ["workspaceChats:remove", { chatId: "c1" }],
+    ["workspaceChats:remove", { chatId: "old" }],
   ])
   assert.deepEqual(
     sent.map(({ path, body }) => [path, body]),
@@ -246,6 +263,49 @@ test("a past paper goes to no unit, and a bad mark scheme stops it before anythi
   assert.deepEqual(sent[2].body, { projectId: "p1", sourceId: "up1", solutionsSourceId: "up2" })
 })
 
+test("a mark scheme that a paper didn't take isn't left among the sources", async (t) => {
+  let fails = false
+  const { blitz, sent } = fakeBlitz(t, {
+    // The paper was there already; the mark scheme is new.
+    "/api/sources/upload": () =>
+      Response.json({ sourceId: `up${sent.length}`, duplicate: sent.length === 1 }),
+    "/api/practice/exam/papers": () =>
+      fails ? Response.json({ error: "Down" }, { status: 503 }) : Response.json({ started: false }),
+  })
+  const folder = await mkdtemp(join(tmpdir(), "blitz-paper-"))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const file = join(folder, "2025.pdf")
+  const scheme = join(folder, "scheme.txt")
+  await Promise.all([writeFile(file, "%PDF-"), writeFile(scheme, "1. A")])
+  const input = { module: "Databases", file, mark_scheme: scheme }
+  assert.match(await addPastPaper(blitz, input), /already in .*scheme\.txt wasn't added/)
+  const deleted = () => sent.filter(({ path }) => path === "/api/sources/delete").map(({ body }) => body)
+  assert.deepEqual(deleted(), [{ projectId: "p1", sourceId: "up2" }])
+  sent.length = 0
+  fails = true
+  await assert.rejects(addPastPaper(blitz, input), refusal(/Down/))
+  assert.deepEqual(deleted(), [{ projectId: "p1", sourceId: "up2" }])
+})
+
+test("units that share a title are told apart by id", () => {
+  const units = [
+    { id: "a", title: "Week 4" },
+    { id: "b", title: "week 4" },
+    { id: "c", title: "Week 40" },
+  ]
+  const inside = { title: "Databases" }
+  assert.throws(() => findUnit(inside, units, "Week 4"), refusal(/\(id a\).*\(id b\)/))
+  assert.equal(findUnit(inside, units, "b").id, "b")
+  assert.equal(findUnit(inside, units, "40").id, "c")
+})
+
+test("a goal isn't saved when the reminder beside it is wrong", async (t) => {
+  const { blitz, mutations } = fakeBlitz(t)
+  for (const input of [{ daily_goal: 50, reminder_hour: 25 }, { daily_goal: 5, reminder_hour: 9 }, {}])
+    await assert.rejects(setGoal(blitz, input), BlitzError)
+  assert.deepEqual(mutations, [])
+})
+
 test("a search adds nothing by itself, and results are chosen by the numbers shown", async (t) => {
   const { blitz, sent } = fakeBlitz(t)
   await findSources(blitz, { module: "Databases", request: "tree examples" })
@@ -254,7 +314,9 @@ test("a search adds nothing by itself, and results are chosen by the numbers sho
   const search = { module: "Databases", search: "r1" }
   for (const numbers of [[], [0], [3], [1.5]])
     await assert.rejects(importSources(blitz, { ...search, numbers }), refusal(/1 to 2/))
-  await importSources(blitz, { ...search, numbers: [2], unit: "Week 1" })
+  assert.match(await importSources(blitz, { ...search, numbers: [1], unit: "Week 2" }), /Nothing new/)
+  assert.equal(sent.length, 1)
+  assert.match(await importSources(blitz, { ...search, numbers: [1, 2], unit: "Week 1" }), /Adding 1 source .*left where it is: 1\./)
   assert.deepEqual(sent[1].body, { projectId: "p1", requestId: "r1", sourceIndexes: [1], unitId: "u1" })
 })
 

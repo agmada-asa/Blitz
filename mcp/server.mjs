@@ -690,9 +690,10 @@ server.registerTool(
   "make_cards",
   {
     description:
-      "Writes a unit's cards from its lesson, replacing the ones it has. The unit needs at least one taught section. Runs in the background on the user's AI plan.",
+      "Writes a unit's cards from its lesson, replacing the ones it has, which can't be brought back. The unit needs at least one taught section. Runs in the background on the user's AI plan.",
     inputSchema: UNIT_INPUT,
-    annotations: WRITES,
+    // The unit's present cards are gone once the new ones are written.
+    annotations: DESTROYS,
   },
   tool((blitz, args) => makeCards(blitz, args))
 )
@@ -892,10 +893,10 @@ server.registerTool(
   {
     description:
       "Deletes a module, unit, source, exam paper, recording, lab, failed source search or chat. It can't be undone, so use it only when the user has asked to delete exactly this. " +
-      "A unit's files are kept; a lab's folder goes with it. To put a module away, use organise's archive_module instead.",
+      "Deleting a module also takes its study out of the user's XP and streak. A unit's files are kept; a lab's folder goes with it. To put a module away, use organise's archive_module instead.",
     inputSchema: {
       kind: z.enum(DELETE_KINDS).describe("What to delete."),
-      name: z.string().describe("Its whole title or its id. Part of a title isn't enough."),
+      name: z.string().describe("Its whole title or its id. Part of a title isn't enough, and a chat needs its id from list_chats."),
       module: z
         .string()
         .optional()
