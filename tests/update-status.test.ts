@@ -40,6 +40,18 @@ test("a check shows from the click until the updater has answered it", () => {
   assert.deepEqual(updateView(answered, loaded, pending), { kind: "current", justChecked: true })
 })
 
+test("a check nothing answers stops showing as one", () => {
+  const pending = { requestedAt: "2026-12-23T18:03:58.000Z" }
+  assert.equal(updateView(status({ canCheck: false }), loaded, pending).kind, "unanswered", "the updater stopped")
+  assert.equal(updateView(status({ now: "2026-12-23T18:04:57.000Z" }), loaded, pending).kind, "checking")
+  const late = status({ now: "2026-12-23T18:04:58.000Z" })
+  assert.equal(updateView(late, loaded, pending).kind, "unanswered")
+  assert.equal(updateView(late, loaded, {}).kind, "checking", "asking again")
+  // An answer that comes after all still shows.
+  const lastCheck = { status: "up-to-date", at: "2026-12-23T18:04:50.000Z", hasLog: false } as const
+  assert.equal(updateView({ ...late, lastCheck }, loaded, pending).kind, "current")
+})
+
 test("an update shows its step, then offers a reload until the page has loaded it", () => {
   const building = status({ phase: { step: "building", targetName: "0.3.1" } })
   assert.deepEqual(updateView(building, loaded), {
@@ -56,16 +68,29 @@ test("an update shows its step, then offers a reload until the page has loaded i
 
   const done = status({ servedId: "b", release })
   assert.equal(needsReload(done, "a"), true)
-  assert.deepEqual(updateView(done, loaded), { kind: "updated", name: "0.3.1", rebuilt: false })
+  assert.deepEqual(updateView(done, loaded), {
+    kind: "updated",
+    name: "0.3.1",
+    rebuilt: false,
+    unfinished: false,
+  })
   assert.equal(updateView(done, release).kind, "current")
   // A later failure doesn't hide that the page is behind.
   const failedSince = { status: "failed", at: "2026-12-23T18:03:00.000Z", hasLog: true } as const
   assert.equal(updateView({ ...done, lastCheck: failedSince }, loaded).kind, "updated")
+  // A build that stayed because the one before it wouldn't start isn't a finished update.
+  const stuck = updateView({ ...done, lastCheck: { ...failedSince, targetName: "0.3.1" } }, loaded)
+  assert.equal((stuck as { unfinished: boolean }).unfinished, true)
 
   const rebuilding = status({ phase: { step: "building", targetName: "0.3.0" } })
   assert.equal((updateView(rebuilding, loaded) as { rebuilding: boolean }).rebuilding, true)
   const rebuilt = status({ servedId: "c", release: { id: "c", name: "0.3.0" } })
-  assert.deepEqual(updateView(rebuilt, loaded), { kind: "updated", name: "0.3.0", rebuilt: true })
+  assert.deepEqual(updateView(rebuilt, loaded), {
+    kind: "updated",
+    name: "0.3.0",
+    rebuilt: true,
+    unfinished: false,
+  })
 })
 
 test("a check that installed nothing says why", () => {
@@ -159,18 +184,26 @@ test("a check is asked for as one, and trying a failed version again as a rebuil
       join(home, "config.json"),
       JSON.stringify({ repository: "r", branch: "main", sharedRoot: "/shared" })
     )
-    await writeFile(
-      join(home, "run", "state.json"),
-      JSON.stringify({ pid: process.pid, release: { commit: "a".repeat(40), id: "a" } })
-    )
     const options = { directory: home, home, platform: "darwin" } as const
-    assert.ok(await askForUpdate(false, options))
-    assert.ok(await askForUpdate(true, options))
     const requests = join(home, "run", "requests")
-    const actions = await Promise.all(
-      (await readdir(requests)).map(async (name) => JSON.parse(await readFile(join(requests, name), "utf8")).action)
-    )
-    assert.deepEqual(actions.sort(), ["check", "rebuild"])
+    /** Asks after a check that ended with `last`, and returns what was asked for. */
+    const asked = async (last: string, retry: boolean) => {
+      await writeFile(
+        join(home, "run", "state.json"),
+        JSON.stringify({
+          pid: process.pid,
+          release: { commit: "a".repeat(40), id: "a" },
+          lastCheck: { status: last, at: "2026-12-23T18:00:00.000Z" },
+        })
+      )
+      await rm(requests, { recursive: true, force: true })
+      assert.ok(await askForUpdate(retry, options))
+      const [name] = await readdir(requests)
+      return JSON.parse(await readFile(join(requests, name), "utf8")).action
+    }
+    assert.equal(await asked("failed", false), "check")
+    assert.equal(await asked("failed", true), "rebuild")
+    assert.equal(await asked("updated", true), "check", "a page that hasn't seen Blitz recover")
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.ok(signals >= 1)
   } finally {

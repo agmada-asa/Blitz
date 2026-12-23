@@ -11,7 +11,7 @@ import { useEffect, useRef } from "react"
 
 import { useBackgroundNotice } from "@/components/background-notices"
 import { reloadIntoUpdate, useUpdateStatus } from "@/lib/client/update-status"
-import { needsReload } from "@/lib/update-status"
+import { needsReload, updateUnfinished } from "@/lib/update-status"
 
 /** How often to look for a finished update. An update can wait an hour for a reply, so it isn't followed closely. */
 const POLL = { idleMs: 60_000, busyMs: 15_000 }
@@ -30,7 +30,11 @@ export function UpdateNotice() {
     if (announced.current === id) return
     announced.current = id
     notify(
-      name === loaded.name ? "Blitz was rebuilt" : `Blitz updated to ${name}`,
+      updateUnfinished(status)
+        ? `Blitz is running ${name}, but the update didn’t finish`
+        : name === loaded.name
+          ? "Blitz was rebuilt"
+          : `Blitz updated to ${name}`,
       undefined,
       "Reload",
       "blitz-update",

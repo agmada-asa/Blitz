@@ -13,7 +13,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { AutoUpdater, releaseName, requestUpdate, RETRY_FAILED_MS, waitForCheck } from "../electron/auto-update.mjs"
+import {
+  AutoUpdater,
+  isUpdaterProcess,
+  releaseName,
+  requestUpdate,
+  RETRY_FAILED_MS,
+  waitForCheck,
+} from "../electron/auto-update.mjs"
 import {
   currentRelease,
   newestVersion,
@@ -612,6 +619,25 @@ test("a request to a process that only reused the server's ID is refused", async
     )
     await assert.rejects(requestUpdate(home, "check"), /not running/)
   } finally {
+    await rm(home, { recursive: true, force: true })
+  }
+})
+
+test("a check brings back an updater whose start time reads differently in a new time zone", { skip: backgroundServerOnly }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
+  const timeZone = process.env.TZ
+  try {
+    process.env.TZ = "Asia/Tokyo"
+    const { updater } = updaterFixture(home, { fetchTarget: async () => ({ commit: "a".repeat(40) }) })
+    await updater.writeState()
+    assert.equal(isUpdaterProcess(await readState(home)), true)
+    process.env.TZ = "America/Lima"
+    assert.equal(isUpdaterProcess(await readState(home)), false)
+    await updater.check()
+    assert.equal(isUpdaterProcess(await readState(home)), true)
+  } finally {
+    if (timeZone === undefined) delete process.env.TZ
+    else process.env.TZ = timeZone
     await rm(home, { recursive: true, force: true })
   }
 })

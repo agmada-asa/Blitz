@@ -75,7 +75,7 @@ export async function readUpdateStatus({
 
 /**
  * Asks the updater to check now.
- * @param retry Tries again a version that failed, which a check leaves alone for a day.
+ * @param retry Tries again a version that failed, which a check leaves alone for a day. Only checks when the last one didn't fail.
  * @returns When it was asked, to tell its answer from an earlier check's, or
  *   nothing when this Blitz can't be asked.
  * @throws When the updater stopped before it could be asked.
@@ -87,6 +87,8 @@ export async function askForUpdate(
   const status = await readUpdateStatus(options)
   if (!status?.canCheck) return undefined
   const requestedAt = new Date().toISOString()
-  await requestUpdate(options.home ?? blitzHome(), retry ? "rebuild" : "check")
+  // A page can be out of date: once Blitz has recovered, a rebuild would only restart it for nothing.
+  const failed = status.lastCheck?.status === "failed"
+  await requestUpdate(options.home ?? blitzHome(), retry && failed ? "rebuild" : "check")
   return requestedAt
 }

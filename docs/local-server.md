@@ -163,9 +163,10 @@ each step of an update as it happens, on a phone too. `GET /api/updates`
 (`lib/server/update-status.ts`) reads it from `run/state.json`, leaving out
 paths and error output, and `lib/update-status.ts` picks the one thing to say.
 `POST /api/updates/check` writes the same request as `check`, or `rebuild` to
-try a failed update again. Windows can't signal the updater, so there Settings
-has no button and the Blitz menu does it. The section only shows in a Blitz
-that updates itself this way, like Beta updates.
+try again when the last check failed. A request nothing answers within a minute
+says so rather than showing as a check for ever. Windows can't signal the
+updater, so there Settings has no button and the Blitz menu does it. The
+section only shows in a Blitz that updates itself this way, like Beta updates.
 
 A page keeps running the build it was loaded from. `UpdateNotice`
 (`components/update-notice.tsx`) compares that with the installed one every

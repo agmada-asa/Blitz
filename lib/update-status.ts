@@ -50,7 +50,9 @@ export type PendingCheck = {
 export type UpdateView =
   | { kind: "checking" }
   | { kind: "updating"; step: Exclude<UpdatePhase, "checking">; targetName?: string; rebuilding: boolean }
-  | { kind: "updated"; name: string; rebuilt: boolean }
+  /** `unfinished` when the new build runs only because the old one wouldn't start again. */
+  | { kind: "updated"; name: string; rebuilt: boolean; unfinished: boolean }
+  | { kind: "unanswered" }
   | { kind: "failed"; targetName?: string }
   | { kind: "offline" }
   | { kind: "skipped"; message: string }
@@ -58,6 +60,9 @@ export type UpdateView =
 
 /** How long a check counts as "just now". */
 const JUST_NOW_MS = 60_000
+
+/** How long the updater has to take a request up, which it does at once unless Blitz is still starting. */
+const REQUEST_LIMIT_MS = 60_000
 
 /**
  * Returns whether the updater has taken a request up: it is working, or has
@@ -75,6 +80,14 @@ export function requestTaken(status: UpdateStatus, requestedAt: string): boolean
  */
 export function needsReload(status: UpdateStatus, loadedId: string): boolean {
   return status.release.id !== loadedId && status.phase?.step !== "restarting"
+}
+
+/**
+ * Returns whether the installed build is one whose update failed: it only runs
+ * because the one before it wouldn't start again (`rollBack` in `electron/auto-update.mjs`).
+ */
+export function updateUnfinished({ lastCheck, release }: UpdateStatus): boolean {
+  return lastCheck?.status === "failed" && lastCheck.targetName === release.name
 }
 
 /**
@@ -96,10 +109,19 @@ export function updateView(
       targetName: phase.targetName,
       rebuilding: phase.targetName === release.name,
     }
-  if (phase || (pending && !(pending.requestedAt && requestTaken(status, pending.requestedAt))))
-    return { kind: "checking" }
+  if (phase || (pending && !pending.requestedAt)) return { kind: "checking" }
+  if (pending?.requestedAt && !requestTaken(status, pending.requestedAt)) {
+    // An updater that stopped, or never answers, must not leave this waiting.
+    const waited = Date.parse(status.now) - Date.parse(pending.requestedAt)
+    return { kind: status.canCheck && waited < REQUEST_LIMIT_MS ? "checking" : "unanswered" }
+  }
   if (needsReload(status, loaded.id))
-    return { kind: "updated", name: release.name, rebuilt: release.name === loaded.name }
+    return {
+      kind: "updated",
+      name: release.name,
+      rebuilt: release.name === loaded.name,
+      unfinished: updateUnfinished(status),
+    }
   if (lastCheck?.status === "failed") return { kind: "failed", targetName: lastCheck.targetName }
   if (lastCheck?.status === "offline") return { kind: "offline" }
   if (lastCheck?.status === "skipped" && lastCheck.message)

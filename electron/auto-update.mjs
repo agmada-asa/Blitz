@@ -800,9 +800,14 @@ export class AutoUpdater {
    * Writes `run/state.json`. Writes run one at a time, each with the state as
    * it is then, so an older state never replaces a newer one. A failed write
    * only hides status from the desktop app and `npm run server`.
+   *
+   * The start time is read again each time: `ps` prints it in the computer's
+   * time zone, so after a change of zone the one recorded at launch would no
+   * longer match, and this updater would look stopped until it restarted.
    */
   writeState() {
     this.writing = (this.writing ?? Promise.resolve()).then(async () => {
+      this.state.processStartedAt = processStartTime(process.pid) ?? this.state.processStartedAt
       try {
         const run = homePaths(this.home).run
         await mkdir(run, { recursive: true })

@@ -43,14 +43,18 @@ function describeView(view: UpdateView, status: UpdateStatus): string {
     case "updating":
       if (view.rebuilding) return `Rebuilding ${release.name}`
       return view.targetName ? `Updating to ${view.targetName}` : "Updating"
+    case "unanswered":
+      return "Blitz didn’t answer the check. Try again in a minute."
     case "updated":
+      if (view.unfinished)
+        return `Blitz is running ${view.name}, but the update didn’t finish. Reload to use it for now.`
       return view.rebuilt
         ? "Blitz was rebuilt. Reload to use the new build."
         : `Blitz updated to ${view.name}. Reload to see it.`
     case "failed":
       return view.targetName && view.targetName !== release.name
         ? `Blitz couldn’t update to ${view.targetName}, so it’s still on ${release.name}. It tries again within a day.`
-        : "Blitz couldn’t finish updating. It tries again within a day."
+        : "Blitz couldn’t finish updating. It tries again on its own."
     case "offline":
       return "Couldn’t check for updates. Check your internet connection."
     case "skipped":
@@ -64,7 +68,8 @@ function describeView(view: UpdateView, status: UpdateStatus): string {
 /** Returns the colour of the dot beside an outcome, or nothing when there is no news. */
 function outcomeColour(view: UpdateView): string | undefined {
   if (view.kind === "failed") return "bg-destructive"
-  if (view.kind === "offline") return "bg-warning"
+  if (view.kind === "offline" || view.kind === "unanswered") return "bg-warning"
+  if (view.kind === "updated" && view.unfinished) return "bg-warning"
   if (view.kind === "updated" || (view.kind === "current" && view.justChecked)) return "bg-success"
   return undefined
 }
@@ -179,7 +184,7 @@ export function UpdateStatusRow({ initial }: { initial: UpdateStatus }) {
               className="aria-disabled:cursor-default aria-disabled:opacity-50"
               onClick={() => void check(view.kind === "failed")}
             >
-              {view.kind === "failed" || view.kind === "offline" ? "Try again" : "Check for updates"}
+              {["failed", "offline", "unanswered"].includes(view.kind) ? "Try again" : "Check for updates"}
             </Button>
           ) : null}
           {view.kind === "failed" && status.lastCheck?.hasLog && appShowsLogs ? (
