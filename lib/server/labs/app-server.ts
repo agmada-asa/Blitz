@@ -7,6 +7,7 @@
  * a lab keeps its work in its folder, so nothing is lost.
  */
 import { createHash, randomBytes } from "node:crypto"
+import { stat } from "node:fs/promises"
 
 import { openLabGateway, type LabGateway } from "./app-gateway.ts"
 import { LAB_HOST, LabStartError, startLabProcess, type LabProcess } from "./app-process.ts"
@@ -22,8 +23,15 @@ const FIRST_PORT = 43_000
 /** How many ports labs are spread over. */
 const PORT_COUNT = 1_000
 
-/** One lab that is open or opening. */
-type Running = { app: LabProcess; key: string; usedAt: number; gateway?: LabGateway; opened: Promise<LabDoor> }
+/** One lab that is open or opening. `stopped` is set when Blitz stopped it, rather than it ending by itself. */
+type Running = {
+  app: LabProcess
+  key: string
+  usedAt: number
+  stopped?: boolean
+  gateway?: LabGateway
+  opened: Promise<LabDoor>
+}
 
 /** Where a page finds an open lab, and the key that lets it in. */
 export type LabDoor = { port: number; key: string }
@@ -31,21 +39,48 @@ export type LabDoor = { port: number; key: string }
 /** What a failed start tells the learner, with the end of the lab's output. */
 export type LabStartFailure = { error: string; log: string }
 
+/** Longest to wait for a stopped lab to end. Its runner kills it well before this. */
+const STOP_TIMEOUT_MS = 10_000
+
+/** The labs running, and the last start or stop asked for of each, which the next one waits for. */
+type Registry = { labs: Map<string, Running>; turns: Map<string, Promise<unknown>>; sweep: NodeJS.Timeout }
+
 /** Everything running, kept on the global object because routes are bundled apart and dev reloads modules. */
 const REGISTRY = Symbol.for("blitz.lab-apps")
-type WithRegistry = typeof globalThis & { [REGISTRY]?: { labs: Map<string, Running>; sweep: NodeJS.Timeout } }
+type WithRegistry = typeof globalThis & { [REGISTRY]?: Registry }
 
-/** Returns the labs running, starting the sweep for idle ones with the first. */
-function running(): Map<string, Running> {
+/** Returns what is running, starting the sweep for idle labs the first time. */
+function registry(): Registry {
   const target = globalThis as WithRegistry
   if (!target[REGISTRY]) {
     const sweep = setInterval(() => {
-      for (const [labId, lab] of running()) if (lab.usedAt < Date.now() - IDLE_MS) stopLabApp(labId)
+      for (const [labId, lab] of running()) if (lab.usedAt < Date.now() - IDLE_MS) void stopLabApp(labId)
     }, 60_000)
     sweep.unref()
-    target[REGISTRY] = { labs: new Map(), sweep }
+    target[REGISTRY] = { labs: new Map(), turns: new Map(), sweep }
   }
-  return target[REGISTRY].labs
+  return target[REGISTRY]
+}
+
+/** Returns the labs running. */
+const running = (): Map<string, Running> => registry().labs
+
+/**
+ * Does something to a lab once whatever was asked of it before is done, so two
+ * copies of it never run on the same files.
+ */
+function inTurn<Result>(labId: string, work: () => Promise<Result>): Promise<Result> {
+  const { turns } = registry()
+  const result = (turns.get(labId) ?? Promise.resolve()).then(work)
+  const over = result.then(
+    () => undefined,
+    () => undefined
+  )
+  turns.set(labId, over)
+  void over.then(() => {
+    if (turns.get(labId) === over) turns.delete(labId)
+  })
+  return result
 }
 
 /** Picks the port a lab is shown on, the same one each time. */
@@ -53,13 +88,44 @@ export function labPort(labId: string): number {
   return FIRST_PORT + (createHash("sha256").update(labId).digest().readUInt32BE(0) % PORT_COUNT)
 }
 
-/** Stops a lab. Nothing happens when it isn't running. */
-export function stopLabApp(labId: string): void {
+/** Closes a lab's door and stops it, and waits for it to have ended. Only for use in the lab's turn. */
+async function close(labId: string): Promise<void> {
   const lab = running().get(labId)
   if (!lab) return
   running().delete(labId)
+  lab.stopped = true
   lab.gateway?.close()
   lab.app.stop()
+  let timer: NodeJS.Timeout | undefined
+  await Promise.race([lab.app.ended, new Promise((resolve) => (timer = setTimeout(resolve, STOP_TIMEOUT_MS)))])
+  clearTimeout(timer)
+}
+
+/** Stops a lab. Resolves once it has ended, at once when it isn't running. */
+export function stopLabApp(labId: string): Promise<void> {
+  return inTurn(labId, () => close(labId))
+}
+
+/** Stops a lab and does something with its folder before anyone can open it again. */
+export function withLabStopped<Result>(labId: string, work: () => Promise<Result>): Promise<Result> {
+  return inTurn(labId, async () => {
+    await close(labId)
+    return work()
+  })
+}
+
+/** Joins a lab that is running or starts it, making room if need be. Nothing when its folder has gone. */
+function joinOrStart(labId: string, folder: string, start: string): Promise<Running | undefined> {
+  return inTurn(labId, async () => {
+    const already = running().get(labId)
+    if (already) return already
+    if (!(await stat(folder).catch(() => null))?.isDirectory()) return undefined
+    const oldest = [...running()].sort(([, a], [, b]) => a.usedAt - b.usedAt)
+    if (oldest.length >= MAX_RUNNING) void stopLabApp(oldest[0][0])
+    const lab = begin(labId, await startLabProcess(folder, start))
+    running().set(labId, lab)
+    return lab
+  })
 }
 
 /**
@@ -69,30 +135,21 @@ export function stopLabApp(labId: string): void {
  * @returns Where to find it, or why it didn't start.
  */
 export async function openLabApp(labId: string, folder: string, start: string): Promise<LabDoor | LabStartFailure> {
-  let lab = running().get(labId)
-  if (!lab) {
-    const oldest = [...running()].sort(([, a], [, b]) => a.usedAt - b.usedAt)
-    if (oldest.length >= MAX_RUNNING) stopLabApp(oldest[0][0])
-    const app = await startLabProcess(folder, start)
-    // Another page may have started it meanwhile.
-    const other = running().get(labId)
-    if (other) {
-      app.stop()
-      lab = other
-    } else {
-      lab = begin(labId, app)
-      running().set(labId, lab)
-    }
-  }
-  lab.usedAt = Date.now()
-  try {
-    return await lab.opened
-  } catch (error) {
-    if (running().get(labId) === lab) stopLabApp(labId)
-    if (!(error instanceof LabStartError)) console.error("A lab could not be opened", error)
-    return {
-      error: error instanceof LabStartError ? error.message : "Blitz couldn't open it.",
-      log: lab.app.log(),
+  for (let again = false; ; again = true) {
+    const lab = await joinOrStart(labId, folder, start)
+    if (!lab) return { error: "Its folder has gone.", log: "" }
+    lab.usedAt = Date.now()
+    try {
+      return await lab.opened
+    } catch (error) {
+      // Blitz stopped it while it was starting, as when its code has just changed.
+      if (running().get(labId) !== lab && lab.stopped && !again) continue
+      if (running().get(labId) === lab) await stopLabApp(labId)
+      if (!(error instanceof LabStartError)) console.error("A lab could not be opened", error)
+      return {
+        error: error instanceof LabStartError ? error.message : "Blitz couldn't open it.",
+        log: lab.app.log(),
+      }
     }
   }
 }
@@ -112,12 +169,19 @@ function begin(labId: string, app: LabProcess): Running {
         lab.usedAt = Date.now()
       },
     })
-    if (running().get(labId) !== lab) lab.gateway.close()
+    if (lab.stopped) {
+      lab.gateway.close()
+      throw new LabStartError("It was stopped while it was starting.")
+    }
     return { port: lab.gateway.port, key }
   })
+  // Whoever asked for it hears about a failure; one stopped before that has nobody left to tell.
+  lab.opened.catch(() => undefined)
   // An app that crashes is started again by the next page that asks for it.
   void app.ended.then(() => {
-    if (running().get(labId) === lab) stopLabApp(labId)
+    if (running().get(labId) !== lab) return
+    running().delete(labId)
+    lab.gateway?.close()
   })
   return lab
 }

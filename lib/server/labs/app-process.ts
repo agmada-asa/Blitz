@@ -24,7 +24,7 @@ export type LabProcess = {
   port: number
   /** Settles when the lab answers; rejects with a `LabStartError` when it can't. */
   ready: Promise<void>
-  /** Settles when the lab's process has ended. */
+  /** Settles when the lab and what it started have ended. */
   ended: Promise<void>
   /** The end of what the lab has printed. */
   log: () => string
@@ -35,12 +35,20 @@ export type LabProcess = {
 export class LabStartError extends Error {}
 
 /** Settings that belong to Blitz or could change how a lab's own tools run. */
-const PRIVATE_SETTING =
-  /^(BLITZ_|CONVEX_|NEXT_|__NEXT|NODE_ENV$|NODE_OPTIONS$|PORT$|HOST$|HOSTNAME$|TURBOPACK$)|(API_KEY|TOKEN|SECRET|PASSWORD)$/i
+const OWN_SETTING = /^(BLITZ_|CONVEX_|NEXT_|__NEXT|NODE_ENV$|NODE_OPTIONS$|PORT$|HOST$|HOSTNAME$|TURBOPACK$)/i
 
-/** Builds a lab's environment: the learner's own, without Blitz's settings or anything named as a secret. */
+/** Names of secrets: a whole word such as `KEY` or `PASS` between underscores, or a longer one at the end. */
+const SECRET_NAME =
+  /(^|_)(KEYS?|TOKENS?|SECRETS?|PASS|PASSWD|PASSWORDS?|PASSPHRASE|PW|PAT|AUTH|CREDENTIALS?|CREDS|COOKIES?|DSN)(_|$)|(APIKEY|TOKEN|SECRET|PASSWORD)$/i
+
+/** An address with a password in it, as databases are often given. */
+const SECRET_ADDRESS = /^[a-z][a-z0-9+.-]*:\/\/[^/\s@]*:[^/\s@]+@/i
+
+/** Builds a lab's environment: the learner's own, without Blitz's settings or anything that looks like a secret. */
 export function labEnvironment(port: number, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const kept = Object.entries(base).filter(([name]) => !PRIVATE_SETTING.test(name))
+  const kept = Object.entries(base).filter(
+    ([name, value]) => !OWN_SETTING.test(name) && !SECRET_NAME.test(name) && !SECRET_ADDRESS.test(value ?? "")
+  )
   return {
     ...Object.fromEntries(kept),
     // The Node that runs Blitz is always there, even when the login shell's PATH isn't.

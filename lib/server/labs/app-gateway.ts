@@ -108,6 +108,19 @@ function labHeaders(headers: IncomingHttpHeaders, appPort: number): IncomingHttp
   return next
 }
 
+/**
+ * Whether a request was made by a page on another site, which a browser says.
+ * Cookies ignore ports, so another program's page on this computer carries the
+ * key too. Following a link here is allowed, since that is how a lab is opened.
+ */
+function foreign({ headers, method }: IncomingMessage): boolean {
+  const site = headers["sec-fetch-site"]
+  if (site === "same-origin") return false
+  if (headers.origin) return !headers.origin.endsWith(`//${headers.host}`)
+  // Browsers leave these out over plain HTTP on a network, where `Origin` still covers all but reading.
+  return (site === "same-site" || site === "cross-site") && !(headers["sec-fetch-mode"] === "navigate" && method === "GET")
+}
+
 /** Sends a page through with the bridge put at the top of its head, or at its end when it has none. */
 function sendPage(from: IncomingMessage, to: ServerResponse): void {
   let start = ""
@@ -133,7 +146,9 @@ function sendPage(from: IncomingMessage, to: ServerResponse): void {
 async function listen(server: Server, host: string, first: number, tries = 40): Promise<number> {
   for (let port = first; port < first + tries; port += 1) {
     const free = await new Promise<boolean>((resolve, reject) => {
-      const fail = (error: NodeJS.ErrnoException) => (error.code === "EADDRINUSE" ? resolve(false) : reject(error))
+      // Windows keeps some ranges of ports to itself, and refuses them with EACCES.
+      const fail = (error: NodeJS.ErrnoException) =>
+        error.code === "EADDRINUSE" || error.code === "EACCES" ? resolve(false) : reject(error)
       server.once("error", fail)
       server.listen({ port, host, exclusive: true }, () => {
         server.off("error", fail)
@@ -167,7 +182,10 @@ export async function openLabGateway(options: {
     sameKey(cookies(request.headers.cookie).find(([name]) => name === cookieName(port))?.[1], key)
 
   const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://lab")
+    const address = `http://lab${request.url ?? "/"}`
+    if (!request.url?.startsWith("/") || !URL.canParse(address))
+      return void response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("That address isn't valid.")
+    const url = new URL(address)
     if (url.pathname === `${OWN}/open`) {
       if (!sameKey(url.searchParams.get("key") ?? undefined, key)) return refuse(response)
       const theme = /^(dark|light)\.[a-z]{0,12}$/.exec(url.searchParams.get("theme") ?? "")?.[0]
@@ -181,7 +199,7 @@ export async function openLabGateway(options: {
       })
       return void response.end()
     }
-    if (!allowed(request)) return refuse(response)
+    if (!allowed(request) || foreign(request)) return refuse(response)
     onUse()
     if (url.pathname === `${OWN}/alive`) return void response.writeHead(204).end()
     if (url.pathname === `${OWN}/bridge.js`) {
@@ -204,25 +222,36 @@ export async function openLabGateway(options: {
         if (policy) kept["content-security-policy"] = [policy].flat().map((value) => value.replace(/frame-ancestors[^;]*;?/gi, ""))
         if (page) delete kept["content-length"]
         // A redirect to the lab's own address has to stay at this one.
-        if (kept.location) kept.location = kept.location.replace(new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${appPort}`), "")
-        response.writeHead(answer.statusCode ?? 502, kept)
+        if (kept.location)
+          kept.location = kept.location.replace(new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${appPort}(?=[/?#]|$)`), "") || "/"
+        try {
+          response.writeHead(answer.statusCode ?? 502, kept)
+        } catch {
+          // A status or header that can't be passed on, such as a status of 99.
+          return void fail()
+        }
         if (page) sendPage(answer, response)
         else answer.pipe(response)
         answer.on("error", () => response.destroy())
       }
     )
-    onward.on("error", () => {
+    /** Ends a request the lab didn't answer, or answered with something that can't be passed on. */
+    function fail(): void {
+      onward.destroy()
       if (response.headersSent) return void response.destroy()
-      response.writeHead(502, { "Content-Type": "text/plain; charset=utf-8" }).end("This lab isn't running. Open it again from Blitz.")
-    })
+      response
+        .writeHead(502, { "Content-Type": "text/plain; charset=utf-8" })
+        .end("This lab isn't answering. Open it again from Blitz.")
+    }
+    onward.on("error", fail)
+    // It switched to another protocol without being asked to.
+    onward.on("upgrade", fail)
     response.on("close", () => onward.destroy())
     request.pipe(onward)
   })
 
   server.on("upgrade", (request, socket, head) => {
-    // A browser says where a web socket was opened from, and another site must not reach the lab.
-    const origin = request.headers.origin
-    if (!allowed(request) || (origin && !origin.endsWith(`//${request.headers.host}`))) return void socket.destroy()
+    if (!allowed(request) || foreign(request)) return void socket.destroy()
     onUse()
     const headers = labHeaders(request.headers, appPort)
     const onward = connect(appPort, LAB_HOST, () => {
