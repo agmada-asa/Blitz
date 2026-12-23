@@ -426,6 +426,7 @@ export const addQuestions = mutation({
         status: "completed",
         requestedCount: added,
         createdCount: added,
+        received: true,
         startedAt: now,
         finishedAt: now,
       })
@@ -474,6 +475,7 @@ export const addPaper = mutation({
       ...(durationMinutes ? { durationMinutes } : {}),
       ...(statedTotalMarks ? { statedTotalMarks } : {}),
       questions: [],
+      received: true,
       runStartedAt: now,
       createdAt: now,
     })

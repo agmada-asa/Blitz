@@ -285,6 +285,8 @@ export default defineSchema({
     /** Questions dropped by validation. */
     rejectedCount: v.optional(v.number()),
     error: v.optional(v.string()),
+    /** The questions came in a shared file rather than from a run here, so it isn't announced as finished work. */
+    received: v.optional(v.boolean()),
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
   })
@@ -368,6 +370,8 @@ export default defineSchema({
     rejectedCount: v.optional(v.number()),
     /** Past papers: the paper had no text layer and was read from its pages as a document. */
     readFromScan: v.optional(v.boolean()),
+    /** Came in a shared file rather than from a run here, so it isn't announced as finished work. */
+    received: v.optional(v.boolean()),
     runStartedAt: v.number(),
     finishedAt: v.optional(v.number()),
     createdAt: v.number(),

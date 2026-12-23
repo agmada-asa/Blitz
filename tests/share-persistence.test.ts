@@ -278,7 +278,8 @@ test("undoing an addition leaves the project as it was", async () => {
   const good = { concept: "Delay", type: "true-false", question: "Is it?", options: [], correctOptionIds: ["true"], explanation: "" }
   const keyless = { ...good, type: "single-choice", correctOptionIds: ["z"], options: [{ id: "a", text: "A" }] }
   assert.equal(await sharing.addQuestions(ctx, { unitId, questions: [good, keyless], recaps: [] }), 1)
-  assert.equal(db.table("questionGenerations").length, 1)
+  // Marked, so notifications don't announce it as questions written here.
+  assert.deepEqual(db.table("questionGenerations").map((run) => run.received), [true])
 
   await sharing.leaveUnits(ctx, { sourceId, unitIds: joined.joined })
   await sharing.undoUnit(ctx, { unitId })
