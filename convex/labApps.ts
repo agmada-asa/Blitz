@@ -7,10 +7,11 @@
  * it is a chat's turn, so its progress is read from that chat rather than kept
  * here. `lib/server/labs/app-folders.ts` keeps these rows in step with the folder.
  */
-import { v } from "convex/values"
+import { v, type Infer } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+import { labCoverFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
 import { MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/lab"
 
@@ -136,8 +137,17 @@ export const setWork = mutation({
   },
 })
 
+/** Whether two covers look the same. */
+function sameCover(a: Infer<typeof labCoverFields> | undefined, b: Infer<typeof labCoverFields> | undefined): boolean {
+  if (!a || !b) return a === b
+  if (a.kind === "icon")
+    return b.kind === "icon" && a.icon === b.icon && a.color === b.color && a.background === b.background
+  return b.kind === a.kind && b.version === a.version
+}
+
 /**
  * Saves a lab found in the project's folder, adding it when it is new.
+ * @param cover Its picture on the Labs page, or nothing when it has none.
  * @param code A summary of its code, given once an agent has finished with it.
  * @returns The lab, and whether its code is different from what was running.
  */
@@ -147,10 +157,11 @@ export const save = mutation({
     folder: v.string(),
     title: v.string(),
     summary: v.string(),
+    cover: v.optional(labCoverFields),
     code: v.optional(v.string()),
     chatId: v.optional(v.id("workspaceChats")),
   },
-  handler: async (ctx, { projectId, folder, title, summary, code, chatId }) => {
+  handler: async (ctx, { projectId, folder, title, summary, cover, code, chatId }) => {
     if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
     const now = Date.now()
     const lab = await inFolder(ctx, projectId, folder)
@@ -160,19 +171,20 @@ export const save = mutation({
         request: title,
         title,
         summary,
-        app: { folder, revision: 1, ...(code ? { code } : {}), ...(chatId ? { chatId } : {}) },
+        app: { folder, revision: 1, cover, ...(code ? { code } : {}), ...(chatId ? { chatId } : {}) },
         createdAt: now,
         updatedAt: now,
       })
       return { labId, changed: false }
     }
     const changed = code !== undefined && code !== lab.app.code
-    if (changed || lab.title !== title || lab.summary !== summary)
+    if (changed || lab.title !== title || lab.summary !== summary || !sameCover(lab.app.cover, cover))
       await ctx.db.patch(lab._id, {
         title,
         summary,
         app: {
           ...lab.app,
+          cover,
           ...(changed ? { code, revision: lab.app.revision + 1 } : {}),
           error: undefined,
         },

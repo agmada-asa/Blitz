@@ -7,6 +7,7 @@
  * browser: reading `lab.json`, naming folders, and the message that asks for a
  * lab. `lib/server/labs/app-guide.ts` has the instructions the agent follows.
  */
+import { parseLabCover, type LabCoverChoice } from "./cover.ts"
 
 /** Folder of labs inside a project's folder. */
 export const LABS_DIRECTORY = "Labs"
@@ -23,6 +24,8 @@ export type LabManifest = {
   summary: string
   /** Shell command that starts the lab, run in its folder. */
   start: string
+  /** The picture it wants on the Labs page, or null when it didn't choose one that can be used. */
+  cover: LabCoverChoice | null
 }
 
 /** Most characters of a title, summary and start command. */
@@ -49,10 +52,13 @@ export function parseLabManifest(text: string): LabManifest | null {
   const fields = value as Record<string, unknown>
   const title = field(fields.title, MANIFEST_LIMITS.title)
   if (!title) return null
+  const cover = parseLabCover(fields.cover)
   return {
     title,
     summary: field(fields.summary, MANIFEST_LIMITS.summary) ?? "",
     start: field(fields.start, MANIFEST_LIMITS.start) ?? "npm start",
+    // A cover that can't be used is no reason to hide the lab.
+    cover: cover && "problem" in cover ? null : cover,
   }
 }
 

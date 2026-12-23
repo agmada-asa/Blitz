@@ -56,7 +56,10 @@ test("a lab.json needs a title and falls back to npm start", () => {
     title: "SQL joins",
     summary: "Write joins",
     start: "node server.js",
+    cover: null,
   })
+  // A cover that can't be used doesn't hide the lab.
+  assert.equal(parseLabManifest('{"title":"Joins","cover":"../secret.svg"}')?.cover, null)
   assert.equal(parseLabManifest('{"title":" Joins\\n lab "}')?.title, "Joins lab")
   assert.equal(parseLabManifest('{"title":"Joins"}')?.start, "npm start")
   for (const bad of ["", "{", "[]", "null", "{}", '{"title":""}', '{"title":3}']) assert.equal(parseLabManifest(bad), null, bad)

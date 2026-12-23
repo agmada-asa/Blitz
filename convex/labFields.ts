@@ -18,6 +18,15 @@ export const labVersionColumns = {
 export const labVersionFields = v.object(labVersionColumns)
 
 /**
+ * The picture an app lab is shown with (`LabCover` in `lib/labs/cover.ts`).
+ * Icon and colour names are checked when they are read from its folder.
+ */
+export const labCoverFields = v.union(
+  v.object({ kind: v.union(v.literal("art"), v.literal("preview")), version: v.string() }),
+  v.object({ kind: v.literal("icon"), icon: v.string(), color: v.string(), background: v.string() })
+)
+
+/**
  * Set on a lab that is an app in the project's `Labs/` folder (`labApps.ts`),
  * which has no versions, runs or saved progress of its own here.
  */
@@ -32,6 +41,8 @@ export const labAppFields = v.object({
   chatId: v.optional(v.id("workspaceChats")),
   /** Why work on it couldn't start. */
   error: v.optional(v.string()),
+  /** Its picture on the Labs page; unset when the page should pick an icon. */
+  cover: v.optional(labCoverFields),
 })
 
 /**

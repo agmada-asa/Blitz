@@ -92,6 +92,8 @@ export const list = query({
             /** Its folder and how the work on it stands, when it is an app. */
             folder: lab.app?.folder ?? null,
             app: await labAppState(ctx, lab),
+            /** Its picture, or null when the page should pick an icon. */
+            cover: lab.app?.cover ?? null,
             best: best ? { score: best.score, outOf: best.outOf } : null,
             createdAt: lab.createdAt,
           }

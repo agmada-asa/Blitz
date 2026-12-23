@@ -13,7 +13,9 @@ import type { ConvexHttpClient } from "convex/browser"
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { isLabFolderName, LAB_MANIFEST, LABS_DIRECTORY, parseLabManifest, type LabManifest } from "../../labs/app.ts"
+import { LAB_COVER_FILE } from "../../labs/cover.ts"
 import { ensureProjectDirectory } from "../project-files.ts"
+import { resolveLabCover } from "./app-cover.ts"
 import { labGuide } from "./app-guide.ts"
 import { stopLabApp } from "./app-server.ts"
 
@@ -131,16 +133,21 @@ export async function findLabFolders(projectId: string): Promise<LabFolder[] | n
   return found.flat()
 }
 
-/** Sums up a lab's code by file name, size and time, so a change to it can be noticed. */
-async function fingerprint(root: string): Promise<string> {
-  const hash = createHash("sha256")
+/**
+ * Sums up a lab's code by file name, size and time, so a change to it can be
+ * noticed. Its cover, title and summary are left out: a new one of those is no
+ * reason to start the lab again.
+ */
+export async function fingerprint(root: string, manifest: LabManifest): Promise<string> {
+  const hash = createHash("sha256").update(`${manifest.start}\n`)
+  const shownOnly = new Set([LAB_MANIFEST, LAB_COVER_FILE, manifest.cover?.kind === "art" ? manifest.cover.file : ""])
   let left = MAX_FINGERPRINT_FILES
   /** Adds one folder. */
   async function add(folder: string, prefix: string): Promise<void> {
     const entries = await readdir(folder, { withFileTypes: true }).catch(() => [])
     for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (left <= 0) return
-      if (entry.name.startsWith(".") || NOT_CODE.has(entry.name)) continue
+      if (entry.name.startsWith(".") || NOT_CODE.has(entry.name) || (!prefix && shownOnly.has(entry.name))) continue
       const path = join(folder, entry.name)
       if (entry.isDirectory()) await add(path, `${prefix}${entry.name}/`)
       else if (entry.isFile()) {
@@ -167,12 +174,15 @@ export async function syncLabApps(
   const labs = await findLabFolders(projectId)
   if (!labs) return
   for (const { folder, manifest } of labs) {
-    const code = options.finished ? await fingerprint(await labFolderPath(projectId, folder)) : undefined
+    const path = await labFolderPath(projectId, folder)
+    const code = options.finished ? await fingerprint(path, manifest) : undefined
+    const cover = await resolveLabCover(path, manifest.cover)
     const saved = await client.mutation(api.labApps.save, {
       projectId,
       folder,
       title: manifest.title,
       summary: manifest.summary,
+      ...(cover ? { cover } : {}),
       ...(code ? { code } : {}),
       ...(options.chatId ? { chatId: options.chatId } : {}),
     })
