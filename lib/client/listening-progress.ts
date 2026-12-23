@@ -10,24 +10,42 @@ export interface ListeningProgressStorage {
   removeItem(key: string): void
 }
 
-/** Builds a stable local key that keeps projects and recordings separate. */
+/**
+ * Builds a stable local key that keeps projects and recordings separate.
+ * @param retries How many times it was made again, each time as a different episode, so a place
+ *   in an earlier one isn't used.
+ */
 export function listeningProgressKey(
   projectId: string,
-  audioId: string
+  audioId: string,
+  retries = 0
 ): string {
-  return `blitz_listening_progress_v1:${JSON.stringify([projectId, audioId])}`
+  const parts = [projectId, audioId, ...(retries ? [retries] : [])]
+  return `blitz_listening_progress_v1:${JSON.stringify(parts)}`
 }
 
-/** Creates event bindings that restore once metadata is ready and save playback changes. */
+/**
+ * Creates event bindings that restore once metadata is ready and save playback changes.
+ *
+ * @param options.playback Says when the element's time isn't the listener's (`steady`) and
+ *   whether its end is the recording's end (`whole`), for a podcast that is still being made, and
+ *   whether the listener has already chosen a position to start from (`moved`).
+ */
 export function bindListeningProgress(options: {
   audio: HTMLAudioElement
   storage: ListeningProgressStorage | null
   key: string
   onPosition: (seconds: number) => void
+  playback?: { readonly steady: boolean; readonly whole: boolean; readonly moved: boolean }
 }): { flush: () => void; dispose: () => void } {
-  const { audio, storage, key, onPosition } = options
+  const { audio, storage, key, onPosition, playback } = options
   let restored = false
   let disposed = false
+
+  /** Whether reaching the end of this audio is finishing the recording. */
+  function endIsFinal(): boolean {
+    return playback?.whole ?? true
+  }
 
   /** Removes a stored value when browser storage remains available. */
   function clearSavedPosition(): void {
@@ -61,10 +79,12 @@ export function bindListeningProgress(options: {
 
     if (
       saved !== null &&
+      !playback?.moved &&
       Number.isFinite(audio.duration) &&
       audio.duration > 0
     ) {
-      if (saved < audio.duration) audio.currentTime = saved
+      if (saved < audio.duration || !endIsFinal())
+        audio.currentTime = Math.min(saved, audio.duration)
       else clearSavedPosition()
     }
     onPosition(audio.currentTime)
@@ -74,8 +94,9 @@ export function bindListeningProgress(options: {
   function persist(): void {
     if (disposed) return
     restore()
-    if (!restored) return
+    if (!restored || playback?.steady === false) return
     if (
+      endIsFinal() &&
       Number.isFinite(audio.duration) &&
       audio.duration > 0 &&
       audio.currentTime >= audio.duration
@@ -91,8 +112,10 @@ export function bindListeningProgress(options: {
     }
   }
 
-  /** Removes an ended recording's saved time and shows its final position. */
+  /** Removes an ended recording's saved time and shows its final position. More to come keeps it. */
   function finish(): void {
+    // Not steady means playback heard of this end first, and is already on its way into a longer copy.
+    if (!endIsFinal() || playback?.steady === false) return persist()
     if (!restored) restore()
     clearSavedPosition()
     onPosition(audio.currentTime)

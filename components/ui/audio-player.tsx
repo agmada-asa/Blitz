@@ -3,7 +3,9 @@
 /**
  * An audio player in Blitz's own style, in place of the browser's: play, skip
  * 15 seconds either way, a seek bar, speed and volume. The `<audio>` element
- * underneath belongs to the page, through `audioRef`, so it can seek and pause too.
+ * underneath belongs to the page, through `audioRef`, and is played, paused and
+ * moved through the page's `RecordingPlayback`, which can take it on to a longer
+ * copy of a recording that is still being made.
  *
  * On a phone the seek bar has a line of its own, and volume is left to the
  * phone's buttons. Space plays and pauses wherever nothing else would use it.
@@ -30,6 +32,7 @@ import {
 import { LoadingIcon } from "@/components/ui/icon"
 import { Slider } from "@/components/ui/slider"
 import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
+import type { RecordingPlayback } from "@/lib/client/recording-playback"
 import { formatPlaybackTime, spokenPlaybackTime } from "@/lib/playback-time"
 
 /** Seconds the skip buttons move by. */
@@ -72,22 +75,32 @@ export function releaseAfterPointer(event: MouseEvent<HTMLElement>): void {
 
 /**
  * Plays one recording.
+ * @param src The copy to start with. `playbackRef` may move the element to a later one.
  * @param currentTime The position in seconds, which the page keeps.
  * @param onTimeChange Receives the position as it plays or is moved.
- * @param length The recording's length in seconds, shown until the browser has measured it.
+ * @param length The recording's length in seconds. Without it, the browser's own measurement is shown.
+ * @param made How many seconds can be played so far, while the recording is still being made.
+ *   `length` is then an estimate, and the seek bar shades the part that is ready.
+ * @param held Whether playback has caught up and carries on by itself once there is more.
  */
 export function AudioPlayer({
   audioRef,
+  playbackRef,
   src,
   currentTime,
   onTimeChange,
   length = 0,
+  made,
+  held = false,
 }: {
   audioRef: RefObject<HTMLAudioElement | null>
+  playbackRef: RefObject<Pick<RecordingPlayback, "play" | "pause" | "seek" | "steady"> | null>
   src: string
   currentTime: number
   onTimeChange: (seconds: number) => void
   length?: number
+  made?: number
+  held?: boolean
 }) {
   const [playing, setPlaying] = useState(false)
   const [waiting, setWaiting] = useState(false)
@@ -100,33 +113,35 @@ export function AudioPlayer({
   const [dragged, setDragged] = useState<number | null>(null)
   /** Whether a pointer is holding the seek bar. Its arrow keys move the recording straight away. */
   const holding = useRef(false)
+  /** The speed chosen here, which a longer copy has to be given again, or null to use the saved one. */
+  const chosenSpeed = useRef<number | null>(null)
   /** Whether the speed menu was opened with a pointer. */
   const speedByPointer = useRef(false)
-  const total = measured || length
+  // The element may still have an earlier copy, so its own length only stands in for one not given.
+  const total = Math.max(length || measured, made ?? 0)
+  /** The furthest position there is audio for. */
+  const reach = made ?? total
   const position = Math.min(dragged ?? currentTime, total || Infinity)
+  /** Whether pressing the main button pauses, which it also does while waiting for more audio. */
+  const active = playing || held
 
   /** Plays, or pauses what is playing. */
   function toggle() {
-    const audio = audioRef.current
-    if (!audio) return
-    if (!audio.paused) return audio.pause()
-    // After an error the file has to be asked for again, which goes back to the start.
-    if (audio.error) {
-      const from = audio.currentTime
-      audio.load()
-      audio.currentTime = from
-    }
+    if (active) return playbackRef.current?.pause()
     setFailed(false)
-    // A browser that declines to play leaves the button as it was.
-    void audio.play().catch(() => undefined)
+    playbackRef.current?.play()
   }
 
-  /** Moves to a position, keeping within the recording. */
+  /** Moves to a position, keeping within what can be played. */
   function seek(seconds: number) {
-    const audio = audioRef.current
-    if (!audio) return
-    audio.currentTime = Math.max(0, total ? Math.min(seconds, total) : seconds)
-    onTimeChange(audio.currentTime)
+    const to = Math.max(0, reach ? Math.min(seconds, reach) : seconds)
+    playbackRef.current?.seek(to)
+    onTimeChange(to)
+  }
+
+  /** Reports the element's time, except the zero it passes through on the way into a longer copy. */
+  function followTime(audio: HTMLAudioElement) {
+    if (playbackRef.current?.steady !== false) onTimeChange(audio.currentTime)
   }
 
   /** Goes back to following the recording, however the seek bar was let go of. */
@@ -137,6 +152,7 @@ export function AudioPlayer({
 
   /** Changes the speed and remembers it for the next recording. */
   function changeSpeed(next: number) {
+    chosenSpeed.current = next
     if (audioRef.current) audioRef.current.playbackRate = next
     try {
       window.localStorage.setItem(SPEED_KEY, String(next))
@@ -167,16 +183,16 @@ export function AudioPlayer({
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== " " || event.repeat || event.defaultPrevented) return
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || usesSpace(event.target)) return
-      const audio = audioRef.current
-      if (!audio) return
+      const playback = playbackRef.current
+      if (!playback) return
       // It would scroll the page otherwise.
       event.preventDefault()
-      if (audio.paused) void audio.play().catch(() => undefined)
-      else audio.pause()
+      if (active) playback.pause()
+      else playback.play()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [audioRef])
+  }, [playbackRef, active])
 
   const silent = muted || volume === 0
 
@@ -189,7 +205,7 @@ export function AudioPlayer({
         onLoadedMetadata={(event) => {
           const audio = event.currentTarget
           if (Number.isFinite(audio.duration)) setMeasured(audio.duration)
-          audio.playbackRate = savedSpeed()
+          audio.playbackRate = chosenSpeed.current ?? savedSpeed()
         }}
         onDurationChange={(event) => {
           if (Number.isFinite(event.currentTarget.duration)) setMeasured(event.currentTarget.duration)
@@ -214,8 +230,8 @@ export function AudioPlayer({
           setVolume(event.currentTarget.volume)
           setMuted(event.currentTarget.muted)
         }}
-        onTimeUpdate={(event) => onTimeChange(event.currentTarget.currentTime)}
-        onSeeked={(event) => onTimeChange(event.currentTarget.currentTime)}
+        onTimeUpdate={(event) => followTime(event.currentTarget)}
+        onSeeked={(event) => followTime(event.currentTarget)}
       />
 
       <div
@@ -229,7 +245,8 @@ export function AudioPlayer({
           <Slider
             variant="media"
             aria-label="Position"
-            aria-valuetext={`${spokenPlaybackTime(position)} of ${spokenPlaybackTime(total)}`}
+            aria-valuetext={`${spokenPlaybackTime(position)} of ${made === undefined ? "" : "about "}${spokenPlaybackTime(total)}`}
+            available={made === undefined || !total ? undefined : made / total}
             min={0}
             max={total || 1}
             step={1}
@@ -242,11 +259,12 @@ export function AudioPlayer({
             // Also covers a drag the browser cancels, which commits nothing.
             onLostPointerCapture={letGo}
             onValueChange={([next]) => {
-              if (holding.current) setDragged(next)
+              if (holding.current) setDragged(Math.min(next, reach))
             }}
             onValueCommit={([next]) => seek(next)}
           />
           <span className="min-w-10 shrink-0 text-sm text-muted-foreground tabular-nums">
+            {made === undefined ? "" : "~"}
             {formatPlaybackTime(total)}
           </span>
         </div>
@@ -306,14 +324,14 @@ export function AudioPlayer({
             variant="brand"
             size="icon-pill"
             className="size-12"
-            aria-label={playing ? "Pause" : "Play"}
+            aria-label={active ? "Pause" : "Play"}
             onClick={toggle}
           >
-            {playing && waiting ? (
+            {held || (playing && waiting) ? (
               <LoadingIcon className="size-6 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : (
               <HugeiconsIcon
-                icon={playing ? PauseIcon : PlayIcon}
+                icon={active ? PauseIcon : PlayIcon}
                 className="size-6 [&_path]:fill-current"
                 strokeWidth={1.6}
                 aria-hidden="true"

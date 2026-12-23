@@ -106,6 +106,9 @@ test("keeps recordings separate and removes completed or out-of-range positions"
   const firstKey = listeningProgressKey("project", "first")
   const secondKey = listeningProgressKey("project", "second")
   assert.notEqual(firstKey, secondKey)
+  // A recording made again is a different episode, and one never retried keeps its older key.
+  assert.notEqual(listeningProgressKey("project", "first", 1), firstKey)
+  assert.equal(listeningProgressKey("project", "first", 0), firstKey)
   storage.values.set(firstKey, "20")
   storage.values.set(secondKey, "99")
 

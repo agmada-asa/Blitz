@@ -1,16 +1,19 @@
-/** Serves timed passages for a completed local audiobook or podcast. */
+/**
+ * Serves timed passages for a finished audiobook or podcast, or for as much of a
+ * podcast as can be played so far. The listening room asks again while it is made.
+ */
 
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
-  completedProjectTranscript,
   localConvexClient,
+  projectTranscript,
 } from "@/lib/server/project-audio"
 
 /** Transcript files and project validation need the Node runtime. */
 export const runtime = "nodejs"
 
-/** Returns timed transcript data only for an existing completed project recording. */
+/** Returns timed transcript data only for an existing project recording that can be played. */
 export async function GET(
   _request: Request,
   context: { params: Promise<{ projectId: string; audioId: string }> }
@@ -22,7 +25,7 @@ export async function GET(
     })
     if (!project)
       return Response.json({ error: "Project not found" }, { status: 404 })
-    const recording = await completedProjectTranscript(projectId, audioId)
+    const recording = await projectTranscript(projectId, audioId)
     if (!recording)
       return Response.json(
         { error: "The transcript is not ready for this recording" },

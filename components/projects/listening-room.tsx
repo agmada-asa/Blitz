@@ -4,6 +4,10 @@
  * Plays a project recording beside its timed transcript. The line being spoken
  * is highlighted, clicking a line plays from there, and Ask Blitz opens a chat
  * about that line, or about the lines ticked, in the side pane.
+ *
+ * A podcast opens here while it is still being made. The room asks for the rest
+ * as it goes, playback carries on into it, and the audio file can be asked for
+ * early, to download by itself once the last part is in.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -25,24 +29,49 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Id } from "@/convex/_generated/dataModel"
-import type {
-  ProjectAudioItem,
-  ProjectAudioSegment,
-  ProjectAudioTranscript,
+import {
+  madePercent,
+  type ProjectAudioItem,
+  type ProjectAudioSegment,
+  type ProjectAudioTranscript,
 } from "@/lib/project-audio-types"
 import {
   bindListeningProgress,
   listeningProgressKey,
   type ListeningProgressStorage,
 } from "@/lib/client/listening-progress"
+import { RecordingPlayback, type RecordingCopy } from "@/lib/client/recording-playback"
 import { formatPlaybackTime as formatTime } from "@/lib/playback-time"
 import { cn } from "@/lib/utils"
 
 /** Most lines one question can be about. */
 const MAX_ASKED_LINES = 12
 
-/** Props identify one completed local recording inside its owning project. */
+/** How often to ask for more of a podcast that is being made, in milliseconds. */
+const REFRESH_MS = 5000
+
+/** How often to ask when playback has caught up and is waiting for it. */
+const REFRESH_WAITING_MS = 1500
+
+/** Props identify one local recording inside its owning project. */
 type ListeningRoomProps = { projectId: string; audioId: string }
+
+/** A recording and its transcript, which for an unfinished podcast stop at the same place. */
+type LoadedRecording = { item: ProjectAudioItem; transcript: ProjectAudioTranscript }
+
+/** Whether more of the recording is on its way. */
+function isBeingMade(item: ProjectAudioItem): boolean {
+  return item.status === "queued" || item.status === "generating"
+}
+
+/** Describes what can be played of a recording now. */
+function playableCopy({ item, transcript }: LoadedRecording, baseUrl: string): RecordingCopy {
+  return {
+    url: item.audioUrl || `${baseUrl}/file`,
+    seconds: transcript.durationSeconds,
+    final: !isBeingMade(item),
+  }
+}
 
 /** Finds the passage containing the player's current position. */
 function passageAtTime(segments: ProjectAudioSegment[], seconds: number): number {
@@ -64,12 +93,18 @@ function speakerLabel(segment: ProjectAudioSegment): string {
   return "Narrator"
 }
 
-/** Fetches a completed transcript, follows playback, and asks about chosen lines. */
+/** Fetches the transcript, follows playback, and asks about chosen lines. */
 export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
-  const [recording, setRecording] = useState<{
-    item: ProjectAudioItem
-    transcript: ProjectAudioTranscript
-  } | null>(null)
+  const [recording, setRecording] = useState<LoadedRecording | null>(null)
+  /**
+   * The copy the player opened with, and where its position is saved. Later copies are given to
+   * the playback, not to the element.
+   */
+  const [opened, setOpened] = useState<{ copy: RecordingCopy; progressKey: string } | null>(null)
+  /** Whether playback has caught up with a podcast that is still being made. */
+  const [held, setHeld] = useState(false)
+  /** Whether the listener asked for the audio file before it was finished. */
+  const [downloadWhenDone, setDownloadWhenDone] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [currentTime, setCurrentTime] = useState(0)
@@ -77,25 +112,38 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => new Set())
   const ask = useAskBlitz()
   const audioRef = useRef<HTMLAudioElement>(null)
+  const playbackRef = useRef<RecordingPlayback>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const passageRefs = useRef<Array<HTMLDivElement | null>>([])
   const baseUrl = `/api/projects/${encodeURIComponent(projectId)}/audio/${encodeURIComponent(audioId)}`
 
-  /** Loads the server-validated transcript and supports a retry after failure. */
+  /** Fetches the server-validated transcript, with as much of it as there is now. */
+  const fetchRecording = useCallback(
+    async (signal?: AbortSignal): Promise<LoadedRecording> => {
+      const response = await fetch(`${baseUrl}/transcript`, { signal, cache: "no-store" })
+      const payload = (await response.json()) as Partial<LoadedRecording> & { error?: string }
+      if (!response.ok || !payload.item || !payload.transcript)
+        throw new Error(payload.error || "This recording could not be loaded.")
+      return { item: payload.item, transcript: payload.transcript }
+    },
+    [baseUrl]
+  )
+
+  /** Opens the recording, and supports a retry after failure. */
   const loadRecording = useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true)
       setError(null)
       try {
-        const response = await fetch(`${baseUrl}/transcript`, { signal, cache: "no-store" })
-        const payload = (await response.json()) as {
-          item?: ProjectAudioItem
-          transcript?: ProjectAudioTranscript
-          error?: string
-        }
-        if (!response.ok || !payload.item || !payload.transcript)
-          throw new Error(payload.error || "This recording could not be loaded.")
-        if (!signal?.aborted) setRecording({ item: payload.item, transcript: payload.transcript })
+        const loaded = await fetchRecording(signal)
+        if (signal?.aborted) return
+        setHeld(false)
+        setSelectedIndices(new Set())
+        setRecording(loaded)
+        setOpened({
+          copy: playableCopy(loaded, baseUrl),
+          progressKey: listeningProgressKey(projectId, audioId, loaded.item.retries),
+        })
       } catch (cause) {
         if (!signal?.aborted)
           setError(cause instanceof Error ? cause.message : "This recording could not be loaded.")
@@ -103,7 +151,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
         if (!signal?.aborted) setLoading(false)
       }
     },
-    [baseUrl]
+    [audioId, baseUrl, fetchRecording, projectId]
   )
 
   useEffect(() => {
@@ -118,10 +166,61 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   }, [loadRecording])
 
   const segments = recording?.transcript.segments ?? []
+  const making = recording !== null && isBeingMade(recording.item)
+
+  useEffect(() => {
+    if (!making || !opened) return
+    const controller = new AbortController()
+    let timer: number | undefined
+    /** Asks for what has been made since, then again after a pause. A failed request is just tried again. */
+    const refresh = async (): Promise<void> => {
+      try {
+        const latest = await fetchRecording(controller.signal)
+        if (controller.signal.aborted) return
+        // It failed and was made again while this page was asleep, so this is a different episode.
+        if (listeningProgressKey(projectId, audioId, latest.item.retries) !== opened.progressKey)
+          return void loadRecording()
+        // Straight to the playback, which may be waiting in a tab too far back to render.
+        playbackRef.current?.update(playableCopy(latest, baseUrl))
+        setRecording(latest)
+      } catch {
+        // What is already here can still be played.
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(refresh, held ? REFRESH_WAITING_MS : REFRESH_MS)
+    }
+    timer = window.setTimeout(refresh, held ? 0 : REFRESH_MS)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [audioId, baseUrl, fetchRecording, held, loadRecording, making, opened, projectId])
+
+  useEffect(() => {
+    if (!downloadWhenDone || recording?.item.status !== "completed") return
+    const link = document.createElement("a")
+    link.href = `${baseUrl}/file?download=1`
+    link.download = ""
+    link.click()
+    const frame = window.requestAnimationFrame(() => setDownloadWhenDone(false))
+    return () => window.cancelAnimationFrame(frame)
+  }, [baseUrl, downloadWhenDone, recording?.item.status])
 
   useEffect(() => {
     const audio = audioRef.current
-    if (!recording || !audio) return
+    if (!opened || !audio) return
+    const playback = new RecordingPlayback(audio, opened.copy, setHeld)
+    playbackRef.current = playback
+    /** Reopens a recording whose audio stopped loading because it was made again somewhere else. */
+    const reopenIfRemade = async (): Promise<void> => {
+      const latest = await fetchRecording().catch(() => null)
+      if (
+        latest &&
+        audioRef.current === audio &&
+        listeningProgressKey(projectId, audioId, latest.item.retries) !== opened.progressKey
+      )
+        void loadRecording()
+    }
+    audio.addEventListener("error", reopenIfRemade)
 
     let storage: ListeningProgressStorage | null = null
     try {
@@ -132,8 +231,9 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     const progress = bindListeningProgress({
       audio,
       storage,
-      key: listeningProgressKey(projectId, audioId),
+      key: opened.progressKey,
       onPosition: setCurrentTime,
+      playback,
     })
     /** Saves the playback time when the browser hides the page. */
     const flushWhenHidden = (): void => {
@@ -145,8 +245,11 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       window.removeEventListener("pagehide", progress.flush)
       document.removeEventListener("visibilitychange", flushWhenHidden)
       progress.dispose()
+      playback.dispose()
+      playbackRef.current = null
+      audio.removeEventListener("error", reopenIfRemade)
     }
-  }, [audioId, projectId, recording])
+  }, [audioId, fetchRecording, loadRecording, opened, projectId])
 
   const activeIndex = segments.length ? passageAtTime(segments, currentTime) : -1
   const selection = useMemo(
@@ -167,13 +270,11 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
 
   /** Starts playback from the selected measured passage. */
   function seekTo(index: number): void {
-    const audio = audioRef.current
-    if (!audio || !segments[index]) return
-    audio.currentTime = segments[index].startSeconds
-    setCurrentTime(audio.currentTime)
-    void audio.play().catch(() => {
-      // The player's own button is still there when the browser declines autoplay.
-    })
+    const playback = playbackRef.current
+    if (!playback || !segments[index]) return
+    playback.seek(segments[index].startSeconds)
+    setCurrentTime(segments[index].startSeconds)
+    playback.play()
   }
 
   /** Adds or removes one passage without changing playback. */
@@ -212,7 +313,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   function askAboutLines(trigger: HTMLElement): void {
     const subject = subjectFor(selection.length ? selection : [activeIndex])
     if (!subject) return
-    audioRef.current?.pause()
+    playbackRef.current?.pause()
     ask.ask(subject, trigger)
   }
 
@@ -228,7 +329,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       </>
     )
 
-  if (!recording || error)
+  if (!recording || !opened || error)
     return (
       <>
         <PageHeader back={back} title="Recording" />
@@ -242,7 +343,9 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       </>
     )
 
-  const audioUrl = recording.item.audioUrl || `${baseUrl}/file`
+  const ready = recording.transcript.durationSeconds
+  // Until it is finished, the length is the one asked for, unless it has already run over that.
+  const length = making ? Math.max((recording.item.durationMinutes ?? 0) * 60, ready) : ready
 
   return (
     <AskBlitzLayout
@@ -256,9 +359,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
           progress={[
             {
               key: "played",
-              fill: recording.transcript.durationSeconds
-                ? currentTime / recording.transcript.durationSeconds
-                : 0,
+              fill: length ? currentTime / length : 0,
             },
           ]}
           actions={
@@ -283,11 +384,17 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
                   <DropdownMenuSwitchItem checked={followAlong} onCheckedChange={setFollowAlong}>
                     Follow along
                   </DropdownMenuSwitchItem>
-                  <DropdownMenuItem asChild>
-                    <a href={`${audioUrl}?download=1`} download>
-                      Download audio
-                    </a>
-                  </DropdownMenuItem>
+                  {making ? (
+                    <DropdownMenuSwitchItem checked={downloadWhenDone} onCheckedChange={setDownloadWhenDone}>
+                      Download when finished
+                    </DropdownMenuSwitchItem>
+                  ) : recording.item.status === "completed" ? (
+                    <DropdownMenuItem asChild>
+                      <a href={`${baseUrl}/file?download=1`} download>
+                        Download audio
+                      </a>
+                    </DropdownMenuItem>
+                  ) : null}
                 </DropdownMenuContent>
               </DropdownMenu>
             </>
@@ -385,11 +492,27 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
             ) : null}
             <AudioPlayer
               audioRef={audioRef}
-              src={audioUrl}
+              playbackRef={playbackRef}
+              src={opened.copy.url}
               currentTime={currentTime}
               onTimeChange={setCurrentTime}
-              length={recording.transcript.durationSeconds}
+              length={length}
+              made={making ? ready : undefined}
+              held={held}
             />
+            {held ? (
+              <p role="status" className="text-center text-sm text-muted-foreground">
+                Waiting for the next part to be made
+              </p>
+            ) : making ? (
+              <p className="text-center text-sm text-muted-foreground tabular-nums">
+                Still being made, {madePercent(recording.item)}% ready
+              </p>
+            ) : recording.item.status === "failed" ? (
+              <p className="text-center text-sm text-destructive">
+                Only the first {formatTime(ready)} was made. {recording.item.error}
+              </p>
+            ) : null}
           </div>
         </section>
       </main>

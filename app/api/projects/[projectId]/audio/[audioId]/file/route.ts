@@ -1,4 +1,8 @@
-/** Streams a completed local project recording with browser seeking support. */
+/**
+ * Streams a local project recording with browser seeking support. A podcast that
+ * is still being made is served as it was after `?through=<audio bytes>`, which
+ * its item's `audioUrl` asks for: a complete, seekable file of that length.
+ */
 
 import { promises as fs } from "node:fs"
 
@@ -7,6 +11,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import {
   completedProjectAudio,
   localConvexClient,
+  openProjectAudioThrough,
 } from "@/lib/server/project-audio"
 
 /** Local project files require the Node runtime. */
@@ -32,13 +37,16 @@ function requestedRange(
   return { start, end }
 }
 
-/** Reads a bounded file range and closes its handle once, including on seek cancellation. */
-async function fileRangeStream(
-  path: string,
+/**
+ * Reads a bounded file range and closes its handle once, including on seek cancellation.
+ * @param header Sent in place of the file's own first bytes.
+ */
+function fileRangeStream(
+  handle: fs.FileHandle,
   start: number,
-  end: number
-): Promise<ReadableStream<Uint8Array>> {
-  const handle = await fs.open(path, "r")
+  end: number,
+  header: Uint8Array = new Uint8Array()
+): ReadableStream<Uint8Array> {
   let position = start
   let closed = false
   let closing: Promise<void> | undefined
@@ -57,6 +65,12 @@ async function fileRangeStream(
         if (remaining <= 0) {
           await closeFile()
           controller.close()
+          return
+        }
+        if (position < header.length) {
+          const bytes = header.slice(position, Math.min(header.length, end + 1))
+          position += bytes.length
+          controller.enqueue(bytes)
           return
         }
         const buffer = Buffer.allocUnsafe(Math.min(64 * 1024, remaining))
@@ -90,11 +104,25 @@ async function fileRangeStream(
   })
 }
 
-/** Serves only a completed file belonging to an existing project. */
+/** Opens a finished recording, which is served as it is on disk. */
+async function openCompletedAudio(projectId: string, audioId: string) {
+  const recording = await completedProjectAudio(projectId, audioId)
+  if (!recording) return null
+  const file = await fs.open(recording.path, "r")
+  return {
+    file,
+    header: undefined,
+    size: (await file.stat()).size,
+    filename: `${recording.item.kind}-${audioId}.wav`,
+  }
+}
+
+/** Serves a finished recording, or what has been made of one, belonging to an existing project. */
 export async function GET(
   request: Request,
   context: { params: Promise<{ projectId: string; audioId: string }> }
 ): Promise<Response> {
+  let opened: fs.FileHandle | undefined
   try {
     const { projectId, audioId } = await context.params
     const project = await localConvexClient().query(api.projects.getProject, {
@@ -102,16 +130,28 @@ export async function GET(
     })
     if (!project)
       return Response.json({ error: "Project not found" }, { status: 404 })
-    const recording = await completedProjectAudio(projectId, audioId)
+    const query = new URL(request.url).searchParams
+    const through = query.get("through")
+    const recording =
+      through === null
+        ? await openCompletedAudio(projectId, audioId)
+        : await openProjectAudioThrough(
+            projectId,
+            audioId,
+            Number(through),
+            Number(query.get("retry") ?? 0)
+          )
     if (!recording)
       return Response.json({ error: "Audio is not ready" }, { status: 404 })
-    const size = (await fs.stat(recording.path)).size
+    opened = recording.file
+    const { size } = recording
     const range = requestedRange(request.headers.get("range"), size)
     const start = range?.start ?? 0
     const end = range?.end ?? size - 1
-    const filename = `${recording.item.kind}-${audioId}.wav`
-    const download = new URL(request.url).searchParams.has("download")
-    const stream = await fileRangeStream(recording.path, start, end)
+    // Only a finished recording has a name to download it under.
+    const filename = "filename" in recording ? recording.filename : undefined
+    const download = query.has("download") && filename
+    const stream = fileRangeStream(recording.file, start, end, recording.header)
     return new Response(stream, {
       status: range ? 206 : 200,
       headers: {
@@ -126,6 +166,7 @@ export async function GET(
       },
     })
   } catch (error) {
+    await opened?.close()
     const rangeError = error instanceof Error && error.message.includes("range")
     return Response.json(
       {

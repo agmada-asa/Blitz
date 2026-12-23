@@ -1,4 +1,11 @@
-/** Runs and persists local audiobook and podcast jobs inside each project directory. */
+/**
+ * Runs and persists local audiobook and podcast jobs inside each project directory.
+ *
+ * An audiobook is prepared, spoken and joined before it can be played. A podcast
+ * can be played while it is made: each section is spoken while the next is being
+ * written, and its audio goes straight onto the end of the recording's own file
+ * (`growing-wav.ts`), so what plays early is the start of what is kept.
+ */
 
 import { randomUUID } from "node:crypto"
 import { spawn } from "node:child_process"
@@ -23,7 +30,14 @@ import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
 import { synthesizeToFile, voiceForRecording } from "./speech"
 import { pythonExecutable } from "./speech-python"
-import { createPodcastScript, type PodcastSource } from "./podcast-script"
+import { GrowingWav, WAV_HEADER_BYTES, wavHeaderThrough } from "./growing-wav"
+import { handOff } from "./hand-off"
+import {
+  createPodcastScript,
+  type PodcastSection,
+  type PodcastSource,
+  type PodcastTurn,
+} from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
 import { extractStoredSource } from "./source-ingestion/extract"
 
@@ -38,6 +52,15 @@ type AudioPassage = {
 
 /** One measured WAV chunk and an optional section pause before it. */
 type AudioPart = { path: string; pauseBeforeSeconds: number }
+
+/**
+ * How much of a podcast is ready before it can be played. Speech is made faster
+ * than it plays, so this much is enough for the rest to stay ahead.
+ */
+const PLAYABLE_FROM_SECONDS = 30
+
+/** A podcast's audio while it is being made, inside its `Audio/<id>/` folder. */
+const UNFINISHED_AUDIO = "episode.unfinished.wav"
 
 /** Validates on-disk transcript content before it reaches a client or model. */
 const transcriptSchema = z.object({
@@ -111,7 +134,12 @@ function publicItem(manifest: AudioManifest): ProjectAudioItem {
       : { durationMinutes: manifest.durationMinutes }),
     ...(manifest.error ? { error: manifest.error } : {}),
     ...(manifest.audioUrl ? { audioUrl: manifest.audioUrl } : {}),
+    ...(manifest.madeSeconds === undefined
+      ? {}
+      : { madeSeconds: manifest.madeSeconds }),
+    ...(manifest.retries ? { retries: manifest.retries } : {}),
     ...(manifest.sourceId ? { sourceId: manifest.sourceId } : {}),
+    ...(manifest.unitId ? { unitId: manifest.unitId } : {}),
     ...(manifest.stage ? { stage: manifest.stage } : {}),
     ...(manifest.completedChunks === undefined
       ? {}
@@ -247,16 +275,65 @@ export async function completedProjectAudio(
   return { path, item: publicItem(manifest) }
 }
 
-/** Loads the measured transcript for one completed recording. */
-export async function completedProjectTranscript(
+/**
+ * Opens a podcast as it was after its first `audioBytes` of audio, whether it is
+ * still being made, stopped part-way or has been finished since, so a page that
+ * began playing an earlier copy can go on using it.
+ *
+ * @param retry Which attempt the copy is from. Trying a failed podcast again
+ *   makes a different episode, which must not play in place of the first.
+ * @returns The open file, which the caller must close, with a header that makes
+ *   its first `size` bytes a complete WAV; null when the recording has no audio
+ *   or has been made again since.
+ * @throws When that much audio isn't ready.
+ */
+export async function openProjectAudioThrough(
+  projectId: string,
+  audioId: string,
+  audioBytes: number,
+  retry: number
+): Promise<{ file: fs.FileHandle; header: Buffer; size: number } | null> {
+  const manifest = await readManifest(projectId, audioId)
+  if (!manifest?.audioUrl || (manifest.retries ?? 0) !== retry) return null
+  // The unfinished file becomes the finished one in a single rename, so one of them is there.
+  for (const name of [UNFINISHED_AUDIO, "episode.wav"]) {
+    let file: fs.FileHandle
+    try {
+      file = await fs.open(
+        await resolveProjectFile(projectId, `Audio/${audioId}/${name}`),
+        "r"
+      )
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
+      throw error
+    }
+    try {
+      const header = await wavHeaderThrough(file, audioBytes)
+      return { file, header, size: WAV_HEADER_BYTES + audioBytes }
+    } catch (error) {
+      await file.close()
+      throw error
+    }
+  }
+  return null
+}
+
+/**
+ * Loads the measured transcript of a recording that can be played. For one that
+ * is unfinished it stops where the audio in the item's `audioUrl` does.
+ */
+export async function projectTranscript(
   projectId: string,
   audioId: string
 ): Promise<{
   item: ProjectAudioItem
   transcript: ProjectAudioTranscript
 } | null> {
-  const recording = await completedProjectAudio(projectId, audioId)
-  if (!recording) return null
+  // Read before the transcript, which is saved first, so the transcript is never the shorter one.
+  const saved = await readManifest(projectId, audioId)
+  if (!saved?.audioUrl) return null
+  const recording = { item: publicItem(interruptedView(saved)) }
+  const { madeSeconds } = recording.item
   const path = await resolveProjectFile(
     projectId,
     `Audio/${audioId}/transcript.json`
@@ -266,6 +343,13 @@ export async function completedProjectTranscript(
     const transcript = transcriptSchema.parse(raw)
     if (transcript.kind !== recording.item.kind)
       throw new Error("The recording transcript does not match its audio")
+    if (madeSeconds !== undefined) {
+      transcript.durationSeconds = madeSeconds
+      // Times are sums of fractions, so allow for rounding.
+      transcript.segments = transcript.segments.filter(
+        (segment) => segment.endSeconds <= madeSeconds + 0.01
+      )
+    }
     return { item: recording.item, transcript }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null
@@ -506,13 +590,31 @@ async function audiobookPass(
   )
 }
 
-/** Writes the podcast script, then maps each host's turns to the selected voices. */
-async function podcastPass(
+/** Splits a section's turns into speakable passages in each host's voice. */
+function podcastPassages(
+  turns: PodcastTurn[],
+  voiceIds: VoiceId[]
+): AudioPassage[] {
+  return turns.flatMap((turn) =>
+    speechChunks(turn.text).map((text) => ({
+      text,
+      spokenText: spokenAudioText(text),
+      voiceId:
+        turn.speaker === "host2" && voiceIds[1] ? voiceIds[1] : voiceIds[0],
+      speaker: turn.speaker,
+    }))
+  )
+}
+
+/** Writes a podcast's script, handing over each section as soon as it is ready to speak. */
+async function writePodcast(
   manifest: AudioManifest,
   client: ConvexHttpClient,
   projectId: Id<"projects">,
-  projectTitle: string
-): Promise<AudioPassage[]> {
+  projectTitle: string,
+  onSection: (section: PodcastSection) => void,
+  signal: AbortSignal
+): Promise<void> {
   const sources = await readyPodcastSources(client, projectId, manifest.unitId)
   const settings = await loadSavedAiModelSettings(client)
   const selection = resolveAiTaskSelection(settings, "research", {
@@ -520,32 +622,195 @@ async function podcastPass(
     modelEnvironmentFallback: process.env.BLITZ_CODEX_MODEL,
     effortEnvironmentFallback: process.env.BLITZ_CODEX_EFFORT,
   })
-  const script = await createPodcastScript({
+  await createPodcastScript({
     sources,
     projectTitle,
     requestedMinutes: manifest.requestedMinutes ?? 15,
     focus: manifest.focus ?? "",
     hostCount: manifest.voiceIds.length as 1 | 2,
     selection,
+    onSection,
+    signal,
   })
-  manifest.title = script.title
-  await writeManifest(manifest)
+}
+
+/** The route that plays a recording. */
+function audioFileUrl(manifest: AudioManifest): string {
+  return `/api/projects/${encodeURIComponent(manifest.projectId)}/audio/${manifest.id}/file`
+}
+
+/** Saves the timed transcript of the audio made so far, or of all of it. */
+async function saveTranscript(
+  manifest: AudioManifest,
+  durationSeconds: number,
+  segments: ProjectAudioSegment[]
+): Promise<void> {
+  const transcript: ProjectAudioTranscript = {
+    title: manifest.title,
+    kind: manifest.kind,
+    durationSeconds,
+    segments,
+  }
   await storeProjectFile(
     manifest.projectId,
-    `Audio/${manifest.id}/script.json`,
-    JSON.stringify(script, null, 2)
+    `Audio/${manifest.id}/transcript.json`,
+    JSON.stringify(transcript)
   )
-  return script.turns.flatMap((turn) =>
-    speechChunks(turn.text).map((text) => ({
-      text,
-      spokenText: spokenAudioText(text),
-      voiceId:
-        turn.speaker === "host2" && manifest.voiceIds[1]
-          ? manifest.voiceIds[1]
-          : manifest.voiceIds[0],
-      speaker: turn.speaker,
-    }))
+}
+
+/** Marks a recording finished once its audio is saved as `episode.wav`. */
+async function completeRecording(
+  manifest: AudioManifest,
+  durationSeconds: number,
+  segments: ProjectAudioSegment[]
+): Promise<void> {
+  await saveTranscript(manifest, durationSeconds, segments)
+  manifest.durationMinutes = durationSeconds / 60
+  manifest.audioUrl = audioFileUrl(manifest)
+  manifest.madeSeconds = undefined
+  manifest.status = "completed"
+  manifest.stage = undefined
+  manifest.error = undefined
+  await writeManifest(manifest)
+}
+
+/** Prepares the whole narration, speaks it in measured parts, then joins them into one file. */
+async function recordAudiobook(
+  manifest: AudioManifest,
+  client: ConvexHttpClient,
+  projectId: Id<"projects">
+): Promise<void> {
+  const passages = await audiobookPass(manifest, client, projectId)
+  if (!passages.length) throw new Error("There was no text to narrate")
+  manifest.stage = "recording"
+  manifest.completedChunks = 0
+  manifest.totalChunks = passages.length
+  await writeManifest(manifest)
+  const parts: AudioPart[] = []
+  const segments: ProjectAudioSegment[] = []
+  for (const [index, passage] of passages.entries()) {
+    const path = await resolveProjectFile(
+      manifest.projectId,
+      `Audio/${manifest.id}/parts/${String(index + 1).padStart(4, "0")}.wav`
+    )
+    await synthesizeToFile({
+      text: passage.spokenText,
+      voiceId: passage.voiceId,
+      outputPath: path,
+    })
+    const pauseBeforeSeconds = passage.pauseBeforeSeconds ?? 0
+    parts.push({ path, pauseBeforeSeconds })
+    const startSeconds =
+      (segments.at(-1)?.endSeconds ?? 0) + pauseBeforeSeconds
+    segments.push(
+      ...timedPassages(
+        passage,
+        startSeconds,
+        (await wavMinutes(path)) * 60,
+        segments.length
+      )
+    )
+    manifest.completedChunks = index + 1
+    if (index % 3 === 2 || index === passages.length - 1)
+      await writeManifest(manifest)
+  }
+  manifest.stage = "finishing"
+  await writeManifest(manifest)
+  const outputPath = await resolveProjectFile(
+    manifest.projectId,
+    `Audio/${manifest.id}/episode.wav`
   )
+  await joinParts(outputPath, parts)
+  await completeRecording(
+    manifest,
+    (await wavMinutes(outputPath)) * 60,
+    segments
+  )
+  await fs.rm(
+    await resolveProjectFile(manifest.projectId, `Audio/${manifest.id}/parts`),
+    {
+      recursive: true,
+      force: true,
+    }
+  )
+}
+
+/**
+ * Makes a podcast so that it can be played from its first half minute on. Each
+ * section is spoken while the next is written, every passage goes onto the end
+ * of one growing file, and that file becomes the finished recording.
+ *
+ * If a section can't be written, the ones before it are still spoken first. The
+ * audio made by then stays playable after the failure.
+ */
+async function recordPodcast(
+  manifest: AudioManifest,
+  client: ConvexHttpClient,
+  projectId: Id<"projects">,
+  projectTitle: string
+): Promise<void> {
+  /** Resolves a file in this recording's own folder. */
+  const file = (name: string) =>
+    resolveProjectFile(manifest.projectId, `Audio/${manifest.id}/${name}`)
+  const chunkPath = await file("parts/next.wav")
+  const audio = await GrowingWav.create(await file(UNFINISHED_AUDIO))
+  const segments: ProjectAudioSegment[] = []
+  const writing = new AbortController()
+  try {
+    const sections = handOff<PodcastSection>((handOver) =>
+      writePodcast(
+        manifest,
+        client,
+        projectId,
+        projectTitle,
+        handOver,
+        writing.signal
+      )
+    )
+    for await (const { script, turns } of sections) {
+      manifest.title = script.title
+      manifest.stage = "recording"
+      await writeManifest(manifest)
+      await storeProjectFile(
+        manifest.projectId,
+        `Audio/${manifest.id}/script.json`,
+        JSON.stringify(script, null, 2)
+      )
+      for (const passage of podcastPassages(turns, manifest.voiceIds)) {
+        await synthesizeToFile({
+          text: passage.spokenText,
+          voiceId: passage.voiceId,
+          outputPath: chunkPath,
+        })
+        const startSeconds = audio.seconds
+        const durationSeconds = await audio.append(chunkPath)
+        segments.push(
+          ...timedPassages(
+            passage,
+            startSeconds,
+            durationSeconds,
+            segments.length
+          )
+        )
+        // Before the manifest, so the transcript always reaches as far as the audio on offer.
+        await saveTranscript(manifest, audio.seconds, segments)
+        if (audio.seconds >= PLAYABLE_FROM_SECONDS) {
+          manifest.madeSeconds = audio.seconds
+          manifest.audioUrl = `${audioFileUrl(manifest)}?through=${audio.bytes}&retry=${manifest.retries ?? 0}`
+        }
+        await writeManifest(manifest)
+      }
+    }
+    if (!segments.length) throw new Error("There was no text to narrate")
+    const durationSeconds = audio.seconds
+    await audio.finish(await file("episode.wav"))
+    await completeRecording(manifest, durationSeconds, segments)
+  } finally {
+    // Stops an agent still writing sections that will never be spoken.
+    writing.abort()
+    await audio.close()
+    await fs.rm(await file("parts"), { recursive: true, force: true })
+  }
 }
 
 /** Runs a queued job, preserving progress and a useful error after failure. */
@@ -561,78 +826,9 @@ async function runProjectAudio(
     manifest.status = "generating"
     manifest.stage = manifest.kind === "podcast" ? "writing" : "adapting"
     await writeManifest(manifest)
-    const passages =
-      manifest.kind === "audiobook"
-        ? await audiobookPass(manifest, client, projectId)
-        : await podcastPass(manifest, client, projectId, projectTitle)
-    if (!passages.length) throw new Error("There was no text to narrate")
-    manifest.stage = "recording"
-    manifest.completedChunks = 0
-    manifest.totalChunks = passages.length
-    await writeManifest(manifest)
-    const parts: AudioPart[] = []
-    const segments: ProjectAudioSegment[] = []
-    for (const [index, passage] of passages.entries()) {
-      const path = await resolveProjectFile(
-        manifest.projectId,
-        `Audio/${manifest.id}/parts/${String(index + 1).padStart(4, "0")}.wav`
-      )
-      await synthesizeToFile({
-        text: passage.spokenText,
-        voiceId: passage.voiceId,
-        outputPath: path,
-      })
-      const pauseBeforeSeconds = passage.pauseBeforeSeconds ?? 0
-      parts.push({ path, pauseBeforeSeconds })
-      const startSeconds =
-        (segments.at(-1)?.endSeconds ?? 0) + pauseBeforeSeconds
-      segments.push(
-        ...timedPassages(
-          passage,
-          startSeconds,
-          (await wavMinutes(path)) * 60,
-          segments.length
-        )
-      )
-      manifest.completedChunks = index + 1
-      if (index % 3 === 2 || index === passages.length - 1)
-        await writeManifest(manifest)
-    }
-    manifest.stage = "finishing"
-    await writeManifest(manifest)
-    const outputPath = await resolveProjectFile(
-      manifest.projectId,
-      `Audio/${manifest.id}/episode.wav`
-    )
-    await joinParts(outputPath, parts)
-    const durationSeconds = (await wavMinutes(outputPath)) * 60
-    const transcript: ProjectAudioTranscript = {
-      title: manifest.title,
-      kind: manifest.kind,
-      durationSeconds,
-      segments,
-    }
-    await storeProjectFile(
-      manifest.projectId,
-      `Audio/${manifest.id}/transcript.json`,
-      JSON.stringify(transcript)
-    )
-    manifest.durationMinutes = durationSeconds / 60
-    manifest.audioUrl = `/api/projects/${encodeURIComponent(manifest.projectId)}/audio/${manifest.id}/file`
-    manifest.status = "completed"
-    manifest.stage = undefined
-    manifest.error = undefined
-    await writeManifest(manifest)
-    await fs.rm(
-      await resolveProjectFile(
-        manifest.projectId,
-        `Audio/${manifest.id}/parts`
-      ),
-      {
-        recursive: true,
-        force: true,
-      }
-    )
+    if (manifest.kind === "audiobook")
+      await recordAudiobook(manifest, client, projectId)
+    else await recordPodcast(manifest, client, projectId, projectTitle)
   } catch (error) {
     manifest.status = "failed"
     manifest.stage = undefined
@@ -783,12 +979,15 @@ export async function retryProjectAudio(
       throw new Error("Only a failed recording can be tried again")
     await assertNoUnfinishedAudio(projectId)
     const settings = await client.query(api.audioSettings.get, {})
-    await fs.rm(
-      await resolveProjectFile(projectId, `Audio/${audioId}/parts`),
-      { recursive: true, force: true }
-    )
+    for (const name of ["parts", UNFINISHED_AUDIO, "transcript.json"])
+      await fs.rm(
+        await resolveProjectFile(projectId, `Audio/${audioId}/${name}`),
+        { recursive: true, force: true }
+      )
     // Clear the failed run's progress; undefined fields are left out of the saved JSON.
     Object.assign(manifest, {
+      madeSeconds: undefined,
+      retries: (manifest.retries ?? 0) + 1,
       status: "queued",
       error: undefined,
       stage: undefined,
