@@ -31,7 +31,7 @@ A turn with full access to a project's folder may build labs. Before it starts, 
 - `material/`, the text of the project's material with a file per unit. Blitz writes it again when it is over five minutes old.
 - `look/`, Blitz's colours and font.
 
-The guide says what makes a good lab, how it has to run, and to check it with `scripts/check-lab.ts`, which starts it the way Blitz does, photographs it at phone and computer size, and reports errors, sideways scrolling, anything loaded from the internet and a server open to the network. It checks a copy (`app-copy.ts`), so it never runs beside the lab the learner has open or answers tasks in their saved work, and `--serve` leaves a copy running for the agent to use. It sets no stack and no list of components. To change how labs turn out, change the guide.
+The guide says what makes a good lab, how it has to run, and to check it with `scripts/check-lab.ts`, which starts it the way Blitz does, photographs it at phone and computer size, and reports errors, sideways scrolling, anything loaded from the internet and a server open to the network. It checks a copy (`app-copy.ts`), so it never runs beside the lab the learner has open or answers tasks in their saved work, and `--serve` leaves a copy running for the agent to use. A copy shares the computer's ports, so the guide has anything besides the app take a free one each time: a database on a fixed port would be the learner's own. It sets no stack and no list of components. To change how labs turn out, change the guide.
 
 ### Its cover
 
@@ -79,6 +79,7 @@ An app lab's code runs with the learner's permissions, as anything their coding 
 
 - The learner needs Node.js and npm. The Mac app has its own Node but no npm.
 - There is no undo for a change to an app lab.
+- When two agents work in one project at once, a lab asked for in a chat can be linked to the other's chat.
 - The lab is served over HTTP, so a Blitz page opened over HTTPS can't show it.
 
 ## Single-file labs
