@@ -124,8 +124,11 @@ export function hostEnvironment(paths, ports, inherited = process.env) {
     BLITZ_VOICE_PORT: String(ports.voice),
     BLITZ_DATA_DIR: paths.data,
     BLITZ_VOICE_DIR: join(paths.root, "voice"),
-    // Speech is the learner's own unless a folder is given, and setting it up here would replace theirs.
-    ...(inherited.BLITZ_KOKORO_DIR?.trim() ? {} : { BLITZ_SPEECH_SETUP: "0" }),
+    // Speech is the learner's own, wherever they keep it, and setting it up here would replace theirs. So
+    // that needs a folder given to test hosts alone.
+    ...(inherited.BLITZ_TEST_SPEECH_DIR?.trim()
+      ? { BLITZ_KOKORO_DIR: inherited.BLITZ_TEST_SPEECH_DIR.trim() }
+      : { BLITZ_SPEECH_SETUP: "0" }),
     // The desktop app opens the learner's own Blitz, so a test page must stay in its browser.
     BLITZ_DESKTOP_HANDOFF: "0",
     BLITZ_CODEX_WORKSPACE: paths.workspace,
