@@ -1,7 +1,8 @@
 /**
  * Loopback-only microphone service. It owns the sockets, the private turn log and one listener per
- * connection (speech and turn detection, from `voice-engines`); `voice-turns.ts` owns the turn rules, and
- * the app's own routes transcribe and speak, so the models are loaded once.
+ * connection (speech and turn detection, from `voice-engines`); `voice-turns.ts` owns the turn rules and
+ * `voice-order.ts` the order things are heard in. The app's own routes transcribe and speak, so the models
+ * are loaded once.
  *
  * While a reply is read aloud the browser says which pieces it plays and when. The listener compares the
  * microphone with those pieces' audio, so the reply coming back through the speaker is never taken for the
@@ -14,6 +15,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { installListener, Listener, pcmOf } from "voice-engines"
 import { WebSocketServer, WebSocket } from "ws"
+import { ArrivalOrder } from "./voice-order.ts"
 import { VoiceTurns } from "./voice-turns.ts"
 
 const appPort = Number(process.env.BLITZ_PORT ?? 3007)
@@ -80,8 +82,6 @@ sockets.on("connection", socket => {
   let started = false
   let prompt = ""
   let closed = false
-  /** What reached the service while a turn's final words were transcribed, to be heard after them in order. */
-  let waiting: Array<() => void> = []
   /** The last piece announced before playback stopped; none up to it plays any more. */
   let stoppedThrough = 0
   /** When the microphone was muted, or its silence last filled in, by the clock; undefined while it's on. */
@@ -121,18 +121,15 @@ sockets.on("connection", socket => {
     closed: () => closed,
   })
 
-  /** Runs what arrived while a turn was transcribed, then [next], keeping microphone audio and playback in order. */
-  function inOrder(next?: () => void): void {
-    if (next) waiting.push(next)
-    // Dictation is over once its final words are asked for; in conversation the learner may already be talking again.
-    if (turns.transcribing && turns.mode === "voice" && waiting.length <= MAX_HELD_FRAMES) return
-    const due = waiting
-    waiting = []
-    for (const [index, act] of due.entries()) {
-      act()
-      if (turns.transcribing && turns.mode === "voice") { waiting = due.slice(index + 1); return }
-    }
-  }
+  /**
+   * Microphone audio and playback messages, held while a turn's final words are transcribed. Dictation is over
+   * once those are asked for; in conversation the learner may already be talking again.
+   */
+  const arrivals = new ArrivalOrder(
+    frame => { if (turns.audio(frame)) listener?.audio(frame) },
+    () => turns.transcribing && turns.mode === "voice",
+    MAX_HELD_FRAMES
+  )
 
   /**
    * Stands in for the audio a muted browser doesn't send, as silence. The listener places the reply's audio on the
@@ -156,9 +153,22 @@ sockets.on("connection", socket => {
     if (response.ok) listener?.reply(id, pcmOf(Buffer.from(await response.arrayBuffer())))
   }
 
+  /** Asks the app to load the speech models, waiting out a first download that takes longer than one request may. */
+  async function warmModels(): Promise<Response> {
+    for (;;) {
+      try {
+        return await fetch(appOrigin + "/api/audio/transcribe?warm=1", { method: "POST", signal: lifetime.signal })
+      } catch (error) {
+        // `fetch` gives up on a reply after five minutes; the app is still downloading, and asking again joins it.
+        const cause = error instanceof Error ? (error.cause as { code?: string } | undefined) : undefined
+        if (cause?.code !== "UND_ERR_HEADERS_TIMEOUT") throw error
+      }
+    }
+  }
+
   /** Starts listening once both the models and the app are ready. */
   async function start(mode: "voice" | "dictate"): Promise<void> {
-    const warm = await fetch(appOrigin + "/api/audio/transcribe?warm=1", { method: "POST", signal: lifetime.signal })
+    const warm = await warmModels()
     if (!warm.ok) {
       // A 503 says why, e.g. that this computer can't run voice input at all.
       const reason = warm.status === 503 ? await warm.json().then(body => body?.error, () => undefined) : undefined
@@ -188,15 +198,14 @@ sockets.on("connection", socket => {
     if (binary) {
       limit.refresh()
       if (!listener) return
-      const frame = Buffer.from(data as Buffer)
-      inOrder(() => { if (turns.audio(frame)) listener?.audio(frame) })
+      arrivals.add(Buffer.from(data as Buffer))
       return
     }
     try {
       const message = JSON.parse(data.toString())
       if (message.type === "reset") {
-        waiting = []
         turns.reset()
+        arrivals.silence()
         passMutedTime()
         mutedAt = message.muted === true ? mutedAt ?? Date.now() : undefined
       }
@@ -215,7 +224,7 @@ sockets.on("connection", socket => {
       if (message.type === "playing" && Number.isInteger(message.id)) {
         // Placed on the mic's clock now, in order with its audio, even if the piece's own audio is still on its
         // way: waiting for it would line the echo up late, and the reply's first words would pass for the learner's.
-        inOrder(() => {
+        arrivals.add(() => {
           if (message.id <= stoppedThrough) return
           passMutedTime()
           listener?.playing(message.id)
@@ -223,7 +232,7 @@ sockets.on("connection", socket => {
       }
       if (message.type === "quiet" && Number.isInteger(message.through)) {
         stoppedThrough = message.through
-        inOrder(() => { passMutedTime(); listener?.quiet() })
+        arrivals.add(() => { passMutedTime(); listener?.quiet() })
       }
       if (message.type === "reply" && typeof message.text === "string")
         log({ reply: message.text.slice(0, 24000), mode: turns.mode })
