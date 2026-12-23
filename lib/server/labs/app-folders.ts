@@ -27,6 +27,7 @@ import { resolveLabCover } from "./app-cover.ts"
 import { labGuide } from "./app-guide.ts"
 import { usesLabNode } from "./app-node.ts"
 import { stopLabApp } from "./app-server.ts"
+import { isUntrustedLab } from "./app-shared.ts"
 
 /** How long the course material written for agents counts as fresh. */
 const MATERIAL_AGE_MS = 5 * 60 * 1000
@@ -35,10 +36,10 @@ const MATERIAL_AGE_MS = 5 * 60 * 1000
 const MATERIAL_FILE = /^(\d{2,}-[a-z0-9-]+\.md|README\.md)$/
 
 /** Folders of a lab that hold other people's code or leftovers, wherever they are. */
-const NOT_CODE = new Set(["node_modules", "coverage", "venv", "__pycache__"])
+export const NOT_CODE = new Set(["node_modules", "coverage", "venv", "__pycache__"])
 
 /** Files that a running lab writes, wherever it keeps them: databases and logs. */
-const WRITTEN_BY_LAB = /\.(sqlite3?|db|db3)(-(wal|shm|journal))?$|\.log$/i
+export const WRITTEN_BY_LAB = /\.(sqlite3?|db|db3)(-(wal|shm|journal))?$|\.log$/i
 
 /** Most files read to tell whether a lab has changed. More than that go by their size and time. */
 const MAX_FINGERPRINT_READS = 4_000
@@ -242,6 +243,7 @@ export async function syncLabApps(
     const cover = await resolveLabCover(path, manifest.cover)
     // Read again, since the learner may have renamed it while the labs before it were looked at.
     const { title, summary } = (await readLabManifest(path)) ?? manifest
+    const untrusted = await isUntrustedLab(path)
     await client.mutation(api.labApps.save, {
       projectId,
       ...(before ? { labId: before.labId } : {}),
@@ -251,6 +253,7 @@ export async function syncLabApps(
       ...(cover ? { cover } : {}),
       ...(code ? { code } : {}),
       ...(options.agent ? { agent: options.agent } : {}),
+      ...(untrusted ? { untrusted } : {}),
     })
   }
   const labsFolder = join(await ensureProjectDirectory(projectId), LABS_DIRECTORY)

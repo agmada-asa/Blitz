@@ -10,6 +10,7 @@ import { createHash, randomBytes } from "node:crypto"
 
 import { openLabGateway, type LabGateway } from "./app-gateway.ts"
 import { ensureLabNode, LabNodeError } from "./app-node.ts"
+import { LabInstallError, prepareSharedLab } from "./app-shared.ts"
 import { LAB_HOST, LabStartError, startLabProcess, type LabProcess } from "./app-process.ts"
 
 /** How long a lab runs with no page using it. */
@@ -125,6 +126,8 @@ function joinOrStart(labId: string, folder: string, readStart: ReadStart): Promi
     // Read now rather than when it was asked for, since a change to it may be what the lab was stopped for.
     const start = await readStart()
     if (!start) return undefined
+    // Here, where every way of opening a lab passes, so one that hasn't been agreed to can't start.
+    await prepareSharedLab(folder)
     const oldest = [...running()].sort(([, a], [, b]) => a.usedAt - b.usedAt)
     if (oldest.length >= MAX_RUNNING) void stopLabApp(oldest[0][0])
     const lab = begin(labId, await startLabProcess(folder, start))
@@ -147,7 +150,13 @@ export async function openLabApp(labId: string, folder: string, readStart: ReadS
     return { error: error instanceof LabNodeError ? error.message : "Blitz couldn't open it.", log: "" }
   }
   for (let again = false; ; again = true) {
-    const lab = await joinOrStart(labId, folder, readStart)
+    let lab: Running | undefined
+    try {
+      lab = await joinOrStart(labId, folder, readStart)
+    } catch (error) {
+      if (!(error instanceof LabStartError)) throw error
+      return { error: error.message, log: error instanceof LabInstallError ? error.log : "" }
+    }
     if (!lab) return { error: "Its folder is missing or has no lab.json.", log: "" }
     lab.usedAt = Date.now()
     try {

@@ -27,6 +27,8 @@ export async function POST(request: Request): Promise<Response> {
   const client = serverConvexClient()
   const lab = await client.query(api.labApps.get, { labId: labId as Id<"labs"> })
   if (!lab) return labError("This lab was deleted.", 404)
+  // The agent runs the lab to check its work, so the learner has to have agreed to that.
+  if (lab.state.untrusted) return labError("Open the lab and agree to run it first.", 409)
   const claimed = await client.mutation(api.labApps.claim, { labId: labId as Id<"labs"> })
   if (claimed === "gone") return labError("This lab was deleted.", 404)
   if (claimed === "busy") return labError("Blitz is already working on this lab.", 409)

@@ -15,6 +15,7 @@ import { copyLab } from "./app-copy.ts"
 import { findLabFolders, fingerprint, labFolderPath, syncLabApps } from "./app-folders.ts"
 import { ensureLabNode } from "./app-node.ts"
 import { LabStartError, startLabProcess } from "./app-process.ts"
+import { isUntrustedLab } from "./app-shared.ts"
 
 /** How often the Labs page is brought up to date while the agent works. */
 const LAB_SYNC_MS = 15_000
@@ -104,6 +105,8 @@ export function watchLabs(
       const lab = known.find((row) => row.folder === folder)
       if (!lab || (lab.workingIn && lab.workingIn !== reply.chatId)) continue
       const path = await labFolderPath(projectId, folder)
+      // One that came in a file runs only once the learner has agreed to it.
+      if (await isUntrustedLab(path)) continue
       const code = await fingerprint(path, manifest)
       // Fixing a lab can change only its installed packages, which don't count as its code.
       const askedFor = lab.askedIn === reply.messageId && !tried.has(folder)
