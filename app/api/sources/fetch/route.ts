@@ -78,17 +78,20 @@ export async function POST(request: Request): Promise<Response> {
       contentType ===
         "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
       /\.pptx$/i.test(new URL(source.url).pathname)
+    const isSubtitles =
+      ["text/vtt", "application/x-subrip"].includes(contentType) ||
+      (contentType !== "text/html" && /\.(vtt|srt)$/i.test(new URL(source.url).pathname))
     const isText = [
       "text/plain",
       "text/markdown",
       "text/html",
       "text/x-markdown",
     ].includes(contentType)
-    if (!isPdf && !isPowerPoint && !isText) {
+    if (!isPdf && !isPowerPoint && !isSubtitles && !isText) {
       return Response.json(
         {
           error:
-            "This link must return PDF, HTML, Markdown, plain text, or PowerPoint.",
+            "This link must return PDF, HTML, Markdown, plain text, subtitles, or PowerPoint.",
         },
         { status: 415 }
       )
@@ -101,7 +104,7 @@ export async function POST(request: Request): Promise<Response> {
           ? "application/pdf"
           : isPowerPoint
             ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-            : `${contentType}; charset=utf-8`,
+            : `${isSubtitles ? "text/plain" : contentType}; charset=utf-8`,
         "Cache-Control": "no-store",
         "X-Source-URL": source.url,
       },

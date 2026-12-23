@@ -702,6 +702,7 @@ export async function extractDownloadedSource(
     )
 
   const format = detectFormat(input.bytes, input.contentType, input.url)
+  const filename = filenameForUrl(input.url, extensionForFormat(format))
   let extractedText: string
   if (format === "pdf") {
     try {
@@ -720,11 +721,16 @@ export async function extractDownloadedSource(
     extractedText = extractDocxText(input.bytes)
   } else {
     const raw = new TextDecoder().decode(input.bytes)
-    extractedText = format === "html" ? extractHtmlText(raw) : raw
+    extractedText =
+      format === "html"
+        ? extractHtmlText(raw)
+        : isSubtitleTranscript(filename, raw)
+          ? subtitleToTranscript(raw)
+          : raw
   }
 
   return {
-    filename: filenameForUrl(input.url, extensionForFormat(format)),
+    filename,
     kind: kindForFormat(format),
     extractedText: boundExtractedText(extractedText, format),
   }

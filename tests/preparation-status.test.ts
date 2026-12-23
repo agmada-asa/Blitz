@@ -44,6 +44,13 @@ class MemoryDb {
     this.tables.set(table, this.tables.get(table)!.filter((row) => row._id !== id))
   }
 
+  /** Changes fields of one row; a field set to undefined is removed, as Convex does. */
+  async patch(id: string, fields: Record<string, unknown>) {
+    const row = await this.get(id)
+    assert.ok(row, `no row ${id}`)
+    Object.assign(row, fields)
+  }
+
   /** Tables queried so far, in order, so tests can check what was read. */
   readonly queried: string[] = []
 
@@ -116,6 +123,10 @@ async function loadModules() {
   try {
     const sources = (await import("../convex/sources.ts")) as unknown as {
       listForManager: Handler<{ projectId: string }, ManagerRow[]>
+      createOriginalSource: Handler<
+        Record<string, unknown>,
+        { sourceId: string; duplicate: boolean; ingestionStatus?: string }
+      >
     }
     const preparation = (await import("../convex/preparation.ts")) as unknown as {
       sourceStates: Handler<{ projectId: string; sourceIds: string[]; unitId?: string }, StateRow[]>
@@ -337,4 +348,30 @@ test("51 distinct sources all get their status in reads of the limit's size", as
   // Exactly the limit is allowed; one more distinct source is refused.
   const full = ids.slice(0, preparation.MAX_STATUS_SOURCES)
   assert.equal((await preparation.sourceStates._handler({ db }, { projectId, sourceIds: full })).length, full.length)
+})
+
+test("a file an older Blitz couldn't read is read when it's added again", async () => {
+  const { sources } = await loadModules()
+  const db = new MemoryDb()
+  const projectId = db.add("projects", {})
+  const file = { projectId, contentHash: "hash", filename: "lecture.vtt" }
+  const sourceId = db.add("sources", { ...file, status: "ready", unsupported: true })
+  const jobId = db.add("ingestionJobs", { projectId, sourceId, status: "completed" })
+  const upload = { ...file, kind: "text", relativeKey: "Sources/lecture.vtt", sizeBytes: 10 }
+  /** Adds the file again, as an upload does. */
+  const again = (unsupported: boolean) =>
+    sources.createOriginalSource._handler({ db }, { ...upload, unsupported })
+
+  // Still a format Blitz doesn't know.
+  assert.equal((await again(true)).duplicate, true)
+  assert.equal((await db.get(jobId))?.status, "completed")
+
+  const added = await again(false)
+  assert.deepEqual([added.sourceId, added.duplicate, added.ingestionStatus], [sourceId, false, "queued"])
+  assert.equal((await db.get(jobId))?.status, "queued")
+
+  // Once it has been read, adding it again changes nothing.
+  await db.patch(jobId, { status: "completed" })
+  await db.patch(sourceId, { status: "ready", unsupported: false })
+  assert.equal((await again(false)).duplicate, true)
 })
