@@ -544,6 +544,8 @@ export function ChangeDialog({
               id="lab-change"
               value={request}
               maxLength={MAX_LAB_REQUEST_CHARACTERS}
+              // What is typed while it is sent would go when the box clears.
+              readOnly={sending}
               placeholder="Make it harder, add another round, use a different text"
               onChange={(event) => setRequest(event.target.value)}
               className="min-h-24 rounded-xl px-3.5 text-base md:text-base"

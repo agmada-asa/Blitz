@@ -205,7 +205,8 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
           </div>
         ) : null}
 
-        <div className="relative min-h-0 flex-1">
+        {/* The lab fills this. A long request, or the output of one that didn't start, scrolls. */}
+        <div className="relative min-h-0 flex-1 overflow-y-auto">
           {title ? (
             <LabAppFrame
               key={app.revision}

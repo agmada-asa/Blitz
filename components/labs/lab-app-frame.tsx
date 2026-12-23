@@ -32,7 +32,12 @@ function readTheme(): { dark: boolean; accent: string } {
 /** The address that lets this browser into a lab and shows it. */
 function labAddress(port: number, key: string): string {
   const theme = readTheme()
-  const query = new URLSearchParams({ key, theme: `${theme.dark ? "dark" : "light"}.${theme.accent}` })
+  const query = new URLSearchParams({
+    key,
+    theme: `${theme.dark ? "dark" : "light"}.${theme.accent}`,
+    // Only this page may show the lab and hear from it.
+    from: window.location.origin,
+  })
   return `http://${window.location.hostname}:${port}/__blitz/open?${query}`
 }
 
@@ -78,6 +83,30 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
     setAttempt((value) => value + 1)
   }, [])
 
+  /** Whether the lab stopped answering and is being found again. The ref also ignores more news of that. */
+  const [rejoining, setRejoining] = useState(false)
+  const finding = useRef(false)
+
+  /**
+   * Finds a lab that stopped answering, starting it if it was stopped. What is
+   * on screen stays until there is something to replace it with: after a gap in
+   * the network the lab is still there, with what was typed in it.
+   */
+  const rejoin = useCallback(async () => {
+    if (finding.current) return
+    finding.current = true
+    setRejoining(true)
+    const result = await openLabApp(labId)
+    finding.current = false
+    setRejoining(false)
+    setOpened((current) => {
+      if (!current || "error" in current) return current
+      if ("error" in result) return result.offline ? current : result
+      const same = result.port === current.port && result.key === current.key
+      return same ? current : { ...result, src: labAddress(result.port, result.key) }
+    })
+  }, [labId])
+
   // A fix can leave the code as it was, such as installing a package, so nothing else would try the lab again.
   const failed = opened !== null && "error" in opened
   const wasFixing = useRef(fixing)
@@ -107,8 +136,8 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
         waiting.current.get(String(message.id))?.(message.text)
       else if (message?.type === "blitz:ask" && typeof message.question === "string")
         ask.current(message.question.trim().slice(0, 500))
-      // It was stopped for being idle, or crashed, while this page was away.
-      else if (message?.type === "blitz:gone") reopen()
+      // It was stopped for being idle, or crashed, or the network went.
+      else if (message?.type === "blitz:gone") void rejoin()
     }
     window.addEventListener("message", receive)
     const stop = subscribeToThemeAttributes(() => tell({ type: "blitz:theme", ...readTheme() }))
@@ -116,7 +145,7 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
       window.removeEventListener("message", receive)
       stop()
     }
-  }, [origin, reopen, tell])
+  }, [origin, rejoin, tell])
 
   useImperativeHandle(
     ref,
@@ -150,7 +179,7 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
     return (
       <EmptyPage
         headingLevel="h2"
-        title="This lab didn't start"
+        title={opened.offline ? "Blitz didn't answer" : "This lab didn't start"}
         detail={
           <>
             <p>{opened.error}</p>
@@ -162,23 +191,36 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
           </>
         }
       >
-        <Button variant="brand" size="pill" disabled={fixing} onClick={() => onFix(`${opened.error}\n${opened.log}`)}>
-          {fixing ? "Fixing…" : "Fix it"}
-        </Button>
-        <Button variant="secondary" size="pill" onClick={reopen}>
+        {/* There is nothing to fix in a lab that was never reached. */}
+        {opened.offline ? null : (
+          <Button variant="brand" size="pill" disabled={fixing} onClick={() => onFix(`${opened.error}\n${opened.log}`)}>
+            {fixing ? "Fixing…" : "Fix it"}
+          </Button>
+        )}
+        <Button variant={opened.offline ? "brand" : "secondary"} size="pill" onClick={reopen}>
           Try again
         </Button>
       </EmptyPage>
     )
 
   return (
-    <iframe
-      ref={frame}
-      title={title}
-      src={opened.src}
-      onLoad={() => tell({ type: "blitz:hello" })}
-      allow="clipboard-write; fullscreen"
-      className="block size-full border-0 bg-background"
-    />
+    <>
+      <iframe
+        ref={frame}
+        title={title}
+        src={opened.src}
+        onLoad={() => tell({ type: "blitz:hello" })}
+        allow="clipboard-write; fullscreen"
+        className="block size-full border-0 bg-background"
+      />
+      {rejoining ? (
+        <p
+          role="status"
+          className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-muted px-4 py-2 text-[15px]"
+        >
+          Reconnecting…
+        </p>
+      ) : null}
+    </>
   )
 }

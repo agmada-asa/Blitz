@@ -32,8 +32,8 @@ export function addExample(projectId: string, slug: string) {
   return post<{ labId: string }>("/api/labs/examples", { projectId, slug }, "The example could not be added. Try again.")
 }
 
-/** Where an open app lab is served, or why it didn't start. */
-export type OpenedLab = { port: number; key: string } | { error: string; log: string }
+/** Where an open app lab is served, or why it didn't start. `offline` is set when Blitz itself couldn't be asked. */
+export type OpenedLab = { port: number; key: string } | { error: string; log: string; offline?: boolean }
 
 /** Has an agent build a lab as an app, in a chat of its own. */
 export function createLabApp(projectId: string, request: string, unitId?: string) {
@@ -59,7 +59,7 @@ export async function openLabApp(labId: string): Promise<OpenedLab> {
     if (answer.port && answer.key) return { port: answer.port, key: answer.key }
     return { error: answer.error ?? "Blitz couldn't open it.", log: answer.log ?? "" }
   } catch {
-    return { error: "Blitz didn't answer. Check that it is still running.", log: "" }
+    return { error: "Check that Blitz is still running, then try again.", log: "", offline: true }
   }
 }
 

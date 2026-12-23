@@ -1427,7 +1427,8 @@ export function ChatWorkspace({
       if (replyForView(inFlightRepliesRef.current, chatId, viewRef.current)) return
       const queued = queuedMessages.take(chatId)
       if (!queued) return
-      void sendMessage({
+      // The latest one, since the reply may have changed the chat's access, as making a lab does.
+      void sendRef.current({
         chatId,
         message: queued.message,
         attachments: queued.attachments,

@@ -150,7 +150,8 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
               variant="secondary"
               size="pill-sm"
               className="max-md:px-3 max-md:text-sm"
-              disabled={sending}
+              // The next words heard would replace it.
+              disabled={sending || dictation.state !== "idle"}
               onClick={() => use(idea.request)}
             >
               {idea.label}
