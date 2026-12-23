@@ -31,7 +31,10 @@ export type EngineProviderId = "codex" | "claude-code"
 const REASONING_EFFORT_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/
 
 /**
- * Returns the environment for one engine: the server's own, as a plain record.
+ * Returns the environment for one engine: the server's own, as a plain record,
+ * without what only describes this server. With `NODE_ENV` set to production,
+ * `npm install` leaves out half of what an agent needs to build something, and
+ * `PORT` would start whatever it runs on Blitz's own port.
  *
  * @param withoutEffortOverride - Drops `CLAUDE_CODE_EFFORT_LEVEL`, so an
  *   inherited override cannot silently win over the saved selection.
@@ -40,6 +43,8 @@ function engineEnvironment(
   withoutEffortOverride = false
 ): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env }
+  delete env.NODE_ENV
+  delete env.PORT
   if (withoutEffortOverride) delete env.CLAUDE_CODE_EFFORT_LEVEL
   return env
 }
