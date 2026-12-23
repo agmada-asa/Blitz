@@ -112,6 +112,7 @@ export async function POST(request: Request): Promise<Response> {
           approvalPolicy,
           autonomy,
           additionalInstructions,
+          workingProjectId,
         }),
       },
       {

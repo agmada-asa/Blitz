@@ -22,7 +22,7 @@ import {
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
   INTERACTIVE_BLOCKS_PROMPT,
 } from "../lib/interactive-blocks.ts"
-import { spokenPrompt } from "../lib/server/chat-turn/settings.ts"
+import { chatThreadSettings, spokenPrompt } from "../lib/server/chat-turn/settings.ts"
 import type { Id } from "../convex/_generated/dataModel.d.ts"
 
 test("parseWorkspaceChatRequest accepts mixed attachment context", () => {
@@ -305,7 +305,27 @@ test("a spoken chat prompt never mentions interactive blocks", () => {
   // Typed replies earlier in the chat had blocks, so the ban is said outright.
   const spoken = spokenPrompt(prompt, false, undefined)
   assert.match(spoken, /no Markdown, .*fenced blocks such as quizzes, steps, diagrams/)
+  // The chat's own instructions offer a lab button, which nobody can press in a call.
+  assert.match(spoken, /don't make one in the call/)
   assert.doesNotMatch(spokenPrompt("Teach", true, undefined), /fenced blocks/)
+})
+
+test("a chat may build labs only with full access to a project's folder", () => {
+  const settings = {
+    providerId: "claude-code" as const,
+    workspaceDirectory: "/work",
+    approvalPolicy: "never" as const,
+    additionalInstructions: "",
+  }
+  const project = "project1" as Id<"projects">
+  /** The instructions a chat gets with this access. */
+  const instructions = (autonomy: "approval" | "project" | "full", workingProjectId: Id<"projects"> | undefined) =>
+    chatThreadSettings({ ...settings, autonomy, workingProjectId }).developerInstructions ?? ""
+  assert.match(instructions("full", project), /build it as a real app/)
+  for (const offered of [instructions("full", undefined), instructions("project", project), instructions("approval", project)]) {
+    assert.match(offered, /```lab/)
+    assert.doesNotMatch(offered, /build it as a real app/)
+  }
 })
 
 test("a new chat can name its folder, and only the shape Blitz makes is accepted", () => {

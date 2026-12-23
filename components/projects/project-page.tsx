@@ -1,11 +1,11 @@
 "use client"
 
 /**
- * The frame around a project's four parts: Units, Practice, Sources and
+ * The frame around a project's five parts: Units, Practice, Labs, Sources and
  * Listen. They share one header with tabs, a progress line with a segment per
  * unit, Ask Blitz and the project menu, so moving between them never changes
- * where anything is. Pages opened from a part, such as a drill or a source,
- * use their own `PageHeader`.
+ * where anything is. Pages opened from a part, such as a drill, a lab or a
+ * source, use their own `PageHeader`.
  */
 
 import Link from "next/link"
@@ -28,7 +28,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 
 /** The parts of a project that have a tab. */
-export type ProjectTab = "units" | "practice" | "sources" | "listen"
+export type ProjectTab = "units" | "practice" | "labs" | "sources" | "listen"
 
 /** One unit of a project, as `units.listForProject` returns it. */
 export type ProjectUnit = FunctionReturnType<typeof api.units.listForProject>["units"][number]
@@ -37,6 +37,7 @@ export type ProjectUnit = FunctionReturnType<typeof api.units.listForProject>["u
 const TAB_LABELS: Record<ProjectTab, string> = {
   units: "Units",
   practice: "Practice",
+  labs: "Labs",
   sources: "Sources",
   listen: "Listen",
 }

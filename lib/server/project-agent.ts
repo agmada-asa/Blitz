@@ -8,6 +8,8 @@ import { createHash } from "node:crypto"
 import { TUTOR_REPLY_GUIDANCE } from "../teaching-voice.ts"
 import { promises as fs } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
+import { LABS_DIRECTORY } from "../labs/app.ts"
+import { labInstructions } from "./labs/app-guide.ts"
 import {
   ensureProjectDirectory,
   getProjectDirectory,
@@ -73,11 +75,16 @@ export function parseProjectAgentAutonomy(
   throw new Error("Choose a valid agent autonomy level.")
 }
 
-/** Builds application instructions separately from task text, keeping sources primary without making them the only evidence. */
+/**
+ * Builds application instructions separately from task text, keeping sources primary without making them the only evidence.
+ * @param labs Set for a chat: `build` when it has the access to make a lab in this directory, `offer` when it can only
+ *   show the learner a button for one. Lessons leave it out, since they can do neither.
+ */
 export function projectAgentInstructions(
   directory: string,
   additionalInstructions = "",
-  interactiveRequests = false
+  interactiveRequests = false,
+  labs?: "build" | "offer"
 ): string {
   if (additionalInstructions.length > 4_000)
     throw new Error("Project instructions must be at most 4,000 characters.")
@@ -100,6 +107,7 @@ export function projectAgentInstructions(
         ]
       : []),
     "Keep external findings distinct from project sources, and cite or link them when useful. Do not use the network for unrelated exploration, change application settings, or persist permission exceptions.",
+    ...(labs ? [labInstructions(labs === "build" ? directory : undefined)] : []),
     "When you change files, finish by describing what changed and naming the files you created or edited.",
     `When the user asks you to explain a concept rather than change files: ${TUTOR_REPLY_GUIDANCE}`,
     ...(additionalInstructions.trim()
@@ -200,7 +208,9 @@ async function walk(
       (entry.name.toLowerCase() === PROJECT_SOURCES_DIRECTORY.toLowerCase() ||
         entry.name.toLowerCase() === PROJECT_STATE_DIRECTORY ||
         entry.name.toLowerCase() === PROJECT_AUDIO_DIRECTORY.toLowerCase() ||
-        entry.name.toLowerCase() === "attachments")
+        entry.name.toLowerCase() === "attachments" ||
+        // Labs are apps with their own page, and thousands of package files.
+        entry.name.toLowerCase() === LABS_DIRECTORY.toLowerCase())
     )
       continue
     if (entry.name.startsWith(".") && entry.name.endsWith(".uploading"))

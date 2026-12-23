@@ -30,6 +30,7 @@ export const INTERACTIVE_BLOCK_LANGUAGES = [
   "graph",
   "viz",
   "followups",
+  "lab",
 ] as const
 
 /** One of the fence languages listed in `INTERACTIVE_BLOCK_LANGUAGES`. */
@@ -122,9 +123,12 @@ export type GraphBlock = {
 /** Suggested follow-up prompts the learner can send with one click. */
 export type FollowupsBlock = { kind: "followups"; items: string[] }
 
+/** A lab the chat has worked out with the learner, for them to start with a button. */
+export type LabBlock = { kind: "lab"; title: string; request: string }
+
 /** Any validated interactive block. */
 export type InteractiveBlock =
-  QuizBlock | StepsBlock | GraphBlock | VizBlock | FollowupsBlock
+  QuizBlock | StepsBlock | GraphBlock | VizBlock | FollowupsBlock | LabBlock
 
 /** Parse result; `error` explains the first validation failure for logs and debugging. */
 export type ParsedInteractiveBlock =
@@ -148,6 +152,7 @@ export const INTERACTIVE_BLOCK_LIMITS = {
   titleChars: 200,
   maxFollowups: 4,
   followupChars: 120,
+  labRequestChars: 2000,
   minOrderItems: 3,
   maxOrderItems: 8,
   /** Two pairs still make an answerable question, so they are accepted; prompts ask for 3 to 6. */
@@ -964,6 +969,25 @@ function parseFollowups(source: string): FollowupsBlock {
 }
 
 /**
+ * Validates a lab offer.
+ * @param source Raw JSON fence body.
+ * @returns The lab block.
+ * @throws BlockValidationError when the title or request is missing or too long.
+ */
+function parseLab(source: string): LabBlock {
+  const limits = INTERACTIVE_BLOCK_LIMITS
+  const data = parseJson(source)
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new BlockValidationError("lab must be a JSON object")
+  const { title, request } = data as Record<string, unknown>
+  return {
+    kind: "lab",
+    title: requiredText(title, "title", limits.titleChars),
+    request: requiredText(request, "request", limits.labRequestChars),
+  }
+}
+
+/**
  * Parses and validates one fenced interactive block. Never throws.
  * @param infoString Full fence info string (e.g. "viz Recursion tree"); the first word is the language
  * and the remainder is an optional title used by `steps`, `graph`, and `viz`.
@@ -987,6 +1011,8 @@ export function parseInteractiveBlock(
         return { ok: true, block: parseViz(source, title) }
       case "followups":
         return { ok: true, block: parseFollowups(source) }
+      case "lab":
+        return { ok: true, block: parseLab(source) }
       default:
         return {
           ok: false,
@@ -1229,6 +1255,8 @@ export function interactiveBlockSpeechText(block: InteractiveBlock): string {
         : "[Interactive visualisation]"
     case "followups":
       return ""
+    case "lab":
+      return `[Lab to make: ${block.title}. ${block.request}]`
   }
 }
 

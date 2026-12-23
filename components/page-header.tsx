@@ -9,7 +9,7 @@
  */
 
 import Link from "next/link"
-import type { MouseEvent, ReactNode } from "react"
+import type { MouseEvent, ReactNode, Ref } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import type { BarSegment } from "@/components/progress/progress-path"
@@ -200,7 +200,9 @@ export function HeaderTabs({
           aria-current={tab.value === current ? "page" : undefined}
           onClick={(event) => onClick(event, tab.href)}
           className={cn(
-            "flex h-9.5 min-w-0 flex-1 items-center justify-center gap-2 rounded-full px-1 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:min-w-22 md:flex-none md:px-4.5",
+            "flex h-9.5 min-w-0 items-center justify-center gap-2 rounded-full px-1 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:flex-none md:px-4.5",
+            // Five tabs share a narrow phone by the length of their names; fewer split it evenly.
+            tabs.length > 4 ? "flex-auto md:min-w-20" : "flex-1 md:min-w-22",
             tab.value === current
               ? "bg-background text-foreground"
               : "text-muted-foreground hover:text-foreground"
@@ -218,16 +220,20 @@ export function HeaderTabs({
  * The header's Ask Blitz button, lit while its pane is open.
  * @param open Whether the pane is open.
  * @param onClick Opens or closes the pane; receives the button, which takes focus back.
+ * @param ref The button, for a page that also opens the pane some other way.
  */
 export function AskBlitzButton({
   open,
   onClick,
+  ref,
 }: {
   open: boolean
   onClick: (trigger: HTMLElement) => void
+  ref?: Ref<HTMLButtonElement>
 }) {
   return (
     <Button
+      ref={ref}
       type="button"
       variant="secondary"
       aria-label="Ask Blitz"

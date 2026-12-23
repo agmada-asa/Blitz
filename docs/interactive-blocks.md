@@ -9,6 +9,7 @@ Tutor and chat replies embed quizzes, worked examples, graphs, visualisations an
 | `graph` | Functions and data on axes, with optional sliders | `graph-block.tsx` |
 | `viz` | A self-contained HTML visualisation | `viz-block.tsx` |
 | `followups` | Up to three suggested next questions | `followups-block.tsx` |
+| `lab` | A lab the chat can make, with the button that starts it. Only chats are told about it (see [Labs](labs.md#from-a-chat)) | `lab-block.tsx` |
 
 Renderers live in `components/ui/interactive-blocks/`. Mermaid diagrams are ordinary Markdown fences; see [Markdown display](markdown.md).
 

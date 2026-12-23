@@ -73,6 +73,7 @@ import {
   useDictation,
 } from "@/components/learn/teach-voice"
 import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
+import type { LabBlock } from "@/lib/interactive-blocks"
 import { MessageActions } from "@/components/chat/message-actions"
 import {
   ContinuedWithNote,
@@ -318,6 +319,8 @@ type SendMessageOptions = {
   annotations?: FloatingAnnotation[]
   /** Sent from the queue, not the composer, whose text is left alone. */
   fromQueue?: boolean
+  /** Project this chat gets full access to from this message on, to build a lab in. */
+  buildIn?: Id<"projects">
 }
 
 /** In-flight queued message waiting to send once the active response finishes. */
@@ -1427,9 +1430,16 @@ export function ChatWorkspace({
     // a message the learner sends in the gap goes first and the follow-up waits for its reply.
     setTimeout(() => {
       if (replyForView(inFlightRepliesRef.current, chatId, viewRef.current)) return
+      // Nothing can be sent while the chat's model is being saved, so the watcher sends it after that.
+      if (savingReplySettingsRef.current) {
+        const later = queuedMessages.get(chatId)
+        if (later) queuedMessages.put(chatId, { ...later, watched: true })
+        return
+      }
       const queued = queuedMessages.take(chatId)
       if (!queued) return
-      void sendMessage({
+      // The latest one, since the reply may have changed the chat's access, as making a lab does.
+      void sendRef.current({
         chatId,
         message: queued.message,
         attachments: queued.attachments,
@@ -1519,7 +1529,9 @@ export function ChatWorkspace({
     )
     /** This message creates the card's or passage's chat, which no other view may do meanwhile. */
     const startsCardChat = aboutSubject && !targetChatId
-    if (!options.continuationOf) {
+    if (options.buildIn) {
+      // Sent from a card in the chat, so what is being written stays as it is.
+    } else if (!options.continuationOf) {
       // Text typed since the follow-up was queued is a message of its own.
       if (!options.fromQueue) {
         setDraft("")
@@ -1629,14 +1641,16 @@ export function ChatWorkspace({
                   })),
                 }
               : {}),
-            autonomy: effectiveAgentAutonomy,
+            autonomy: options.buildIn ? "full" : effectiveAgentAutonomy,
             additionalInstructions: effectiveAgentInstructions,
-            ...(effectiveWorkingProjectId
-              ? {
-                  workingProjectId: effectiveWorkingProjectId,
-                  planFirst: effectivePlanFirst,
-                }
-              : {}),
+            ...(options.buildIn
+              ? { workingProjectId: options.buildIn, planFirst: false }
+              : effectiveWorkingProjectId
+                ? {
+                    workingProjectId: effectiveWorkingProjectId,
+                    planFirst: effectivePlanFirst,
+                  }
+                : {}),
           }),
         })
         if (!response.ok || !response.body) {
@@ -1667,7 +1681,8 @@ export function ChatWorkspace({
             reply.chatId = event.chatId
             inFlightRepliesRef.current = [...inFlightRepliesRef.current]
             setInFlightReplies(inFlightRepliesRef.current)
-            if (following) {
+            if (following && options.buildIn) showBuildAccess(options.buildIn)
+            else if (following) {
               if (!targetChatId) createdChatIdRef.current = event.chatId
               revokeDraftPreviews()
               setAttachments([])
@@ -1731,7 +1746,7 @@ export function ChatWorkspace({
             )
           )
         // Restore the draft only while the composer still shows this chat.
-        if (visible && !started && !options.continuationOf) {
+        if (visible && !started && !options.continuationOf && !options.buildIn) {
           // A rejected first turn has not saved its context for a retry.
           setAttachments(submittedAttachments)
           setDraft((current) =>
@@ -1762,6 +1777,28 @@ export function ChatWorkspace({
     const sendPromise = run()
     reply.promise = sendPromise
     return await sendPromise
+  }
+
+  /**
+   * Shows in the chat's settings the access it was given to build a lab, without
+   * changing what new chats start with. Only once the message has been taken, or
+   * one that wasn't would leave the next message with full access.
+   */
+  function showBuildAccess(projectId: Id<"projects">): void {
+    setAgentAutonomy("full")
+    setAgentInstructions(effectiveAgentInstructions)
+    setWorkingProjectId(projectId)
+    setAgentPlanFirst(false)
+    setAgentSettingsTouched(true)
+  }
+
+  /** Gives this chat full access to a project and has it build the lab it offered. */
+  const makeLab = (lab: LabBlock, projectId: string): void => {
+    // The offer is the reply just before this, so the message only has to name it.
+    void sendMessage({
+      message: `Make the lab “${lab.title}” you just described.`,
+      buildIn: projectId as Id<"projects">,
+    })
   }
 
   /** Copies one user or assistant message and confirms the action inline. */
@@ -1931,7 +1968,11 @@ export function ChatWorkspace({
   const onVoiceAsked = lessonVoice?.onAsked
   const askedId = useRef(0)
   const sendRef = useRef(sendMessage)
-  useEffect(() => { sendRef.current = sendMessage })
+  const savingReplySettingsRef = useRef(false)
+  useEffect(() => {
+    sendRef.current = sendMessage
+    savingReplySettingsRef.current = savingReplySettings
+  })
   useEffect(() => {
     if (!voiceAsk || askedId.current === voiceAsk.id) return
     if ((activeChatId && activeChat === undefined) || isRunning) return
@@ -2622,6 +2663,17 @@ export function ChatWorkspace({
                                     ? {
                                         onFollowUp: (text: string) =>
                                           void sendMessage({ message: text }),
+                                        labMaking: {
+                                          projects: (projects ?? []).map((project) => ({
+                                            id: String(project._id),
+                                            title: project.title,
+                                          })),
+                                          defaultProjectId:
+                                            effectiveWorkingProjectId ??
+                                            activeChat?.projectId ??
+                                            newChatProjectId,
+                                          onMake: makeLab,
+                                        },
                                       }
                                     : {}),
                                 }}

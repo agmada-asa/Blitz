@@ -139,12 +139,21 @@ export function turnSandbox(
   return autonomy === "project" ? "workspace-write" : "read-only"
 }
 
+/** Whether a chat's agent can build labs: it needs full access to a project's folder. */
+export function mayBuildLabs(
+  autonomy: ProjectAgentAutonomy | undefined,
+  workingProjectId: Id<"projects"> | undefined
+): workingProjectId is Id<"projects"> {
+  return autonomy === "full" && workingProjectId !== undefined
+}
+
 /**
  * The access and instructions an ordinary chat's thread runs with. The chat
  * route and opening a chat's thread early both use this, so a thread opened
  * early matches the turn that takes it.
  *
  * @param options.workspaceDirectory - Folder the chat's agent works in.
+ * @param options.workingProjectId - The project that folder belongs to, if it is one's.
  */
 export function chatThreadSettings(options: {
   providerId: AiProviderId
@@ -152,6 +161,7 @@ export function chatThreadSettings(options: {
   approvalPolicy: AiApprovalPolicy
   autonomy: ProjectAgentAutonomy
   additionalInstructions: string
+  workingProjectId: Id<"projects"> | undefined
 }): Pick<
   RunProviderTextTurnRequest,
   "sandbox" | "approvalPolicy" | "developerInstructions"
@@ -163,7 +173,8 @@ export function chatThreadSettings(options: {
     developerInstructions: projectAgentInstructions(
       options.workspaceDirectory,
       options.additionalInstructions,
-      providerId === "codex"
+      providerId === "codex",
+      mayBuildLabs(autonomy, options.workingProjectId) ? "build" : "offer"
     ),
   }
 }
@@ -188,7 +199,7 @@ export function spokenPrompt(
     "\n\nThis is a spoken conversation. Recognition may contain small errors. Use short sentences and say maths in words. " +
     (teach
       ? "Keep lesson Markdown for the screen."
-      : "Lead with the answer. Keep replies brief unless asked for detail. Write only what should be heard: no Markdown, tables, code, links, or fenced blocks such as quizzes, steps, diagrams, graphs or follow-up questions, whatever earlier replies in this chat used. Don't end by testing the learner or offering more. Only if they ask to be quizzed, ask one question aloud and wait for their answer.") +
+      : "Lead with the answer. Keep replies brief unless asked for detail. Write only what should be heard: no Markdown, tables, code, links, or fenced blocks such as quizzes, steps, diagrams, graphs, lab buttons or follow-up questions, whatever earlier replies in this chat used. If they ask for a lab, don't make one in the call: say they can ask for it on the Labs page or by typing in a chat. Don't end by testing the learner or offering more. Only if they ask to be quizzed, ask one question aloud and wait for their answer.") +
     (voiceNote ? `\n\n${voiceNote}` : "")
   )
 }

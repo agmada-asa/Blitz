@@ -9,7 +9,7 @@
  * grade locally and follow-up suggestions stay hidden.
  */
 import { createContext, useContext, type ReactNode } from "react"
-import type { QuizBlock } from "@/lib/interactive-blocks"
+import type { LabBlock, QuizBlock } from "@/lib/interactive-blocks"
 
 /** Handlers and state for the interactive blocks inside one message. */
 export type InteractiveBlocksContextValue = {
@@ -34,8 +34,20 @@ export type InteractiveBlocksContextValue = {
   >
   /** Asks a suggested follow-up: as the next message in a chat, in the side chat in Teach. Suggestions are hidden without it. */
   onFollowUp?: (text: string) => void
+  /** Lets a lab the reply offers be made. Without it, such as on an older reply, the offer has no button. */
+  labMaking?: LabMaking
   /** Lets quizzes be saved to a unit's question bank; the action is hidden without it. */
   quizSaving?: QuizSaving
+}
+
+/** Where a lab offered in a chat can be made. */
+export type LabMaking = {
+  /** Projects to choose from. */
+  projects: Array<{ id: string; title: string }>
+  /** Project chosen first, when the chat has one. */
+  defaultProjectId?: string
+  /** Gives the chat full access to the project and has it make the lab. */
+  onMake: (block: LabBlock, projectId: string) => void
 }
 
 /** Where a message's quizzes can be saved, and which already are. */

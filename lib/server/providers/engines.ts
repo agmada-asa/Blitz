@@ -20,6 +20,7 @@ import {
 } from "agent-engines"
 
 import type { AiReasoningEffort } from "../../ai-model-settings.ts"
+import { withLabNode } from "../labs/app-node.ts"
 import { providerCommand } from "./command.ts"
 import { windowsSpawnOption } from "./spawn-command.ts"
 import type { ProviderAvailability, ProviderModelOption } from "./types.ts"
@@ -31,7 +32,11 @@ export type EngineProviderId = "codex" | "claude-code"
 const REASONING_EFFORT_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/
 
 /**
- * Returns the environment for one engine: the server's own, as a plain record.
+ * Returns the environment for one engine: the server's own, as a plain record,
+ * without what only describes this server. With `NODE_ENV` set to production,
+ * `npm install` leaves out half of what an agent needs to build something, and
+ * `PORT` would start whatever it runs on Blitz's own port. It has the Node.js
+ * Blitz set up for labs, if it did, so an agent can use npm.
  *
  * @param withoutEffortOverride - Drops `CLAUDE_CODE_EFFORT_LEVEL`, so an
  *   inherited override cannot silently win over the saved selection.
@@ -39,7 +44,9 @@ const REASONING_EFFORT_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/
 function engineEnvironment(
   withoutEffortOverride = false
 ): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...process.env }
+  const env = { ...withLabNode(process.env) }
+  delete env.NODE_ENV
+  delete env.PORT
   if (withoutEffortOverride) delete env.CLAUDE_CODE_EFFORT_LEVEL
   return env
 }

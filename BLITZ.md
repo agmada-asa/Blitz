@@ -46,7 +46,7 @@ The sidebar (or the bar at the bottom on a phone) has four places:
 
 ### Projects and units
 
-A **project** is one course or module. Inside it, material is grouped into **units**, usually a week or a lecture each. Its tabs are **Units**, **Practice**, **Listen** and **Sources**.
+A **project** is one course or module. Inside it, material is grouped into **units**, usually a week or a lecture each. Its tabs are **Units**, **Practice**, **Labs**, **Sources** and **Listen**.
 
 1. In the Library, choose **New project** and name it.
 2. Open the project and use **Add material**. Pick the unit to add to (or a new one), then add **Files**, **Paste** notes, or a **Link** to a public page.
@@ -102,6 +102,24 @@ Questions are mostly single choice, multiple answers or true and false, with fil
 **Review**, at the top of the Library, is a feed of questions from every project that it's time to see again. A picker narrows it to one project.
 
 XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section and 50 for each unit. Reaching your daily goal, set in **Settings › General**, keeps your streak going. You earn a streak freeze every 7 days, up to two, and each covers a missed day. The desktop app can remind you in the evening if you haven't met your goal.
+
+### Labs
+
+**Labs** are apps your AI agent builds for a project when you ask: practise SQL in a real editor on a real database, run a simulation, play a game, try an idea out. There are two ways to ask:
+
+- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you.
+- Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
+
+The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and a larger model tends to make a richer lab. When it says it has finished, Blitz opens the lab itself, and sends the agent back if it doesn't start. You can leave the page. Keep Blitz running.
+
+- A finished lab is on the Labs tab. It starts when you open it, on your computer or your phone, and stops by itself when nobody has used it for a while. What you do in it is saved.
+- **Ask Blitz** opens a chat beside the lab that can see what's on its screen.
+- In the lab's **⋯** menu, **Change this lab** has the agent alter it while you keep using it, and **Open its chat** goes to where it was made.
+- If a lab won't start, **Fix it** sends the agent what went wrong. If a change to a lab fails, the lab says why above it until you press **Dismiss**.
+- Each lab is a folder in the project's `Labs` folder, so you can also open it in your own editor or coding agent. A lab made there appears in Blitz too.
+- Each lab has a cover: art the agent drew, an icon on a colour, or a picture of the lab. To get a different one, ask in **Change this lab**, such as "make the cover a rocket".
+
+To build a lab the agent has full access to your computer: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one. Labs run on Node.js. On a Mac that doesn't have it, and in the Mac app you download, Blitz gets its own copy before the first lab (about 53 MB) and leaves the rest of your computer alone. On Windows and Linux, install [Node.js](https://nodejs.org) first. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
 
 ### Exams
 

@@ -397,6 +397,8 @@ async function runTurn(
   )
   let confirmed = !awaitingConfirmation
   let text = ""
+  /** Whether a tool has run since the last reply text. */
+  let usedTool = false
   let thought = ""
   const answers: string[] = []
   const thoughts: string[] = []
@@ -478,8 +480,11 @@ async function runTurn(
       )
       return
     }
-    text += delta
-    emit({ type: "text-delta", threadId: thread.id, turnId: id, delta })
+    // Claude writes a note between tools as a message of its own, with nothing to separate it from the last.
+    const apart = usedTool && text && !text.endsWith("\n\n") ? `\n\n${delta}` : delta
+    usedTool = false
+    text += apart
+    emit({ type: "text-delta", threadId: thread.id, turnId: id, delta: apart })
   }
 
   /** Routes one engine event into Blitz's event shapes. */
@@ -508,6 +513,8 @@ async function runTurn(
       event.type === "tool.completed" ||
       event.type === "file.changed"
     ) {
+      // Only a start: one that was running can finish in the middle of a sentence.
+      if (event.type === "tool.started" && !event.agentId) usedTool = true
       emit({
         type: "activity",
         notification: {

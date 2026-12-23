@@ -1,5 +1,6 @@
 /** Applies OpenCode v2 native tool rules in a dedicated agent without changing user settings. */
 import { isWebResearchTurn } from "../../provider-execution.ts"
+import { withLabNode } from "../labs/app-node.ts"
 import type { ProviderTextTurnRequest } from "./types.ts"
 
 /** The access settings of one turn that decide OpenCode's native permissions. */
@@ -85,7 +86,7 @@ export function openCodeEnvironment(
     plan_exit: "deny",
     question: "deny",
   }
-  const env = { ...process.env }
+  const env = { ...process.env, ...withLabNode(process.env) }
   // Project configuration can install tools or change agents before a permission request.
   delete env.OPENCODE_CONFIG
   delete env.OPENCODE_CONFIG_DIR
