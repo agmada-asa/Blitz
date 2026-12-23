@@ -13,7 +13,7 @@ const STORAGE_KEY = "blitz-labs-warning-read"
 
 /** Said before the first lab is made. */
 export const LAB_WARNING =
-  "Your AI agent builds a lab as a real app on the computer running Blitz. To do that it has full access: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program there."
+  "Your AI agent builds a lab as a real app on the computer running Blitz. To do that it has full access: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program there. If that computer doesn't have Node.js, which labs run on, Blitz downloads its own copy first (about 53 MB)."
 
 /** Components showing the answer, told when it changes on this page. */
 const listeners = new Set<() => void>()

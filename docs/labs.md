@@ -59,6 +59,16 @@ A lab whose chat ended without a `lab.json` says so and links to it. What went w
 
 The first time in each browser that a button would give an agent full access, it shows a warning (`components/labs/lab-warning.tsx`, `hooks/use-lab-consent.ts`). **Change this lab** has it in its own dialog.
 
+### The Node.js labs run on
+
+Labs are installed, and mostly started, with npm. Someone running Blitz from source has it. The Mac app is for people who may not, and its own Node.js is Electron's, which has no npm and doesn't fit packages with compiled parts. So `lib/server/labs/app-node.ts` downloads the official Node.js (about 53 MB, 200 MB unpacked) to `~/Library/Application Support/Blitz/node`, for the Mac app always and for any other Mac without npm. It checks the SHA-256 written in the code and runs it once before moving it into place. Nothing else on the computer changes.
+
+- `startLabWork` and `openLabApp` make sure it is there first (`ensureLabNode`), and show why when it can't be.
+- A lab asked for in a chat is built part way through a turn, so there the guide tells the agent to run `scripts/setup-lab-node.ts`.
+- `withLabNode` puts it first on the `PATH` of agents and labs, and of nothing else.
+
+To move to a newer version, change `NODE_VERSION` and both SHA-256 values, from `https://nodejs.org/dist/<version>/SHASUMS256.txt`. The old copy is deleted once the new one is in place. On Windows and Linux Blitz only says that Node.js is needed. `BLITZ_LAB_NODE_DIR` puts the copy in another folder, for testing.
+
 ### Opening one
 
 `POST /api/labs/apps/open` starts the lab (`app-server.ts`) and returns a port and a key. The lab listens on this computer only. `openLabGateway` (`app-gateway.ts`) gives it a port of its own from 43000 to 43999, the same one each time when it is free, and passes requests and web sockets on. So the lab is an ordinary site at `/` with its own origin: any framework works, and it can't read Blitz's page. The gateway listens on the network only when Blitz does (`BLITZ_LAN_ADDRESS`), and passes nothing on without the key, which it keeps in a cookie. Cookies ignore ports, so it also refuses requests that a browser says come from another site's page, other than following a link. Only a Blitz page that opened the lab can show it in a frame or hear from it. The browser sends no cookie from an iframe with `sandbox`, so one inside a lab has to carry everything it needs.
@@ -77,7 +87,7 @@ An app lab's code runs with the learner's permissions, as anything their coding 
 
 ### Limits
 
-- The learner needs Node.js and npm. The Mac app has its own Node but no npm.
+- On Windows and Linux the learner needs Node.js and npm. A Mac without them needs the internet for its first lab.
 - There is no undo for a change to an app lab.
 - When two agents work in one project at once, a lab asked for in a chat can be linked to the other's chat.
 - The lab is served over HTTP, so a Blitz page opened over HTTPS can't show it.

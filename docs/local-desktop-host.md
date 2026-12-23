@@ -171,7 +171,9 @@ production build and the runtime dependencies for that processor, plus the
 Codex CLI (`--no-codex` leaves it out; Claude Code already comes with the
 Claude Agent SDK). It runs its services on Electron's own Node.js, so the
 person needs only the app and a signed-in agent. The first launch downloads
-the Convex local backend for that Mac, so it needs the internet once.
+the Convex local backend for that Mac, so it needs the internet once. The
+first lab downloads Node.js with npm, which Electron's lacks
+([the Node.js labs run on](labs.md#the-nodejs-labs-run-on)).
 
 Signing uses the keychain's Developer ID Application certificate (or
 `--identity`), with the hardened runtime and `electron/entitlements.mac.plist`.

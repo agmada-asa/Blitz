@@ -119,7 +119,7 @@ The agent reads your material, then builds and tries out the app in a chat you c
 - Each lab is a folder in the project's `Labs` folder, so you can also open it in your own editor or coding agent. A lab made there appears in Blitz too.
 - Each lab has a cover: art the agent drew, an icon on a colour, or a picture of the lab. To get a different one, ask in **Change this lab**, such as "make the cover a rocket".
 
-To build a lab the agent has full access to your computer: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one. Labs need [Node.js](https://nodejs.org) installed. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
+To build a lab the agent has full access to your computer: it installs packages, runs commands and changes files without asking first, and the finished lab runs as a program on your computer. Blitz says this the first time you make one. Labs run on Node.js. On a Mac that doesn't have it, and in the Mac app you download, Blitz gets its own copy before the first lab (about 53 MB) and leaves the rest of your computer alone. On Windows and Linux, install [Node.js](https://nodejs.org) first. They are written by AI, so check a fact that surprises you against your material. Lab scores don't count towards XP or reviews.
 
 ### Exams
 
