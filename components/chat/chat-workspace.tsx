@@ -136,6 +136,8 @@ import {
   clipboardImageFiles,
   droppedFiles,
 } from "@/lib/client/chat-composer-input"
+import { newChatFolderId } from "@/lib/chat-folder"
+import { openChatAgent } from "@/lib/client/open-chat-agent"
 import { openChats, sidePaneChats } from "@/lib/client/chat-presence"
 import {
   canSendWatched,
@@ -522,6 +524,8 @@ export function ChatWorkspace({
   )
   /** The chat a new chat's first message just created, so following it keeps voice on. */
   const createdChatIdRef = useRef<Id<"workspaceChats"> | undefined>(undefined)
+  /** Folder the next new chat's agent was opened in, until its first message takes it. */
+  const agentFolderRef = useRef<string | undefined>(undefined)
   const activeChat = useQuery(
     api.workspaceChats.get,
     activeChatId ? { chatId: activeChatId } : "skip"
@@ -1473,6 +1477,9 @@ export function ChatWorkspace({
       return false
     // Sending what's in the box ends dictation, so the reply and what follows aren't written into it.
     if (composerTurn) dictation.cancel()
+    // A new chat takes the folder its agent was opened in; the one after it names its own.
+    const folderId = targetChatId ? undefined : agentFolderRef.current
+    if (folderId) agentFolderRef.current = undefined
     // The section being read goes along once, so answers can draw on the rest of it.
     const lessonSectionLabel = lesson?.section
       ? `${LESSON_SECTION_LABEL_PREFIX}${lesson.section.title}`.slice(0, 255)
@@ -1562,6 +1569,7 @@ export function ChatWorkspace({
             ...(options.continuationOf ? {} : { message }),
             clientMessageId: crypto.randomUUID(),
             ...(targetChatId ? { chatId: targetChatId } : {}),
+            ...(folderId ? { folderId } : {}),
             ...(targetProjectId ? { projectId: targetProjectId } : {}),
             ...(options.continuationOf
               ? { continuationOf: options.continuationOf }
@@ -1867,10 +1875,31 @@ export function ChatWorkspace({
       })
   }
 
+  /**
+   * Opens the agent for the next message, as typing starts or while the microphone opens, so its
+   * reply doesn't wait for that. A new chat has no id to open it under yet, so it names a folder
+   * that its first message sends again.
+   */
+  const openAgent = (spoken: boolean): void => {
+    if (isRunning) return
+    const settings = {
+      spoken,
+      autonomy: effectiveAgentAutonomy,
+      additionalInstructions: effectiveAgentInstructions,
+      ...(effectiveWorkingProjectId
+        ? { workingProjectId: effectiveWorkingProjectId, planFirst: effectivePlanFirst }
+        : {}),
+    }
+    if (activeChatId) return openChatAgent({ ...settings, chatId: activeChatId })
+    agentFolderRef.current ??= newChatFolderId()
+    openChatAgent({ ...settings, folderId: agentFolderRef.current })
+  }
+
   // Hands-free voice: the bar takes the composer's place, and the chat keeps every turn.
   const lastAssistant = messages.findLast((message) => message.role === "assistant")
   const voice = useVoiceSession({
     busy: isRunning,
+    onStart: () => openAgent(true),
     onInterrupt: pauseReply,
     onTurn: async (text, cut) => {
       // The first spoken message starts the chat, so it takes the card or files attached here with it.
@@ -2937,6 +2966,7 @@ export function ChatWorkspace({
                   }
                   className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent dark:disabled:bg-transparent"
                   onChange={(event) => {
+                    if (!draft.trim() && event.target.value.trim()) openAgent(false)
                     setDraft(event.target.value)
                     keepDraft(event.target.value)
                   }}

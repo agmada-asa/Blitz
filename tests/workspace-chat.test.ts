@@ -14,11 +14,15 @@ import {
   parseWorkspaceChatRequest,
   type WorkspaceChatCardContext,
   WORKSPACE_CHAT_CONTINUATION_PROMPT,
+  workspaceChatPromptParts,
 } from "../lib/server/workspace-chat.ts"
+import { newChatFolderId } from "../lib/chat-folder.ts"
 import {
   CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
+  CHAT_INTERACTIVE_BLOCKS_REMINDER,
   INTERACTIVE_BLOCKS_PROMPT,
 } from "../lib/interactive-blocks.ts"
+import { spokenPrompt } from "../lib/server/chat-turn/settings.ts"
 import type { Id } from "../convex/_generated/dataModel.d.ts"
 
 test("parseWorkspaceChatRequest accepts mixed attachment context", () => {
@@ -280,7 +284,52 @@ test("new workspace chats do not require an owning project", () => {
   assert.equal(result.projectId, undefined)
 })
 
-test("chat prompts offer the same interactive blocks as Teach", () => {
+test("a spoken chat prompt never mentions interactive blocks", () => {
+  const request = parseWorkspaceChatRequest({
+    message: "Can you explain TCP to me?",
+    spoken: true,
+    clientMessageId: "message-1",
+    projectIds: [],
+    attachments: [],
+  })
+  const prompt = buildWorkspaceChatPrompt(request, [])
+  assert.ok(!prompt.includes(CHAT_INTERACTIVE_BLOCKS_GUIDANCE))
+  assert.ok(!prompt.includes(CHAT_INTERACTIVE_BLOCKS_REMINDER))
+  assert.ok(!prompt.includes(INTERACTIVE_BLOCKS_PROMPT))
+  assert.doesNotMatch(prompt, /interactive block|```/)
+  // Without the reminder the learner's words are still found in the prompt.
+  assert.equal(
+    workspaceChatPromptParts(prompt)?.message,
+    "Can you explain TCP to me?"
+  )
+  // Typed replies earlier in the chat had blocks, so the ban is said outright.
+  const spoken = spokenPrompt(prompt, false, undefined)
+  assert.match(spoken, /no Markdown, .*fenced blocks such as quizzes, steps, diagrams/)
+  assert.doesNotMatch(spokenPrompt("Teach", true, undefined), /fenced blocks/)
+})
+
+test("a new chat can name its folder, and only the shape Blitz makes is accepted", () => {
+  const message = {
+    message: "Hello",
+    spoken: true,
+    clientMessageId: "message-1",
+    projectIds: [],
+    attachments: [],
+  }
+  const folderId = newChatFolderId()
+  assert.equal(parseWorkspaceChatRequest({ ...message, folderId }).folderId, folderId)
+  for (const invalid of ["../elsewhere", "chat-1", `${folderId}/..`, 7])
+    assert.throws(
+      () => parseWorkspaceChatRequest({ ...message, folderId: invalid }),
+      /Chat folder is invalid/
+    )
+  assert.throws(
+    () => parseWorkspaceChatRequest({ ...message, folderId, chatId: "chat-1" }),
+    /Chat folder is invalid/
+  )
+})
+
+test("typed chat prompts describe Teach's blocks but keep them for when they are needed", () => {
   const request = parseWorkspaceChatRequest({
     message: "Teach me how pipelining works",
     chatId: "chat-1",
@@ -292,12 +341,16 @@ test("chat prompts offer the same interactive blocks as Teach", () => {
   })
   const prompt = buildWorkspaceChatPrompt(request, [])
 
-  assert.ok(prompt.includes(CHAT_INTERACTIVE_BLOCKS_GUIDANCE))
+  // When to use the blocks follows their formats, so chat's rule has the last word.
   assert.ok(prompt.includes(INTERACTIVE_BLOCKS_PROMPT))
-  for (const block of ["quiz", "steps", "viz", "followups", "mermaid"])
-    assert.match(CHAT_INTERACTIVE_BLOCKS_GUIDANCE, new RegExp(block))
+  assert.ok(
+    prompt.indexOf(CHAT_INTERACTIVE_BLOCKS_GUIDANCE) >
+      prompt.indexOf(INTERACTIVE_BLOCKS_PROMPT)
+  )
+  for (const block of ["quiz", "steps", "Visuals", "followups"])
+    assert.match(CHAT_INTERACTIVE_BLOCKS_GUIDANCE, new RegExp(`- ${block}: `))
   // The reminder sits after the attached sources, next to the message.
-  const reminder = prompt.indexOf("answer with the interactive blocks")
+  const reminder = prompt.indexOf(CHAT_INTERACTIVE_BLOCKS_REMINDER)
   assert.ok(reminder > prompt.indexOf("ATTACHED CONTEXT END"))
   assert.ok(reminder < prompt.indexOf("USER MESSAGE BEGIN"))
 })

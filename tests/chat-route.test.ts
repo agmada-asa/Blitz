@@ -589,8 +589,28 @@ test("a spoken turn moves to the provider's fast model and asks for speakable re
   assert.equal(request.model, "haiku")
   assert.equal(request.effort, undefined)
   assert.match(request.prompt, /This is a spoken conversation\./)
-  assert.match(request.prompt, /Avoid Markdown/)
+  assert.match(request.prompt, /no Markdown, tables, code, links, or fenced blocks/)
+  assert.doesNotMatch(request.prompt, /interactive block/)
   assert.match(request.prompt, /The learner is walking\.$/)
+})
+
+test("a spoken Codex turn moves to the newest fast model, unless the chat is on one already", async () => {
+  harness.codexModels = ["gpt-6-terra", "gpt-6-luna", "gpt-5.6-luna"].map((id) => ({
+    id,
+    reasoningEfforts: ["low", "medium"],
+  }))
+  for (const [saved, model, effort] of [
+    ["gpt-6-terra", "gpt-6-luna", "low"],
+    ["gpt-5.6-luna", "gpt-5.6-luna", "medium"],
+  ]) {
+    const selection = { providerId: "codex", providerModel: saved, providerEffort: "medium" }
+    harness.handlers["workspaceChats:replySelection"] = () => selection
+    harness.handlers["workspaceChats:startTurn"] = () => startedTurn(selection)
+    harness.attempts = [replies("Short answer.")]
+    await post(message({ spoken: true }))
+    const request = harness.requests.at(-1)!
+    assert.deepEqual([request.model, request.effort], [model, effort])
+  }
 })
 
 test("an uploaded image is shown to the provider natively and copied into the chat folder", async () => {

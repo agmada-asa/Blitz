@@ -60,6 +60,8 @@ export const startWorkspaceTurn = makeFunctionReference<
   {
     chatId?: Id<"workspaceChats">
     projectId?: Id<"projects">
+    /** Folder a new chat's agent was already opened in. */
+    folderId?: string
     continuationOf?: Id<"workspaceChatMessages">
     steeringPrompt?: string
     providerId?: string

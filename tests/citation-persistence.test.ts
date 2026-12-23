@@ -115,6 +115,7 @@ async function handlers() {
       read: citations.read._handler,
       branch: chats.branch._handler,
       start: chats.startTurn._handler,
+      openTarget: chats.openTarget._handler,
     }
   } finally {
     hook.deregister()
@@ -137,6 +138,49 @@ test("chat document metadata accepts originals above the former 50 MB cap", asyn
     }
   )
   assert.ok(await db.get(String(documentId)))
+})
+
+test("a new chat keeps the folder its agent was opened in, and opens again only once it can resume", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const folderId = "chat-0e76017e-9739-4241-bba3-7febff6f3af4"
+  const message = { message: "Hello", attachments: [], providerId: "codex" }
+  const started = (await api.start(
+    { db },
+    { ...message, clientMessageId: "one", folderId }
+  )) as { chatId: string; workspaceFolderId: string }
+  assert.equal(started.workspaceFolderId, folderId)
+  assert.equal((await db.get(started.chatId))?.workspaceFolderId, folderId)
+  // A folder name can't move an existing chat or reach outside the chat folders.
+  await assert.rejects(
+    async () =>
+      api.start({ db }, { ...message, clientMessageId: "two", folderId, chatId: started.chatId }),
+    /Chat folder is invalid/
+  )
+  await assert.rejects(
+    async () => api.start({ db }, { ...message, clientMessageId: "three", folderId: "../other" }),
+    /Chat folder is invalid/
+  )
+  // The reply is still running, and there is no session yet.
+  const target = () => api.openTarget({ db }, { chatId: started.chatId })
+  assert.equal(await target(), null)
+  const ready = { status: "idle", providerSessionId: "thr_1", codexContextReady: true }
+  await db.patch(started.chatId, ready)
+  assert.deepEqual(await target(), {
+    threadId: "thr_1",
+    folderId,
+    providerId: "codex",
+    providerModel: null,
+    providerEffort: null,
+  })
+  for (const blocked of [
+    { purpose: "teach" },
+    { codexContextReady: false },
+    { providerHandoff: { fromProviderId: "codex" } },
+  ]) {
+    await db.patch(started.chatId, { ...ready, purpose: undefined, providerHandoff: undefined, ...blocked })
+    assert.equal(await target(), null)
+  }
 })
 
 test("ad hoc passages survive completion, follow-up, and branching; cross-chat reads fail", async () => {

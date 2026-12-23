@@ -1,0 +1,204 @@
+/**
+ * Keeps a chat's runtime thread open between its turns, so the next reply
+ * starts at once instead of waiting for a runtime to start, reload the
+ * conversation, and connect the learner's tools again.
+ *
+ * Each chat holds at most one open thread, under a key of its own. A turn takes
+ * the thread out while it runs and puts it back afterwards; a thread nobody
+ * takes closes itself after `OPEN_THREAD_TTL_MS`. A turn whose settings or
+ * saved thread differ closes the open one and starts its own, so reuse never
+ * changes what a turn runs with, and two runtimes never hold one conversation.
+ * Typing or pressing Talk also opens a thread here before its turn is sent. The pool
+ * lives on `globalThis` so the chat and prewarm routes share it within one
+ * server process, across hot reloads.
+ */
+
+import type { Engine, Thread, ThreadOptions } from "agent-engines"
+
+import type { ToolCallHandler } from "./engine-pool.ts"
+
+/** How long an open thread waits for its chat's next turn before it is closed. */
+export const OPEN_THREAD_TTL_MS = 3 * 60 * 1_000
+
+/**
+ * Most threads kept open at once; the one waiting longest is closed to make
+ * room. Only the chat in use is worth it: with the learner's own plugins and
+ * tools loaded, one Codex runtime was measured holding about 1 GB.
+ */
+const MAX_OPEN_THREADS = 1
+
+/** How long closing a thread's runtime may take before it is left to exit. */
+const CLOSE_TIMEOUT_MS = 1_000
+
+/** How long a turn waits for a thread still being opened before starting its own. */
+const OPENING_TIMEOUT_MS = 10_000
+
+/** An open thread and the engine that runs it. */
+export type OpenThread = {
+  readonly engine: Engine
+  readonly thread: Thread
+  /** Points the engine's host tools at the running turn's handler (Codex). */
+  readonly bindToolCalls?: (handler: ToolCallHandler | undefined) => void
+}
+
+/** What a turn needs an open thread to match before it may use it. */
+export type OpenThreadMatch = {
+  /** The turn's provider and thread options, from `openThreadSettings`. */
+  readonly settings: string
+  /** Saved thread the turn resumes; omitted, only a thread with no turns yet matches. */
+  readonly threadId?: string
+}
+
+/** One thread waiting for its chat's next turn. */
+type Entry = {
+  readonly settings: string
+  /** Whether no turn has run on the thread yet. */
+  readonly fresh: boolean
+  readonly opening: Promise<OpenThread>
+  readonly timer: ReturnType<typeof setTimeout>
+  /**
+   * Runs if the thread fails to open, or closes because no turn came for it.
+   * Not run when a turn came and couldn't use it: that turn has the chat now.
+   */
+  readonly onUnused?: () => void
+}
+
+const OPEN_KEY = Symbol.for("blitz.open-threads")
+type GlobalWithThreads = typeof globalThis & { [OPEN_KEY]?: Map<string, Entry> }
+
+/** Returns the process-wide open threads, keyed by chat. */
+function threads(): Map<string, Entry> {
+  const target = globalThis as GlobalWithThreads
+  return (target[OPEN_KEY] ??= new Map())
+}
+
+/** Resolves with the operation, or undefined once `ms` pass or it fails. */
+function within<T>(operation: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    operation.catch(() => undefined),
+    new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), ms)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
+/** Takes an entry out of the pool, if it is still waiting under `key`. */
+function remove(key: string, entry: Entry): void {
+  clearTimeout(entry.timer)
+  if (threads().get(key) === entry) threads().delete(key)
+}
+
+/**
+ * Closes an entry's runtime, now or as soon as it has opened. Resolves within
+ * a short bound, so a caller can wait for the conversation to be let go.
+ */
+async function close(entry: Entry): Promise<void> {
+  const closing = entry.opening.then(({ engine }) => engine.close())
+  await within(closing, CLOSE_TIMEOUT_MS)
+}
+
+/** Closes a thread its chat never came back for, then tidies up after it. */
+function expire(key: string, entry: Entry): void {
+  remove(key, entry)
+  void close(entry).then(() => {
+    // A turn may have come for the chat while its thread was closing.
+    if (!threads().has(key)) entry.onUnused?.()
+  })
+}
+
+/**
+ * The settings an open thread is matched on. Two turns share a thread only
+ * when their provider and every thread option are the same.
+ *
+ * @param providerId - Blitz provider of the turn.
+ * @param options - The turn's thread options. A seed only starts a thread, so
+ *   it is left out.
+ */
+export function openThreadSettings(
+  providerId: string,
+  options: ThreadOptions
+): string {
+  return JSON.stringify([providerId, { ...options, seed: undefined }])
+}
+
+/**
+ * Leaves a thread open for the chat's next turn, closing any other thread
+ * waiting under the same key.
+ *
+ * @param key - The chat's key.
+ * @param held.settings - From `openThreadSettings`.
+ * @param held.fresh - Whether no turn has run on the thread yet.
+ * @param held.opening - The thread, which may still be opening. A failure to
+ *   open drops the entry.
+ * @param held.onUnused - Runs if the thread fails to open or no turn comes for it.
+ */
+export function holdOpenThread(
+  key: string,
+  held: Pick<Entry, "settings" | "fresh" | "opening" | "onUnused">
+): void {
+  const entries = threads()
+  const existing = entries.get(key)
+  if (existing) {
+    remove(key, existing)
+    void close(existing)
+  }
+  while (entries.size >= MAX_OPEN_THREADS) {
+    const [oldestKey, oldest] = entries.entries().next().value!
+    expire(oldestKey, oldest)
+  }
+  const timer = setTimeout(() => expire(key, entry), OPEN_THREAD_TTL_MS)
+  timer.unref?.()
+  const entry: Entry = { ...held, timer }
+  entries.set(key, entry)
+  held.opening.catch(() => {
+    if (entries.get(key) !== entry) return
+    remove(key, entry)
+    held.onUnused?.()
+  })
+}
+
+/** Whether an entry can serve a turn, judged before the thread has finished opening. */
+function matches(entry: Entry, match: OpenThreadMatch): boolean {
+  return (
+    entry.settings === match.settings &&
+    entry.fresh === (match.threadId === undefined)
+  )
+}
+
+/**
+ * Whether a thread that fits the chat's next turn is already open or opening.
+ *
+ * @param key - The chat's key.
+ * @param match - The settings and saved thread the turn will run with.
+ */
+export function hasOpenThread(key: string, match: OpenThreadMatch): boolean {
+  const entry = threads().get(key)
+  return entry !== undefined && matches(entry, match)
+}
+
+/**
+ * Takes the chat's open thread for a turn when it matches. The caller owns it
+ * from then on and must close it or hold it again. One that does not match is
+ * closed first, so the turn can safely open the conversation itself.
+ *
+ * @param key - The chat's key.
+ * @param match - The settings and saved thread the turn runs with.
+ * @returns The thread, or undefined when the turn must open its own.
+ */
+export async function takeOpenThread(
+  key: string,
+  match: OpenThreadMatch
+): Promise<OpenThread | undefined> {
+  const entry = threads().get(key)
+  if (!entry) return undefined
+  remove(key, entry)
+  if (!matches(entry, match)) {
+    await close(entry)
+    return undefined
+  }
+  const open = await within(entry.opening, OPENING_TIMEOUT_MS)
+  if (open && (entry.fresh || open.thread.id === match.threadId)) return open
+  await close(entry)
+  return undefined
+}

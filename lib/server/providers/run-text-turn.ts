@@ -9,8 +9,10 @@
  * The same thread settings also prewarm an engine before a Teach session's
  * first turn (`prewarmProviderTextTurn`, claimed from `engine-pool.ts`) and
  * compact a saved thread on request (`compactProviderThread`), so neither can
- * drift from what a real turn sends. Neither applies to the ACP providers,
- * whose engine cannot prewarm or compact.
+ * drift from what a real turn sends. A chat's thread can also stay open between
+ * its turns, or be opened before one (`openProviderThread`, held in
+ * `open-threads.ts`). None of these apply to the ACP providers, whose engine
+ * cannot prewarm or compact.
  */
 import type {
   AgentRequest,
@@ -19,6 +21,7 @@ import type {
   CodexThreadOptions,
   Engine,
   PortableTranscript,
+  Thread,
   ThreadOptions,
   TurnInput,
   TurnLimits,
@@ -68,6 +71,13 @@ import {
   withdrawPrewarmedEngine,
   type ToolCallHandler,
 } from "./engine-pool.ts"
+import {
+  hasOpenThread,
+  holdOpenThread,
+  openThreadSettings,
+  takeOpenThread,
+  type OpenThread,
+} from "./open-threads.ts"
 import {
   ACP_PROVIDER_NAMES,
   acpAccess,
@@ -223,6 +233,13 @@ export type ProviderTextTurnOptions = {
   readonly codexModelCatalog?: readonly ProviderModelOption[]
   /** Starts the OpenCode or Antigravity process for a turn; tests pass a fake ACP peer. */
   readonly spawnOpenCode?: AcpSpawn
+  /**
+   * Keeps the thread open after the turn under this key, and uses the one left
+   * there when its settings match (Codex and Claude Code; see
+   * `open-threads.ts`). Every turn of a chat must pass the chat's key, so that
+   * one which can't reuse the thread closes it.
+   */
+  readonly openThreadKey?: string
   /** Creates the Codex or Claude Code engine for a turn; tests pass a fake. */
   readonly createEngine?: (
     providerId: EngineProviderId,
@@ -591,6 +608,22 @@ function rebindableCodexEngine(): {
 }
 
 /**
+ * Creates an engine whose thread can stay open between turns, so on Codex its
+ * host tools must follow whichever turn is running.
+ */
+function holdableEngine(
+  providerId: EngineProviderId,
+  effortSelected: boolean,
+  options: Pick<ProviderTextTurnOptions, "createEngine">
+): Pick<OpenThread, "engine" | "bindToolCalls"> {
+  if (options.createEngine)
+    return { engine: options.createEngine(providerId, { effortSelected }) }
+  return providerId === "codex"
+    ? rebindableCodexEngine()
+    : { engine: createClaudeEngine({ effortSelected }) }
+}
+
+/**
  * Takes a prewarmed engine for this turn when one is waiting. Claude Code's
  * prewarm opens a new thread's process, so only a new thread claims it;
  * Codex's starts the app-server, which any of its turns can use. Tests that
@@ -702,20 +735,31 @@ async function runEngineProviderTurn(
   // A fake ACP peer in tests stands in for the installed CLI as well.
   if (isAcpProvider(providerId) && !options.spawnOpenCode)
     await checkAcpProviderReady(providerId, request)
-  const engine = isAcpProvider(providerId)
-    ? createAcpProviderEngine(
-        providerId,
-        request,
-        request.workspaceDirectory,
-        options.spawnOpenCode
-      )
-    : (claimEngine(providerId, request, effortSelected, options) ??
-        (options.createEngine ?? defaultEngine)(providerId, {
-          ...(options.codex?.onToolCall
-            ? { onToolCall: options.codex.onToolCall }
-            : {}),
-          effortSelected,
-        }))
+  // A turn in plan mode changes how its thread behaves, so it never shares one.
+  const holds =
+    options.openThreadKey !== undefined &&
+    providerThreadFeatures(providerId).prewarm &&
+    !request.mode
+  let bindToolCalls: OpenThread["bindToolCalls"]
+  let engine: Engine
+  if (isAcpProvider(providerId))
+    engine = createAcpProviderEngine(
+      providerId,
+      request,
+      request.workspaceDirectory,
+      options.spawnOpenCode
+    )
+  else if (holds)
+    ({ engine, bindToolCalls } = holdableEngine(providerId, effortSelected, options))
+  else
+    engine =
+      claimEngine(providerId, request, effortSelected, options) ??
+      (options.createEngine ?? defaultEngine)(providerId, {
+        ...(options.codex?.onToolCall
+          ? { onToolCall: options.codex.onToolCall }
+          : {}),
+        effortSelected,
+      })
   let thread: ThreadOptions
   try {
     if (setup) {
@@ -736,11 +780,48 @@ async function runEngineProviderTurn(
     await engine.close().catch(() => undefined)
     throw error
   }
+  const key = options.openThreadKey
+  const settings = openThreadSettings(providerId, thread)
+  let openThread: Thread | undefined
+  if (key !== undefined) {
+    // A copy or a seeded conversation starts a thread of its own. Asking with
+    // no settings still closes the one waiting, so only this turn has the chat.
+    const reuses =
+      holds && !request.fork && !(request.seed && !request.threadId)
+    const open = await takeOpenThread(key, {
+      settings: reuses ? settings : "",
+      ...(request.threadId ? { threadId: request.threadId } : {}),
+    })
+    if (open) {
+      await engine.close().catch(() => undefined)
+      engine = open.engine
+      bindToolCalls = open.bindToolCalls
+      openThread = open.thread
+    }
+    bindToolCalls?.(options.codex?.onToolCall)
+  }
   return runEngineTurn(
     {
       providerId,
       engine,
       thread,
+      ...(openThread ? { openThread } : {}),
+      ...(key !== undefined && holds
+        ? {
+            keepOpen: (kept) => {
+              bindToolCalls?.(undefined)
+              holdOpenThread(key, {
+                settings,
+                fresh: false,
+                opening: Promise.resolve({
+                  engine,
+                  thread: kept,
+                  ...(bindToolCalls ? { bindToolCalls } : {}),
+                }),
+              })
+            },
+          }
+        : {}),
       ...(request.threadId ? { threadId: request.threadId } : {}),
       // An ACP agent reports a turn as started before it checks a reloaded session.
       ...(isAcpProvider(providerId) ? { confirmResume: true } : {}),
@@ -877,6 +958,79 @@ export async function prewarmProviderTextTurn(
   } catch (error) {
     if (key && engine) withdrawPrewarmedEngine(key, engine)
     console.warn("Provider could not be prewarmed", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    })
+    return false
+  }
+}
+
+/**
+ * Opens a chat's thread before its next turn is sent, and leaves it for that
+ * turn to take, so its reply does not wait for the runtime, the conversation,
+ * and the learner's tools to load.
+ *
+ * @param key - The chat's open-thread key, which its turn passes as `openThreadKey`.
+ * @param request - The turn as it will be sent, minus its prompt.
+ * @param options.onUnused - Runs if the thread fails to open or no turn comes for it.
+ * @returns Whether a thread is open or opening. Never throws.
+ */
+export async function openProviderThread(
+  key: string,
+  request: Omit<RunProviderTextTurnRequest, "prompt">,
+  options: Pick<
+    ProviderTextTurnOptions,
+    "codex" | "codexModelCatalog" | "createEngine"
+  > & { readonly onUnused?: () => void } = {}
+): Promise<boolean> {
+  const { providerId, threadId } = request
+  if (
+    (providerId !== "codex" && providerId !== "claude-code") ||
+    !providerThreadFeatures(providerId).prewarm
+  )
+    return false
+  let engine: Engine | undefined
+  try {
+    const turn = supportedTurnRequest({ ...request, prompt: "" })
+    const { selection, instructions } = await turnBasics(turn)
+    const checked =
+      providerId === "codex" ? await resolveAutoSelection(selection) : selection
+    const { thread, effortSelected } = await engineThreadSetup(
+      providerId, turn, checked, instructions, options
+    )
+    const settings = openThreadSettings(providerId, thread)
+    // The last turn may have left this very thread open.
+    if (hasOpenThread(key, { settings, ...(threadId ? { threadId } : {}) }))
+      return true
+    const held = holdableEngine(providerId, effortSelected, options)
+    const opened = held.engine
+    engine = opened
+    const opening = (async (): Promise<OpenThread> => {
+      try {
+        // Claude Code starts a new thread's process here rather than on its first turn.
+        if (providerId === "claude-code" && !threadId) await opened.prewarm(thread)
+        return {
+          ...held,
+          thread: threadId
+            ? await opened.resumeThread(threadId, thread)
+            : await opened.startThread(thread),
+        }
+      } catch (error) {
+        await opened.close().catch(() => undefined)
+        throw error
+      }
+    })()
+    // Offered before it is ready, so a turn arriving meanwhile still waits for it.
+    holdOpenThread(key, {
+      settings,
+      fresh: !threadId,
+      opening,
+      ...(options.onUnused ? { onUnused: options.onUnused } : {}),
+    })
+    await opening
+    return true
+  } catch (error) {
+    await engine?.close().catch(() => undefined)
+    console.warn("Provider thread could not be opened ahead", {
       message: error instanceof Error ? error.message : "Unknown error",
     })
     return false

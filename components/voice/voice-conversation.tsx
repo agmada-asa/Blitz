@@ -70,7 +70,9 @@ function startError(error: unknown): string {
  * Runs one hands-free voice session: listens continuously, sends finished turns, reads the growing
  * reply sentence by sentence, and stops it when the learner talks over it.
  */
-export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart = false, onReplyDone }: {
+export function useVoiceSession({ onStart, onTurn, onInterrupt, reply, busy, readOnStart = false, onReplyDone }: {
+  /** Voice was just asked for, before the microphone opens: time to get the reply's side ready. */
+  onStart?: () => void
   /**
    * Sends the learner's words. `cut` is set when they talked over a reply: `heard` is how much of it
    * they heard, empty when they spoke again before any of it.
@@ -99,7 +101,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
   const readingId = useRef("")
   const loggedReply = useRef("")
   const pending = useRef<{ text: string; cut: VoiceCut | null } | null>(null)
-  const callbacks = useRef({ onTurn, onInterrupt, onReplyDone, busy, muted })
+  const callbacks = useRef({ onStart, onTurn, onInterrupt, onReplyDone, busy, muted })
   const release = useRef<(() => void) | null>(null)
   const mounted = useRef(true)
   const session = useRef(0)
@@ -115,7 +117,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
   const turnAt = useRef(0)
   const wakeLock = useRef<WakeLockSentinel | null>(null)
   // Event callbacks see the current turn state without reopening the microphone.
-  useEffect(() => { callbacks.current = { onTurn, onInterrupt, onReplyDone, busy, muted } })
+  useEffect(() => { callbacks.current = { onStart, onTurn, onInterrupt, onReplyDone, busy, muted } })
 
   /** Stops the reader, remembering how far it got so the same reply can resume later. */
   const stopReading = useCallback(() => {
@@ -229,6 +231,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
   const start = useCallback(() => {
     setError(""); setPhase("starting"); setHeard(""); setSpeaking(""); setCut(null)
     unlockSpeech()
+    callbacks.current.onStart?.()
     readingId.current = readOnStart ? "" : reply?.id ?? ""
     const generation = ++session.current
     release.current = claimReadAloud(() => reader.current?.stop())

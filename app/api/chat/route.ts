@@ -29,7 +29,6 @@ import type { AiProviderId } from "@/lib/ai-model-settings"
 import { createChatAgentSession } from "@/lib/server/chat-agent"
 import {
   prepareProjectAgentWorkspace,
-  projectAgentInstructions,
   scanProjectArtifacts,
 } from "@/lib/server/project-agent"
 import type { ConvexHttpClient } from "convex/browser"
@@ -87,10 +86,10 @@ import {
 } from "@/lib/server/chat-turn/functions"
 import { replayedChatPrompt } from "@/lib/server/chat-turn/replay"
 import {
+  chatThreadSettings,
   spokenPrompt,
   turnAgentSettings,
   turnApprovalPolicy,
-  turnSandbox,
   applySpokenModel,
 } from "@/lib/server/chat-turn/settings"
 import { finishTeachTurn, teachTurnPrompt } from "@/lib/server/chat-turn/teach"
@@ -273,6 +272,7 @@ export async function POST(request: Request): Promise<Response> {
           .mutation(startWorkspaceTurn, {
           ...(input.chatId ? { chatId: input.chatId } : {}),
           ...(input.projectId ? { projectId: input.projectId } : {}),
+          ...(input.folderId ? { folderId: input.folderId } : {}),
           providerId: requestedSelection.providerId,
           providerModel: requestedSelection.model,
           providerEffort: requestedSelection.effort,
@@ -416,15 +416,14 @@ export async function POST(request: Request): Promise<Response> {
               : { planFirst: input.planFirst }),
           }
         )
+        const chatFolderId = turn.workspaceFolderId ?? turn.chatId
         const workspaceDirectory = teach
           ? (await prepareProjectAgentWorkspace(teach.projectId))
               .projectDirectory
           : workingProjectId
             ? (await prepareProjectAgentWorkspace(workingProjectId))
                 .projectDirectory
-            : await chatWorkspaceDirectory(
-                turn.workspaceFolderId ?? turn.chatId
-              )
+            : await chatWorkspaceDirectory(chatFolderId)
         const owners = {
           ...(ownerProjectId ? { ownerProjectId } : {}),
           chatId: turn.chatId,
@@ -562,22 +561,15 @@ export async function POST(request: Request): Promise<Response> {
               ...(around.seed ? { seed: around.seed } : {}),
               model: selection.model,
               effort: selection.effort,
-              sandbox: turnSandbox(
-                Boolean(teach),
-                selection.providerId,
-                approvalPolicy,
-                autonomy
-              ),
               ...(teach
                 ? teachTurnSettings(selection.providerId, workspaceDirectory)
-                : {
-                    developerInstructions: projectAgentInstructions(
-                      workspaceDirectory,
-                      additionalInstructions,
-                      selection.providerId === "codex"
-                    ),
+                : chatThreadSettings({
+                    providerId: selection.providerId,
+                    workspaceDirectory,
                     approvalPolicy,
-                  }),
+                    autonomy,
+                    additionalInstructions,
+                  })),
               // The chat keeps its Plan first choice when it moves to a
               // provider without plan mode, so it applies again on return.
               ...(planFirst && features.planMode
@@ -609,6 +601,9 @@ export async function POST(request: Request): Promise<Response> {
                 ? { codex: agentSession.codex }
                 : {}),
               ...(codexModelCatalog ? { codexModelCatalog } : {}),
+              // A chat's thread stays open for its next message. Teach
+              // sessions compact and update theirs outside a turn, so not theirs.
+              ...(teach ? {} : { openThreadKey: chatFolderId }),
               onRequest: agentSession?.handleRequest,
               onEvent: turnEvents.onEvent,
             }

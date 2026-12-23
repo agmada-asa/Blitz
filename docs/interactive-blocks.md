@@ -14,7 +14,9 @@ Renderers live in `components/ui/interactive-blocks/`. Mermaid diagrams are ordi
 
 ## Prompting
 
-`INTERACTIVE_BLOCKS_PROMPT` describes every format with an example and its limits. Teach always includes it. Its rules require one or two quizzes in each section, at least one applying the idea to a new case, with question types varied across the lesson. They also ask for a visual wherever the idea has a shape and a steps block only for a trace through three or more dependent steps. Follow-ups appear only when the section leaves questions open. Each block type's guidance says when not to use it as well as when to: a mermaid diagram needs branching or several stages, and data is shown as a code block. Ordinary chat adds `CHAT_INTERACTIVE_BLOCKS_GUIDANCE`, which asks for blocks whenever the learner is learning something and not in greetings, short factual answers or project tasks.
+`INTERACTIVE_BLOCKS_PROMPT` describes every format with an example and its limits. Teach always includes it. Its rules require one or two quizzes in each section, at least one applying the idea to a new case, with question types varied across the lesson. They also ask for a visual wherever the idea has a shape and a steps block only for a trace through three or more dependent steps. Follow-ups appear only when the section leaves questions open. Each block type's guidance says when not to use it as well as when to: a mermaid diagram needs branching or several stages, and data is shown as a code block. 
+
+Typed chat follows the formats with `CHAT_INTERACTIVE_BLOCKS_GUIDANCE`, which overrides that advice: most replies need no block. A quiz needs the learner to ask for one or ask to be taught a whole topic, a steps block needs a problem or worked example to work through, a visual needs a request or an answer that is hard to follow without it, and follow-ups need a question about what to do next. `CHAT_INTERACTIVE_BLOCKS_REMINDER` repeats the rule beside the message, since long sources and earlier replies outweigh it otherwise. Spoken chat is sent none of this and is told to write only what should be heard.
 
 ## Validation
 

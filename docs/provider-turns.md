@@ -15,7 +15,7 @@ Background work such as research planning uses ephemeral threads. Chats and Teac
 
 ## Working folders
 
-Chat turns run in a folder of their own, `<BLITZ_CODEX_WORKSPACE>/<chatId>`, which defaults to `~/.local/share/blitz/codex-workspace/<chatId>` and sits outside the repository (`chatWorkspaceDirectory` in `lib/server/chat-turn/attachments.ts`). Attached files are copied into its `attachments/` folder. A chat working in a project uses the project folder instead, and Teach uses the unit's project folder read-only. The research worker uses the shared folder itself (`defaultChatWorkspaceDirectory` in `lib/server/research-worker.ts`).
+Chat turns run in a folder of their own, `<BLITZ_CODEX_WORKSPACE>/<chatId>`, which defaults to `~/.local/share/blitz/codex-workspace/<chatId>` and sits outside the repository (`chatWorkspaceDirectory` in `lib/server/chat-turn/attachments.ts`). A chat whose agent was opened before its first message uses `chat-<uuid>` instead, saved on the chat as `workspaceFolderId`; one never sent is removed while empty. Attached files are copied into its `attachments/` folder. A chat working in a project uses the project folder instead, and Teach uses the unit's project folder read-only. The research worker uses the shared folder itself (`defaultChatWorkspaceDirectory` in `lib/server/research-worker.ts`).
 
 ## Saving a streamed reply
 
