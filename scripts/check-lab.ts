@@ -24,6 +24,7 @@ import { LAB_COVER_FILE, LAB_PICTURES, labCoverType, MAX_LAB_COVER_BYTES, parseL
 import { copyLab } from "../lib/server/labs/app-copy.ts"
 import { openLabGateway } from "../lib/server/labs/app-gateway.ts"
 import { freePort, LAB_HOST, LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
+import { isUntrustedLab } from "../lib/server/labs/app-shared.ts"
 
 /** How long a copy started with `--serve` runs if nobody stops it. */
 const SERVE_MS = 30 * 60 * 1000
@@ -148,6 +149,14 @@ function networkAddress(): string | undefined {
 const manifest = await readFile(join(folder, LAB_MANIFEST), "utf8").then(parseLabManifest, () => undefined)
 if (manifest === null) problems.push(`${LAB_MANIFEST} isn't valid JSON with a title`)
 if (manifest === undefined) notes.push(`There is no ${LAB_MANIFEST} yet, so this used "npm start". Write it once the lab works, then run this again.`)
+
+// Somebody else's code, which only the learner can agree to run.
+if (await isUntrustedLab(folder)) {
+  console.log(
+    "PROBLEM: This lab came from a file someone shared, and the student hasn't agreed to run it. Don't run any of its code. Ask them to open it in Labs and choose Run lab, then stop."
+  )
+  process.exit(1)
+}
 
 const copy = await copyLab(folder)
 const lab = await startLabProcess(
