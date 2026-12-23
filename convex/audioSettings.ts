@@ -2,9 +2,9 @@
 
 import {
   resolveAudioVoices,
-  validateKokoroVoiceIds,
+  validateVoiceIds,
   type AudioVoices,
-} from "../lib/kokoro-voices"
+} from "../lib/voices"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import { v } from "convex/values"
 
@@ -50,7 +50,7 @@ export const get = query({
 export const save = mutation({
   args: { voiceIds: v.array(voiceValidator) },
   handler: async (ctx, args): Promise<AudioVoices> => {
-    const voiceIds = validateKokoroVoiceIds(args.voiceIds)
+    const voiceIds = validateVoiceIds(args.voiceIds)
     const { narratorVoiceId } = resolveAudioVoices(await loadSettings(ctx))
     return storeVoices(ctx, { voiceIds, narratorVoiceId })
   },

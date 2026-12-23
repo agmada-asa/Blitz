@@ -1,7 +1,7 @@
 /** Defines the Kokoro voices offered in settings and validates saved voice IDs. */
 
 /** Stable voice identifiers supported by the local Kokoro runtime. */
-export const KOKORO_VOICE_IDS = [
+export const VOICE_IDS = [
   "af_heart",
   "af_bella",
   "af_nicole",
@@ -10,11 +10,11 @@ export const KOKORO_VOICE_IDS = [
 ] as const
 
 /** Voice identifier accepted by the speech endpoint and saved audio settings. */
-export type KokoroVoiceId = (typeof KOKORO_VOICE_IDS)[number]
+export type VoiceId = (typeof VOICE_IDS)[number]
 
 /** Metadata used to present a Kokoro voice and its short listening preview. */
-export const KOKORO_VOICES: ReadonlyArray<{
-  id: KokoroVoiceId
+export const VOICES: ReadonlyArray<{
+  id: VoiceId
   name: string
   description: string
 }> = [
@@ -26,14 +26,14 @@ export const KOKORO_VOICES: ReadonlyArray<{
 ]
 
 /** The voice used for everything until the learner chooses others. */
-export const DEFAULT_KOKORO_VOICE: KokoroVoiceId = "af_heart"
+export const DEFAULT_VOICE: VoiceId = "af_heart"
 
 /** The learner's saved voices. */
 export type AudioVoices = {
   /** One or two podcast hosts, in the order they speak. */
-  voiceIds: KokoroVoiceId[]
+  voiceIds: VoiceId[]
   /** Reads audiobooks, lessons and chat replies. */
-  narratorVoiceId: KokoroVoiceId
+  narratorVoiceId: VoiceId
 }
 
 /**
@@ -42,27 +42,27 @@ export type AudioVoices = {
  * @param saved The stored choices, or null before any are saved.
  */
 export function resolveAudioVoices(
-  saved: { voiceIds: KokoroVoiceId[]; narratorVoiceId?: KokoroVoiceId } | null
+  saved: { voiceIds: VoiceId[]; narratorVoiceId?: VoiceId } | null
 ): AudioVoices {
-  const voiceIds = validateKokoroVoiceIds(saved?.voiceIds ?? [DEFAULT_KOKORO_VOICE])
+  const voiceIds = validateVoiceIds(saved?.voiceIds ?? [DEFAULT_VOICE])
   return { voiceIds, narratorVoiceId: saved?.narratorVoiceId ?? voiceIds[0] }
 }
 
 /** Checks whether an untrusted value is one of the supported Kokoro voice IDs. */
-export function isKokoroVoiceId(value: unknown): value is KokoroVoiceId {
+export function isVoiceId(value: unknown): value is VoiceId {
   return (
     typeof value === "string" &&
-    (KOKORO_VOICE_IDS as readonly string[]).includes(value)
+    (VOICE_IDS as readonly string[]).includes(value)
   )
 }
 
 /** Validates that one or two unique Kokoro voices are selected, preserving order. */
-export function validateKokoroVoiceIds(value: unknown): KokoroVoiceId[] {
+export function validateVoiceIds(value: unknown): VoiceId[] {
   if (
     !Array.isArray(value) ||
     value.length < 1 ||
     value.length > 2 ||
-    !value.every(isKokoroVoiceId) ||
+    !value.every(isVoiceId) ||
     new Set(value).size !== value.length
   ) {
     throw new Error("Choose one or two different Kokoro voices.")

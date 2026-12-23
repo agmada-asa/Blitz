@@ -17,7 +17,7 @@ import { VoiceBolt, type BoltState } from "@/components/voice/voice-bolt"
 import { VoiceConnection } from "@/lib/client/voice-connection"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { duckSpeech, speechOutputLevel, unlockSpeech } from "@/lib/client/speech-playback"
-import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
+import { DEFAULT_VOICE } from "@/lib/voices"
 import { cn } from "@/lib/utils"
 
 /** What a voice session is doing. */
@@ -190,7 +190,7 @@ export function useVoiceSession({ onStart, onTurn, onInterrupt, reply, busy, rea
     if (readingId.current !== reply.id) {
       stopReading()
       const id = reply.id
-      const current = new StreamingSpeech(settings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE, next => {
+      const current = new StreamingSpeech(settings?.narratorVoiceId ?? DEFAULT_VOICE, next => {
         if (reader.current !== current) return
         if (next === "playing") awaiting.current = false
         setPhase(next === "playing" ? "speaking" : "thinking")

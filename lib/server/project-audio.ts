@@ -17,11 +17,11 @@ import type {
   ProjectAudioSegment,
   ProjectAudioTranscript,
 } from "@/lib/project-audio-types"
-import type { AudioVoices, KokoroVoiceId } from "@/lib/kokoro-voices"
+import type { AudioVoices, VoiceId } from "@/lib/voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
-import { pythonExecutable, synthesizeKokoroToFile } from "./kokoro"
+import { pythonExecutable, synthesizeToFile } from "./speech"
 import { createPodcastScript, type PodcastSource } from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
 import { extractStoredSource } from "./source-ingestion/extract"
@@ -30,7 +30,7 @@ import { extractStoredSource } from "./source-ingestion/extract"
 type AudioPassage = {
   text: string
   spokenText: string
-  voiceId: KokoroVoiceId
+  voiceId: VoiceId
   speaker: ProjectAudioSegment["speaker"]
   pauseBeforeSeconds?: number
 }
@@ -62,7 +62,7 @@ type AudioManifest = ProjectAudioItem & {
   projectId: string
   updatedAt: number
   workerPid: number
-  voiceIds: KokoroVoiceId[]
+  voiceIds: VoiceId[]
   requestedMinutes?: 15 | 30 | 60 | 90
   focus?: string
 }
@@ -574,7 +574,7 @@ async function runProjectAudio(
         manifest.projectId,
         `Audio/${manifest.id}/parts/${String(index + 1).padStart(4, "0")}.wav`
       )
-      await synthesizeKokoroToFile({
+      await synthesizeToFile({
         text: passage.spokenText,
         voiceId: passage.voiceId,
         outputPath: path,
@@ -692,7 +692,7 @@ function startProjectAudioJob(
 }
 
 /** Returns the voices a new recording uses: the narrator for an audiobook, the hosts for a podcast. */
-function recordingVoices(kind: ProjectAudioKind, voices: AudioVoices): KokoroVoiceId[] {
+function recordingVoices(kind: ProjectAudioKind, voices: AudioVoices): VoiceId[] {
   return kind === "audiobook" ? [voices.narratorVoiceId] : voices.voiceIds
 }
 

@@ -43,7 +43,7 @@ Startup has a ten-minute deadline, including any first-use model download. Each 
 
 Node force-kills owned speech processes on exit. Python also checks its parent every second and exits if the owning server disappears, covering abrupt server termination that bypasses Node exit hooks. After switching Git branches, stop and restart the full `npm run dev` launcher so its servers use the same checkout (the background server runs from its own releases and is unaffected); stopping one supervised server alone causes the launcher to restart it.
 
-The speech route (`POST /api/audio/speech`) accepts up to 12,000 characters per request, and 120 for a preparation request. Audiobook and podcast jobs split their text into short pieces and call `synthesizeKokoroToFile` for each.
+The speech route (`POST /api/audio/speech`) accepts up to 12,000 characters per request, and 120 for a preparation request. Audiobook and podcast jobs split their text into short pieces and call `synthesizeToFile` for each.
 
 ## Read aloud latency
 

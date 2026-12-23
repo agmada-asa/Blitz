@@ -4,7 +4,7 @@ Blitz can narrate a ready source as an audiobook or write a podcast from the rea
 
 ## Voices and setup
 
-**Settings › Audio** offers five Kokoro voices with short previews. **Podcast hosts** is one or two voices in order: podcasts use one host when one voice is saved and alternate between two hosts when two are saved. **Narrator** is a separate voice that reads audiobooks, chat replies and lessons. Until one is picked, the first host narrates (`resolveAudioVoices` in `lib/kokoro-voices.ts`). Voice IDs are validated at the route and Convex boundaries.
+**Settings › Audio** offers five Kokoro voices with short previews. **Podcast hosts** is one or two voices in order: podcasts use one host when one voice is saved and alternate between two hosts when two are saved. **Narrator** is a separate voice that reads audiobooks, chat replies and lessons. Until one is picked, the first host narrates (`resolveAudioVoices` in `lib/voices.ts`). Voice IDs are validated at the route and Convex boundaries.
 
 **Create recording** offers to set speech up if it isn't yet. [Local speech](local-kokoro.md#setup) covers what that installs. The worker keeps the model loaded between requests, so a long recording submits short sections through the same queue used by chat playback. Active read aloud requests take priority between sections of a long job. The player prepares only the opening of the active lesson or latest reply and schedules later sections during playback. [Read aloud latency](local-kokoro.md#read-aloud-latency) describes preparation, cancellation, and cache limits.
 

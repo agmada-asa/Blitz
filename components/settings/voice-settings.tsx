@@ -23,14 +23,14 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
-import { KOKORO_VOICES, type KokoroVoiceId } from "@/lib/kokoro-voices"
+import { VOICES, type VoiceId } from "@/lib/voices"
 import { cn } from "@/lib/utils"
 
 /** Most hosts a podcast can have. */
 const MAX_HOSTS = 2
 
 /** Renders the Audio tab's two sections. */
-export function KokoroVoiceSettings() {
+export function VoiceSettings() {
   const voices = useQuery(api.audioSettings.get, {})
   // Shown at once and rolled back by Convex if the save fails.
   const saveHosts = useMutation(api.audioSettings.save).withOptimisticUpdate((store, { voiceIds }) => {
@@ -47,7 +47,7 @@ export function KokoroVoiceSettings() {
   const preview = useVoicePreview(() => setError("The preview couldn't be played. Try again."))
 
   /** Adds or removes a podcast host, keeping the order they were chosen in. */
-  function toggleHost(voiceId: KokoroVoiceId, checked: boolean): void {
+  function toggleHost(voiceId: VoiceId, checked: boolean): void {
     if (!voices) return
     setError("")
     const voiceIds = checked
@@ -64,7 +64,7 @@ export function KokoroVoiceSettings() {
         </SectionHeading>
         <p className="mb-1.5 text-base text-muted-foreground">Choose one or two voices.</p>
         <PageList>
-          {KOKORO_VOICES.map((voice) => {
+          {VOICES.map((voice) => {
             const checked = voices?.voiceIds.includes(voice.id) ?? false
             // A podcast needs a host, and has room for two.
             const locked =
@@ -117,7 +117,7 @@ export function KokoroVoiceSettings() {
               value={voices.narratorVoiceId}
               onValueChange={(value) => {
                 setError("")
-                saveNarrator({ voiceId: value as KokoroVoiceId }).catch(() =>
+                saveNarrator({ voiceId: value as VoiceId }).catch(() =>
                   setError("The narrator couldn't be saved. Try again.")
                 )
               }}
@@ -126,7 +126,7 @@ export function KokoroVoiceSettings() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {KOKORO_VOICES.map((voice) => (
+                {VOICES.map((voice) => (
                   <SelectItem key={voice.id} value={voice.id}>
                     {voice.name}
                   </SelectItem>
@@ -153,12 +153,12 @@ export function KokoroVoiceSettings() {
  */
 function useVoicePreview(onError: () => void) {
   const audio = useRef<HTMLAudioElement | null>(null)
-  const [playing, setPlaying] = useState<KokoroVoiceId | null>(null)
+  const [playing, setPlaying] = useState<VoiceId | null>(null)
 
   useEffect(() => () => audio.current?.pause(), [])
 
   /** Plays a voice from the start, or stops it when it is already playing. */
-  function toggle(voiceId: KokoroVoiceId): void {
+  function toggle(voiceId: VoiceId): void {
     audio.current?.pause()
     if (playing === voiceId) {
       setPlaying(null)

@@ -15,7 +15,7 @@ import { arch, platform, release } from "node:os"
 import { join } from "node:path"
 
 import { hasSpeechPackages, type SpeechSetupStage, type SpeechStatus } from "@/lib/speech-status"
-import { dataDirectory, loadKokoro, pythonExecutable, stopKokoro } from "./kokoro"
+import { dataDirectory, loadDefaultVoice, pythonExecutable, stopSpeech } from "./speech"
 import { canListen, canSpeak } from "./speech-support"
 import { loadSpeechToText, WHISPER_MODEL } from "./speech-to-text"
 
@@ -151,7 +151,7 @@ async function setUp(): Promise<void> {
   if (!(await packagesReady())) await installPackages()
   state.stage = "voices"
   if (canListen) await downloadModel(KOKORO_MODEL)
-  await loadKokoro()
+  await loadDefaultVoice()
   if (canListen) {
     state.stage = "recognition"
     await downloadModel(WHISPER_MODEL)
@@ -197,7 +197,7 @@ async function installPackages(): Promise<void> {
       ["pip", "install", "--python", made, "--exclude-newer", TESTED_ON, "--requirement", REQUIREMENTS],
       env
     )
-    await stopKokoro()
+    await stopSpeech()
     await rename(ENVIRONMENT, join(work, "replaced")).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error
     })

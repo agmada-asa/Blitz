@@ -19,22 +19,22 @@ import {
 } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { isKokoroVoiceId, type KokoroVoiceId } from "@/lib/kokoro-voices"
+import { isVoiceId, type VoiceId } from "@/lib/voices"
 import { Kokoro, KOKORO_VERSION, WorkerError } from "voice-engines"
 import { SpeechQueue, type SpeechQueueOptions } from "./speech-queue"
 import { canSpeak } from "./speech-support"
 
 /** Describes a local speech failure suitable for an API response. */
-export class KokoroUnavailableError extends Error {
+export class SpeechUnavailableError extends Error {
   /** Creates a recoverable speech error with a useful message. */
   constructor(message: string) {
     super(message)
-    this.name = "KokoroUnavailableError"
+    this.name = "SpeechUnavailableError"
   }
 }
 
 /** Maximum text accepted by a single inference request; callers can submit multiple chunks. */
-export const KOKORO_MAX_TEXT_LENGTH = 12_000
+export const SPEECH_MAX_TEXT_LENGTH = 12_000
 
 /**
  * Private folder for Kokoro's model, voices, cache and Python environment:
@@ -85,18 +85,18 @@ const state = (processState.__blitzKokoro ??= {
 function validateRequest(
   text: string,
   voiceId: string
-): asserts voiceId is KokoroVoiceId {
+): asserts voiceId is VoiceId {
   if (!canSpeak)
-    throw new KokoroUnavailableError("Speech isn't available on this computer yet.")
+    throw new SpeechUnavailableError("Speech isn't available on this computer yet.")
   if (typeof text !== "string" || !text.trim()) {
     throw new Error("Speech text must not be empty.")
   }
-  if (text.length > KOKORO_MAX_TEXT_LENGTH) {
+  if (text.length > SPEECH_MAX_TEXT_LENGTH) {
     throw new Error(
-      `Speech text must be ${KOKORO_MAX_TEXT_LENGTH.toLocaleString()} characters or fewer per request.`
+      `Speech text must be ${SPEECH_MAX_TEXT_LENGTH.toLocaleString()} characters or fewer per request.`
     )
   }
-  if (!isKokoroVoiceId(voiceId)) {
+  if (!isVoiceId(voiceId)) {
     throw new Error("Choose one of the available Kokoro voices.")
   }
 }
@@ -111,14 +111,14 @@ const runtime = (state.runtime ??= new Kokoro({
 function speechFailure(error: unknown): unknown {
   if (!(error instanceof WorkerError)) return error
   if (error.kind === "missing")
-    return new KokoroUnavailableError(
+    return new SpeechUnavailableError(
       "Speech isn't set up on this computer. Reload the page, then try again to set it up."
     )
   if (error.kind === "timeout")
-    return new KokoroUnavailableError(
+    return new SpeechUnavailableError(
       "Speech generation took too long. Try a shorter section."
     )
-  return new KokoroUnavailableError(
+  return new SpeechUnavailableError(
     `Local speech could not run. ${error.message}`
   )
 }
@@ -126,7 +126,7 @@ function speechFailure(error: unknown): unknown {
 /** Runs one bounded inference; queued cancellation preserves other speech consumers. */
 async function runSynthesis(request: {
   text: string
-  voiceId: KokoroVoiceId
+  voiceId: VoiceId
   outputPath: string
 }): Promise<void> {
   try {
@@ -140,17 +140,17 @@ async function runSynthesis(request: {
 }
 
 /** Loads the voice, downloading its model if it isn't there yet. */
-export async function loadKokoro(): Promise<void> {
+export async function loadDefaultVoice(): Promise<void> {
   await runtime.warm()
 }
 
 /** Ends the voice's process, so the next request starts one in the Python environment there now. */
-export async function stopKokoro(): Promise<void> {
+export async function stopSpeech(): Promise<void> {
   await runtime.stop()
 }
 
 /** Loads installed assets ahead of the first click without downloading anything at server startup. */
-export async function warmKokoro(): Promise<void> {
+export async function warmSpeech(): Promise<void> {
   if (!canSpeak) return
   try {
     await Promise.all([
@@ -165,10 +165,10 @@ export async function warmKokoro(): Promise<void> {
 }
 
 /** Writes one WAV file using the persistent local Kokoro model. */
-export async function synthesizeKokoroToFile(
+export async function synthesizeToFile(
   options: {
     text: string
-    voiceId: KokoroVoiceId
+    voiceId: VoiceId
     outputPath: string
   } & SpeechQueueOptions
 ): Promise<void> {
@@ -304,9 +304,9 @@ async function writeCachedReadAloud(key: string, audio: Buffer): Promise<void> {
 }
 
 /** Synthesizes a WAV in an app-owned temporary folder and deletes it after reading. */
-async function synthesizeKokoroWavUncached(options: {
+async function synthesizeWavUncached(options: {
   text: string
-  voiceId: KokoroVoiceId
+  voiceId: VoiceId
 }): Promise<Buffer> {
   validateRequest(options.text, options.voiceId)
   await mkdir(dataDirectory, { recursive: true })
@@ -321,10 +321,10 @@ async function synthesizeKokoroWavUncached(options: {
 }
 
 /** Returns local speech and reuses recent WAVs from a size- and age-limited cache. */
-export async function synthesizeKokoroWav(
+export async function synthesizeWav(
   options: {
     text: string
-    voiceId: KokoroVoiceId
+    voiceId: VoiceId
   } & SpeechQueueOptions
 ): Promise<Buffer> {
   validateRequest(options.text, options.voiceId)
@@ -361,7 +361,7 @@ export async function synthesizeKokoroWav(
           // Continue with synthesis when optional cache access fails.
         }
       }
-      const audio = await synthesizeKokoroWavUncached({
+      const audio = await synthesizeWavUncached({
         text: options.text,
         voiceId: options.voiceId,
       })

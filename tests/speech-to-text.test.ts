@@ -109,15 +109,15 @@ test("setup waits for Whisper even when the quick recogniser is ready, and fails
   await loadSpeechToText()
   assert.equal(loaded, true)
   whisper.warm = async () => { throw new WorkerError("stopped", "Whisper stopped.") }
-  await assert.rejects(loadSpeechToText(), { name: "KokoroUnavailableError" })
+  await assert.rejects(loadSpeechToText(), { name: "SpeechUnavailableError" })
 })
 
 test("failures say what to do, and a bad recording is refused before any model sees it", async () => {
   const { transcribeSpeech } = await load()
   fake.transcribe = async () => { throw new WorkerError("missing", "Whisper isn't installed.") }
-  await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /isn't set up/ })
+  await assert.rejects(transcribeSpeech(wav), { name: "SpeechUnavailableError", message: /isn't set up/ })
   fake.transcribe = async () => { throw new WorkerError("timeout", "Whisper didn't answer in time.") }
-  await assert.rejects(transcribeSpeech(wav), { name: "KokoroUnavailableError", message: /too long/ })
+  await assert.rejects(transcribeSpeech(wav), { name: "SpeechUnavailableError", message: /too long/ })
   fake.transcribe = async () => assert.fail("a bad recording reached the recogniser")
   await assert.rejects(transcribeSpeech(new Uint8Array(100)), { name: "SpeechRecordingError" })
 })

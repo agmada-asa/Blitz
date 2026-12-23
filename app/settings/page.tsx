@@ -10,7 +10,7 @@ import { HeaderTabs, PageHeader } from "@/components/page-header"
 import { AppearanceSettings } from "@/components/settings/appearance-settings"
 import { DesktopLinkSettings } from "@/components/settings/desktop-link-settings"
 import { GuideSummary } from "@/components/settings/guide-summary"
-import { KokoroVoiceSettings } from "@/components/settings/kokoro-voice-settings"
+import { VoiceSettings } from "@/components/settings/voice-settings"
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
@@ -53,7 +53,7 @@ export default async function SettingsPage({
             <DesktopLinkSettings />
           </>
         ) : current === "audio" ? (
-          <KokoroVoiceSettings />
+          <VoiceSettings />
         ) : current === "ai" ? (
           <>
             <ProviderConnections />

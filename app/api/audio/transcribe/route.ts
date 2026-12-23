@@ -8,7 +8,7 @@
  * first use downloads them. Audio never leaves the Mac and is not kept.
  */
 
-import { KokoroUnavailableError } from "@/lib/server/kokoro"
+import { SpeechUnavailableError } from "@/lib/server/speech"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import {
   captionSpeech,
@@ -57,7 +57,7 @@ export async function POST(request: Request): Promise<Response> {
         : { text: await transcribeSpeech(recording, request.signal, prompt) }
     return Response.json(result, { headers: { "Cache-Control": "no-store" } })
   } catch (error) {
-    if (error instanceof KokoroUnavailableError)
+    if (error instanceof SpeechUnavailableError)
       return Response.json({ error: error.message }, { status: 503 })
     if (error instanceof DOMException && error.name === "AbortError")
       return Response.json({ error: "Transcription stopped." }, { status: 499 })
