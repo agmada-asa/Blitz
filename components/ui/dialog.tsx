@@ -58,21 +58,26 @@ function DialogOverlay({
  * Renders modal content with an optional accessible close button. Closing gives
  * focus back to whatever had it before, which Radix only does for a dialog
  * opened by its own trigger.
+ *
+ * @param props.container - A positioned element to open inside, such as a side
+ *   pane. The dialog sits within it and dims only it. Without one it covers the window.
  */
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  container,
   onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  container?: HTMLElement | null
 }) {
   const openerRef = React.useRef<Element | null>(null)
   return (
-    <DialogPortal>
-      <DialogOverlay />
+    <DialogPortal container={container}>
+      <DialogOverlay className={cn(container && "absolute")} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         onOpenAutoFocus={(event) => {
@@ -94,6 +99,7 @@ function DialogContent({
           "max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:rounded-t-3xl max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-sm:data-open:slide-in-from-bottom-8 max-sm:data-closed:slide-out-to-bottom-8",
           // Centred on a computer.
           "sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:p-6 sm:data-open:zoom-in-95 sm:data-closed:zoom-out-95",
+          container && "absolute",
           className
         )}
         {...props}
