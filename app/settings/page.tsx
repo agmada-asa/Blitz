@@ -10,12 +10,12 @@ import { HeaderTabs, PageHeader } from "@/components/page-header"
 import { AppearanceSettings } from "@/components/settings/appearance-settings"
 import { DesktopLinkSettings } from "@/components/settings/desktop-link-settings"
 import { GuideSummary } from "@/components/settings/guide-summary"
-import { KokoroVoiceSettings } from "@/components/settings/kokoro-voice-settings"
+import { VoiceSettings } from "@/components/settings/voice-settings"
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
 import { UpdateSettings } from "@/components/settings/update-settings"
-import { canSpeak } from "@/lib/server/speech-support"
+import { canSpeak, canSpeakLifelike } from "@/lib/server/speech-support"
 import { readBetaUpdates } from "@/lib/server/update-settings"
 
 /** The tabs in order. General has no query, so `/settings` opens it. */
@@ -57,7 +57,7 @@ export default async function SettingsPage({
             {beta === undefined ? null : <UpdateSettings initialBeta={beta} />}
           </>
         ) : current === "audio" ? (
-          <KokoroVoiceSettings />
+          <VoiceSettings lifelike={canSpeakLifelike} />
         ) : current === "ai" ? (
           <>
             <ProviderConnections />

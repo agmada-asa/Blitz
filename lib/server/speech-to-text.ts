@@ -10,7 +10,8 @@
 
 import { Recognizer, Whisper, WorkerError } from "voice-engines"
 
-import { KokoroUnavailableError, pythonExecutable } from "./kokoro"
+import { SpeechUnavailableError } from "./speech"
+import { pythonExecutable } from "./speech-python"
 import { canListen } from "./speech-support"
 import { validateSpeechWav } from "../speech-wav"
 
@@ -63,14 +64,14 @@ function sharedRecognizer(): SpeechRecognizer {
 function speechError(error: unknown): unknown {
   if (!(error instanceof WorkerError)) return error
   if (error.kind === "missing")
-    return new KokoroUnavailableError(
+    return new SpeechUnavailableError(
       "Speech isn't set up on this computer. Reload the page, then try again to set it up."
     )
   if (error.kind === "timeout")
-    return new KokoroUnavailableError(
+    return new SpeechUnavailableError(
       "That recording took too long to transcribe. Try a shorter question."
     )
-  return new KokoroUnavailableError(error.message)
+  return new SpeechUnavailableError(error.message)
 }
 
 /** Settles as soon as the caller cancels, leaving inference already running to finish by itself. */
@@ -95,11 +96,11 @@ function tidy(text: string): string {
 /**
  * Loads the models ahead of the first question. The first time, this downloads Whisper and starts
  * installing Parakeet Ultra in the background; Whisper does all the work until that's ready.
- * @throws KokoroUnavailableError when this computer can't run voice input or its setup is missing.
+ * @throws SpeechUnavailableError when this computer can't run voice input or its setup is missing.
  */
 export async function warmSpeechToText(): Promise<void> {
   if (!canListen)
-    throw new KokoroUnavailableError(
+    throw new SpeechUnavailableError(
       "Voice input currently needs an Apple silicon Mac. You can keep studying by typing."
     )
   try {
@@ -113,7 +114,7 @@ export async function warmSpeechToText(): Promise<void> {
  * Loads the recogniser for setup, waiting for Whisper as well. Warming doesn't: once Parakeet Ultra is
  * there it carries on without Whisper, which is still needed for what Ultra is unsure of.
  *
- * @throws KokoroUnavailableError when Whisper can't be loaded.
+ * @throws SpeechUnavailableError when Whisper can't be loaded.
  */
 export async function loadSpeechToText(): Promise<void> {
   const recognizer = sharedRecognizer()
@@ -133,7 +134,7 @@ export async function loadSpeechToText(): Promise<void> {
  * @param signal - Stops waiting if the learner cancels.
  * @param prompt - Words to expect, such as the lesson's terms and what was said just before.
  * @returns The transcript, trimmed and bounded; empty when nothing was heard.
- * @throws SpeechRecordingError for an invalid recording; KokoroUnavailableError when the
+ * @throws SpeechRecordingError for an invalid recording; SpeechUnavailableError when the
  *   local setup is missing or the models fail.
  */
 export async function transcribeSpeech(

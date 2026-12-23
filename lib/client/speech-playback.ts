@@ -1,4 +1,5 @@
 /** Prepares bounded local speech openings and schedules continuous, cancellable browser playback. */
+import { SPOKEN_VOICE_HEADER } from "../voices.ts"
 import { highlightSpeech } from "./speech-highlight.ts"
 
 /** Small browser cache avoids another HTTP round trip for recently prepared sections. */
@@ -69,7 +70,8 @@ async function requestSpeech(
   }
   const audio = await response.arrayBuffer()
   signal.throwIfAborted()
-  rememberSpeech(key, audio)
+  // Speech in the voice that stands in during a download isn't kept, so the chosen one is heard once it's here.
+  if (response.headers.get(SPOKEN_VOICE_HEADER) === voiceId) rememberSpeech(key, audio)
   return audio
 }
 

@@ -1,6 +1,6 @@
 # Local speech
 
-Read aloud, podcasts and audiobooks use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) on the computer hosting Blitz, on macOS or Linux. Spoken questions use Parakeet Ultra and Whisper, on Apple silicon Macs only. The [voice-engines](https://github.com/agmada-asa/voice-engines) package runs each model in a worker process that Next.js starts on demand. How voice mode and dictation use them is in [voice](voice.md).
+Read aloud, podcasts and audiobooks use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) on the computer hosting Blitz, on macOS or Linux. Two [lifelike voices](#lifelike-voices), on Apple silicon Macs only, use [Chatterbox Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo) instead. Spoken questions use Parakeet Ultra and Whisper, on Apple silicon Macs only. The [voice-engines](https://github.com/agmada-asa/voice-engines) package runs each model in a worker process that Next.js starts on demand. How voice mode and dictation use them is in [voice](voice.md).
 
 ## Setup
 
@@ -35,6 +35,16 @@ On Apple silicon, the package's worker loads `mlx-community/Kokoro-82M-bf16` thr
 
 British voices get British pronunciations. The silence around each piece is cut to a natural pause: 0.05 s before, and 0.25 s after a sentence or 0.12 s after a clause. Podcasts and audiobooks are made of the same pieces, so they pause the same way.
 
+## Lifelike voices
+
+Young and American (`young` and `american` in `lib/voices.ts`) are spoken by Chatterbox Turbo, in a worker of its own. They sound more like a person than Kokoro and take about five times as long: 0.3 to 0.5 seconds for a short line on an M3 Pro, and 2 to 3 seconds for ten seconds of speech. The worker uses about 1 GB of memory, and shuts down after ten minutes without inference like Kokoro's.
+
+The model is about 0.7 GB, so setup leaves it out. Choosing one of the voices in **Settings › Audio** downloads it: `POST /api/audio/voices` starts that, `GET` says how it's going, and `lib/server/lifelike-voices.ts` does it, leaving a `blitz-ready` file beside the model in Hugging Face's cache once the whole of it is there. It needs 2 GB free, since the database and uploads share the disk. If Blitz closes part way, or the cache is cleared, Settings offers it again and the next thing spoken in the voice starts it. After a failed download, reading aloud waits ten minutes before starting another; Settings and recordings try at once.
+
+Until the model is there, anything read aloud is in Heart. The speech route names the voice that spoke in `x-spoken-voice`, so the browser doesn't keep Heart's speech as the chosen voice's. A recording waits for the model instead, because it's kept. It does that before its script is written, so a download that fails doesn't cost any AI use. On a computer that can't run the model the voices aren't offered, and Heart speaks for one that was chosen elsewhere.
+
+Kokoro needs a few abbreviations respelt, such as `AI` as "eigh eye", and Chatterbox reads them better as written. So text keeps its normal spelling until `textForVoice` in `lib/spoken-audio.ts` spells it for the voice about to speak.
+
 ## CPU and worker lifetime
 
 Numerical libraries get a two-thread limit before import. On the ONNX path, inference also uses two threads, sequential operator execution and no thread-pool spinning. These reduce CPU use and power; they are thread limits, not a cap on total CPU usage.
@@ -43,7 +53,7 @@ Startup has a ten-minute deadline, including any first-use model download. Each 
 
 Node force-kills owned speech processes on exit. Python also checks its parent every second and exits if the owning server disappears, covering abrupt server termination that bypasses Node exit hooks. After switching Git branches, stop and restart the full `npm run dev` launcher so its servers use the same checkout (the background server runs from its own releases and is unaffected); stopping one supervised server alone causes the launcher to restart it.
 
-The speech route (`POST /api/audio/speech`) accepts up to 12,000 characters per request, and 120 for a preparation request. Audiobook and podcast jobs split their text into short pieces and call `synthesizeKokoroToFile` for each.
+The speech route (`POST /api/audio/speech`) accepts up to 12,000 characters per request, and 120 for a preparation request. Audiobook and podcast jobs split their text into short pieces and call `synthesizeToFile` for each.
 
 ## Read aloud latency
 

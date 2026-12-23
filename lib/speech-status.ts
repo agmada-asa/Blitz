@@ -20,6 +20,13 @@ export type SpeechStatus = {
   error?: string
 }
 
+/** Whether the computer running Blitz has the lifelike voices, which download once one is chosen. */
+export type LifelikeStatus = {
+  state: "missing" | "downloading" | "ready"
+  /** Why the last download stopped, in words for the learner. */
+  error?: string
+}
+
 /** One line of the speech package's `requirements.txt`: exactly a version, or any below one. */
 type Requirement = { name: string; exactly?: string; below?: string; appleSilicon: boolean }
 

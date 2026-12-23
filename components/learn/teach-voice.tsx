@@ -1,11 +1,11 @@
 "use client"
 
 /**
- * Voice for Teach: the tutor's new replies read aloud with local Kokoro, and
+ * Voice for Teach: the tutor's new replies read aloud in the narrator's voice, and
  * questions spoken into the question box with on-device speech to text.
  * Together they let a learner go through a unit hands-free.
  *
- * Reading uses the same Kokoro playback as each section's Read aloud button,
+ * Reading uses the same playback as each section's Read aloud button,
  * and claims it, so only one thing speaks at once. Dictation records only
  * while the mic button is on, fills the question box, and leaves the learner
  * to send or edit. Continuous listening and interruption live in voice mode.
@@ -34,7 +34,7 @@ import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { VoiceConnection } from "@/lib/client/voice-connection"
-import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
+import { DEFAULT_VOICE } from "@/lib/voices"
 import {
   parseTeachSectionMarker,
   stripTeachMarkers,
@@ -135,7 +135,7 @@ export function useReplyReader(
   outline: TeachOutline | null
 ): { state: ReplyReaderState; error: string; stop: () => void } {
   const savedSettings = useQuery(api.audioSettings.get)
-  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
+  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_VOICE
   const [state, setState] = useState<ReplyReaderState>("idle")
   const [error, setError] = useState("")
   const controllerRef = useRef<AbortController | undefined>(undefined)

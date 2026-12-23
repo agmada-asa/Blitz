@@ -8,14 +8,14 @@
  * environment for someone who'd rather use their own Python.
  */
 
-import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises"
 import { arch, platform, release } from "node:os"
 import { join } from "node:path"
 
 import { hasSpeechPackages, type SpeechSetupStage, type SpeechStatus } from "@/lib/speech-status"
-import { dataDirectory, loadKokoro, pythonExecutable, stopKokoro } from "./kokoro"
+import { loadDefaultVoice, stopSpeech } from "./speech"
+import { canInstall, dataDirectory, downloadModel, run } from "./speech-python"
 import { canListen, canSpeak } from "./speech-support"
 import { loadSpeechToText, WHISPER_MODEL } from "./speech-to-text"
 
@@ -49,13 +49,6 @@ const PYTHON_VERSION = "3.12"
 const TESTED_ON = "2026-12-23"
 /** The voice's Hugging Face model on Apple silicon, the one voice-engines loads. */
 const KOKORO_MODEL = "mlx-community/Kokoro-82M-bf16"
-/** Python that downloads the model it's given, which can also be a folder that's already here. */
-const DOWNLOAD_MODEL = `
-import os, sys
-from huggingface_hub import snapshot_download
-if not os.path.exists(sys.argv[1]):
-    snapshot_download(sys.argv[1])
-`
 /** The Python packages speech runs on, as voice-engines lists them. */
 const REQUIREMENTS = join(process.cwd(), "node_modules", "voice-engines", "requirements.txt")
 /** The environment `pythonExecutable` is in. */
@@ -144,29 +137,20 @@ function setupFailure(error: unknown): string {
 /** Installs what's missing, then loads each model once, which downloads it. */
 async function setUp(): Promise<void> {
   // A test host shares the learner's own speech, so it must never replace it.
-  if (process.env.BLITZ_SPEECH_SETUP === "0")
+  if (!canInstall)
     throw new SetupError("A test host can't set speech up. Start it with BLITZ_TEST_SPEECH_DIR set to an empty folder to try this.")
   await mkdir(dataDirectory, { recursive: true })
   await writeFile(UNFINISHED, "")
   if (!(await packagesReady())) await installPackages()
   state.stage = "voices"
   if (canListen) await downloadModel(KOKORO_MODEL)
-  await loadKokoro()
+  await loadDefaultVoice()
   if (canListen) {
     state.stage = "recognition"
     await downloadModel(WHISPER_MODEL)
     await loadSpeechToText()
   }
   await rm(UNFINISHED, { force: true })
-}
-
-/**
- * Downloads a model from Hugging Face, unless it's already here, for as long as that takes. A worker asked to
- * load one downloads it too, but is stopped after a while and starts again from nothing, so on a slow
- * connection it would never finish.
- */
-async function downloadModel(model: string): Promise<void> {
-  await run(pythonExecutable, ["-IB", "-c", DOWNLOAD_MODEL, model], process.env)
 }
 
 /** Makes the Python environment, and swaps it for whatever was there once it's whole. */
@@ -197,7 +181,7 @@ async function installPackages(): Promise<void> {
       ["pip", "install", "--python", made, "--exclude-newer", TESTED_ON, "--requirement", REQUIREMENTS],
       env
     )
-    await stopKokoro()
+    await stopSpeech()
     await rename(ENVIRONMENT, join(work, "replaced")).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error
     })
@@ -234,30 +218,4 @@ async function fetchUv(folder: string): Promise<string> {
   await writeFile(path, archive)
   await run("tar", ["-xzf", path, "-C", folder], process.env)
   return join(folder, name, "uv")
-}
-
-/** Runs a command quietly. Rejects with the end of what it printed if it fails, and stops it if Blitz exits. */
-function run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(/* turbopackIgnore: true */ command, args, {
-      env,
-      stdio: ["ignore", "ignore", "pipe"],
-    })
-    let printed = ""
-    /** Ends the command with the server that started it. */
-    const stop = () => child.kill("SIGKILL")
-    process.once("exit", stop)
-    child.stderr.on("data", (chunk: Buffer) => {
-      printed = `${printed}${chunk.toString()}`.slice(-2_000)
-    })
-    child.once("error", (error) => {
-      process.off("exit", stop)
-      reject(error)
-    })
-    child.once("close", (code) => {
-      process.off("exit", stop)
-      if (code === 0) resolve()
-      else reject(new Error(`${args[0]} failed (${code ?? "stopped"}): ${printed.trim()}`))
-    })
-  })
 }

@@ -1,4 +1,4 @@
-/** Lists and starts local Kokoro audiobook and project podcast jobs. */
+/** Lists and starts local audiobook and project podcast jobs. */
 
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"

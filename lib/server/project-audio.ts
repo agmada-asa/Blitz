@@ -17,11 +17,12 @@ import type {
   ProjectAudioSegment,
   ProjectAudioTranscript,
 } from "@/lib/project-audio-types"
-import type { AudioVoices, KokoroVoiceId } from "@/lib/kokoro-voices"
+import type { AudioVoices, VoiceId } from "@/lib/voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
-import { pythonExecutable, synthesizeKokoroToFile } from "./kokoro"
+import { synthesizeToFile, voiceForRecording } from "./speech"
+import { pythonExecutable } from "./speech-python"
 import { createPodcastScript, type PodcastSource } from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
 import { extractStoredSource } from "./source-ingestion/extract"
@@ -30,7 +31,7 @@ import { extractStoredSource } from "./source-ingestion/extract"
 type AudioPassage = {
   text: string
   spokenText: string
-  voiceId: KokoroVoiceId
+  voiceId: VoiceId
   speaker: ProjectAudioSegment["speaker"]
   pauseBeforeSeconds?: number
 }
@@ -62,7 +63,7 @@ type AudioManifest = ProjectAudioItem & {
   projectId: string
   updatedAt: number
   workerPid: number
-  voiceIds: KokoroVoiceId[]
+  voiceIds: VoiceId[]
   requestedMinutes?: 15 | 30 | 60 | 90
   focus?: string
 }
@@ -82,7 +83,7 @@ const audioProcessState = globalThis as typeof globalThis & {
   __blitzAudioJobs?: Map<string, Promise<void>>
   __blitzAudioStarts?: Set<string>
 }
-/** Active work in this local Next process; Kokoro serializes each speech chunk. */
+/** Active work in this local Next process; the speech queue makes one chunk at a time. */
 const activeJobs = (audioProcessState.__blitzAudioJobs ??= new Map())
 /** Projects with a start, retry or delete in progress, so near-simultaneous requests cannot collide. */
 const startingProjects = (audioProcessState.__blitzAudioStarts ??= new Set())
@@ -555,6 +556,8 @@ async function runProjectAudio(
   projectTitle: string
 ): Promise<void> {
   try {
+    // A voice that can't be downloaded should stop the job before an agent is paid to write the script.
+    await Promise.all(manifest.voiceIds.map(voiceForRecording))
     manifest.status = "generating"
     manifest.stage = manifest.kind === "podcast" ? "writing" : "adapting"
     await writeManifest(manifest)
@@ -574,7 +577,7 @@ async function runProjectAudio(
         manifest.projectId,
         `Audio/${manifest.id}/parts/${String(index + 1).padStart(4, "0")}.wav`
       )
-      await synthesizeKokoroToFile({
+      await synthesizeToFile({
         text: passage.spokenText,
         voiceId: passage.voiceId,
         outputPath: path,
@@ -692,7 +695,7 @@ function startProjectAudioJob(
 }
 
 /** Returns the voices a new recording uses: the narrator for an audiobook, the hosts for a podcast. */
-function recordingVoices(kind: ProjectAudioKind, voices: AudioVoices): KokoroVoiceId[] {
+function recordingVoices(kind: ProjectAudioKind, voices: AudioVoices): VoiceId[] {
   return kind === "audiobook" ? [voices.narratorVoiceId] : voices.voiceIds
 }
 

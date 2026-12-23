@@ -1,12 +1,12 @@
-/** Exposes bounded, same-origin text-to-speech through the local Kokoro runtime. */
+/** Exposes bounded, same-origin text-to-speech in the local voices. */
 
-import { isKokoroVoiceId } from "@/lib/kokoro-voices"
+import { isVoiceId, SPOKEN_VOICE_HEADER } from "@/lib/voices"
 import { SPEECH_OPENING_CHARS } from "@/lib/speech-text"
 import {
-  KOKORO_MAX_TEXT_LENGTH,
-  KokoroUnavailableError,
-  synthesizeKokoroWav,
-} from "@/lib/server/kokoro"
+  SPEECH_MAX_TEXT_LENGTH,
+  SpeechUnavailableError,
+  synthesizeWav,
+} from "@/lib/server/speech"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
 /** Runs local model inference in the Node.js process environment. */
@@ -14,7 +14,7 @@ export const runtime = "nodejs"
 
 /** Reads a request body with a byte limit before decoding or parsing the JSON. */
 async function readBoundedBody(request: Request): Promise<unknown> {
-  const maxBytes = KOKORO_MAX_TEXT_LENGTH * 4 + 1_024
+  const maxBytes = SPEECH_MAX_TEXT_LENGTH * 4 + 1_024
   const declaredLength = Number(request.headers.get("content-length") ?? 0)
   if (declaredLength > maxBytes)
     throw new RangeError("Speech request is too large.")
@@ -71,21 +71,21 @@ export async function POST(request: Request): Promise<Response> {
   if (
     typeof body.text !== "string" ||
     !body.text.trim() ||
-    body.text.length > KOKORO_MAX_TEXT_LENGTH ||
+    body.text.length > SPEECH_MAX_TEXT_LENGTH ||
     (body.preparation !== undefined && typeof body.preparation !== "boolean") ||
     (body.preparation === true && body.text.length > SPEECH_OPENING_CHARS) ||
-    !isKokoroVoiceId(body.voiceId)
+    !isVoiceId(body.voiceId)
   ) {
     return Response.json(
       {
-        error: `Provide text up to ${KOKORO_MAX_TEXT_LENGTH.toLocaleString()} characters and a supported voice.`,
+        error: `Provide text up to ${SPEECH_MAX_TEXT_LENGTH.toLocaleString()} characters and a supported voice.`,
       },
       { status: 400 }
     )
   }
 
   try {
-    const audio = await synthesizeKokoroWav({
+    const { audio, voiceId } = await synthesizeWav({
       text: body.text,
       voiceId: body.voiceId,
       signal: request.signal,
@@ -97,17 +97,18 @@ export async function POST(request: Request): Promise<Response> {
         "Content-Length": String(audio.byteLength),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        [SPOKEN_VOICE_HEADER]: voiceId,
       },
     })
   } catch (error) {
     if (request.signal.aborted) return new Response(null, { status: 499 })
-    const status = error instanceof KokoroUnavailableError ? 503 : 500
+    const status = error instanceof SpeechUnavailableError ? 503 : 500
     return Response.json(
       {
         error:
           error instanceof Error
             ? error.message
-            : "Kokoro could not create the audio.",
+            : "The audio couldn't be made. Try again.",
       },
       { status }
     )

@@ -33,7 +33,7 @@ export type ProjectAudioSegment = {
   startSeconds: number
   endSeconds: number
   text: string
-  /** Exact speech spelling for new recordings; absent on older transcripts. */
+  /** The text sent to be spoken, which some older recordings spelt by sound; absent on the oldest. */
   spokenText?: string
   speaker: "narrator" | "host1" | "host2"
 }

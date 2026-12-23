@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
-import { DEFAULT_KOKORO_VOICE } from "@/lib/kokoro-voices"
+import { DEFAULT_VOICE } from "@/lib/voices"
 import { spokenMarkdownText } from "@/lib/spoken-markdown"
 import { splitSpeechText } from "@/lib/speech-text"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
@@ -57,7 +57,7 @@ export function ReadAloudButton({
 }) {
   const speech = useSpeech()
   const savedSettings = useQuery(api.audioSettings.get)
-  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_KOKORO_VOICE
+  const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_VOICE
   const chunks = useMemo(
     () => splitSpeechText(spokenMarkdownText(text)),
     [text]
@@ -134,7 +134,7 @@ export function ReadAloudButton({
     [voiceId, stopPlayback]
   )
 
-  /** Requests short Kokoro WAV sections and plays each as soon as it is ready. */
+  /** Requests short WAV sections and plays each as soon as it is ready. */
   async function startPlayback() {
     if (!chunks.length) return
     activeReadAloudStop?.stop()

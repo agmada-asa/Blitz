@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * Lets the learner choose the Kokoro voices: one or two podcast hosts, and the
+ * Lets the learner choose the voices: one or two podcast hosts, and the
  * narrator who reads audiobooks, lessons and replies. Each voice has a short
  * recorded preview. Changes save as they are made.
  */
@@ -10,6 +10,7 @@ import { useMutation, useQuery } from "convex/react"
 import { useEffect, useRef, useState } from "react"
 
 import { PageList, SectionHeading } from "@/components/page-container"
+import { LifelikeNotice, useLifelikeDownload } from "@/components/settings/lifelike-voices"
 import { SETTING_SELECT, SettingRow } from "@/components/settings/setting-row"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -23,15 +24,26 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
-import { KOKORO_VOICES, type KokoroVoiceId } from "@/lib/kokoro-voices"
 import { cn } from "@/lib/utils"
+import { isLifelike, VOICES, type VoiceId } from "@/lib/voices"
 
 /** Most hosts a podcast can have. */
 const MAX_HOSTS = 2
 
-/** Renders the Audio tab's two sections. */
-export function KokoroVoiceSettings() {
+/**
+ * Renders the Audio tab's two sections.
+ * @param lifelike Whether the computer running Blitz can speak in the lifelike voices.
+ */
+export function VoiceSettings({ lifelike }: { lifelike: boolean }) {
   const voices = useQuery(api.audioSettings.get, {})
+  const download = useLifelikeDownload(lifelike)
+  const hostIsLifelike = lifelike && (voices?.voiceIds.some(isLifelike) ?? false)
+  const narratorIsLifelike = lifelike && voices !== undefined && isLifelike(voices.narratorVoiceId)
+  // One that can't speak here stays listed while it's chosen, so it can be changed.
+  const offered = VOICES.filter(
+    ({ id }) =>
+      lifelike || !isLifelike(id) || voices?.voiceIds.includes(id) || voices?.narratorVoiceId === id
+  )
   // Shown at once and rolled back by Convex if the save fails.
   const saveHosts = useMutation(api.audioSettings.save).withOptimisticUpdate((store, { voiceIds }) => {
     const current = store.getQuery(api.audioSettings.get, {})
@@ -46,10 +58,16 @@ export function KokoroVoiceSettings() {
   const [error, setError] = useState("")
   const preview = useVoicePreview(() => setError("The preview couldn't be played. Try again."))
 
+  /** Starts downloading the lifelike voices once one of them is chosen. */
+  function fetchIfNeeded(voiceId: VoiceId): void {
+    if (lifelike && isLifelike(voiceId) && download.status?.state !== "ready") download.start()
+  }
+
   /** Adds or removes a podcast host, keeping the order they were chosen in. */
-  function toggleHost(voiceId: KokoroVoiceId, checked: boolean): void {
+  function toggleHost(voiceId: VoiceId, checked: boolean): void {
     if (!voices) return
     setError("")
+    if (checked) fetchIfNeeded(voiceId)
     const voiceIds = checked
       ? [...voices.voiceIds, voiceId]
       : voices.voiceIds.filter((id) => id !== voiceId)
@@ -64,7 +82,7 @@ export function KokoroVoiceSettings() {
         </SectionHeading>
         <p className="mb-1.5 text-base text-muted-foreground">Choose one or two voices.</p>
         <PageList>
-          {KOKORO_VOICES.map((voice) => {
+          {offered.map((voice) => {
             const checked = voices?.voiceIds.includes(voice.id) ?? false
             // A podcast needs a host, and has room for two.
             const locked =
@@ -104,6 +122,7 @@ export function KokoroVoiceSettings() {
             )
           })}
         </PageList>
+        {hostIsLifelike ? <LifelikeNotice download={download} /> : null}
       </section>
       <section aria-labelledby="audiobooks-heading">
         <SectionHeading id="audiobooks-heading">Audiobooks</SectionHeading>
@@ -117,7 +136,8 @@ export function KokoroVoiceSettings() {
               value={voices.narratorVoiceId}
               onValueChange={(value) => {
                 setError("")
-                saveNarrator({ voiceId: value as KokoroVoiceId }).catch(() =>
+                fetchIfNeeded(value as VoiceId)
+                saveNarrator({ voiceId: value as VoiceId }).catch(() =>
                   setError("The narrator couldn't be saved. Try again.")
                 )
               }}
@@ -126,7 +146,7 @@ export function KokoroVoiceSettings() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {KOKORO_VOICES.map((voice) => (
+                {offered.map((voice) => (
                   <SelectItem key={voice.id} value={voice.id}>
                     {voice.name}
                   </SelectItem>
@@ -137,6 +157,7 @@ export function KokoroVoiceSettings() {
             <Skeleton className="h-11 w-30 rounded-xl" />
           )}
         </SettingRow>
+        {narratorIsLifelike && !hostIsLifelike ? <LifelikeNotice download={download} /> : null}
       </section>
       {error ? (
         <p role="alert" className="mt-4 text-[15px] text-destructive">
@@ -153,12 +174,12 @@ export function KokoroVoiceSettings() {
  */
 function useVoicePreview(onError: () => void) {
   const audio = useRef<HTMLAudioElement | null>(null)
-  const [playing, setPlaying] = useState<KokoroVoiceId | null>(null)
+  const [playing, setPlaying] = useState<VoiceId | null>(null)
 
   useEffect(() => () => audio.current?.pause(), [])
 
   /** Plays a voice from the start, or stops it when it is already playing. */
-  function toggle(voiceId: KokoroVoiceId): void {
+  function toggle(voiceId: VoiceId): void {
     audio.current?.pause()
     if (playing === voiceId) {
       setPlaying(null)

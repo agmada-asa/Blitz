@@ -22,7 +22,7 @@ const appPort = Number(process.env.BLITZ_PORT ?? 3007)
 const port = Number(process.env.BLITZ_VOICE_PORT ?? appPort + 100)
 const appOrigin = `http://127.0.0.1:${process.env.BLITZ_PORT ?? 3007}`
 // macOS paths on purpose: voice input needs an Apple silicon Mac, and the warm-up
-// check stops it elsewhere before these are used. Read-aloud's paths are in lib/server/kokoro.ts.
+// check stops it elsewhere before these are used. Read-aloud's paths are in lib/server/speech.ts.
 /** Where the private turn log is kept; a test host has its own, so testing never adds to the learner's. */
 const directory = process.env.BLITZ_VOICE_DIR?.trim() || join(homedir(), "Library", "Application Support", "Blitz", "voice")
 const python = process.env.BLITZ_KOKORO_PYTHON || join(process.env.BLITZ_KOKORO_DIR || join(homedir(), "Library", "Application Support", "Blitz", "kokoro"), "venv", "bin", "python3")

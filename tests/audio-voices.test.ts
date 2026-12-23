@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { resolveAudioVoices } from "../lib/kokoro-voices.ts"
+import { resolveAudioVoices } from "../lib/voices.ts"
 
 test("nothing chosen yet uses the default voice for everything", () => {
   assert.deepEqual(resolveAudioVoices(null), { voiceIds: ["af_heart"], narratorVoiceId: "af_heart" })
