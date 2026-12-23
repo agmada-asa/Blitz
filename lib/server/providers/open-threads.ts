@@ -60,16 +60,31 @@ type Entry = {
    * Runs if the thread fails to open, or closes because no turn came for it.
    * Not run when a turn came and couldn't use it: that turn has the chat now.
    */
-  readonly onUnused?: () => void
+  readonly onUnused?: () => void | Promise<void>
+  /** Set once a turn has come for the chat, so `onUnused` no longer runs. */
+  claimed?: boolean
 }
 
+/** A thread nobody came for that is being closed, then tidied up after. */
+type Closing = { readonly entry: Entry; readonly done: Promise<void> }
+
 const OPEN_KEY = Symbol.for("blitz.open-threads")
-type GlobalWithThreads = typeof globalThis & { [OPEN_KEY]?: Map<string, Entry> }
+const CLOSING_KEY = Symbol.for("blitz.closing-threads")
+type GlobalWithThreads = typeof globalThis & {
+  [OPEN_KEY]?: Map<string, Entry>
+  [CLOSING_KEY]?: Map<string, Closing>
+}
 
 /** Returns the process-wide open threads, keyed by chat. */
 function threads(): Map<string, Entry> {
   const target = globalThis as GlobalWithThreads
   return (target[OPEN_KEY] ??= new Map())
+}
+
+/** Returns the threads being closed because nobody came for them, keyed by chat. */
+function closingThreads(): Map<string, Closing> {
+  const target = globalThis as GlobalWithThreads
+  return (target[CLOSING_KEY] ??= new Map())
 }
 
 /** Resolves with the operation, or undefined once `ms` pass or it fails. */
@@ -101,10 +116,44 @@ async function close(entry: Entry): Promise<void> {
 /** Closes a thread its chat never came back for, then tidies up after it. */
 function expire(key: string, entry: Entry): void {
   remove(key, entry)
-  void close(entry).then(() => {
-    // A turn may have come for the chat while its thread was closing.
-    if (!threads().has(key)) entry.onUnused?.()
-  })
+  tidyUp(key, entry, close(entry))
+}
+
+/** Runs `onUnused` once the thread has `closed`, unless a turn comes for the chat first. */
+function tidyUp(key: string, entry: Entry, closed: Promise<void>): void {
+  const done = closed
+    .then(() => (entry.claimed || threads().has(key) ? undefined : entry.onUnused?.()))
+    .catch(() => undefined)
+    .finally(() => {
+      if (closingThreads().get(key)?.entry === entry) closingThreads().delete(key)
+    })
+  closingThreads().set(key, { entry, done })
+}
+
+/**
+ * Says a turn has come for a chat, before the turn makes the chat's folder. A thread
+ * opened for the chat is no longer tidied up after, and one already being tidied up is
+ * waited for, so the folder can't be removed from under the turn.
+ *
+ * @param key - The chat's key.
+ */
+export async function claimOpenThread(key: string): Promise<void> {
+  const open = threads().get(key)
+  if (open) open.claimed = true
+  await finishClosing(key)
+}
+
+/**
+ * Waits until a chat's last thread has gone, keeping the chat's folder. Called
+ * before the folder is made for a thread that's opened early.
+ *
+ * @param key - The chat's key.
+ */
+export async function finishClosing(key: string): Promise<void> {
+  const closing = closingThreads().get(key)
+  if (!closing) return
+  closing.entry.claimed = true
+  await closing.done
 }
 
 /**
@@ -154,7 +203,7 @@ export function holdOpenThread(
   held.opening.catch(() => {
     if (entries.get(key) !== entry) return
     remove(key, entry)
-    held.onUnused?.()
+    tidyUp(key, entry, Promise.resolve())
   })
 }
 

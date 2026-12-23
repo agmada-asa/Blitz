@@ -24,6 +24,7 @@ import {
 } from "@/lib/server/chat-turn/settings"
 import { serverConvexClient } from "@/lib/server/convex"
 import { prepareProjectAgentWorkspace } from "@/lib/server/project-agent"
+import { finishClosing } from "@/lib/server/providers/open-threads"
 import { openProviderThread } from "@/lib/server/providers/run-text-turn"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import {
@@ -93,6 +94,7 @@ export async function POST(request: Request): Promise<Response> {
       modelSettings,
       selection.providerId
     )
+    await finishClosing(folderId)
     const workspaceDirectory = workingProjectId
       ? (await prepareProjectAgentWorkspace(workingProjectId)).projectDirectory
       : await chatWorkspaceDirectory(folderId)
@@ -127,7 +129,7 @@ export async function POST(request: Request): Promise<Response> {
         // removes only an empty one, so a folder with files is never touched.
         ...(target || workingProjectId
           ? {}
-          : { onUnused: () => void rmdir(workspaceDirectory).catch(() => undefined) }),
+          : { onUnused: () => rmdir(workspaceDirectory).catch(() => undefined) }),
       }
     )
     return Response.json({ opened })

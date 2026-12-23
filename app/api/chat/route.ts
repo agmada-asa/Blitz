@@ -41,6 +41,7 @@ import {
   workspaceChatFailure,
   workspaceChatFailureDetail,
 } from "@/lib/server/workspace-chat-failure"
+import { claimOpenThread } from "@/lib/server/providers/open-threads"
 import { runProviderTextTurn } from "@/lib/server/providers/run-text-turn"
 import {
   handoffPrompt,
@@ -417,6 +418,7 @@ export async function POST(request: Request): Promise<Response> {
           }
         )
         const chatFolderId = turn.workspaceFolderId ?? turn.chatId
+        if (!teach) await claimOpenThread(chatFolderId)
         const workspaceDirectory = teach
           ? (await prepareProjectAgentWorkspace(teach.projectId))
               .projectDirectory

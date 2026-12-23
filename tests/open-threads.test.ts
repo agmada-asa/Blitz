@@ -9,6 +9,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { CardChatError } from "../lib/server/card-chat.ts"
+import { claimOpenThread } from "../lib/server/providers/open-threads.ts"
 import {
   openProviderThread,
   runProviderTextTurn,
@@ -126,7 +127,7 @@ test("a thread that fails to open, or that nobody takes, is let go", async () =>
   let unused = 0
   const opened = await openProviderThread("fails-to-open", failed.request, {
     createEngine: () => engine,
-    onUnused: () => (unused += 1),
+    onUnused: () => { unused += 1 },
   })
   assert.equal(opened, false)
   assert.equal(engine.closed, true)
@@ -136,7 +137,7 @@ test("a thread that fails to open, or that nobody takes, is let go", async () =>
   const replaced = chat("replaced")
   await openProviderThread("replaced", replaced.request, {
     ...replaced.options,
-    onUnused: () => (unused += 1),
+    onUnused: () => { unused += 1 },
   })
   // A turn came and couldn't use it: the chat is in use, so nothing is tidied up.
   await replaced.send({ model: "sonnet" })
@@ -146,13 +147,37 @@ test("a thread that fails to open, or that nobody takes, is let go", async () =>
   const waiting = chat("waiting")
   await openProviderThread("waiting", waiting.request, {
     ...waiting.options,
-    onUnused: () => (unused += 1),
+    onUnused: () => { unused += 1 },
   })
   const newer = chat("newer")
   await openProviderThread("newer", newer.request, newer.options)
   await new Promise((resolve) => setTimeout(resolve, 5))
   assert.equal(waiting.used()[0].closed, true)
   assert.equal(unused, 2)
+  // A turn that comes while its chat's thread is closing keeps the chat's folder, which isn't tidied up.
+  const claimed = chat("claimed")
+  await openProviderThread("claimed", claimed.request, {
+    ...claimed.options,
+    onUnused: () => { unused += 1 },
+  })
+  const last = chat("last")
+  await openProviderThread("last", last.request, last.options)
+  await claimOpenThread("claimed")
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(claimed.used()[0].closed, true)
+  assert.equal(unused, 2)
+  // Tidying up that has already begun is waited for, so the turn makes the folder after it.
+  let tidied = false
+  const tidying = chat("tidying")
+  await openProviderThread("tidying", tidying.request, {
+    ...tidying.options,
+    onUnused: () => new Promise((resolve) => setTimeout(() => { tidied = true; resolve() }, 20)),
+  })
+  await openProviderThread("last", last.request, last.options)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(tidied, false)
+  await claimOpenThread("tidying")
+  assert.equal(tidied, true)
   // OpenCode and Antigravity can't open a thread early.
   assert.equal(
     await openProviderThread("acp", { ...replaced.request, providerId: "opencode" }),

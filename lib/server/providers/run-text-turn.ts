@@ -980,7 +980,7 @@ export async function openProviderThread(
   options: Pick<
     ProviderTextTurnOptions,
     "codex" | "codexModelCatalog" | "createEngine"
-  > & { readonly onUnused?: () => void } = {}
+  > & { readonly onUnused?: () => void | Promise<void> } = {}
 ): Promise<boolean> {
   const { providerId, threadId } = request
   if (
