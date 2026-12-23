@@ -86,15 +86,20 @@ export function startBundleUpdates({ feed, window = () => undefined, onBeforeRes
    */
   const showProgress = () => {
     endProgress()
-    progress = new AbortController()
-    void ask({
+    const sheet = new AbortController()
+    progress = sheet
+    const hidden = ask({
       type: "info",
       message: downloading ? "Downloading an update…" : "Checking for updates…",
       detail: downloading
         ? "Blitz keeps working while it downloads, and asks before it restarts."
         : "This takes a few seconds.",
       buttons: ["Hide"],
-      signal: progress.signal,
+      signal: sheet.signal,
+    })
+    // A hidden sheet is gone, so there is nothing left to close.
+    void hidden.then(() => {
+      if (progress === sheet) progress = undefined
     })
   }
 
