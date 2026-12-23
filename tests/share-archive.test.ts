@@ -111,3 +111,25 @@ test("something that isn't a zip, or was cut short, is refused", async () => {
   await cut("word/document.xml")
   assert.equal(await startsAsArchive(path), false)
 })
+
+test("reading many entries leaves nothing attached to the file", async () => {
+  const warnings: Error[] = []
+  const note = (warning: Error) => warnings.push(warning)
+  process.on("warning", note)
+  const folder = await mkdtemp(join(tmpdir(), "blitz-share-many-"))
+  try {
+    const path = join(folder, "many.blitz")
+    const writer = await ShareArchiveWriter.create(path)
+    for (let index = 0; index < 40; index += 1) await writer.addText(`text/s${index}.txt`, index ? `Text ${index}` : "")
+    await writer.finish()
+    const archive = await ShareArchive.open(path)
+    for (let index = 0; index < 40; index += 1)
+      assert.equal(await archive.text(`text/s${index}.txt`, 100), index ? `Text ${index}` : "")
+    await archive.close()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(warnings, [])
+  } finally {
+    process.off("warning", note)
+    await rm(folder, { recursive: true, force: true })
+  }
+})

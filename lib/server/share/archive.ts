@@ -10,7 +10,7 @@
  */
 import { createWriteStream, promises as fs } from "node:fs"
 import { dirname } from "node:path"
-import { Transform, type TransformCallback, type Readable } from "node:stream"
+import { Transform, type TransformCallback } from "node:stream"
 import { pipeline } from "node:stream/promises"
 import { crc32, createInflateRaw } from "node:zlib"
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate"
@@ -310,11 +310,17 @@ export class ShareArchive {
     }
   }
 
-  /** Streams part of the file, leaving it open for the next entry. */
-  private bytes(start: number, length: number): Readable | Iterable<never> {
-    // A range can't be empty, and an empty entry has nothing to read.
-    if (!length) return []
-    return this.file.createReadStream({ start, end: start + length - 1, autoClose: false })
+  /**
+   * Reads part of the file a piece at a time, leaving it open for the next
+   * entry. A read stream would stay attached to the file until it closes, which
+   * adds up over thousands of entries.
+   */
+  private async *bytes(start: number, length: number): AsyncGenerator<Buffer> {
+    for (let done = 0; done < length; ) {
+      const piece = await readExactly(this.file, start + done, Math.min(READ_BYTES, length - done))
+      done += piece.length
+      yield piece
+    }
   }
 
   /**

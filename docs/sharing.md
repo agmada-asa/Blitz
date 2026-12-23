@@ -21,13 +21,13 @@ A `.blitz` file is a zip with a `manifest.json` that says what is in it (`lib/sh
 
 **Share** in a menu calls `openShare` (`lib/client/share.ts`), and `ShareHost` shows the dialog over whatever page is open. `POST /api/share/contents` lists what there is, `POST /api/share/export` writes what was ticked, and `GET /api/share/export/<token>` downloads it. Finished files wait in `Exports/<token>/` in the data folder and are deleted within a day or so.
 
-What goes in is picked field by field, not copied from the database, so answers, progress, chats and marks stay behind. A lesson travels as its outline, its opening and the newest finished reply for each section (`lib/share/lesson.ts`). The outline is always whole, so the other person's agent knows what the missing sections are about.
+What goes in is picked field by field, not copied from the database, so answers, progress, chats and marks stay behind. A lesson travels as its outline, its opening and the newest finished reply for each section (`lib/share/lesson.ts`). The outline is always whole, so the other person's agent knows what the missing sections are about. Refresher cards are written from everything the tutor said, so only the ones taken from those same section replies go. A course file's web address goes without its query, where sign-in tokens are.
 
 In the Mac app, **Share** opens the system's share menu (`desktop:share-file` in `electron/main.mjs`). A browser can only download.
 
 ## Adding one
 
-`POST /api/share/import` keeps a copy in `Imports/<token>/` and reads only its manifest, for the dialog. `POST /api/share/import/<token>` adds it, to a project or to a new one. Everything added is taken out again if any part fails. No model is called and nothing in the file is run.
+`POST /api/share/import` keeps a copy in `Imports/<token>/` and reads only its manifest, for the dialog. `POST /api/share/import/<token>` adds it, to a project or to a new one. Everything added is taken out again if any part fails (`lib/server/share/undo.ts`). What has been added is noted in `Imports/<token>/undo.jsonl` as it goes, so an import that Blitz was closed in the middle of is taken out as it next starts. No model is called and nothing in the file is run.
 
 The Mac app opens `.blitz` files from Finder: it sends the file to the same route, then loads `/?import=<token>` (`electron/shared-files.mjs`).
 
@@ -37,7 +37,9 @@ The lesson is an ordinary Teach session (see [Teach](teach.md)) with `teachRecei
 
 1. The learner's own agent marks the check and plans the lesson, as in any other. This is what decides which sections they need.
 2. For each section, `receivedReply` (`lib/server/chat-turn/received.ts`) runs before the chat route starts a turn. If that section came with the file it is shown at once, with no model call. Otherwise the agent writes it.
-3. A section the plan makes shorter, a question, or **Teach again** always goes to the agent.
+3. A section the plan would have made shorter is shown in full when it came with the file, since that costs nothing. A question or **Teach again** always goes to the agent.
+
+A turn that failed doesn't hold up the sections that came with the file. They need no agent.
 
 ### Labs
 

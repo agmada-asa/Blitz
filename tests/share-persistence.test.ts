@@ -255,6 +255,57 @@ test("a unit read from one project teaches its written section in another, with 
   assert.equal(await received.next(ctx, { chatId, clientMessageId: "n1", message: TEACH_QUICK_REPLIES.skipPrecheck }), null)
 })
 
+test("a failed turn doesn't hold up a section the file came with", async () => {
+  const { sharing, received, units } = await load()
+  const db = new MemoryDb()
+  const ctx = {
+    db,
+    scheduler: { runAfter: async () => undefined },
+    runMutation: (_fn: unknown, args: Record<string, unknown>) => units.recordTeachProgress(ctx, args),
+  }
+  const { unitId } = await sender(db)
+  const chatId = (await sharing.addLesson(ctx, { unitId, outline, opening: "x" })) as string
+  const content = "```section\ns1\n```\n\nLayers."
+  await sharing.addLessonPart(ctx, { chatId, sectionId: "s1", content, citations: [] })
+  const skip = { chatId, clientMessageId: "n1", message: TEACH_QUICK_REPLIES.skipPrecheck }
+  Object.assign(db.rows.get(chatId)!, { status: "running" })
+  assert.equal(await received.next(ctx, skip), null)
+  Object.assign(db.rows.get(chatId)!, { status: "failed", lastError: "Offline" })
+  assert.ok(await received.next(ctx, skip))
+  const chat = (await db.get(chatId))!
+  assert.equal(chat.status, "idle")
+  assert.equal(chat.lastError, undefined)
+})
+
+test("a file the project keeps as a reference stays one, whatever happens to the addition", async () => {
+  const { sharing } = await load()
+  const db = new MemoryDb()
+  const ctx = { db, scheduler: { runAfter: async () => undefined } }
+  const { projectId, unitId } = await sender(db)
+  const book = await db.insert("sources", {
+    projectId,
+    filename: "book.pdf",
+    kind: "pdf",
+    role: "reference",
+    extractedText: "All of it.",
+    status: "ready",
+    importFingerprint: "share:book",
+    createdAt: 1,
+  })
+  const added = (await sharing.addSource(ctx, {
+    projectId,
+    unitIds: [unitId],
+    filename: "book.pdf",
+    kind: "pdf",
+    reference: false,
+    text: "All of it.",
+    fingerprint: "share:book",
+  })) as { sourceId: string; joined: string[] }
+  assert.deepEqual(added, { sourceId: book, created: false, joined: [] })
+  await sharing.leaveUnits(ctx, { sourceId: book, unitIds: added.joined })
+  assert.equal(db.rows.get(book)!.role, "reference")
+})
+
 test("undoing an addition leaves the project as it was", async () => {
   const { sharing } = await load()
   const db = new MemoryDb()

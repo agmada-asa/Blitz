@@ -13,6 +13,8 @@
  */
 import { z } from "zod"
 
+import { MAX_UPDATED_TEACH_SECTIONS } from "../teach-limits.ts"
+
 /** Marks a manifest as Blitz's own, whatever the file is called. */
 export const SHARE_FORMAT = "blitz-share"
 
@@ -56,7 +58,7 @@ export const SHARE_LIMITS = {
   exams: 100,
   labs: 50,
   recordings: 100,
-  sections: 40,
+  sections: MAX_UPDATED_TEACH_SECTIONS,
   questions: 2_000,
 } as const
 

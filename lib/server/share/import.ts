@@ -4,7 +4,7 @@
  * A file is first staged in `Imports/<token>/` in the data folder and only its
  * manifest is read, so the learner can see what is in it and say where it goes.
  * Adding it then goes a part at a time, and everything added is taken out again
- * if any part fails. Nothing in the file is run, and no agent is asked anything.
+ * if any part fails (`undo.ts`). Nothing in the file is run, and no agent is asked anything.
  */
 import { createHash, randomBytes } from "node:crypto"
 import { createReadStream, createWriteStream } from "node:fs"
@@ -26,17 +26,19 @@ import {
   type ShareReply,
   type ShareSourceEntry,
 } from "@/lib/share/format"
-import { labFolderPath, syncLabApps } from "../labs/app-folders"
-import { addSharedAudio, deleteProjectAudio } from "../project-audio"
-import { getDataRoot, getProjectDirectory, removeProjectFile } from "../project-files"
+import { syncLabApps } from "../labs/app-folders"
+import { addSharedAudio } from "../project-audio"
+import { removeProjectFile } from "../project-files"
 import { storeOriginalSource } from "../source-files"
 import { persistedChunkRows } from "../source-ingestion/chunk-rows"
 import { normalizeSourceDocument } from "../source-ingestion/normalize"
 import { segmentPreparedDocument } from "../source-ingestion/prepare"
 import { boundedStoredText, CHUNK_BATCH } from "../source-ingestion/stored-text"
 import { MAX_SHARE_BYTES, ShareArchive, ShareArchiveError, startsAsArchive } from "./archive"
-import { cleanShareFolder, isShareToken } from "./export"
+import { cleanShareFolder, importsFolder, isShareToken } from "./folders"
 import { addSharedLab } from "./labs"
+import { takeBack } from "./take-back"
+import { UndoLog } from "./undo"
 
 /** Name of the staged file. What the learner's file was called is not used. */
 const STAGED = "shared.blitz"
@@ -46,9 +48,6 @@ const LIMITS = { manifest: 5_000_000, unit: 60_000_000, text: 25_000_000, exam: 
 
 /** Questions written in one call. */
 const QUESTION_BATCH = 100
-
-/** The folder files wait in until the learner decides. */
-const importsFolder = () => join(getDataRoot(), "Imports")
 
 /** The staged copy of a file. */
 function stagedPath(token: string): string {
@@ -148,9 +147,6 @@ export type AddedShare = {
   labId?: string
 }
 
-/** What to do to take back one thing that was added. */
-type Undo = () => Promise<unknown>
-
 /** Files being added now, so pressing the button twice adds one copy. */
 const ADDING = Symbol.for("blitz.share-imports")
 type WithAdding = typeof globalThis & { [ADDING]?: Set<string> }
@@ -163,7 +159,7 @@ async function addSource(
   projectId: Id<"projects">,
   entry: ShareSourceEntry,
   unitIds: Id<"units">[],
-  undo: Undo[]
+  undo: UndoLog
 ): Promise<Id<"sources"> | null> {
   const raw = entry.text ? await archive.text(`text/${entry.key}.txt`, LIMITS.text) : null
   const document = raw?.trim()
@@ -182,6 +178,7 @@ async function addSource(
       body: Readable.toWeb(createReadStream(path)) as ReadableStream<Uint8Array>,
     })
     await rm(path, { force: true })
+    if (!stored.duplicate) await undo.add({ kind: "original", projectId, key: stored.key })
   }
   const text = document?.text ?? ""
   const added = await client.mutation(api.sharing.addSource, {
@@ -205,13 +202,12 @@ async function addSource(
       : {}),
   })
   if (!added.created) {
-    undo.push(() => client.mutation(api.sharing.leaveUnits, { sourceId: added.sourceId, unitIds: added.joined }))
+    if (added.joined.length) await undo.add({ kind: "joined", sourceId: added.sourceId, unitIds: added.joined })
+    // The project's own copy is kept as it was, so nothing would ever read this one.
+    if (stored && !stored.duplicate) await removeProjectFile(projectId, stored.key)
     return added.sourceId
   }
-  undo.push(async () => {
-    const { relativeKey } = await client.mutation(api.sources.remove, { projectId, sourceId: added.sourceId })
-    if (relativeKey) await removeProjectFile(projectId, relativeKey)
-  })
+  await undo.add({ kind: "source", projectId, sourceId: added.sourceId })
   if (document) {
     const rows = persistedChunkRows(segmentPreparedDocument(document))
     for (let start = 0; start < rows.length; start += CHUNK_BATCH)
@@ -264,12 +260,12 @@ async function addAll(
   folder: string,
   manifest: ShareManifest,
   projectId: Id<"projects">,
-  undo: Undo[]
+  undo: UndoLog
 ): Promise<AddedShare> {
   const unitIds = manifest.units.length
     ? await client.mutation(api.sharing.addUnits, { projectId, titles: manifest.units.map((unit) => unit.title) })
     : []
-  for (const unitId of unitIds) undo.push(() => client.mutation(api.sharing.undoUnit, { unitId }))
+  for (const unitId of unitIds) await undo.add({ kind: "unit", unitId })
   const units = new Map(manifest.units.map((unit, index) => [unit.key, unitIds[index]]))
   const sources = new Map<string, Id<"sources">>()
   for (const entry of manifest.sources) {
@@ -325,14 +321,14 @@ async function addAll(
       ...(exam.durationMinutes ? { durationMinutes: exam.durationMinutes } : {}),
       ...(exam.statedTotalMarks ? { statedTotalMarks: exam.statedTotalMarks } : {}),
     })
-    undo.push(() => client.mutation(api.sharing.undoPaper, { paperId }))
+    await undo.add({ kind: "paper", paperId })
     await client.mutation(api.exam.savePaper, { paperId, runStartedAt, questions, rejectedCount: 0 })
     added.paperId ??= paperId
   }
   const labs: Array<{ folder: string; unitId?: Id<"units"> }> = []
   for (const { key, title, unitKey } of manifest.labs) {
     const lab = await addSharedLab(archive, key, title, projectId)
-    undo.push(async () => rm(await labFolderPath(projectId, lab), { recursive: true, force: true }))
+    await undo.add({ kind: "lab-folder", projectId, folder: lab })
     const unitId = unitKey ? units.get(unitKey) : undefined
     labs.push({ folder: lab, ...(unitId ? { unitId } : {}) })
   }
@@ -340,14 +336,14 @@ async function addAll(
   for (const lab of labs) {
     const labId = await client.mutation(api.sharing.placeLab, { projectId, ...lab })
     if (labId) {
-      undo.push(() => client.mutation(api.labs.remove, { labId }))
+      await undo.add({ kind: "lab", labId })
       added.labId ??= labId
     }
   }
   for (const { key, unitKey } of manifest.recordings) {
     const recording = await readEntry(archive, `recordings/${key}.json`, LIMITS.recording, shareRecordingSchema)
     const audioId = await addSharedAudio(projectId, recording, unitKey ? units.get(unitKey) : undefined)
-    undo.push(() => deleteProjectAudio(projectId, audioId))
+    await undo.add({ kind: "recording", projectId, audioId })
   }
   return added
 }
@@ -375,25 +371,27 @@ export async function addShare(
     })
     if (typeof manifest === "string") throw new ShareArchiveError("The file is damaged.")
     const archive = await ShareArchive.open(path)
-    const undo: Undo[] = []
+    const undo = new UndoLog(join(importsFolder(), token))
     let added: AddedShare
     try {
+      await undo.start()
       let home = projectId
       if (!home) {
         const made = await client.mutation(api.projects.createProject, { title: manifest.title })
         home = made
-        undo.push(async () => {
-          await client.mutation(api.projects.deleteProject, { projectId: made })
-          await rm(getProjectDirectory(made), { recursive: true, force: true })
-        })
+        await undo.add({ kind: "project", projectId: made })
       } else if (!(await client.query(api.projects.getProject, { projectId: home })))
         throw new ShareArchiveError("That project was deleted.")
       added = await addAll(client, archive, join(importsFolder(), token), manifest, home, undo)
+      await undo.clear()
     } catch (error) {
-      // Newest first, so nothing is removed while something added after it still points to it.
-      for (const step of undo.reverse())
-        await step().catch((failure: unknown) => console.warn("Part of a shared file could not be taken back out", failure))
-      throw error
+      if (await undo.undo((step) => takeBack(client, step))) throw error
+      console.error("A shared file was left partly added", error)
+      throw new ShareArchiveError(
+        projectId
+          ? "Blitz couldn't add this, and part of it is still in the project. Delete what you don't want, then try again."
+          : `Blitz couldn't add this, and part of it is still in “${manifest.title}”. Delete that project, then try again.`
+      )
     } finally {
       await archive.close()
     }

@@ -33,15 +33,14 @@ import {
   type ShareManifest,
   type ShareUnit,
 } from "@/lib/share/format"
-import { shareLesson, shareReply } from "@/lib/share/lesson"
+import { shareCards, shareLesson, shareReply } from "@/lib/share/lesson"
+import { shareUrl } from "@/lib/share/url"
 import { findLabFolders, labFolderPath } from "../labs/app-folders"
 import { listProjectAudio, projectAudioScript } from "../project-audio"
-import { getDataRoot, resolveProjectFile } from "../project-files"
+import { resolveProjectFile } from "../project-files"
 import { ShareArchiveWriter } from "./archive"
+import { cleanShareFolder, exportsFolder, isShareToken } from "./folders"
 import { sharedLabSize, writeSharedLab } from "./labs"
-
-/** How long a finished file is kept. */
-const KEEP_MS = 24 * 60 * 60 * 1000
 
 /** How much smaller text gets once it is compressed. */
 const TEXT_RATIO = 0.4
@@ -70,10 +69,13 @@ async function readUnit(
     ? shareLessonSchema.safeParse(shareLesson(lesson.outline, lesson.messages, sourceKeys, lesson.waiting))
     : null
   if (shared && !shared.success) throw new ShareError("This lesson is too long to share.")
-  const cards = practice.deck
+  // Cards that came in a file were already picked over by whoever made it.
+  const deck =
+    practice.deck && !practice.deckReceived ? shareCards(practice.deck, lesson, lesson?.messages ?? []) : practice.deck
+  const cards = deck
     ? shareDeckSchema.safeParse({
-        ...practice.deck,
-        cards: practice.deck.cards.map((card) => ({
+        ...deck,
+        cards: deck.cards.map((card) => ({
           ...card,
           citations: shareReply(
             card.citations.map((citation) => `[${citation.label}](citation:${citation.id})`).join(" "),
@@ -270,26 +272,8 @@ async function wholeText(client: ConvexHttpClient, projectId: string, sourceId: 
   }
 }
 
-/** Deletes files nobody came back for. */
-export async function cleanShareFolder(folder: string): Promise<void> {
-  const now = Date.now()
-  for (const name of await readdir(folder).catch(() => [])) {
-    const path = join(folder, name)
-    const info = await stat(path).catch(() => null)
-    if (info && info.mtimeMs < now - KEEP_MS) await rm(path, { recursive: true, force: true })
-  }
-}
-
 /** A finished file. */
 export type MadeShare = { token: string; filename: string; size: number }
-
-/** Whether a value has the form of a token, which names a folder. */
-export function isShareToken(value: unknown): value is string {
-  return typeof value === "string" && /^[a-f0-9]{32}$/.test(value)
-}
-
-/** The folder finished files wait in. */
-const exportsFolder = () => join(getDataRoot(), "Exports")
 
 /** Finds a finished file. Null when it has been deleted. */
 export async function madeShare(token: string): Promise<{ path: string; filename: string; size: number } | null> {
@@ -360,6 +344,7 @@ export async function makeShare(
       const key = sourceKeys.get(source.id)!
       const row = project.sources.find((entry) => entry.id === source.id)
       if (!row) continue
+      const originalUrl = shareUrl(row.originalUrl)
       // The file itself is never read again by the other Blitz, so its text always goes with it.
       const text = await wholeText(client, projectId, source.id)
       if (text.trim()) await writer.addText(`text/${key}.txt`, text)
@@ -372,7 +357,7 @@ export async function makeShare(
         unitKeys: source.unitIds.flatMap((id) => unitKeys.get(id) ?? []),
         ...(source.reference ? { reference: true } : {}),
         ...(row.hash ? { hash: row.hash } : {}),
-        ...(row.originalUrl ? { originalUrl: row.originalUrl.slice(0, 2_000) } : {}),
+        ...(originalUrl ? { originalUrl } : {}),
         ...(row.mimeType ? { mimeType: row.mimeType.slice(0, 200) } : {}),
         text: Boolean(text.trim()),
         original: Boolean(source.originalSize && row.relativeKey),

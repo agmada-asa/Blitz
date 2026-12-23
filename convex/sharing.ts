@@ -12,6 +12,7 @@
  */
 import { v } from "convex/values"
 
+import { api } from "./_generated/api"
 import { mutation, query } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { citationFields } from "./citationFields"
@@ -165,6 +166,8 @@ export const practice = query({
         .filter((item) => item.type === "explain" && item.origin === "bank" && !item.archivedAt)
         .map((item) => ({ concept: item.title, title: item.title, body: item.body })),
       deck: ready?.deck ?? null,
+      /** Whether the cards came in a shared file, so were never written from this learner's lesson. */
+      deckReceived: ready?.received === true,
     }
   },
 })
@@ -269,9 +272,10 @@ export const addSource = mutation({
         )
         .first())
     if (existing && existing.status === "ready") {
+      // A reference belongs to the whole project, so it joins no unit and there is nothing to take back.
+      if (existing.role === "reference") return { sourceId: existing._id, created: false, joined: [] }
       const before = new Set(await unitIdsForSource(ctx, existing))
-      if (existing.role !== "reference")
-        for (const unitId of args.unitIds) await addSourceToUnit(ctx, existing, unitId)
+      for (const unitId of args.unitIds) await addSourceToUnit(ctx, existing, unitId)
       return { sourceId: existing._id, created: false, joined: args.unitIds.filter((id) => !before.has(id)) }
     }
     const sourceId = await ctx.db.insert("sources", {
@@ -547,6 +551,18 @@ export const undoUnit = mutation({
       await ctx.db.delete(row._id)
     await ctx.db.delete(unitId)
   },
+})
+
+/**
+ * Takes out a file that an addition had put in.
+ * @returns Where its original is, when no other file uses that. Null as well when the file has already gone.
+ */
+export const undoSource = mutation({
+  args: { projectId: v.id("projects"), sourceId: v.id("sources") },
+  handler: async (ctx, { projectId, sourceId }): Promise<{ relativeKey: string | null }> =>
+    (await ctx.db.get(sourceId))
+      ? await ctx.runMutation(api.sources.remove, { projectId, sourceId })
+      : { relativeKey: null },
 })
 
 /** Takes a file the project already had back out of the units an addition had shared it with. */
