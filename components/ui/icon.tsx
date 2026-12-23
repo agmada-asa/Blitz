@@ -20,7 +20,6 @@ import {
   File01Icon,
   Folder01Icon,
   HeadphonesIcon as HeadphonesGlyph,
-  LabsIcon as LabsGlyph,
   Layers01Icon,
   Link02Icon,
   Loading03Icon,
@@ -77,8 +76,6 @@ export const ExpandIcon = makeIcon(ArrowExpand01Icon)
 export const FolderIcon = makeIcon(Folder01Icon)
 /** Headphones glyph for listening and podcasts. */
 export const HeadphonesIcon = makeIcon(HeadphonesGlyph)
-/** Labs glyph, for interactive apps made for a module. */
-export const LabIcon = makeIcon(LabsGlyph)
 /** Source collection glyph. */
 export const LayersIcon = makeIcon(Layers01Icon)
 /** Connection card glyph. */

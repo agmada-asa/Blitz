@@ -1,12 +1,12 @@
 # Labs
 
-A lab is a small interactive app made for one module: a simulator, a game, a marked exercise or a tool. The learner asks for it in a sentence, an agent writes it, Blitz tries it out, and it stays in the module to open again.
+A lab is a small interactive app made for one project: a simulator, a game, a marked exercise or a tool. The learner asks for it in a sentence, an agent writes it, Blitz tries it out, and it stays in the project to open again.
 
 ## The screens
 
-- `/projects/[projectId]/labs` renders `LabsHub`: the request box, the module's labs with their best score or what is happening to them, and the examples.
-- `/projects/[projectId]/labs/[labId]` renders `LabView`: a slim bar over the lab, which fills the rest of the screen. On phones the bottom navigation is hidden, as in Teach.
-- `/projects/[projectId]/labs/examples/[slug]` renders `ExampleView`. Nothing is saved until **Add to module** copies the example into the module as an ordinary lab.
+- `/projects/[projectId]/labs` renders `LabsHub`, the project's **Labs** tab: the request box, the project's labs with their best score or what is happening to them, and the examples.
+- `/projects/[projectId]/labs/[labId]` renders `LabView`: the shared `PageHeader` over the lab, which fills the rest of the screen. It counts as a study page (`lib/study-routes.ts`), so on phones the bottom navigation is hidden, as in Teach.
+- `/projects/[projectId]/labs/examples/[slug]` renders `ExampleView`. Nothing is saved until **Add to project** copies the example into the project as an ordinary lab.
 
 **Ask Blitz** opens a chat beside the lab with the text on the lab's screen attached (`labContext` in `lib/ask-blitz.ts`). A lab can also offer its own question through `askBlitz`, which opens the same chat with the question typed and not sent. Answers never go inside a lab.
 

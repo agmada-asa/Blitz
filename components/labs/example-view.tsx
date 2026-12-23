@@ -1,13 +1,13 @@
 "use client"
 
-/** An example lab, open to try. Nothing is saved until the learner adds it to their module. */
-import Link from "next/link"
+/** An example lab, open to try. Nothing is saved until the learner adds it to their project. */
 import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { LabFrame } from "@/components/labs/lab-frame"
+import { PageHeader } from "@/components/page-header"
+import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import { ArrowLeftIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { addExample } from "@/lib/client/labs"
 import type { LabExample } from "@/lib/labs/examples"
@@ -18,7 +18,7 @@ export function ExampleView({ projectId, example }: { projectId: string; example
   const [compiled, setCompiled] = useState<string>()
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState("")
-  const labs = `/projects/${encodeURIComponent(projectId)}/labs`
+  const labs = projectHref(projectId, "labs")
 
   useEffect(() => {
     let active = true
@@ -34,7 +34,7 @@ export function ExampleView({ projectId, example }: { projectId: string; example
     }
   }, [example.slug])
 
-  /** Copies the example into the module and opens the copy. */
+  /** Copies the example into the project and opens the copy. */
   async function add() {
     setAdding(true)
     const result = await addExample(projectId, example.slug)
@@ -44,46 +44,40 @@ export function ExampleView({ projectId, example }: { projectId: string; example
   }
 
   return (
-    <main className="flex h-svh min-w-0 flex-col text-foreground">
-      <header className="flex shrink-0 items-center gap-1 px-3 py-2 sm:px-6">
-        <Button asChild variant="ghost" size="icon" className="size-10 shrink-0 rounded-full">
-          <Link href={labs} aria-label="Back to labs">
-            <ArrowLeftIcon aria-hidden="true" />
-          </Link>
-        </Button>
-        <h1 className="min-w-0 flex-1 truncate font-heading text-base font-semibold sm:text-lg">{example.title}</h1>
-        <Button
-          variant="outline"
-          className="min-h-10 shrink-0 rounded-full px-4"
-          disabled={adding}
-          onClick={() => void add()}
-        >
-          {adding ? "Adding…" : "Add to module"}
-        </Button>
-      </header>
+    <div className="flex h-dvh min-w-0 flex-col text-foreground">
+      <PageHeader
+        back={{ href: labs, label: "Labs" }}
+        title={example.title}
+        titleAsHeading
+        actions={
+          <Button variant="brand" size="pill-sm" disabled={adding} onClick={() => void add()}>
+            {adding ? "Adding…" : "Add to project"}
+          </Button>
+        }
+      />
       {error ? (
-        <p role="alert" className="shrink-0 px-5 py-2 text-sm text-destructive sm:px-8">
+        <p role="alert" className="shrink-0 px-5 py-2 text-[15px] text-destructive md:px-8">
           {error}
         </p>
       ) : null}
-      <div className="min-h-0 flex-1">
+      <main className="min-h-0 flex-1">
         {compiled ? (
           <LabFrame
             compiled={compiled}
             title={example.title}
             onMessage={(message) => {
               if (message.type === "crash") setError("This example stopped working. Reload the page to try again.")
-              if (message.type === "ask") setError("Add this example to your module to ask Blitz about it.")
+              if (message.type === "ask") setError("Add this example to your project to ask Blitz about it.")
             }}
             onLoadError={() => setError("This example could not be opened. Reload the page to try again.")}
           />
         ) : error ? null : (
-          <div className="space-y-4 px-5 py-6 sm:px-8" aria-label="Loading lab">
+          <div className="space-y-4 px-5 py-6 md:px-8" aria-busy="true" aria-label="Loading lab">
             <Skeleton className="h-8 w-64" />
             <Skeleton className="h-64 w-full rounded-xl" />
           </div>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   )
 }

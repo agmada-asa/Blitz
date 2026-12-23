@@ -17,13 +17,13 @@ export const runtime = "nodejs"
 /** Allows a run with its repairs. */
 export const maxDuration = 1800
 
-/** Starts a lab for a module, or for one of its units. */
+/** Starts a lab for a project, or for one of its units. */
 export async function POST(request: Request): Promise<Response> {
   const body = await readLabRequest(request)
   if (body instanceof Response) return body
   const { projectId, unitId, request: wanted } = body
   if (!isLabRecordId(projectId) || (unitId !== undefined && !isLabRecordId(unitId)))
-    return labError("Choose a module", 400)
+    return labError("Choose a project", 400)
   if (typeof wanted !== "string" || !wanted.trim()) return labError("Say what the lab should do", 400)
   if (wanted.trim().length > MAX_LAB_REQUEST_CHARACTERS) return labError("That request is too long. Shorten it.", 400)
   const runId = newLabRunId()

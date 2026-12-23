@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * A module's Labs screen: ask for an interactive app, see the ones made so far
+ * A project's Labs tab: ask for an interactive app, see the ones made so far
  * and how each is getting on, and open examples from other subjects.
  */
 import { useMutation, useQuery } from "convex/react"
@@ -10,9 +10,10 @@ import Link from "next/link"
 import { useId, useState, type FormEvent } from "react"
 
 import { LabRunStatus, labRunError } from "@/components/labs/lab-run-status"
-import { PageContainer } from "@/components/page-container"
+import { PageContainer, PageList, PageRow, PageTitle, SectionHeading } from "@/components/page-container"
+import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { ProjectPage, projectHref, type ProjectUnit } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import { ArrowLeftIcon } from "@/components/ui/icon"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -27,88 +28,83 @@ import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
 /** One lab as listed. */
 type LabRow = NonNullable<FunctionReturnType<typeof api.labs.list>>["labs"][number]
 
-/** Select value for a lab about the whole module. */
-const WHOLE_MODULE = "module"
+/** Select value for a lab about the whole project. */
+const WHOLE_PROJECT = "project"
 
-/** Renders the Labs screen for one module. */
+/** Makes a row's link cover the whole row, so it can be pressed anywhere. */
+const ROW_LINK =
+  "after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+
+/** A row that is one link, lit across its width when pointed at. */
+const LINK_ROW = "relative -mx-2.5 px-2.5 transition-colors hover:bg-muted/60"
+
+/** Renders a project's Labs tab. */
 export function LabsHub({ projectId }: { projectId: string }) {
   const id = projectId as Id<"projects">
   const data = useQuery(api.labs.list, { projectId: id })
-  const base = `/projects/${encodeURIComponent(projectId)}`
-
-  if (data === null)
-    return (
-      <PageContainer>
-        <h1 className="font-heading text-2xl font-semibold">Project not found</h1>
-        <Button asChild variant="outline" className="mt-5 min-h-11 rounded-full">
-          <Link href="/">Back to projects</Link>
-        </Button>
-      </PageContainer>
-    )
+  // An unknown project has no units to read, so the second query waits for the first.
+  const units = useQuery(api.units.listForProject, data ? { projectId: id } : "skip")?.units ?? []
+  const labs = projectHref(projectId, "labs")
+  const ask = useAskBlitz()
 
   return (
-    <PageContainer className="text-foreground">
-      <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2 min-h-9">
-        <Link href={base}>
-          <ArrowLeftIcon aria-hidden="true" /> {data?.projectTitle ?? "Project"}
-        </Link>
-      </Button>
-      <h1 className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">Labs</h1>
+    <ProjectPage projectId={projectId} tab="labs" ask={ask}>
+      <PageContainer>
+        <PageTitle>Labs</PageTitle>
+        <LabRequest projectId={projectId} units={units} />
 
-      <LabRequest projectId={id} />
+        {!data ? (
+          <div className="mt-13 space-y-2" aria-busy="true" aria-label="Loading labs">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        ) : data.labs.length ? (
+          <section aria-labelledby="your-labs">
+            <SectionHeading id="your-labs">Your labs</SectionHeading>
+            <PageList>
+              {data.labs.map((lab) => (
+                <LabListItem key={lab.id} lab={lab} href={`${labs}/${encodeURIComponent(String(lab.id))}`} />
+              ))}
+            </PageList>
+          </section>
+        ) : null}
 
-      {data === undefined ? (
-        <div className="mt-10 space-y-2" aria-label="Loading labs">
-          <Skeleton className="h-16 w-full rounded-xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
-        </div>
-      ) : data.labs.length ? (
-        <section aria-labelledby="your-labs" className="mt-10">
-          <h2 id="your-labs" className="font-heading text-lg font-semibold">
-            Your labs
-          </h2>
-          <ul className="mt-3 divide-y divide-border border-y border-border">
-            {data.labs.map((lab) => (
-              <LabListItem key={lab.id} lab={lab} href={`${base}/labs/${encodeURIComponent(String(lab.id))}`} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {LAB_EXAMPLES.length ? (
-        <section aria-labelledby="lab-examples" className="mt-12">
-          <h2 id="lab-examples" className="font-heading text-lg font-semibold">
-            Examples
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Blitz made each of these from the request shown. Open one to try it.
-          </p>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {LAB_EXAMPLES.map((example) => (
-              <li key={example.slug}>
-                <Link
-                  href={`${base}/labs/examples/${example.slug}`}
-                  className="flex h-full flex-col rounded-xl border border-border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  <span className="text-xs text-muted-foreground">{example.subject}</span>
-                  <span className="mt-0.5 font-medium">{example.title}</span>
-                  <span className="mt-2 text-sm text-muted-foreground">“{example.request}”</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </PageContainer>
+        {LAB_EXAMPLES.length ? (
+          <section aria-labelledby="lab-examples">
+            <SectionHeading id="lab-examples">Examples</SectionHeading>
+            <p className="mb-2.5 text-base text-muted-foreground">
+              Blitz made each of these from the request shown. Open one to try it.
+            </p>
+            <PageList>
+              {LAB_EXAMPLES.map((example) => (
+                <PageRow
+                  key={example.slug}
+                  className={LINK_ROW}
+                  title={
+                    <Link href={`${labs}/examples/${example.slug}`} className={ROW_LINK}>
+                      {example.title}
+                    </Link>
+                  }
+                  detail={`“${example.request}”`}
+                  actions={<span className="text-[15px] text-muted-foreground max-md:hidden">{example.subject}</span>}
+                />
+              ))}
+            </PageList>
+          </section>
+        ) : null}
+      </PageContainer>
+    </ProjectPage>
   )
 }
 
-/** The box for asking for a lab, with the unit whose material it should use. */
-function LabRequest({ projectId }: { projectId: Id<"projects"> }) {
+/**
+ * The box for asking for a lab, with the unit whose material it should use.
+ * @param units The project's units, empty until they load.
+ */
+function LabRequest({ projectId, units }: { projectId: string; units: readonly ProjectUnit[] }) {
   const id = useId()
-  const units = useQuery(api.units.listForProject, { projectId })?.units ?? []
   const [request, setRequest] = useState("")
-  const [unitId, setUnitId] = useState(WHOLE_MODULE)
+  const [unitId, setUnitId] = useState(WHOLE_PROJECT)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
 
@@ -118,15 +114,17 @@ function LabRequest({ projectId }: { projectId: Id<"projects"> }) {
     if (sending || !request.trim()) return
     setSending(true)
     setError("")
-    const result = await createLab(String(projectId), request, unitId === WHOLE_MODULE ? undefined : unitId)
+    const result = await createLab(projectId, request, unitId === WHOLE_PROJECT ? undefined : unitId)
     setSending(false)
     if (result.error) setError(result.error)
     else setRequest("")
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-6 rounded-2xl border border-border bg-card p-4 sm:p-5">
-      <Label htmlFor={`${id}-request`}>What should Blitz make?</Label>
+    <form onSubmit={(event) => void submit(event)} className="mt-7 md:mt-8">
+      <Label htmlFor={`${id}-request`} className="text-[15px]">
+        What should Blitz make?
+      </Label>
       <Textarea
         id={`${id}-request`}
         value={request}
@@ -136,20 +134,23 @@ function LabRequest({ projectId }: { projectId: Id<"projects"> }) {
         onKeyDown={(event) => {
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form?.requestSubmit()
         }}
-        className="mt-2 min-h-24"
+        className="mt-2.5 min-h-28 rounded-xl px-3.5 py-3 text-base md:text-base"
       />
-      <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-3.5 flex flex-col gap-3.5 md:flex-row md:items-center">
         {units.length ? (
-          <div className="flex min-w-0 items-center gap-2">
-            <Label htmlFor={`${id}-unit`} className="shrink-0 font-normal text-muted-foreground">
+          <div className="flex min-w-0 items-center gap-2.5 md:flex-1">
+            <Label htmlFor={`${id}-unit`} className="shrink-0 text-[15px] font-normal text-muted-foreground">
               Based on
             </Label>
             <Select value={unitId} onValueChange={setUnitId}>
-              <SelectTrigger id={`${id}-unit`} className="min-h-10 min-w-0 flex-1 sm:max-w-80">
+              <SelectTrigger
+                id={`${id}-unit`}
+                className="h-11 min-w-0 flex-1 rounded-xl px-3.5 text-base md:max-w-80"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={WHOLE_MODULE}>The whole module</SelectItem>
+                <SelectItem value={WHOLE_PROJECT}>The whole project</SelectItem>
                 {units.map((unit) => (
                   <SelectItem key={unit.id} value={String(unit.id)}>
                     {unit.title}
@@ -158,19 +159,19 @@ function LabRequest({ projectId }: { projectId: Id<"projects"> }) {
               </SelectContent>
             </Select>
           </div>
-        ) : (
-          <span />
-        )}
+        ) : null}
         <Button
           type="submit"
+          variant="brand"
+          size="pill"
           disabled={sending || !request.trim()}
-          className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
+          className="max-md:h-13 max-md:text-[17px] md:ml-auto"
         >
           {sending ? "Starting…" : "Make lab"}
         </Button>
       </div>
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-destructive">
+        <p role="alert" className="mt-3 text-[15px] text-destructive">
           {error}
         </p>
       ) : null}
@@ -196,52 +197,46 @@ function LabListItem({ lab, href }: { lab: LabRow; href: string }) {
 
   if (lab.title)
     return (
-      <li>
-        <Link
-          href={href}
-          className="flex min-h-16 flex-wrap items-center justify-between gap-x-6 gap-y-1 px-1 py-3.5 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        >
-          <span className="min-w-0 flex-1 basis-64">
-            <span className="block font-medium break-words">{lab.title}</span>
-            <span className="mt-0.5 block text-sm text-muted-foreground">{lab.summary}</span>
-          </span>
-          {lab.run && !failure ? (
+      <PageRow
+        className={LINK_ROW}
+        title={
+          <Link href={href} className={ROW_LINK}>
+            {lab.title}
+          </Link>
+        }
+        detail={lab.summary}
+        actions={
+          lab.run && !failure ? (
             <LabRunStatus run={lab.run} />
           ) : lab.best ? (
-            <span className="text-sm text-muted-foreground tabular-nums">
+            <span className="text-[15px] text-muted-foreground tabular-nums">
               Best {lab.best.score} of {lab.best.outOf}
             </span>
-          ) : null}
-        </Link>
-      </li>
+          ) : null
+        }
+      />
     )
 
   return (
-    <li className="px-1 py-3.5">
-      <p className="line-clamp-2 font-medium break-words">{lab.request}</p>
+    <PageRow
+      title={<span className="line-clamp-2">{lab.request}</span>}
+      detail={!failure && lab.run ? <LabRunStatus run={lab.run} /> : null}
+    >
       {failure ? (
         <>
-          <p role="alert" className="mt-1 text-sm text-destructive">
+          <p role="alert" className="mt-1 text-[15px] text-destructive">
             {error || failure}
           </p>
-          <div className="mt-2 flex gap-2">
-            <Button variant="outline" className="min-h-10 rounded-full px-4" disabled={busy} onClick={() => void retry()}>
+          <div className="mt-2.5 flex gap-2">
+            <Button variant="secondary" size="pill-sm" disabled={busy} onClick={() => void retry()}>
               Try again
             </Button>
-            <Button
-              variant="ghost"
-              className="min-h-10 rounded-full px-4"
-              onClick={() => void remove({ labId: lab.id })}
-            >
+            <Button variant="ghost" size="pill-sm" onClick={() => void remove({ labId: lab.id })}>
               Delete
             </Button>
           </div>
         </>
-      ) : lab.run ? (
-        <div className="mt-1">
-          <LabRunStatus run={lab.run} />
-        </div>
       ) : null}
-    </li>
+    </PageRow>
   )
 }

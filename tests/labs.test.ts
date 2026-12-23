@@ -21,6 +21,7 @@ import {
 } from "../lib/labs/lab.ts"
 import { LAB_CHANNEL, MAX_LAB_SAVED_CHARACTERS, parseLabMessage, withSavedValue, type LabBoot } from "../lib/labs/protocol.ts"
 import { compileLab, readLabApi } from "../lib/server/labs/compile.ts"
+import { isStudyRoute } from "../lib/study-routes.ts"
 
 /** Builds a message as a frame sends it. */
 const message = (fields: object) => ({ channel: LAB_CHANNEL, ...fields })
@@ -198,6 +199,12 @@ test("every example has a file and compiles against the kit", () => {
     const result = compileLab(readFileSync(join("lib", "labs", "examples", `${slug}.tsx`), "utf8"))
     assert.deepEqual(result.ok ? [] : result.problems, [], slug)
   }
+})
+
+test("a lab fills a phone's screen, and the list of labs keeps the navigation bar", () => {
+  assert.equal(isStudyRoute("/projects/p1/labs/lab1"), true)
+  assert.equal(isStudyRoute("/projects/p1/labs/examples/coffee-shop"), true)
+  assert.equal(isStudyRoute("/projects/p1/labs"), false)
 })
 
 test("the built kit matches its source", () => {

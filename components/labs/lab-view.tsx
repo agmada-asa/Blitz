@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * One lab, open: a slim bar over the lab itself, which fills the screen.
+ * One lab, open: the shared page header over the lab itself, which fills the screen.
  *
  * This page is the lab's memory. The frame starts fresh every time, so what
  * the learner has done is read before it opens and saved here as it changes.
@@ -16,8 +16,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { LabFrame, type LabFrameHandle, type LabStart } from "@/components/labs/lab-frame"
 import { LabRunStatus, labRunError } from "@/components/labs/lab-run-status"
-import { PageContainer } from "@/components/page-container"
+import { EmptyPage } from "@/components/page-container"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -34,7 +36,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ArrowLeftIcon, ChatIcon } from "@/components/ui/icon"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -206,16 +207,17 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
   const [crash, setCrash] = useState<{ key: string; message: string }>()
   const [dialog, setDialog] = useState<"change" | "delete" | null>(null)
   const [error, setError] = useState("")
-  const labs = `/projects/${encodeURIComponent(projectId)}/labs`
+  const labs = projectHref(projectId, "labs")
 
   if (lab === null)
     return (
-      <PageContainer>
-        <h1 className="font-heading text-2xl font-semibold">This lab was deleted</h1>
-        <Button asChild variant="outline" className="mt-5 min-h-11 rounded-full">
-          <Link href={labs}>Back to labs</Link>
-        </Button>
-      </PageContainer>
+      <main>
+        <EmptyPage title="This lab was deleted">
+          <Button asChild variant="secondary" size="pill">
+            <Link href={labs}>Back to Labs</Link>
+          </Button>
+        </EmptyPage>
+      </main>
     )
 
   const frameKey = `${lab?.current?.id}:${round}`
@@ -269,33 +271,28 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
     return !result.error
   }
 
-  const page = (
-    <main className="flex h-svh min-w-0 flex-col text-foreground lg:h-full">
-      <header className="flex shrink-0 items-center gap-1 px-3 py-2 sm:px-6">
-        <Button asChild variant="ghost" size="icon" className="size-10 shrink-0 rounded-full">
-          <Link href={labs} aria-label="Back to labs">
-            <ArrowLeftIcon aria-hidden="true" />
-          </Link>
-        </Button>
-        <h1 className="min-w-0 flex-1 truncate font-heading text-base font-semibold sm:text-lg">
-          {lab?.current?.title ?? (lab ? "New lab" : "")}
-        </h1>
-        {lab?.current ? (
+  const header = (
+    <PageHeader
+      back={{ href: labs, label: "Labs" }}
+      title={lab?.current?.title ?? (lab ? "New lab" : <span aria-hidden="true">&nbsp;</span>)}
+      titleAsHeading
+      actions={
+        lab?.current ? (
           <>
-            <Button
+            <AskBlitzButton
               ref={askButton}
-              variant="ghost"
-              className="min-h-10 shrink-0 rounded-full px-3"
-              onClick={() => void askAbout()}
-            >
-              <ChatIcon aria-hidden="true" /> Ask Blitz
-            </Button>
+              open={ask.open !== null}
+              onClick={() => (ask.open ? ask.close() : void askAbout())}
+            />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-full" aria-label="Lab actions">
-                  <span aria-hidden="true" className="text-xl leading-none">
-                    ⋯
-                  </span>
+                <Button
+                  variant="ghost"
+                  size="icon-pill"
+                  className="text-xl leading-none text-muted-foreground"
+                  aria-label="Lab actions"
+                >
+                  ⋯
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -318,26 +315,29 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
               </DropdownMenuContent>
             </DropdownMenu>
           </>
-        ) : null}
-      </header>
+        ) : null
+      }
+    />
+  )
 
+  const page = (
+    <main className="flex h-full min-w-0 flex-col text-foreground">
       {lab?.current && (running || failure || error) ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-y border-border px-5 py-2 sm:px-8">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-5 py-2 md:px-8">
           {running && lab.run ? (
             <>
               <LabRunStatus run={lab.run} />
-              <span className="text-sm text-muted-foreground">You can keep using this version.</span>
+              <span className="text-[15px] text-muted-foreground">You can keep using this version.</span>
             </>
           ) : (
             <>
-              <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">
+              <p role="alert" className="min-w-0 flex-1 text-[15px] text-destructive">
                 {error || failure}
               </p>
               {lab.run && failure ? (
                 <Button
-                  variant="outline"
-                  size="sm"
-                  className="min-h-9 rounded-full px-4"
+                  variant="secondary"
+                  size="pill-sm"
                   onClick={() => lab.run && void run(lab.run.kind, lab.run.request)}
                 >
                   Try again
@@ -345,8 +345,7 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
               ) : null}
               <Button
                 variant="ghost"
-                size="sm"
-                className="min-h-9"
+                size="pill-sm"
                 onClick={() => {
                   setError("")
                   if (lab.run) void dismiss({ labId: id, runId: lab.run.id })
@@ -361,13 +360,15 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
 
       <div className="relative min-h-0 flex-1">
         {lab?.current && progress.elsewhere ? (
-          <div className="mx-auto max-w-xl px-5 py-10 sm:px-8">
-            <h2 className="font-heading text-xl font-semibold">You opened this lab somewhere else</h2>
-            <p className="mt-2 text-muted-foreground">This page will pick up from where you got to.</p>
-            <Button className="mt-5 min-h-11 rounded-full px-5" onClick={progress.resume}>
+          <EmptyPage
+            headingLevel="h2"
+            title="You opened this lab somewhere else"
+            detail="This page will pick up from where you got to."
+          >
+            <Button variant="brand" size="pill" onClick={progress.resume}>
               Carry on here
             </Button>
-          </div>
+          </EmptyPage>
         ) : lab?.current ? (
           <>
             <LabFrame
@@ -390,17 +391,17 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
             ) : null}
           </>
         ) : lab ? (
-          <div className="mx-auto max-w-2xl px-5 py-10 sm:px-8">
-            <p className="text-lg">{lab.request}</p>
+          <div className="mx-auto max-w-[784px] px-5 pt-7 pb-12 md:px-8 md:pt-13">
+            <p className="text-lg leading-relaxed">{lab.request}</p>
             <div className="mt-4">
               {lab.run && !failure ? (
                 <LabRunStatus run={lab.run} />
               ) : (
                 <>
-                  <p role="alert" className="text-sm text-destructive">
+                  <p role="alert" className="text-[15px] text-destructive">
                     {error || failure}
                   </p>
-                  <Button className="mt-3 min-h-11 rounded-full px-5" onClick={() => void run("create")}>
+                  <Button variant="brand" size="pill" className="mt-4" onClick={() => void run("create")}>
                     Try again
                   </Button>
                 </>
@@ -408,7 +409,7 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
             </div>
           </div>
         ) : (
-          <div className="space-y-4 px-5 py-6 sm:px-8" aria-label="Loading lab">
+          <div className="space-y-4 px-5 py-6 md:px-8" aria-busy="true" aria-label="Loading lab">
             <Skeleton className="h-8 w-64" />
             <Skeleton className="h-64 w-full rounded-xl" />
           </div>
@@ -446,7 +447,11 @@ export function LabView({ projectId, labId }: { projectId: string; labId: string
     </main>
   )
 
-  return <AskBlitzLayout ask={ask}>{page}</AskBlitzLayout>
+  return (
+    <AskBlitzLayout ask={ask} header={header} fill>
+      {page}
+    </AskBlitzLayout>
+  )
 }
 
 /** Covers a lab whose code stopped, with ways to carry on. An empty message means it never loaded. */
@@ -464,31 +469,35 @@ function CrashScreen({
   onFix: () => void
 }) {
   return (
-    <div className="absolute inset-0 overflow-y-auto bg-background px-5 py-10 sm:px-8">
-      <div className="mx-auto max-w-xl">
-        <h2 className="font-heading text-xl font-semibold">{message ? "This lab stopped working" : "This lab didn't load"}</h2>
-        <p className="mt-2 text-muted-foreground">
-          {message
-            ? "Your progress is saved. Open it again, or have Blitz find and fix the fault."
-            : "Check that Blitz is still running, then open it again."}
-        </p>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <Button className="min-h-11 rounded-full px-5" onClick={onReload}>
-            Open again
-          </Button>
-          {message ? (
-            <>
-              <Button variant="outline" className="min-h-11 rounded-full px-5" disabled={fixing} onClick={onFix}>
-                {fixing ? "Fixing…" : "Fix it"}
-              </Button>
-              <Button variant="ghost" className="min-h-11 rounded-full px-5" onClick={onStartOver}>
-                Clear progress and start over
-              </Button>
-            </>
-          ) : null}
-        </div>
-        {message ? <p className="mt-6 font-mono text-xs break-words text-muted-foreground">{message}</p> : null}
-      </div>
+    <div className="absolute inset-0 overflow-y-auto bg-background">
+      <EmptyPage
+        headingLevel="h2"
+        title={message ? "This lab stopped working" : "This lab didn't load"}
+        detail={
+          <>
+            <p>
+              {message
+                ? "Your progress is saved. Open it again, or have Blitz find and fix the fault."
+                : "Check that Blitz is still running, then open it again."}
+            </p>
+            {message ? <p className="mt-3 font-mono text-xs break-words">{message}</p> : null}
+          </>
+        }
+      >
+        <Button variant="brand" size="pill" onClick={onReload}>
+          Open again
+        </Button>
+        {message ? (
+          <>
+            <Button variant="secondary" size="pill" disabled={fixing} onClick={onFix}>
+              {fixing ? "Fixing…" : "Fix it"}
+            </Button>
+            <Button variant="ghost" size="pill" onClick={onStartOver}>
+              Clear progress and start over
+            </Button>
+          </>
+        ) : null}
+      </EmptyPage>
     </div>
   )
 }
@@ -534,7 +543,7 @@ function ChangeDialog({
               maxLength={MAX_LAB_REQUEST_CHARACTERS}
               placeholder="Make it harder, add another round, use a different text"
               onChange={(event) => setRequest(event.target.value)}
-              className="min-h-24"
+              className="min-h-24 rounded-xl px-3.5 text-base md:text-base"
               autoFocus
             />
           </div>
