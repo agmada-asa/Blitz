@@ -13,6 +13,7 @@ import { EmptyPage, PageContainer } from "@/components/page-container"
 import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz, type AskSubject } from "@/components/projects/ask-blitz-pane"
 import { projectHref } from "@/components/projects/project-page"
+import { AudioPlayer } from "@/components/ui/audio-player"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -34,6 +35,7 @@ import {
   listeningProgressKey,
   type ListeningProgressStorage,
 } from "@/lib/client/listening-progress"
+import { formatPlaybackTime as formatTime } from "@/lib/playback-time"
 import { cn } from "@/lib/utils"
 
 /** Most lines one question can be about. */
@@ -41,17 +43,6 @@ const MAX_ASKED_LINES = 12
 
 /** Props identify one completed local recording inside its owning project. */
 type ListeningRoomProps = { projectId: string; audioId: string }
-
-/** Formats a measured playback time as minutes or hours and minutes. */
-function formatTime(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds))
-  const hours = Math.floor(whole / 3600)
-  const minutes = Math.floor((whole % 3600) / 60)
-  const remaining = whole % 60
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remaining).padStart(2, "0")}`
-    : `${minutes}:${String(remaining).padStart(2, "0")}`
-}
 
 /** Finds the passage containing the player's current position. */
 function passageAtTime(segments: ProjectAudioSegment[], seconds: number): number {
@@ -181,7 +172,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     audio.currentTime = segments[index].startSeconds
     setCurrentTime(audio.currentTime)
     void audio.play().catch(() => {
-      // Native controls remain available when the browser declines autoplay.
+      // The player's own button is still there when the browser declines autoplay.
     })
   }
 
@@ -362,7 +353,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
           aria-label="Audio player"
           className="shrink-0 border-t border-border bg-background px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5"
         >
-          <div className="mx-auto flex max-w-[720px] flex-col gap-2">
+          <div className="mx-auto flex max-w-[760px] flex-col gap-2">
             {selection.length ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="mr-auto text-[15px] text-muted-foreground">
@@ -389,17 +380,13 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
                 </Button>
               </div>
             ) : null}
-            <audio
-              ref={audioRef}
-              className="h-12 w-full"
-              controls
-              preload="metadata"
+            <AudioPlayer
+              audioRef={audioRef}
               src={audioUrl}
-              onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
-              onSeeked={(event) => setCurrentTime(event.currentTarget.currentTime)}
-            >
-              Your browser does not support audio playback.
-            </audio>
+              currentTime={currentTime}
+              onTimeChange={setCurrentTime}
+              length={recording.transcript.durationSeconds}
+            />
           </div>
         </section>
       </main>
