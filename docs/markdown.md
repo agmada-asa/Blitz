@@ -53,8 +53,7 @@ renders cannot replace newer streamed content. Rendering sends no source text
 to an external service.
 
 Raw HTML in Markdown remains literal text. Copying or exporting a full reply
-preserves its original Markdown and formula delimiters. No generation or
-persistence format changes are required for existing saved replies.
+preserves its original Markdown and formula delimiters.
 
 Run `node --test --experimental-strip-types tests/markdown.test.ts` for delimiter,
 code, currency, nested formatting, and streamed-prefix regressions. Browser

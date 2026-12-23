@@ -18,9 +18,9 @@ Attached material is the main evidence for a reply. When it can't answer the que
 
 ## Working project and access
 
-The composer's project control picks a **working project**. Without one, a chat runs in its own folder outside the repository (see [provider text turns](provider-turns.md#working-folders)); with one, it runs in that project's folder, and **Plan first** runs the turn in the provider's plan mode (Codex and Claude Code), so the agent proposes a plan before it edits anything.
+The composer's project control picks a **working project**. Without one, a chat runs in its own folder outside the repository (see [providers](providers.md#working-folders)); with one, it runs in that project's folder, and **Plan first** runs the turn in the provider's plan mode (Codex and Claude Code), so the agent proposes a plan before it edits anything.
 
-The model picker's **Access level** menu sets what the provider may do, with labels from each provider's own permission model (see [provider controls](../README.md#provider-controls)). On Codex, a chat is read-only by default, can write in the working project, or has full access. Teach turns are always read-only.
+The model picker's **Access level** menu sets what the provider may do, with labels from each provider's own permission model (see [providers](providers.md#access)). On Codex, a chat is read-only by default, can write in the working project, or has full access. Teach turns are always read-only.
 
 ## Requests
 
@@ -46,7 +46,7 @@ A chat turn has ten minutes, or an hour when it has full access to a project's f
 
 ## Saving and failures
 
-Typing the first letter of a message, or pressing Talk, opens the chat's agent through `POST /api/chat/open`, so the reply doesn't wait for it to load (see [agent engines](agent-engines.md#lifetime)). A new chat has no ID yet, so the browser names its folder (`lib/chat-folder.ts`) and sends the name again with the first message.
+Typing the first letter of a message, or pressing Talk, opens the chat's agent through `POST /api/chat/open`, so the reply doesn't wait for it to load (see [providers](providers.md#lifetime)). A new chat has no ID yet, so the browser names its folder (`lib/chat-folder.ts`) and sends the name again with the first message.
 
 `app/api/chat/route.ts` saves the user's message before the provider starts, and the thread and turn IDs as soon as the provider accepts the turn. Streamed text is saved as it arrives, so the reply survives a reload. If the saved thread can't be resumed, the next message carries a bounded copy of the transcript (the latest 24 messages and 8 attachments) into a new session.
 
@@ -56,4 +56,13 @@ When a chat with a working project finishes, Blitz refreshes the project's artif
 
 ## The sidebar and chat menu
 
-The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, pinned, archived and deleted. Deleting a chat removes it with its messages and attachments in one transaction, or refuses with nothing deleted when the chat is too long to delete at once (`workspaceChats.remove`; project deletion shares the same plan). While a Codex or Claude Code reply is still starting, before `bindTurn` has saved the thread it opened, deletion is refused and the delete dialog stays open asking to try again in a few seconds (it shows a `ConvexError`'s string data, or a generic message, never the client's request details): only saved threads can be queued for cleanup, and provider IDs sent with a turn are not trusted to name a thread to delete. A turn idle for two minutes no longer holds the chat, so a reply that died before binding cannot block deletion. Its own upload records, which can hold large extracted text, are then purged in bounded scheduled steps (`workspaceChats.purgeChatUploads`). The worker's `threads` loop names new chats and deletes the provider threads of deleted ones. The chat menu's **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+
+### Deleting a chat
+
+`workspaceChats.remove` deletes the chat with its messages and attachments in one transaction. Its upload records, which can hold a lot of text, go afterwards in scheduled steps (`workspaceChats.purgeChatUploads`), and the worker's `threads` loop deletes its provider thread. Project deletion uses the same plan.
+
+It refuses, with nothing deleted, when:
+
+- The chat is too long to delete at once.
+- A Codex or Claude Code reply is still starting and `bindTurn` hasn't saved its thread yet. Only saved threads can be cleaned up, because provider IDs sent with a turn aren't trusted to name one to delete. The dialog stays open and asks to try again in a few seconds. A turn idle for two minutes no longer counts, so a reply that died early can't block deletion.

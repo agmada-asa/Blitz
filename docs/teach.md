@@ -1,7 +1,7 @@
 # Teach
 
-Teach replaces batch lesson generation. A module (project) is split into
-**units**, usually a week or a lecture. Opening a unit starts a live tutor
+Teach is how Blitz gives a lesson. A module (a project in the app) is split
+into **units**, usually a week or a lecture. Opening a unit starts a live
 session that teaches the unit's own material straight away, with an outline,
 citations, interactive blocks, and quizzes that count as study evidence.
 
@@ -42,7 +42,7 @@ place, and shows the sections it came with instead of having them written. See
 ## The Teach screen
 
 A unit is one page with four tabs: **Lesson**, **Test** (a drill on the unit),
-**Cards** (see [cards](refresh.md)) and **Listen** (its
+**Cards** (see [cards](cards.md)) and **Listen** (its
 [recordings](project-audio.md)). `?tab=` holds the tab, so back and reload
 work, and a tab stays loaded once opened, so moving between them never loses a
 place. Nothing is written until the Lesson tab is opened. `?find=<topic>` opens
@@ -215,16 +215,14 @@ node --experimental-strip-types scripts/benchmark-teach.ts "<folder>" --match "W
 ```
 
 The script imports the folder into a new module as one unit and reports time
-to ready per file. `--teach` also runs the first Teach turn and reports time to
-first words and to the finished first section. On 10 October 2026, an algorithms
-module's week 1 (three transcripts, three slide PDFs) was ready in 1.8 seconds; the
-first teaching text appeared about 13 seconds after opening the unit, and the
-first section finished within a minute with the configured reply provider.
+to ready per file. `--teach` also runs the first Teach turn, on your plan, and
+reports time to first words and to the finished first section. `--prewarm` sends
+the same [prewarm request](providers.md#lifetime) as opening a lesson does, so
+run it with and without to see what that saves.
 
-Opening a new session now prewarms the reply provider (see
-[agent-engines](agent-engines.md)), so part of that wait overlaps with loading the unit.
-The effect has not been measured yet; compare runs with and without
-`--prewarm`, which sends the same prewarm request alongside the turn.
+On 10 October 2026, a week of three transcripts and three slide PDFs was ready
+in 1.8 seconds. Without the prewarm, the first words came about 13 seconds after
+opening the unit, and the first section finished within a minute.
 
 ## Known limits
 
@@ -232,13 +230,9 @@ The effect has not been measured yet; compare runs with and without
   become module-wide **reference books** when their text exceeds 600,000
   characters. Their sections are written in batches; Teach searches them each
   turn with the unit topic plus the section being taught and adds up to six
-  passages as citable excerpts, cited at their page even past the 450 KB
-  excerpt stored on the source row. A book uploaded seconds before teaching
-  may not be searchable for the first turn.
-- Research imports made before imports were filed into units are unsorted
-  and have no passages. `Group into a unit` on the module page lets Teach
-  teach them from their text, but they cannot be cited; add the link again
-  with `Add material` to cite it.
+  passages, of at most 2,500 characters each, cited at their page even past the
+  450 KB excerpt stored on the source row. A book uploaded seconds before
+  teaching may not be searchable for the first turn.
 - Citations open the cited page, slide, timestamp, or heading as described
   in [chat citations](chat-citations.md). Slides are drawn from the original
   deck and Word documents shown as documents, but charts, SmartArt and some

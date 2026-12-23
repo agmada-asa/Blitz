@@ -14,7 +14,7 @@ You don't need `npm ci` first. `start` clones dependencies from your installed B
 
 | Command | What it does |
 | --- | --- |
-| `start` | Starts the host, or reuses it. `--production` serves a production build, `--lan` lets a phone on the same Wi-Fi open it and prints the address, and `--hours` changes when it stops by itself |
+| `start` | Starts the host, or reuses it. `--production` serves a production build, `--lan` lets a phone on the same Wi-Fi open it and prints the address, and `--hours` changes when it stops by itself (24 at most). To change `--production` or `--lan` on a running host, stop it first |
 | `shot <page…> --out <folder>` | Saves a screenshot of each page at Mac and phone size. `--prefix before` names them, `--size` and `--theme light` narrow or change them |
 | `status` | Prints the address and pages |
 | `stop` | Stops it and keeps its data |

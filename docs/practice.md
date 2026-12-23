@@ -1,4 +1,4 @@
-# Practice, the feed, and progress
+# Practice, Review and progress
 
 Practice turns what was taught into exam readiness. Every question is an
 ordinary learning item, so answers from Teach quizzes, drills, timed tests, and
@@ -7,20 +7,20 @@ the Review feed all update the same per-concept review history.
 ## Question banks
 
 Each unit has a question bank. `POST /api/practice/generate` records a run in
-`questionGenerations` and returns at once; `lib/server/question-bank.ts` writes
-the questions after the response with `after()`. The prompt
+`questionGenerations`, returns at once and has `lib/server/question-bank.ts` write
+the questions after the response. The prompt
 (`buildQuestionBankPrompt` in `lib/practice.ts`) carries the unit's material,
 the sections taught so far, weak concepts, existing concept names to reuse, and
 existing questions to avoid. The reply is JSON in the lesson quiz format plus
 one short recap per concept. `parseQuestionBank` validates each question with
 the same rules as lesson quizzes; invalid ones are dropped and counted.
 `extractJsonObject` repairs LaTeX backslashes the model leaves unescaped, which
-used to fail whole batches.
+would otherwise fail the whole batch.
 
 Most questions are single choice or multiple answer, because that is what the
 exams ask. About a quarter use the recall formats where they fit: cloze for a
 key term or value, ordering for real sequences, matching for paired facts, and
-code output for short deterministic programs (see `docs/learning-core.md` for
+code output for short deterministic programs (see [learning core](learning-core.md#scoring-an-answer) for
 how each is scored). Ordering and matching items are shuffled with a stable
 seed, so the browser and server always agree on the order shown.
 
@@ -88,8 +88,8 @@ share.
 
 ## Ask Blitz
 
-Every page of a module offers **Ask Blitz** in its header, and questions, weak topics, exam results and cards offer it about themselves. It
-opens an ordinary chat in the side pane (`LearningSidePane`), with what the
+Every page of a module offers **Ask Blitz** in its header, and questions, weak
+topics, exam results and cards offer it about themselves. It opens an ordinary chat in the side pane (`LearningSidePane`), with what the
 learner is looking at attached and an unsent message in the composer. The page
 stays where it was, and nothing is ever added to the unit's lesson.
 `useAskBlitz` and `AskBlitzLayout` (`components/projects/ask-blitz-pane.tsx`)
@@ -136,7 +136,7 @@ gives the answer away.
 The Practice tab's Exams section lists past papers and mock exams together.
 **New exam** creates a mock from chosen units or adds a past paper (with
 optional solutions). The learner takes it against the clock and gets it marked,
-with a per-concept breakdown whose weak topics offer Ask Blitz. See `docs/exam-mode.md`.
+with a per-concept breakdown whose weak topics offer Ask Blitz. See [exam mode](exam-mode.md).
 
 Choice questions on a paper are learning items with `origin: "exam"`. Their
 answers update concept review, so drills and the feed learn from exams, but
@@ -183,7 +183,7 @@ nothing), then marks themselves **Correct** or **Incorrect**, which is recorded
 as a self-graded answer. **Show options** turns the card back into a normal
 question. Every question, here and in Teach and drills, has a **Mark as a
 guess** toggle; a right guess schedules sooner (see
-`docs/learning-core.md`) and the Teach pre-check treats it as not known.
+[learning core](learning-core.md#review-scheduling)) and the Teach pre-check treats it as not known.
 
 ## XP, goals, and streaks
 
@@ -200,7 +200,7 @@ restarting a unit cannot earn them again.
 
 `progress.today` groups XP by the learner's local day (the browser sends its
 timezone offset). The **streak** counts consecutive days with any study; the
-daily goal (default 50 XP, set under Settings) is a separate target. Every
+daily goal (default 50 XP, 10 to 500, set in **Settings › General**) is a separate target. Every
 seven streak days earn a **streak freeze** (at most two), and a day with no
 study uses one instead of breaking the streak; the week chart marks it with a
 snowflake. An unfinished today never breaks the streak. `progress.today` also
