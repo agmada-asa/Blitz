@@ -8,20 +8,20 @@ Tutor and chat replies embed quizzes, worked examples, graphs, visualisations an
 | `steps` | A worked example revealed one step at a time (1–12 steps) | `steps-block.tsx` |
 | `graph` | Functions and data on axes, with optional sliders | `graph-block.tsx` |
 | `viz` | A self-contained HTML visualisation | `viz-block.tsx` |
-| `followups` | Up to three suggested next questions | `followups-block.tsx` |
+| `followups` | One to four suggested next questions (the prompt asks for at most three) | `followups-block.tsx` |
 | `lab` | A lab the chat can make, with the button that starts it. Only chats are told about it (see [Labs](labs.md#from-a-chat)) | `lab-block.tsx` |
 
 Renderers live in `components/ui/interactive-blocks/`. Mermaid diagrams are ordinary Markdown fences; see [Markdown display](markdown.md).
 
 ## Prompting
 
-`INTERACTIVE_BLOCKS_PROMPT` describes every format with an example and its limits. Teach always includes it. Its rules require one or two quizzes in each section, at least one applying the idea to a new case, with question types varied across the lesson. They also ask for a visual wherever the idea has a shape and a steps block only for a trace through three or more dependent steps. Follow-ups appear only when the section leaves questions open. Each block type's guidance says when not to use it as well as when to: a mermaid diagram needs branching or several stages, and data is shown as a code block. 
+`INTERACTIVE_BLOCKS_PROMPT` describes every format with an example and its limits. Teach always includes it. Its rules require one or two quizzes in each section, at least one applying the idea to a new case, with question types varied across the lesson. They also ask for a visual wherever the idea has a shape and a steps block only for a trace through three or more dependent steps. Follow-ups appear only when the section leaves questions open. Each block type's guidance says when not to use it as well as when to: a mermaid diagram needs branching or several stages, and data is shown as a code block.
 
 Typed chat follows the formats with `CHAT_INTERACTIVE_BLOCKS_GUIDANCE`, which overrides that advice: most replies need no block. A quiz needs the learner to ask for one or ask to be taught a whole topic, a steps block needs a problem or worked example to work through, a visual needs a request or an answer that is hard to follow without it, and follow-ups need a question about what to do next. `CHAT_INTERACTIVE_BLOCKS_REMINDER` repeats the rule beside the message, since long sources and earlier replies outweigh it otherwise. Spoken chat is sent none of this and is told to write only what should be heard.
 
 ## Validation
 
-`parseInteractiveBlock` validates a fence against `INTERACTIVE_BLOCK_LIMITS`. Some of the limits: quiz IDs of letters, digits, `_` or `-`; 2–6 choice options; 3–8 ordering items; 3–6 matching pairs with up to 2 extras; up to 6 cloze blanks; step bodies up to 4,000 characters; up to 6 graph series, 4 sliders and 500 points per series. A block that fails validation is shown as its source code, and a fence still streaming waits until it closes.
+`parseInteractiveBlock` validates a fence against `INTERACTIVE_BLOCK_LIMITS`. Some of the limits: quiz IDs of letters, digits, `_` or `-`; 2–6 choice options; 3–8 ordering items; 2–6 matching pairs with up to 2 extras; up to 6 cloze blanks; step bodies up to 4,000 characters; up to 6 graph series, 4 sliders and 500 points per series. A block that fails validation is shown as its source code, and a fence still streaming waits until it closes.
 
 Ordering and matching options are shuffled with `stableShuffle`, seeded from the block, so the browser and server always agree on the order shown.
 

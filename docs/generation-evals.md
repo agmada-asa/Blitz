@@ -1,8 +1,8 @@
 # Generation evals
 
 Evals run real course files through the source pipeline and score what
-survives, so changes to extraction, sectioning and generation can be compared
-against a recorded baseline instead of judged by eye.
+survives, so changes to extraction and splitting can be compared against a
+recorded baseline instead of judged by eye.
 
 ## Ingestion eval
 
@@ -11,17 +11,16 @@ stages `prepareStoredSource` uses for uploads (`extractNormalizedStoredSource`
 and `segmentPreparedDocument` in `lib/server/source-ingestion/prepare.ts`) and
 reports:
 
-- **Outcome**: whether the file reaches generation with sections, or where it
+- **Outcome**: whether the file ends up with passages to teach from, or where it
   stops: an extraction limit such as the PDF page cap, an unreadable file, the
-  25 MB preparation bound, or the 6,000 section limit. The upload route saves every
-  stopped file without text or sections, so generation has no coverage check
-  for it.
+  25 MB preparation bound, or the 6,000 passage limit. The upload route saves a
+  stopped file without text or passages, so lessons can't use it.
 - **Page density**: page count, pages with fewer than 150 characters of text,
   and median characters per page. Low-text pages are usually diagrams,
   equations or figures, where text extraction alone loses teaching content.
-- **Section quality**: section count and sizes, the share of section ends that
+- **Passage quality**: passage count and sizes, the share of passage ends that
   cut through a sentence, the share of text repeated by overlap, and the share
-  of sections with a structural title.
+  of passages with a structural title. The report calls passages sections.
 
 It sends nothing to a model and writes nothing to Convex. It takes seconds.
 Pass `--suite <id>` to run one suite, or `--manifest <path>` to use another

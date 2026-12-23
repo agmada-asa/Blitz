@@ -291,9 +291,12 @@ export const createOriginalSource = mutation({
         .query("ingestionJobs")
         .withIndex("by_source", (q) => q.eq("sourceId", duplicate._id))
         .first()
+      // A newer Blitz may read a file that an older one couldn't, so adding it
+      // again reads it again.
+      const nowReadable = duplicate.unsupported === true && args.unsupported !== true
       if (
         job &&
-        job.status !== "completed" &&
+        (job.status !== "completed" || nowReadable) &&
         !(job.status === "running" && (job.leaseExpiresAt ?? 0) > Date.now())
       ) {
         await ctx.db.patch(job._id, {
@@ -304,6 +307,8 @@ export const createOriginalSource = mutation({
         await ctx.db.patch(duplicate._id, {
           status: "processing",
           error: undefined,
+          // Passages can't be saved for a file still marked unreadable.
+          ...(nowReadable ? { unsupported: false } : {}),
         })
         return {
           sourceId: duplicate._id,

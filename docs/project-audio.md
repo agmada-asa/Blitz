@@ -1,46 +1,55 @@
-# Project audio
+# Podcasts and audiobooks
 
-Blitz can narrate a ready source as an audiobook or write a podcast from the ready sources in a project. Both features speak on the computer hosting Blitz (macOS or Linux; see [local speech](local-kokoro.md)). Chat's **Read aloud** action uses the same local speech and the narrator's voice.
+A project's **Listen** tab makes two kinds of recording. An **audiobook** reads one source from start to finish. A **podcast** is a conversation written from a project's sources, or one unit's, lasting about 15, 30, 60 or 90 minutes.
 
-## Voices and setup
+Writing the script uses the **Finding sources** model, so both use the learner's AI plan. Speaking it is free and happens on the computer hosting Blitz (see [local speech](local-speech.md)).
 
-**Settings › Audio** offers five Kokoro voices, and on an Apple silicon Mac two [lifelike voices](local-kokoro.md#lifelike-voices), each with a short preview. **Podcast hosts** is one or two voices in order: podcasts use one host when one voice is saved and alternate between two hosts when two are saved. **Narrator** is a separate voice that reads audiobooks, chat replies and lessons. Until one is picked, the first host narrates (`resolveAudioVoices` in `lib/voices.ts`). Voice IDs are validated at the route and Convex boundaries.
+## Voices
 
-**Create recording** offers to set speech up if it isn't yet. [Local speech](local-kokoro.md#setup) covers what that installs. The worker keeps the model loaded between requests, so a long recording submits short sections through the same queue used by chat playback. Active read aloud requests take priority between sections of a long job. The player prepares only the opening of the active lesson or latest reply and schedules later sections during playback. [Read aloud latency](local-kokoro.md#read-aloud-latency) describes preparation, cancellation, and cache limits.
+**Settings › Audio** offers five Kokoro voices, and two [lifelike voices](local-speech.md#lifelike-voices) on an Apple silicon Mac. **Podcast hosts** is one or two of them, in order: with two, they alternate. **Narrator** reads audiobooks, lessons and chat replies. Until one is picked, the first host narrates (`resolveAudioVoices` in `lib/voices.ts`).
 
-## Generation
+## Making one
 
-- An audiobook sends a ready source to the **Finding sources** model in bounded, ordered sections. For project-local PDFs, it first re-reads the original file with position-aware text ordering, so improved extraction also applies to older imports. Otherwise it uses the saved `extractedText`. The model makes a light spoken edit, restores sentence flow, skips page furniture and access codes, and keeps words, names, technical terms, and acronyms in their normal spelling. The speech engine handles pronunciation; the model must not supply phonetic respellings or syllable breaks. It may describe a diagram or image only when extracted text includes a useful caption, label, or alt text; this path does not inspect image pixels. The original source remains unchanged. This preparation uses provider credits.
-- A podcast first sends project source text to the **Finding sources** model. Large projects are summarized in bounded source sections before the model writes an outline and five-minute script sections. Podcast turns use the same spoken-word and pronunciation guidance as audiobooks, including instructions to skip page furniture, access codes, and unsupported visual details. Source text and the optional focus are treated as data, and each section must pass a dialogue and word-count check before it is spoken. This means podcast creation can use provider credits even though speech is local.
-- Podcast length choices are 15, 30, 60, and 90 minutes. The final length depends on the selected voices' speaking pace; the saved item reports measured audio length after generation.
+`POST /api/projects/[projectId]/audio` starts a background job, and `GET` lists them. The browser polls while one is active. An audiobook's progress is counted in pieces spoken, and a podcast's in audio made against the length asked for.
 
-`POST /api/projects/[projectId]/audio` starts a background job. `GET` on the same route lists its state. The browser polls while a job is active and shows the current stage; an audiobook's progress is measured in completed speech chunks, and a podcast's in audio made against the length asked for. Audiobook scripts retain page and slide boundaries, and the WAV joiner adds a short silence between them without speaking their numbers. New scripts and timed transcripts save both the reader-facing text and the text sent to be spoken, which differ only in spacing. The listening room and passage questions use the reader-facing text. Kokoro gets a small, locally checked set of abbreviations respelt, such as `AI`, as it speaks each piece; the lifelike voices read them as written. Model responses cannot add pronunciation overrides; unsolicited pronunciation fields are discarded during script validation. This prevents familiar words from being split into separately spoken syllables. Unusual names and technical terms use the speech engine's own pronunciation. Recordings created with older pronunciation overrides keep their existing audio and must be regenerated to use this behavior. Older transcripts without a speech spelling remain readable. Manifests, timed transcript JSON, saved script JSON, and completed WAV audio live under the project's `Audio/<id>/` directory. `/api/projects/[projectId]/audio/[audioId]/file` serves audio with byte ranges for seeking. The WAV download is uncompressed, so long episodes can use substantial disk space.
+**An audiobook's script** (`lib/server/audiobook-script.ts`) is a light spoken edit of the source, section by section. The model restores sentence flow and skips page furniture and access codes. For a PDF it re-reads the original first, so better extraction reaches older imports too. It never sees images, so it describes a diagram only when the text has a caption or label for it.
 
-## Playing a podcast while it is made
+**A podcast's script** (`lib/server/podcast-script.ts`) starts from the sources, summarised in sections when there are many. The model writes an outline, then sections of about five minutes, and each must pass a dialogue and word-count check before it's spoken.
 
-Audiobooks can be played once they are finished. A podcast can be played from its first half minute of audio:
+In both, source text and the optional focus are treated as data. Scripts keep words, names and acronyms in their normal spelling, and any pronunciation the model adds is discarded, because it made familiar words come out in syllables. Blitz [respells a few abbreviations](local-speech.md#kokoro) itself as each piece is spoken.
 
-1. The writer works ahead. Each section is handed over as soon as it passes its checks (`onSection` in `podcast-script.ts`, `hand-off.ts`), so one is spoken while the next is written.
-2. Each spoken passage goes onto the end of `Audio/<id>/episode.unfinished.wav` (`growing-wav.ts`). When the last one is in, its header is completed and it is renamed to `episode.wav`. What plays early is therefore the start of the file that is kept and downloaded.
-3. While it is being made, the item's `audioUrl` is `…/file?through=<audio bytes>&retry=<attempt>`. The route serves the file as it was at that length, with a header to match, so every copy is a complete WAV that any browser can seek in. Earlier copies keep working after the recording is finished.
-4. The listening room asks for the transcript again every 5 seconds, or every 1.5 seconds when playback has caught up. `RecordingPlayback` (`lib/client/recording-playback.ts`) plays the copy it has and moves to the newest at its end, which is always the end of a passage. If there is nothing newer it waits, then carries on by itself.
+Everything is saved in the project's `Audio/<id>/` folder: the script, the timed transcript and a WAV file. WAV isn't compressed, so long recordings take real space. `/api/projects/[projectId]/audio/[audioId]/file` serves it with byte ranges, for seeking.
 
-One `<audio>` element is used throughout, because phones only let a page start one the listener has already played. The seek bar covers the length asked for and shades what is ready. **Download when finished** starts the download once the last part is in, if the page is still open.
+## Playing a podcast while it's made
 
-If a section can't be written, the ones before it are still spoken, and the podcast then fails with that audio still playable. **Try again** starts over and discards it. The new episode has the same ID but a higher `retries`, so saved positions and copies of the first one aren't used for it, and a room still open on the first reopens.
+An audiobook plays once it's finished. A podcast plays from its first half minute:
 
-## Shared recordings
+1. Each section is handed over as soon as it passes its checks (`onSection`, `hand-off.ts`), so one is spoken while the next is written.
+2. Each spoken passage goes onto the end of `episode.unfinished.wav` (`growing-wav.ts`), which is renamed to `episode.wav` when the last one is in. What plays early is the start of the file that's kept.
+3. Until then, the item's `audioUrl` is `…/file?through=<audio bytes>&retry=<attempt>`. The route serves the file as it was at that length, with a header to match, so every copy is a complete WAV that any browser can seek in.
+4. The listening room asks for the transcript every 5 seconds, or every 1.5 when playback has caught up. `RecordingPlayback` (`lib/client/recording-playback.ts`) plays the copy it has and moves to the newest at its end, which is always the end of a passage.
 
-A recording that came in a [`.blitz` file](sharing.md) has its script but no audio, and the status `script`. **Make audio** posts to the retry route. It speaks the saved script with this computer's voices and skips the writing, so it uses no provider credits. A podcast plays from its first half minute as usual.
+One `<audio>` element is used throughout, because phones only let a page start one the listener has already played. The seek bar covers the length asked for and shades what's ready. **Download when finished** starts the download once the last part is in, if the page is still open.
+
+If a section can't be written, the ones before it are still spoken, and the podcast fails with that audio playable. **Try again** starts over and discards it. The new one keeps its ID but has a higher `retries`, so saved positions and old copies aren't used for it.
 
 ## Listening
 
-The listening room at `/projects/[projectId]/listen/[audioId]` follows the timed transcript during playback and can seek to any passage. WAV part lengths are measured, then the shorter displayed passages receive approximate times within each part based on their speech text length. Users can ask about the current passage or select up to twelve passages. Both actions pause playback and open the same Ask Blitz panel used by the learning path, beside the transcript on desktop and full screen on mobile. The selected reader-facing text, speaker labels, and timestamps attach to a new project chat through `/api/chat`; the full recording and project sources are not attached. The shared composer supports streaming replies, model settings, and source citations. Selecting different passages starts a fresh draft. After the first message, the conversation is saved in project chat history and remains available after closing the panel. Questions use provider credits.
+The listening room (`/projects/[projectId]/listen/[audioId]`) follows the transcript and can seek to any passage. Passage times are measured for each audio part, then shared out by text length inside it, so they're approximate.
 
-`components/ui/audio-player.tsx` draws the player in Blitz's own style: play, 15 second skips, a seek bar, speed (kept in the browser's local storage for every recording) and, on wider screens, volume. The page owns the `<audio>` element and its `RecordingPlayback`, so passages can seek it and questions can pause it. The recording's position moves when the seek bar is let go of, not while it is dragged.
+Asking about the current passage, or up to twelve selected ones, pauses playback and opens [Ask Blitz](practice.md#ask-blitz) beside the transcript. Only the chosen text, speakers and times are attached, not the whole recording.
 
-The listening room saves each recording's playback position in the browser's local storage, keyed by project and recording. It restores the time after audio metadata loads and updates the transcript without starting playback. Time updates, seeks, pauses, page hides, and leaving the room save the position. When a recording finishes, its saved position is cleared so it opens at the start next time. Positions stay in that browser and do not sync across devices. If local storage is unavailable or its value is malformed, playback continues without resume data.
+`components/ui/audio-player.tsx` draws the player. Speed is kept in the browser for every recording, and position for each one. Neither syncs between devices.
 
-Only one audio job per project starts at a time. When the app lists a running job whose worker process has gone, or one older than 24 hours, it reports the job as failed; listing never writes, so a poll cannot race a delete, and the failed state is saved when the recording is retried or deleted. Failed jobs retain their error so the interface can explain the recovery step.
+## Jobs
 
-A failed recording shows **Try again** and **Delete**; a completed one shows **Delete** beside its download link. `POST /api/projects/[projectId]/audio/[audioId]/retry` restarts a failed job in place with its saved request (source, unit, length and focus) and the voices saved now, discarding the failed run's speech sections; it is refused while another job in the project is queued or generating. `DELETE /api/projects/[projectId]/audio/[audioId]` removes the recording's whole `Audio/<id>/` directory after the learner confirms, and is refused while that recording is still being made. Start, retry and delete share one per-project lock, so a delete cannot race a restart of the same recording. Deleting also clears the recording's saved playback position in that browser. Source files and generated audio use the existing ignored project data directory, or `BLITZ_DATA_DIR` when configured.
+One recording per project is made at a time. A job whose process has gone, or that's over 24 hours old, is listed as failed. Listing never writes, so a poll can't race a delete.
+
+- **Try again** (`POST …/audio/[audioId]/retry`) uses the same source, unit, length and focus, with the voices saved now. It's refused while another job in the project is running.
+- **Delete** (`DELETE …/audio/[audioId]`) removes the whole `Audio/<id>/` folder after a confirmation, and is refused while that recording is being made.
+
+Start, retry and delete share one lock per project.
+
+## Shared recordings
+
+A recording from a [`.blitz` file](sharing.md) has its script but no audio, and the status `script`. **Make audio** goes through the retry route and speaks it with this computer's voices, so it uses none of the learner's AI plan.

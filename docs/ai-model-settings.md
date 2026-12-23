@@ -46,4 +46,4 @@ A subscription has its own usage limits, but an API key bills every token. When 
 
 ## Runtime checks
 
-`npm run check:runtimes` checks the installed OpenCode and Antigravity against Blitz's requirements, and compares the live Codex catalogue with `CODEX_MODEL_OPTIONS`. Codex and Claude Code versions are checked by agent-engines. See [providers through agent-engines](agent-engines.md#checks).
+`npm run check:runtimes` checks the installed OpenCode and Antigravity against Blitz's requirements, and compares the live Codex catalogue with `CODEX_MODEL_OPTIONS`. Codex and Claude Code versions are checked by agent-engines. See [providers](providers.md#version-checks).

@@ -25,7 +25,7 @@ podcast scripts use `SOURCE:` lines and `<source>` tags, and narration
 | Update a lesson | `buildTeachUpdatePrompt` in `lib/teach-update-prompt.ts` | JSON section changes checked before the merge; see [lesson updates](lesson-updates.md) |
 | Past papers, mock exams, marking | `buildPastPaperPrompt`, `buildMockExamPrompt`, `buildExamGradingPrompt` in `lib/exam.ts` | JSON papers and marks; see [exam mode](exam-mode.md#prompts-and-validation) |
 | Practice questions and recaps | `buildQuestionBankPrompt` in `lib/practice.ts` | JSON `{recaps, questions}` checked by `parseQuestionBank` with the lesson quiz rules |
-| Refresher decks | `buildRefreshPrompt` in `lib/refresh.ts` | JSON `{intro, sections, cards}` checked against the taught lesson by `parseRefreshDeck`; see [Refresh](refresh.md) |
+| Refresher decks | `buildRefreshPrompt` in `lib/refresh.ts` | JSON `{intro, sections, cards}` checked against the taught lesson by `parseRefreshDeck`; see [cards](cards.md) |
 | Labs | `labRequestMessage`, `labChangeMessage`, `labFixMessage` in `lib/labs/app.ts`, sent as chat messages; `labInstructions` and `labGuide` in `lib/server/labs/app-guide.ts` | An app in the project's `Labs/` folder with a `lab.json` read by `parseLabManifest`; see [Labs](labs.md) |
 | Chat | `buildWorkspaceChatPrompt` in `lib/server/workspace-chat.ts` | Markdown with citations and interactive blocks |
 | Chat titles | `buildChatTitlePrompt` in `lib/server/chat-title.ts` | One short title, bounded and cleaned |
