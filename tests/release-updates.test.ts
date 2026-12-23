@@ -543,23 +543,26 @@ test("when the old release will not start again, the new one is kept and recorde
 test("a rebuild asked for during a check runs after it and gets its own answer", async () => {
   const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
   try {
-    let releaseFetch = () => undefined as unknown
+    const fetches: Array<() => void> = []
     const { updater, steps } = updaterFixture(home, {
       fetchTarget: () =>
         new Promise((resolve) => {
-          releaseFetch = () => resolve({ commit: "a".repeat(40) })
+          fetches.push(() => resolve({ commit: "a".repeat(40) }))
         }),
     })
+    /** Answers the next fetch once the updater has asked, however slow the machine is. */
+    const answerFetch = async () => {
+      while (!fetches.length) await new Promise((resolve) => setTimeout(resolve, 5))
+      fetches.shift()!()
+    }
     const scheduled = updater.check({ reason: "scheduled" })
     const rebuild = updater.check({ rebuild: true, reason: "manual", requestId: "r1" })
     const plain = updater.check({ reason: "manual", requestId: "r2" })
     assert.notEqual(scheduled, rebuild)
     assert.equal(rebuild, plain, "a check asked for while a rebuild waits joins the rebuild")
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    releaseFetch()
+    await answerFetch()
     assert.equal((await scheduled).status, "up-to-date")
-    await new Promise((resolve) => setTimeout(resolve, 10))
-    releaseFetch()
+    await answerFetch()
     assert.equal((await rebuild).status, "updated")
     assert.equal(steps[0], "build")
     const answers = (await readState(home)).answers
