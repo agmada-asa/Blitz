@@ -161,6 +161,22 @@ test("a change is noticed beside a program with thousands of files", async (cont
   }
 })
 
+test("a lab renamed while the folder is being read keeps its new name", async (context) => {
+  const { projectId, write } = await project(context)
+  await write("first/lab.json", '{"title":"First"}')
+  await write("second/lab.json", '{"title":"Old name"}')
+  const { client, calls } = fakeClient([])
+  const mutation = client.mutation as (...args: unknown[]) => Promise<unknown>
+  // Saving the first lab stands in for anything slow that happens between reading the folder and saving the second.
+  client.mutation = (async (...args: unknown[]) => {
+    if (!calls.length) await write("second/lab.json", '{"title":"New name","summary":"Mine"}')
+    return mutation(...args)
+  }) as typeof client.mutation
+  await syncLabApps(client, projectId)
+  const second = calls.find(({ args }) => args.folder === "second")
+  assert.deepEqual([second?.args.title, second?.args.summary], ["New name", "Mine"])
+})
+
 test("a lab whose work never started is let go of", async () => {
   const since = Date.now() - 60_000
   const app = { chatId: null, workingMessageId: null, starting: true }

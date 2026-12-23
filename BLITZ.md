@@ -115,7 +115,7 @@ The agent reads your material, then builds and tries out the app in a chat you c
 - A finished lab is on the Labs tab. It starts when you open it, on your computer or your phone, and stops by itself when nobody has used it for a while. What you do in it is saved.
 - **Ask Blitz** opens a chat beside the lab that can see what's on its screen.
 - In the lab's **⋯** menu, **Change this lab** has the agent alter it while you keep using it, and **Open its chat** goes to where it was made.
-- **Edit name and description** and **Delete lab** are in that menu too, and in the **⋯** beside each lab on the Labs tab. Deleting stops the lab and any work the agent is doing on it, and removes its folder with everything you've done in it. The chat that made it stays.
+- **Edit name and description** and **Delete lab** are in that menu too, and in the **⋯** beside each lab on the Labs tab. Deleting stops the lab and any work its own chat is doing on it, and removes its folder with everything you've done in it. The chat that made it stays.
 - If a lab won't start, **Fix it** sends the agent what went wrong. If a change to a lab fails, the lab says why above it until you press **Dismiss**.
 - Each lab is a folder in the project's `Labs` folder, so you can also open it in your own editor or coding agent. A lab made there appears in Blitz too.
 - Each lab has a cover: art the agent drew, an icon on a colour, or a picture of the lab. To get a different one, ask in **Change this lab**, such as "make the cover a rocket".

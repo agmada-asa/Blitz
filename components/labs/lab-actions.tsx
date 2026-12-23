@@ -40,11 +40,27 @@ export type LabActionsTarget = {
   app: LabAppState
 }
 
-/** Asks for a lab's name and description, starting from the ones it has. */
-function EditForm({ lab, onClose }: { lab: LabActionsTarget; onClose: () => void }) {
+/**
+ * Asks for a lab's name and description, starting from the ones it has.
+ * @param saving Whether they are being saved, when the dialog has to stay so a failure is seen.
+ * @param onCancel Closes the dialog without saving.
+ * @param onSaved Closes it once they are saved.
+ */
+function EditForm({
+  lab,
+  saving,
+  onSaving,
+  onCancel,
+  onSaved,
+}: {
+  lab: LabActionsTarget
+  saving: boolean
+  onSaving: (saving: boolean) => void
+  onCancel: () => void
+  onSaved: () => void
+}) {
   const [title, setTitle] = useState(lab.title ?? "")
   const [summary, setSummary] = useState(lab.summary ?? "")
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const unchanged = title.trim() === lab.title && summary.trim() === (lab.summary ?? "")
 
@@ -52,12 +68,12 @@ function EditForm({ lab, onClose }: { lab: LabActionsTarget; onClose: () => void
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (saving || !title.trim() || unchanged) return
-    setSaving(true)
+    onSaving(true)
     setError("")
     const result = await editLabApp(lab.id, title, summary)
-    setSaving(false)
+    onSaving(false)
     if (result.error) setError(result.error)
-    else onClose()
+    else onSaved()
   }
 
   return (
@@ -92,7 +108,7 @@ function EditForm({ lab, onClose }: { lab: LabActionsTarget; onClose: () => void
         </p>
       ) : null}
       <DialogFooter>
-        <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onClose}>
+        <Button type="button" variant="outline" className="h-11" disabled={saving} onClick={onCancel}>
           Cancel
         </Button>
         <Button type="submit" className="h-11" disabled={saving || !title.trim() || unchanged}>
@@ -143,7 +159,10 @@ export function LabActions({
   const [dialog, setDialog] = useState<"edit" | "delete">("edit")
   /** The warning in the delete dialog while the lab is being deleted. Deleting holds the lab the way work does, which would change it. */
   const [deleting, setDeleting] = useState<string | null>(null)
+  /** Whether a new name and description are being saved. */
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const busy = saving || deleting !== null
 
   /** Opens one of the dialogs afresh. */
   function show(next: "edit" | "delete") {
@@ -152,9 +171,9 @@ export function LabActions({
     setOpen(true)
   }
 
-  /** Closes the dialog, unless the lab is being deleted. */
+  /** Closes the dialog, unless it still has an answer to show. */
   function close() {
-    if (!deleting) setOpen(false)
+    if (!busy) setOpen(false)
   }
 
   /** Deletes the lab. The dialog stays with the reason when it can't be. */
@@ -211,7 +230,7 @@ export function LabActions({
       </DropdownMenu>
       <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
         <DialogContent
-          showCloseButton={!deleting}
+          showCloseButton={!busy}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             trigger.current?.focus()
@@ -247,7 +266,13 @@ export function LabActions({
               </DialogFooter>
             </>
           ) : (
-            <EditForm lab={lab} onClose={close} />
+            <EditForm
+              lab={lab}
+              saving={saving}
+              onSaving={setSaving}
+              onCancel={close}
+              onSaved={() => setOpen(false)}
+            />
           )}
         </DialogContent>
       </Dialog>

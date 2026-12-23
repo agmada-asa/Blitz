@@ -86,7 +86,7 @@ The folder is the record of what a lab is called, so **Edit name and description
 
 Deleting a lab (`removeLab` in `lib/server/labs/app-remove.ts`) goes in this order:
 
-1. Stop the reply an agent is working on it in, if there is one, and claim the lab. An agent left running would write the folder again. Work that is still being started is waited for, and after 15 seconds nothing is deleted and the learner is asked to try again.
+1. Stop the reply its chat is working on it in, if there is one, and claim the lab. An agent left running would write the folder again. Work that is still being started is waited for, and after 15 seconds nothing is deleted and the learner is asked to try again.
 2. Stop the lab if it is running, so nobody can open it while it goes.
 3. Delete its folder with the learner's work, then its row. Pages that have it open say it was deleted.
 
@@ -105,4 +105,5 @@ A lab's code runs with the learner's permissions, as anything their coding agent
 - On Windows and Linux the learner needs Node.js and npm. A Mac without them needs the internet for its first lab.
 - There is no undo for a change to a lab.
 - When two agents work in one project at once, a lab asked for in a chat can be linked to the other's chat.
+- Blitz only knows that a lab is being worked on from the chat that made it. An agent changing it from another chat isn't stopped when the lab is deleted, so it can write the folder again, and it can write over a new name.
 - The lab is served over HTTP, so a Blitz page opened over HTTPS can't show it.

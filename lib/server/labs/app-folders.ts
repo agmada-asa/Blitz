@@ -240,12 +240,14 @@ export async function syncLabApps(
     // Stopped before its page hears of the change, or that page would join the old one again.
     if (before?.code && code && before.code !== code) await stopLabApp(before.labId)
     const cover = await resolveLabCover(path, manifest.cover)
+    // Read again, since the learner may have renamed it while the labs before it were looked at.
+    const { title, summary } = (await readLabManifest(path)) ?? manifest
     await client.mutation(api.labApps.save, {
       projectId,
       ...(before ? { labId: before.labId } : {}),
       folder,
-      title: manifest.title,
-      summary: manifest.summary,
+      title,
+      summary,
       ...(cover ? { cover } : {}),
       ...(code ? { code } : {}),
       ...(options.agent ? { agent: options.agent } : {}),

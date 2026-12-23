@@ -156,7 +156,10 @@ function LabAppView({ projectId, labId, lab }: { projectId: string; labId: strin
             working={working}
             onChange={() => setChanging(true)}
             onDeleting={setDeleting}
-            onDeleted={() => router.replace(labs)}
+            onDeleted={() => {
+              // Stopping an agent first takes a while, and the learner may have gone elsewhere by then.
+              if (window.location.pathname.endsWith(`/labs/${labId}`)) router.replace(labs)
+            }}
           />
         </>
       }
