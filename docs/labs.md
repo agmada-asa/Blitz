@@ -55,7 +55,7 @@ The first time in each browser that a button would give an agent full access, it
 
 ### The Node.js labs run on
 
-Labs are installed, and mostly started, with npm. Someone running Blitz from source has it. The Mac app is for people who may not, and its own Node.js is Electron's, which has no npm and doesn't fit packages with compiled parts. So `lib/server/labs/app-node.ts` downloads the official Node.js (about 53 MB, 200 MB unpacked) to `~/Library/Application Support/Blitz/node`, for the Mac app always and for any other Mac without npm. It checks the SHA-256 written in the code and runs it once before moving it into place. Nothing else on the computer changes.
+Labs are installed, and mostly started, with npm. Someone running Blitz from source has it. The Mac app is for people who may not, and its own Node.js is Electron's, which has no npm and can't load every package with compiled parts. So `lib/server/labs/app-node.ts` downloads the official Node.js (about 53 MB, 200 MB unpacked) to `~/Library/Application Support/Blitz/node`, for the Mac app always and for any other Mac without npm. It checks the SHA-256 written in the code and runs it once before moving it into place. Nothing else on the computer changes.
 
 - `startLabWork` and `openLabApp` make sure it is there first (`ensureLabNode`), and show why when it can't be.
 - Where labs use the copy, the guide tells the agent to run `scripts/setup-lab-node.ts` first. A lab asked for in a chat is built part way through a turn, before Blitz could have set it up. It also keeps the agent on the same version as Blitz when its shell has another one, such as nvm's.

@@ -3,8 +3,8 @@
  *
  * An agent installs a lab's packages with npm, and most labs start with it.
  * Anyone who runs Blitz from source has it, but the Mac app is for people who
- * may not, and the Node it brings is Electron's: it has no npm, and packages
- * with compiled parts don't fit it. So the Mac app, and any Mac without npm,
+ * may not, and the Node it brings is Electron's: it has no npm, and some
+ * packages with compiled parts don't load in it. So the Mac app, and any Mac without npm,
  * gets the official Node.js in Blitz's own data folder. Nothing outside that
  * folder changes, and only labs and agents are pointed at it.
  *
