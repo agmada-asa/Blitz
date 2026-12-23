@@ -193,7 +193,7 @@ export function useVoiceSession({ onTurn, onInterrupt, reply, busy, readOnStart 
         setPhase(next === "playing" ? "speaking" : "thinking")
       }, caught => setError(caught instanceof Error ? caught.message : "Speech failed. Try again."), synthesisMs => {
         connection.current?.send({ type: "timing", heardMs: performance.now() - turnAt.current, synthesisMs })
-      }, progress.current.get(id) ?? 0)
+      }, progress.current.get(id) ?? 0, connection.current?.playback)
       current.onSpeaking = text => { if (reader.current === current) { setSpeaking(text); setCut(null) } }
       reader.current = current
       readingId.current = id

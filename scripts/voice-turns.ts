@@ -15,6 +15,16 @@ export type VoiceTurnHost = {
    * @param context Words already dictated just before this audio, to keep segments continuous.
    */
   transcribe(pcm: Buffer, context?: string): Promise<string>
+  /**
+   * Transcribes unfinished speech for a caption; `transcribe` does it when this is missing. `live`
+   * false means the words were slow to make, so the next caption waits rather than hold up the final ones.
+   */
+  caption?(pcm: Buffer, context?: string): Promise<{ text: string; live: boolean }>
+  /**
+   * Prepares a turn's audio, which starts at microphone sample [from], before it is transcribed:
+   * the reply's own echo is silenced where it stands apart from the learner's words.
+   */
+  clean?(pcm: Buffer, from: number): Buffer
   /** Sends one protocol message to the browser. */
   send(value: object): void
   /** Tells the turn detector the current turn has ended. */
@@ -39,12 +49,19 @@ export type VoiceTurnOptions = {
 const BYTES_PER_SECOND = 16000 * 2
 /** Longest segment kept in memory: two minutes. */
 const MAX_TURN_BYTES = BYTES_PER_SECOND * 120
-/** Pre-roll kept before speech starts: half a second. */
-const PRE_ROLL_BYTES = BYTES_PER_SECOND / 2
-/** Shortest audio worth a live caption; less than this is usually a syllable Whisper guesses at. */
-const MIN_CAPTION_BYTES = BYTES_PER_SECOND * 0.4
-/** Live captions transcribe at most the last 20 s, so each stays well under a second of Whisper. */
+/**
+ * Audio kept while nobody is known to be speaking: two seconds. Speech over a reply is reported up to
+ * a second after it starts, once it is known not to be the reply's echo, and its start must still be here.
+ */
+const PRE_ROLL_BYTES = BYTES_PER_SECOND * 2
+/** Audio kept from before speech started, so its first syllable isn't clipped: 0.3 seconds. */
+const LEAD_SAMPLES = 16000 * 0.3
+/** Shortest audio worth a live caption; less than this is usually a syllable the model guesses at. */
+const MIN_CAPTION_BYTES = BYTES_PER_SECOND * 0.6
+/** Live captions transcribe at most the last 20 s, so each stays well under a second. */
 const MAX_CAPTION_BYTES = BYTES_PER_SECOND * 20
+/** Time between captions while they are slow to make. */
+const SLOW_CAPTION_MS = 900
 /** A dictation segment this long without a pause is committed anyway, bounding each transcription. */
 const FORCE_COMMIT_BYTES = BYTES_PER_SECOND * 25
 /** Committed words passed to Whisper as context for the next segment. */
@@ -99,7 +116,9 @@ export class VoiceTurns {
   active = false
   private frames: Buffer[] = []
   private bytes = 0
-  /** True while the final words are being transcribed; new audio is not buffered or sent to the detector. */
+  /** Microphone samples received so far, the clock the speech detector's times use. */
+  private received = 0
+  /** True while the final words are being transcribed; the owner holds back new audio until then. */
   transcribing = false
   private generation = 0
   private segment = 0
@@ -111,6 +130,8 @@ export class VoiceTurns {
   private commits: Promise<void> = Promise.resolve()
   private pendingCommits = 0
   private captioning = false
+  /** No caption before this time, after one that was slow to make. */
+  private nextCaptionAt = 0
   private ticker?: ReturnType<typeof setInterval>
   /** Voice mode: the browser was told to stop the reply for this segment's words. */
   private interrupted = false
@@ -127,24 +148,25 @@ export class VoiceTurns {
    */
   constructor(host: VoiceTurnHost, options: VoiceTurnOptions = {}) {
     this.host = host
-    this.captionMs = options.captionMs ?? 900
+    this.captionMs = options.captionMs ?? 300
     this.openerMs = options.openerMs ?? OPENER_WAIT_MS
   }
 
   /**
-   * Adds one microphone frame. Frames that arrive while the final words are transcribed are ignored.
+   * Adds one microphone frame. The owner passes none while the final words are transcribed.
    * @returns False when the frame ended the connection (bad audio or an overlong turn).
    */
   audio(frame: Buffer): boolean {
-    if (this.transcribing) return true
     if (frame.length % 2) { this.host.fail(new Error("Invalid microphone audio.")); return false }
+    this.received += frame.length / 2
+    if (this.transcribing) return true
     if (this.bytes + frame.length > MAX_TURN_BYTES) {
       // In conversation, two minutes without a turn boundary ends the turn rather than the session.
       if (this.mode === "voice") { void this.take(); return true }
       this.host.fail(new Error("Keep each turn under two minutes.")); return false
     }
     this.frames.push(frame); this.bytes += frame.length
-    // Keep just pre-roll until Silero detects speech.
+    // Keep just pre-roll until the learner is heard speaking.
     if (!this.active && this.bytes > PRE_ROLL_BYTES) {
       this.frames = [Buffer.concat(this.frames).subarray(-PRE_ROLL_BYTES)]; this.bytes = PRE_ROLL_BYTES
     }
@@ -154,12 +176,15 @@ export class VoiceTurns {
 
   /**
    * Marks speech starting or resuming; any speculative transcript is now out of date. Starts captions.
+   * @param at When it started, in seconds of microphone audio; earlier audio is dropped from a new turn.
+   * @param since When it started by the clock, which can be before now if it took a moment to judge.
    * @returns False for a detector event that lagged behind a turn already being transcribed: that
    * audio is not kept, and marking it as speech would hold an empty turn open.
    */
-  speech(): boolean {
+  speech(at?: number, since = Date.now()): boolean {
     if (this.transcribing) return false
-    this.active = true; this.early = undefined; this.voicedAt = Date.now()
+    if (!this.active && at !== undefined) this.trimTo(at)
+    this.active = true; this.early = undefined; this.voicedAt = since
     // The learner carried on after an opener: it starts this turn instead of being sent alone.
     clearTimeout(this.heldTimer); this.heldTimer = undefined
     if (!this.ticker) {
@@ -173,9 +198,14 @@ export class VoiceTurns {
   pause(): void {
     this.stopCaptions()
     if (this.active && Date.now() - this.voicedAt >= 96) {
-      this.early = this.host.transcribe(Buffer.concat(this.frames), this.context())
+      this.early = this.host.transcribe(this.speechSoFar(), this.context())
       this.early.catch(() => undefined)
     }
+  }
+
+  /** Forgets what was heard, which turned out not to be the learner, such as the reply's own echo. */
+  ignore(): void {
+    if (!this.transcribing) this.nextSegment()
   }
 
   /**
@@ -184,14 +214,23 @@ export class VoiceTurns {
    */
   async caption(): Promise<void> {
     if (this.captioning || this.transcribing || this.pendingCommits || !this.active) return
-    if (this.bytes < MIN_CAPTION_BYTES) return
+    const start = Date.now()
+    if (this.bytes < MIN_CAPTION_BYTES || start < this.nextCaptionAt) return
     this.captioning = true
     const generation = this.generation
     const segment = this.segment
     try {
-      const text = await this.host.transcribe(Buffer.concat(this.frames).subarray(-MAX_CAPTION_BYTES), this.context())
+      const audio = this.speechSoFar().subarray(-MAX_CAPTION_BYTES)
+      const { text, live } = this.host.caption
+        ? await this.host.caption(audio, this.context())
+        : { text: await this.host.transcribe(audio, this.context()), live: true }
+      if (!live) this.nextCaptionAt = start + SLOW_CAPTION_MS
       if (generation !== this.generation || segment !== this.segment || this.host.closed()) return
-      if (this.mode === "dictate") { this.host.send({ type: "caption", text: join(this.committed, text) }); return }
+      if (this.mode === "dictate") {
+        // Nothing heard clearly this time isn't a reason to take the last words off the screen.
+        if (text.trim()) this.host.send({ type: "caption", text: join(this.committed, text) })
+        return
+      }
       // Voice mode shows and acts on words only: noise never captions, and only real words stop a reply.
       if (!meaningful(text)) return
       if (!opener(text)) this.interrupt()
@@ -210,7 +249,7 @@ export class VoiceTurns {
   commit(): void {
     if (this.mode !== "dictate" || !this.bytes || !this.active || this.transcribing) return
     const generation = this.generation
-    const words = this.early || this.host.transcribe(Buffer.concat(this.frames), this.context())
+    const words = this.early || this.host.transcribe(this.speechSoFar(), this.context())
     words.catch(() => undefined)
     this.nextSegment()
     this.pendingCommits++
@@ -261,7 +300,7 @@ export class VoiceTurns {
     const generation = this.generation
     // After committed segments, a remainder without detected speech is only silence.
     const rest = this.bytes && (!dictating || this.active || !(this.committed || this.pendingCommits))
-      ? this.early || this.host.transcribe(Buffer.concat(this.frames), this.context())
+      ? this.early || this.host.transcribe(this.speechSoFar(), this.context())
       : Promise.resolve("")
     rest.catch(() => undefined)
     // A caption may already have stopped the reply for this turn; it is stopped only once.
@@ -341,6 +380,21 @@ export class VoiceTurns {
   /** Words already dictated, as context for the next transcription. */
   private context(): string {
     return this.mode === "dictate" ? this.committed.slice(-CONTEXT_CHARS) : ""
+  }
+
+  /** The segment's audio so far, with the reply's separate echo silenced when the host can. */
+  private speechSoFar(): Buffer {
+    const audio = Buffer.concat(this.frames)
+    return this.host.clean?.(audio, this.received - audio.length / 2) ?? audio
+  }
+
+  /** Drops audio from well before speech that started [at] seconds in, such as a reply's echo. */
+  private trimTo(at: number): void {
+    const audio = Buffer.concat(this.frames)
+    const extra = Math.round(at * 16000 - LEAD_SAMPLES) - (this.received - audio.length / 2)
+    if (extra <= 0) return
+    const kept = audio.subarray(Math.min(audio.length, extra * 2))
+    this.frames = [kept]; this.bytes = kept.length
   }
 
   /** Starts a fresh segment: forgets its audio, stops captions and tells the detector the turn is over. */

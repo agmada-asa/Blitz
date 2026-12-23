@@ -172,13 +172,27 @@ function waitForAudioResume(
   })
 }
 
-/** Schedules at most two decoded sections ahead, stops promptly, and propagates real playback errors. */
+/** Hears about each piece as it is made and played, so a microphone can tell the reply's echo from speech. */
+export type PlaybackMonitor = {
+  /** A piece is about to be made, in the given voice. Returns an id for it. */
+  piece: (text: string, voiceId: string) => number
+  /** That piece starts to sound now. */
+  playing: (id: number) => void
+  /** Playback was cut short: nothing announced so far sounds from now on. */
+  stopped: () => void
+}
+
+/**
+ * Schedules at most two decoded sections ahead, stops promptly, and propagates real playback errors.
+ * @param monitor Told what plays and when, during a voice conversation.
+ */
 export async function playSpeechSections(
   chunks: readonly string[] | AsyncIterable<string>,
   voiceId: string,
   signal: AbortSignal,
   onState: (state: "loading" | "playing") => void,
-  onPiece?: (text: string, durationMs: number, phase: "playing" | "played", synthesisMs: number) => void
+  onPiece?: (text: string, durationMs: number, phase: "playing" | "played", synthesisMs: number) => void,
+  monitor?: PlaybackMonitor
 ): Promise<void> {
   signal.throwIfAborted()
   const audioContext = speechContext()
@@ -192,11 +206,14 @@ export async function playSpeechSections(
   const pending: Promise<void>[] = []
   let scheduledThrough = audioContext.currentTime
   let preparing = true
+  let cutShort = false
 
   /** Stops current and scheduled sections together when the owning control is cancelled. */
   function stopSources(): void {
     for (const timer of timers) clearTimeout(timer)
     clearHighlight?.()
+    // Said once, as this runs: a second call on the way out could come after the next reply has begun.
+    if (sources.size && !cutShort) { cutShort = true; monitor?.stopped() }
     for (const source of sources) source.stop()
   }
   signal.addEventListener("abort", stopSources, { once: true })
@@ -210,6 +227,7 @@ export async function playSpeechSections(
       if (pending.length >= 2) await pending.shift()
       signal.throwIfAborted()
       const requestedAt = performance.now()
+      const piece = monitor?.piece(chunk, voiceId)
       const bytes = await requestSpeech(chunk, voiceId, signal)
       const synthesisMs = performance.now() - requestedAt
       const buffer = await audioContext.decodeAudioData(bytes.slice(0))
@@ -236,6 +254,7 @@ export async function playSpeechSections(
       const timer = setTimeout(() => {
         timers.delete(timer)
         clearHighlight = highlightSpeech(chunk)
+        if (piece !== undefined) monitor?.playing(piece)
         onPiece?.(chunk, buffer.duration * 1000, "playing", synthesisMs)
       }, Math.max(0, (startsAt - audioContext.currentTime) * 1000))
       timers.add(timer)
