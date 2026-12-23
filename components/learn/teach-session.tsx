@@ -129,6 +129,7 @@ import {
   followTeachReplies,
   isTeachUpdateRunning,
   nextTeachTarget,
+  receivedTeachTarget,
   replacesCountedReply,
   type TeachReplyMarker,
 } from "@/lib/teach-updates"
@@ -443,6 +444,15 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     ? nextTeachTarget({ outline, plan, taughtSectionIds, pending: pendingSections, sectionIndex })
     : null
   const nextTitle = target?.kind === "section" ? target.section.title : null
+  // A section that came in a `.blitz` file needs no agent, so a failed reply doesn't hold it up.
+  const nextNeedsNoReply =
+    target?.kind === "section" &&
+    receivedTeachTarget(
+      TEACH_QUICK_REPLIES.next,
+      { outline: outline!, plan, taughtSectionIds, pending: pendingSections, sectionIndex },
+      new Set(unit.teach?.received?.sectionIds),
+      false
+    ) !== undefined
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -852,8 +862,10 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     if (!nextHeld || !voiceOn || running || sending || nextSent.current === nextFrom) return
     nextSent.current = nextFrom
     // A failed reply is resumed, as the dock does; moving on from it could
-    // repeat its section if its progress wasn't saved.
-    const failed = lastMessage?.role === "assistant" && lastMessage.status === "failed"
+    // repeat its section if its progress wasn't saved. A section that needs no
+    // reply is shown instead, as the dock offers.
+    const failed =
+      lastMessage?.role === "assistant" && lastMessage.status === "failed" && !nextNeedsNoReply
     void send(
       failed ? "" : TEACH_QUICK_REPLIES.next,
       failed ? nextFrom : undefined,
@@ -869,7 +881,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         report("The next section didn't start. Say next again.")
       })
       .finally(() => setNextFrom(null))
-  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage])
+  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage, nextNeedsNoReply])
   /** Starts voice afresh, without a question or "next" left from an earlier session. */
   const startVoice = voice.start
   const voiceStarter = useMemo(
@@ -982,7 +994,11 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         : updating
           ? { kind: "updating" }
         : lastMessage?.role === "assistant" && lastMessage.status === "failed"
-          ? { kind: "paused", hasText: Boolean(lastMessage.content.trim()) }
+          ? {
+              kind: "paused",
+              hasText: Boolean(lastMessage.content.trim()),
+              ...(nextNeedsNoReply && nextTitle ? { next: nextTitle } : {}),
+            }
           : awaitingPlan
             ? { kind: "precheck", answered: precheckAnswered }
             : complete

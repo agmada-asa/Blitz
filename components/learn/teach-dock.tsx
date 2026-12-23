@@ -27,7 +27,8 @@ export type TeachDockState =
   | { kind: "compacting" }
   /** A lesson update is revising the outline; nothing can be sent until it finishes. */
   | { kind: "updating" }
-  | { kind: "paused"; hasText: boolean }
+  /** The last reply stopped early. `next` is a section that can be read without a reply, when that comes next. */
+  | { kind: "paused"; hasText: boolean; next?: string }
   /** The opening check is on screen; `answered` counts its answered quizzes. */
   | { kind: "precheck"; answered: number }
   /** Waiting for the learner; `next` is the section to come, or null when only the recap is left. */
@@ -59,7 +60,7 @@ function busyLabel(state: TeachDockState): string {
 
 /** Renders the lesson's current action as a single button. */
 export function TeachDock({ state, error, active, onSend, onResume }: TeachDockProps) {
-  const ready = active && state.kind === "ready"
+  const ready = active && (state.kind === "ready" || (state.kind === "paused" && Boolean(state.next)))
 
   // While the lesson waits for the learner, N moves it on unless they are typing or hold a modifier.
   useEffect(() => {
@@ -83,6 +84,29 @@ export function TeachDock({ state, error, active, onSend, onResume }: TeachDockP
   }, [ready, onSend])
 
   if (state.kind === "none" && !error) return null
+
+  /** The button that moves on to a section, or to the recap when none is left. */
+  function next(title: string | null): ReactNode {
+    return (
+      <Button
+        type="button"
+        variant="brand"
+        size="pill-lg"
+        aria-keyshortcuts="N"
+        onClick={() => onSend(TEACH_QUICK_REPLIES.next)}
+        className="w-full min-w-0 shrink"
+      >
+        {title === null ? (
+          "Finish lesson"
+        ) : (
+          <>
+            <span className="min-w-0 truncate">Next: {title}</span>
+            <ArrowRightIcon aria-hidden="true" className="size-4.5" />
+          </>
+        )}
+      </Button>
+    )
+  }
 
   /** Chooses the button for the session's current state. */
   function bar(): ReactNode {
@@ -116,30 +140,21 @@ export function TeachDock({ state, error, active, onSend, onResume }: TeachDockP
           </div>
         )
       case "ready":
-        return (
-          <Button
-            type="button"
-            variant="brand"
-            size="pill-lg"
-            aria-keyshortcuts="N"
-            onClick={() => onSend(TEACH_QUICK_REPLIES.next)}
-            className="w-full min-w-0"
-          >
-            {state.next === null ? (
-              "Finish lesson"
-            ) : (
-              <>
-                <span className="min-w-0 truncate">Next: {state.next}</span>
-                <ArrowRightIcon aria-hidden="true" className="size-4.5" />
-              </>
-            )}
-          </Button>
-        )
+        return next(state.next)
       case "paused":
         return (
-          <Button type="button" variant="brand" size="pill-lg" onClick={onResume} className="w-full">
-            {state.hasText ? "Continue writing" : "Try again"}
-          </Button>
+          <div className="flex gap-2.5">
+            <Button
+              type="button"
+              variant={state.next ? "secondary" : "brand"}
+              size="pill-lg"
+              onClick={onResume}
+              className={state.next ? "shrink-0" : "w-full"}
+            >
+              {state.hasText ? "Continue writing" : "Try again"}
+            </Button>
+            {state.next ? next(state.next) : null}
+          </div>
         )
       default:
         return (
