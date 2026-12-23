@@ -52,7 +52,7 @@ Each folder in \`${LABS_DIRECTORY}/\` with a \`${LAB_MANIFEST}\` is a lab. Blitz
 - Keep what the student does in \`data/\` at the top of the lab's folder, databases included, saved as they go, so they can close it and carry on later on another device. Files the running lab writes anywhere else look like a change to its code. Don't rely on the browser's storage. Offer Start over inside the lab.
 - It must work with no internet once built: no CDNs, hosted fonts, outside APIs or keys. Download what it needs while building.
 - Use only what is on this computer or what you put in the lab's folder. Never install anything globally, change the system, use \`sudo\` or touch other projects. Prefer Node 24 and packages from npm. If it needs another program, such as a database server, download it into the lab's folder and never use one that is already running.
-- Code the student writes runs with a time limit, so an endless loop can't hang the lab.
+- Code the student writes runs with a time limit, so an endless loop can't hang the lab. An iframe with \`sandbox\` can't load files from the lab, so put everything it needs inside its \`srcdoc\`.
 - Optional: \`window.blitz?.ask("a full question")\` opens Ask Blitz beside the lab with that question ready to send. Use it for a "why?" the lab can't answer. Never put chat answers in the lab.
 
 ## Its cover
@@ -73,12 +73,14 @@ Run this until it passes, and look at the pictures it saves in \`${LAB_PICTURES}
 ${checkCommand} "<the lab's folder>"
 \`\`\`
 
-It starts the lab the way Blitz does and says what is wrong. Then use the lab as the student would: do several tasks from start to finish with right, wrong and empty answers, reload and check the work is still there. Write tests for the marking, with several correct answers and typical mistakes for each task, and run them.
+It starts a copy of the lab the way Blitz does and says what is wrong. It is a copy because the student may have the lab open: never start the lab in its own folder, or change or empty \`data/\` yourself, once it has a \`${LAB_MANIFEST}\`.
+
+Then use the lab as the student would. The same command with \`--serve\` at the end leaves a copy running and prints its address. Do several tasks from start to finish with right, wrong and empty answers, reload and check the work is still there. Write tests for the marking, with several correct answers and typical mistakes for each task, and run them.
 
 Stop anything you started before you finish. Don't leave servers running.
 
 ## Changing one
-Keep the student's work in \`data/\`: if its shape changes, read the old one too. Rebuild, check it again, and update \`${LAB_MANIFEST}\` if the title, summary or cover no longer fits. When only the cover, title or summary is to change, change just that and leave the app alone.
+Keep the student's work in \`data/\`: if its shape changes, have the lab read the old one too when it starts. Blitz starts the new version when you finish. Rebuild, check it again, and update \`${LAB_MANIFEST}\` if the title, summary or cover no longer fits. When only the cover, title or summary is to change, change just that and leave the app alone.
 
 ## When it is done
 Tell the student in a sentence or two what it does and that it is in Labs. Don't describe the code.

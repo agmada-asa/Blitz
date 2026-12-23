@@ -19,7 +19,7 @@ import {
 } from "../lib/labs/app.ts"
 import { registerChatRun } from "../lib/server/chat-run-registry.ts"
 import { endStrandedLabWork } from "../lib/server/labs/app-build.ts"
-import { LAB_BRIDGE, openLabGateway } from "../lib/server/labs/app-gateway.ts"
+import { labBridge, openLabGateway } from "../lib/server/labs/app-gateway.ts"
 import { labGuide, labInstructions } from "../lib/server/labs/app-guide.ts"
 import { labEnvironment, LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
 import { labPort } from "../lib/server/labs/app-server.ts"
@@ -195,7 +195,10 @@ test("the gateway lets in only a page with the key, and hides Blitz from the lab
   assert.equal((await visit(port, "/__blitz/bridge.js")).status, 403)
   assert.equal(uses, 0)
 
-  const door = await visit(port, "/__blitz/open?key=secret&theme=dark.blue")
+  // Only addresses written as an origin are let into the policy and the script.
+  await visit(port, `/__blitz/open?key=secret&from=${encodeURIComponent('http://a"; script-src *')}`)
+  await visit(port, "/__blitz/open?key=wrong&from=http://elsewhere.example")
+  const door = await visit(port, "/__blitz/open?key=secret&theme=dark.blue&from=http://localhost:3000")
   assert.equal(door.status, 302)
   const cookie = (door.headers["set-cookie"] ?? []).map((line) => line.split(";")[0]).join("; ")
   assert.match(cookie, /blitz_lab_theme=dark\.blue/)
@@ -203,7 +206,11 @@ test("the gateway lets in only a page with the key, and hides Blitz from the lab
   const page = await visit(port, "/", { cookie: `${cookie}; mine=1`, accept: "text/html" })
   assert.match(page.body, /<head><script src="\/__blitz\/bridge\.js"><\/script><title>é<\/title>/)
   assert.equal(page.headers["x-frame-options"], undefined)
-  assert.equal(page.headers["content-security-policy"], "default-src 'self';  img-src data:")
+  assert.equal(
+    page.headers["content-security-policy"],
+    "default-src 'self';  img-src data:, frame-ancestors 'self' http://localhost:3000"
+  )
+  assert.match((await visit(port, "/__blitz/bridge.js", { cookie })).body, /!\["http:\/\/localhost:3000"\]\.includes/)
   assert.equal(seen.cookie, "mine=1")
   assert.equal(seen.host, `localhost:${appPort}`)
 
@@ -266,5 +273,5 @@ test("only work this server isn't doing is ended", async () => {
 })
 
 test("the script added to a lab's pages parses", () => {
-  assert.doesNotThrow(() => new vm.Script(LAB_BRIDGE))
+  assert.doesNotThrow(() => new vm.Script(labBridge(["http://localhost:3000"])))
 })

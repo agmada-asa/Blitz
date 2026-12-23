@@ -10,7 +10,15 @@
  * A small script is added to the lab's pages. It follows Blitz's theme, tells
  * Ask Blitz what is on screen, and says the lab is still in use.
  */
-import { createServer, request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import {
+  createServer,
+  request as httpRequest,
+  type IncomingHttpHeaders,
+  type IncomingMessage,
+  type OutgoingHttpHeaders,
+  type Server,
+  type ServerResponse,
+} from "node:http"
 import { connect } from "node:net"
 import { timingSafeEqual } from "node:crypto"
 
@@ -25,8 +33,11 @@ const BRIDGE_TAG = `<script src="${OWN}/bridge.js"></script>`
 /** Most of a page read while looking for its head. */
 const HEAD_LIMIT = 64_000
 
-/** The script behind `BRIDGE_TAG`. Written for any browser and careful to touch nothing the lab uses. */
-export const LAB_BRIDGE = `(() => {
+/**
+ * Writes the script behind `BRIDGE_TAG`. It is for any browser and careful to touch nothing the lab uses.
+ * @param blitz Origins of the Blitz pages that may talk to the lab.
+ */
+export const labBridge = (blitz: readonly string[]) => `(() => {
   if (window.parent === window || window.blitz) return
   const root = document.documentElement
   const theme = new URLSearchParams(document.cookie.replaceAll("; ", "&")).get("blitz_lab_theme")
@@ -46,7 +57,7 @@ export const LAB_BRIDGE = `(() => {
     return [document.body.innerText, ...fields].join("\\n").replace(/\\n{3,}/g, "\\n\\n").slice(0, 20000)
   }
   addEventListener("message", (event) => {
-    if (event.source !== window.parent || new URL(event.origin).hostname !== location.hostname) return
+    if (event.source !== window.parent || !${JSON.stringify(blitz)}.includes(event.origin)) return
     const message = event.data
     if (message?.type === "blitz:hello") {
       blitz = event.origin
@@ -59,12 +70,20 @@ export const LAB_BRIDGE = `(() => {
     if (message?.type === "blitz:describe") send({ type: "blitz:screen", id: message.id, text: screenText() })
   })
   window.blitz = { ask: (question) => send({ type: "blitz:ask", question: String(question) }) }
-  const alive = () => {
-    if (document.hidden) return
-    fetch("${OWN}/alive", { cache: "no-store" }).then(
-      (response) => response.ok || send({ type: "blitz:gone" }),
-      () => send({ type: "blitz:gone" })
-    )
+  let asking = false
+  const alive = async () => {
+    if (document.hidden || asking) return
+    asking = true
+    let here = false
+    // A phone that has just been unlocked can be without its network for a moment.
+    for (const wait of [0, 1000, 3000]) {
+      await new Promise((resolve) => setTimeout(resolve, wait))
+      const response = await fetch("${OWN}/alive", { cache: "no-store" }).catch(() => null)
+      here = Boolean(response?.ok)
+      if (response) break
+    }
+    asking = false
+    if (!here) send({ type: "blitz:gone" })
   }
   setInterval(alive, 30000)
   addEventListener("visibilitychange", alive)
@@ -119,6 +138,23 @@ function foreign({ headers, method }: IncomingMessage): boolean {
   if (headers.origin) return !headers.origin.endsWith(`//${headers.host}`)
   // Browsers leave these out over plain HTTP on a network, where `Origin` still covers all but reading.
   return (site === "same-site" || site === "cross-site") && !(headers["sec-fetch-mode"] === "navigate" && method === "GET")
+}
+
+/** Returns an address's origin when it is written as one, which is all that is put in a header or script. */
+function originOf(address: string | null): string | undefined {
+  if (!address || !URL.canParse(address)) return undefined
+  const { origin, protocol } = new URL(address)
+  return origin === address && protocol.startsWith("http") ? origin : undefined
+}
+
+/**
+ * Rewrites a lab's content policies so that only Blitz, and the lab itself, can
+ * show it in a frame, whatever its framework says about that. Another program's
+ * page on this computer could otherwise frame it and read its screen.
+ */
+function framePolicies(own: string | string[] | undefined, blitz: Iterable<string>): string[] {
+  const kept = [own ?? []].flat().map((policy) => policy.replace(/frame-ancestors[^;]*;?/gi, "").trim())
+  return [...kept.filter(Boolean), ["frame-ancestors 'self'", ...blitz].join(" ")]
 }
 
 /** Sends a page through with the bridge put at the top of its head, or at its end when it has none. */
@@ -177,6 +213,8 @@ export async function openLabGateway(options: {
 }): Promise<LabGateway> {
   const { appPort, key, onUse } = options
   let port = 0
+  /** Origins Blitz has opened the lab from: this computer's own, and its address on the network for a phone. */
+  const blitz = new Set<string>()
   /** Whether a request carries the key. */
   const allowed = (request: IncomingMessage) =>
     sameKey(cookies(request.headers.cookie).find(([name]) => name === cookieName(port))?.[1], key)
@@ -188,6 +226,8 @@ export async function openLabGateway(options: {
     const url = new URL(address)
     if (url.pathname === `${OWN}/open`) {
       if (!sameKey(url.searchParams.get("key") ?? undefined, key)) return refuse(response)
+      const from = originOf(url.searchParams.get("from"))
+      if (from) blitz.add(from)
       const theme = /^(dark|light)\.[a-z]{0,12}$/.exec(url.searchParams.get("theme") ?? "")?.[0]
       response.writeHead(302, {
         Location: "/",
@@ -204,7 +244,7 @@ export async function openLabGateway(options: {
     if (url.pathname === `${OWN}/alive`) return void response.writeHead(204).end()
     if (url.pathname === `${OWN}/bridge.js`) {
       response.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" })
-      return void response.end(LAB_BRIDGE)
+      return void response.end(labBridge([...blitz]))
     }
     const headers = labHeaders(request.headers, appPort)
     // Pages are changed on the way through, so they have to come as plain text.
@@ -215,15 +255,14 @@ export async function openLabGateway(options: {
       (answer) => {
         const type = answer.headers["content-type"] ?? ""
         const page = wantsPage && type.includes("text/html") && !answer.headers["content-encoding"]
-        const kept = { ...answer.headers }
-        // The lab is shown in a frame, whatever its framework says about that.
+        // Node sends an array as several headers, and each policy in one applies, but its types allow only a string here.
+        const policies = framePolicies(answer.headers["content-security-policy"], blitz).join(", ")
+        const kept: OutgoingHttpHeaders = { ...answer.headers, "content-security-policy": policies }
         delete kept["x-frame-options"]
-        const policy = kept["content-security-policy"]
-        if (policy) kept["content-security-policy"] = [policy].flat().map((value) => value.replace(/frame-ancestors[^;]*;?/gi, ""))
         if (page) delete kept["content-length"]
         // A redirect to the lab's own address has to stay at this one.
-        if (kept.location)
-          kept.location = kept.location.replace(new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${appPort}(?=[/?#]|$)`), "") || "/"
+        if (answer.headers.location)
+          kept.location = answer.headers.location.replace(new RegExp(`^http://(localhost|127\\.0\\.0\\.1):${appPort}(?=[/?#]|$)`), "") || "/"
         try {
           response.writeHead(answer.statusCode ?? 502, kept)
         } catch {

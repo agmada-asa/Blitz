@@ -17,8 +17,6 @@ export async function POST(request: Request): Promise<Response> {
   const lab = await serverConvexClient().query(api.labApps.get, { labId: body.labId as Id<"labs"> })
   if (!lab) return labError("This lab was deleted.", 404)
   const folder = await labFolderPath(lab.projectId, lab.folder)
-  const manifest = await readLabManifest(folder)
-  if (!manifest) return labError("The lab's folder is missing or has no lab.json.", 404)
-  const opened = await openLabApp(body.labId, folder, manifest.start)
+  const opened = await openLabApp(body.labId, folder, async () => (await readLabManifest(folder))?.start)
   return Response.json(opened, { status: "error" in opened ? 502 : 200 })
 }

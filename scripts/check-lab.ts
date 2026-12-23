@@ -6,8 +6,13 @@
  * pictures need a browser: the one Playwright installs, or Chrome or Edge. The
  * one at computer size is also the lab's cover when it has no other.
  *
- * Usage: node --experimental-strip-types scripts/check-lab.ts "<lab folder>"
+ * It runs a copy, because the learner may have the lab open, and two copies
+ * can't share a database. With `--serve` it only starts the copy and leaves it
+ * running, for the agent to use as the learner would without touching their work.
+ *
+ * Usage: node --experimental-strip-types scripts/check-lab.ts "<lab folder>" [--serve]
  */
+import { randomBytes } from "node:crypto"
 import { mkdir, readFile } from "node:fs/promises"
 import { networkInterfaces } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -16,7 +21,12 @@ import type { Browser } from "playwright-core"
 
 import { LAB_MANIFEST, parseLabManifest } from "../lib/labs/app.ts"
 import { LAB_COVER_FILE, LAB_PICTURES, labCoverType, MAX_LAB_COVER_BYTES, parseLabCover } from "../lib/labs/cover.ts"
-import { LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
+import { copyLab } from "../lib/server/labs/app-copy.ts"
+import { openLabGateway } from "../lib/server/labs/app-gateway.ts"
+import { freePort, LAB_HOST, LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
+
+/** How long a copy started with `--serve` runs if nobody stops it. */
+const SERVE_MS = 30 * 60 * 1000
 
 /** The sizes a lab has to work at. */
 const SIZES = [
@@ -24,7 +34,8 @@ const SIZES = [
   { name: "computer", width: 1440, height: 830, touch: false },
 ] as const
 
-const folder = resolve(process.argv[2] ?? ".")
+const serve = process.argv.includes("--serve")
+const folder = resolve(process.argv.slice(2).find((word) => word !== "--serve") ?? ".")
 const pictures = join(folder, LAB_PICTURES)
 const problems: string[] = []
 const notes: string[] = []
@@ -82,8 +93,11 @@ async function lookAtCover(browser: Browser, art: { bytes: Buffer; type: string 
   await page.close()
 }
 
-/** Loads the lab at each size, saving pictures and noting errors, and looks at its cover. */
-async function look(port: number): Promise<void> {
+/**
+ * Loads the lab at each size, saving pictures and noting errors, and looks at its cover.
+ * @param address Where a browser gets in, as Blitz does: some things a lab can do alone fail there.
+ */
+async function look(address: string): Promise<void> {
   const art = await checkCover()
   const browser = await openBrowser()
   if (!browser) return void notes.push("No browser was found, so the page wasn't looked at. Check it another way.")
@@ -106,7 +120,7 @@ async function look(port: number): Promise<void> {
       if (response.status() >= 400 && !response.url().endsWith("/favicon.ico"))
         problems.push(`${size.name}: ${response.request().method()} ${new URL(response.url()).pathname} answered ${response.status()}`)
     })
-    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load", timeout: 30_000 })
+    await page.goto(address, { waitUntil: "load", timeout: 30_000 })
     await page.evaluate(() => document.documentElement.classList.add("dark"))
     await page.waitForTimeout(1_500)
     const seen = await page.evaluate(() => ({
@@ -135,11 +149,35 @@ const manifest = await readFile(join(folder, LAB_MANIFEST), "utf8").then(parseLa
 if (manifest === null) problems.push(`${LAB_MANIFEST} isn't valid JSON with a title`)
 if (manifest === undefined) notes.push(`There is no ${LAB_MANIFEST} yet, so this used "npm start". Write it once the lab works, then run this again.`)
 
+const copy = await copyLab(folder)
 const lab = await startLabProcess(
-  folder,
+  copy.folder,
   manifest?.start ?? "npm start",
   join(dirname(fileURLToPath(import.meta.url)), "run-lab.mjs")
 )
+
+/** Stops the copy and deletes it. */
+async function finish(): Promise<void> {
+  lab.stop()
+  await lab.ended
+  await copy.remove()
+}
+for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.once(name, () => void finish().finally(() => process.exit(1)))
+
+if (serve) {
+  await lab.ready.catch(async (error: Error) => {
+    console.log(`PROBLEM: ${error.message}\n\nWhat it printed:\n${lab.log().trim().slice(-3_000)}`)
+    await finish()
+    process.exit(1)
+  })
+  console.log(`A copy of the lab is at http://${LAB_HOST}:${lab.port}/. Nothing done there reaches the student's work.`)
+  console.log("Stop this command when you have finished. It stops by itself after 30 minutes.")
+  await Promise.race([lab.ended, new Promise((resolve) => setTimeout(resolve, SERVE_MS))])
+  await finish()
+  process.exit(0)
+}
+
 const began = Date.now()
 try {
   await lab.ready
@@ -149,12 +187,18 @@ try {
   const address = networkAddress()
   if (address && (await pageStatus(lab.port, address)) !== undefined)
     problems.push("Other people on the network can open it. Listen on $HOST only.")
-  await look(lab.port)
+  const key = randomBytes(24).toString("hex")
+  const firstPort = await freePort()
+  const gateway = await openLabGateway({ appPort: lab.port, key, host: LAB_HOST, firstPort, onUse: () => undefined })
+  try {
+    await look(`http://${LAB_HOST}:${gateway.port}/__blitz/open?key=${key}`)
+  } finally {
+    gateway.close()
+  }
 } catch (error) {
   problems.push(error instanceof LabStartError ? error.message : `The check itself failed: ${String(error)}`)
 }
-lab.stop()
-await lab.ended
+await finish()
 
 for (const note of notes) console.log(note)
 if (problems.length) {

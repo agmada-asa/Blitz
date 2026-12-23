@@ -7,7 +7,6 @@
  * a lab keeps its work in its folder, so nothing is lost.
  */
 import { createHash, randomBytes } from "node:crypto"
-import { stat } from "node:fs/promises"
 
 import { openLabGateway, type LabGateway } from "./app-gateway.ts"
 import { LAB_HOST, LabStartError, startLabProcess, type LabProcess } from "./app-process.ts"
@@ -114,12 +113,17 @@ export function withLabStopped<Result>(labId: string, work: () => Promise<Result
   })
 }
 
-/** Joins a lab that is running or starts it, making room if need be. Nothing when its folder has gone. */
-function joinOrStart(labId: string, folder: string, start: string): Promise<Running | undefined> {
+/** Reads a lab's start command from its folder, or nothing when it has none to read. */
+type ReadStart = () => Promise<string | undefined>
+
+/** Joins a lab that is running or starts it, making room if need be. Nothing when it has gone. */
+function joinOrStart(labId: string, folder: string, readStart: ReadStart): Promise<Running | undefined> {
   return inTurn(labId, async () => {
     const already = running().get(labId)
     if (already) return already
-    if (!(await stat(folder).catch(() => null))?.isDirectory()) return undefined
+    // Read now rather than when it was asked for, since a change to it may be what the lab was stopped for.
+    const start = await readStart()
+    if (!start) return undefined
     const oldest = [...running()].sort(([, a], [, b]) => a.usedAt - b.usedAt)
     if (oldest.length >= MAX_RUNNING) void stopLabApp(oldest[0][0])
     const lab = begin(labId, await startLabProcess(folder, start))
@@ -131,13 +135,13 @@ function joinOrStart(labId: string, folder: string, start: string): Promise<Runn
 /**
  * Opens a lab, starting it when it isn't running.
  * @param folder The lab's folder, absolute.
- * @param start Its start command.
+ * @param readStart Reads its start command.
  * @returns Where to find it, or why it didn't start.
  */
-export async function openLabApp(labId: string, folder: string, start: string): Promise<LabDoor | LabStartFailure> {
+export async function openLabApp(labId: string, folder: string, readStart: ReadStart): Promise<LabDoor | LabStartFailure> {
   for (let again = false; ; again = true) {
-    const lab = await joinOrStart(labId, folder, start)
-    if (!lab) return { error: "Its folder has gone.", log: "" }
+    const lab = await joinOrStart(labId, folder, readStart)
+    if (!lab) return { error: "Its folder is missing or has no lab.json.", log: "" }
     lab.usedAt = Date.now()
     try {
       return await lab.opened

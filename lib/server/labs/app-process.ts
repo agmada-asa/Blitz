@@ -37,9 +37,13 @@ export class LabStartError extends Error {}
 /** Settings that belong to Blitz or could change how a lab's own tools run. */
 const OWN_SETTING = /^(BLITZ_|CONVEX_|NEXT_|__NEXT|NODE_ENV$|NODE_OPTIONS$|PORT$|HOST$|HOSTNAME$|TURBOPACK$)/i
 
-/** Names of secrets: a whole word such as `KEY` or `PASS` between underscores, or a longer one at the end. */
+/**
+ * Names of secrets: a whole word such as `KEY` or `PASS` between underscores,
+ * or a longer one at the end. `PWD` counts only after another word, because by
+ * itself it is the current folder.
+ */
 const SECRET_NAME =
-  /(^|_)(KEYS?|TOKENS?|SECRETS?|PASS|PASSWD|PASSWORDS?|PASSPHRASE|PW|PAT|AUTH|CREDENTIALS?|CREDS|COOKIES?|DSN)(_|$)|(APIKEY|TOKEN|SECRET|PASSWORD)$/i
+  /(^|_)(KEYS?|TOKENS?|SECRETS?|PASS|PASSWD|PASSWORDS?|PASSPHRASE|PW|PAT|AUTH|CREDENTIALS?|CREDS|COOKIES?|DSN)(_|$)|_PWD(_|$)|(APIKEY|TOKEN|SECRET|PASSWORD)$/i
 
 /** An address with a password in it, as databases are often given. */
 const SECRET_ADDRESS = /^[a-z][a-z0-9+.-]*:\/\/[^/\s@]*:[^/\s@]+@/i

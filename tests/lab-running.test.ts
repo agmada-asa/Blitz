@@ -1,12 +1,13 @@
 /** Covers running app labs where things go wrong: stopping and starting at once, stray programs, and odd or unwanted requests at the gateway. */
 import assert from "node:assert/strict"
-import { mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises"
 import { createServer, request as httpRequest, type IncomingHttpHeaders, type RequestListener } from "node:http"
 import { connect, type AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test, { type TestContext } from "node:test"
 
+import { copyLab } from "../lib/server/labs/app-copy.ts"
 import { openLabGateway } from "../lib/server/labs/app-gateway.ts"
 import { labEnvironment, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
 import { openLabApp, stopLabApp, withLabStopped } from "../lib/server/labs/app-server.ts"
@@ -27,6 +28,9 @@ import { createServer } from "node:http"
 appendFileSync("log.txt", "start ")
 process.on("SIGTERM", () => setTimeout(() => { appendFileSync("log.txt", "stop "); process.exit() }, 300))
 setTimeout(() => createServer((_, response) => response.end("ok")).listen(process.env.PORT, process.env.HOST), 300)`
+
+/** Reads the slow lab's start command, as Blitz does from its `lab.json`, or nothing once its folder has gone. */
+const startOf = (folder: string) => async () => ((await stat(folder).catch(() => null)) ? "node lab.mjs" : undefined)
 
 /** Runs a site behind a gateway and returns a way to visit it with the key. */
 async function site(context: TestContext, listener: RequestListener) {
@@ -55,8 +59,8 @@ async function site(context: TestContext, listener: RequestListener) {
 }
 
 test("secrets are left out of a lab's environment by name or by what they hold", () => {
-  const secret = ["AWS_SECRET_ACCESS_KEY", "DB_PASS", "PGPASSWORD", "GH_PAT", "SENTRY_DSN", "NPM_TOKEN", "BASIC_AUTH", "myapikey"]
-  const kept = ["PATHEXT", "KEYBOARD", "COMPASS", "AUTHOR", "SSH_AGENT_PID", "DOCS_URL"]
+  const secret = ["AWS_SECRET_ACCESS_KEY", "DB_PASS", "MYSQL_PWD", "PGPASSWORD", "GH_PAT", "SENTRY_DSN", "NPM_TOKEN", "BASIC_AUTH", "myapikey"]
+  const kept = ["PWD", "OLDPWD", "PATHEXT", "KEYBOARD", "COMPASS", "AUTHOR", "SSH_AGENT_PID", "DOCS_URL"]
   const environment = labEnvironment(1, {
     ...Object.fromEntries([...secret, ...kept].map((name) => [name, "value"])),
     DATABASE_URL: "postgres://me:hunter2@db.example/app",
@@ -88,12 +92,47 @@ setInterval(() => {}, 1000)`
   assert.equal(await pageStatus(lab.port), undefined)
 })
 
+test("a lab that crashes takes a program that left its group with it", { skip: process.platform === "win32" }, async (context) => {
+  const folder = await temporaryFolder(context)
+  await writeFile(
+    join(folder, "start.mjs"),
+    `import { spawn } from "node:child_process"
+import { writeFileSync } from "node:fs"
+const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", detached: true })
+writeFileSync("pid", String(child.pid))
+setTimeout(() => { throw new Error("crashed") }, 700)`
+  )
+  const lab = await startLabProcess(folder, "node start.mjs")
+  await lab.ended
+  const pid = Number(await readFile(join(folder, "pid"), "utf8"))
+  assert.throws(() => process.kill(pid, 0), "the program is still running")
+  assert.match(lab.log(), /crashed/)
+})
+
+test("a check runs a copy, with the learner's work and without what marks it as in use", async (context) => {
+  const folder = await temporaryFolder(context)
+  for (const path of ["data/db", "node_modules/a", ".check"]) await mkdir(join(folder, path), { recursive: true })
+  for (const path of ["server.js", "yarn.lock", "data/work.json", "data/db/postmaster.pid", "node_modules/a/index.js", ".check/phone.png"])
+    await writeFile(join(folder, path), path)
+  const copy = await copyLab(folder)
+  /** Reads a file of the copy, or null when it isn't there. */
+  const read = (path: string) => readFile(join(copy.folder, path), "utf8").catch(() => null)
+  for (const path of ["server.js", "yarn.lock", "data/work.json", "node_modules/a/index.js"]) assert.equal(await read(path), path)
+  for (const path of ["data/db/postmaster.pid", ".check/phone.png"]) assert.equal(await read(path), null)
+  await writeFile(join(copy.folder, "data/work.json"), "answered by the agent")
+  await copy.remove()
+  assert.equal(await readFile(join(folder, "data/work.json"), "utf8"), "data/work.json")
+  // Its packages were only linked, and are still there.
+  assert.equal(await readFile(join(folder, "node_modules/a/index.js"), "utf8"), "node_modules/a/index.js")
+  await assert.rejects(stat(copy.folder))
+})
+
 test("two copies of a lab never run at once", async (context) => {
   const folder = await temporaryFolder(context)
   await writeFile(join(folder, "lab.mjs"), SLOW_LAB)
   const id = `turns-${process.pid}`
   context.after(() => stopLabApp(id))
-  const open = () => openLabApp(id, folder, "node lab.mjs")
+  const open = () => openLabApp(id, folder, startOf(folder))
 
   const [first, joined] = await Promise.all([open(), open()])
   assert.ok("port" in first && "port" in joined)
@@ -112,8 +151,11 @@ test("a lab stopped while it starts is started again for whoever was waiting", a
   await writeFile(join(folder, "lab.mjs"), SLOW_LAB)
   const id = `restart-${process.pid}`
   context.after(() => stopLabApp(id))
-  const opening = openLabApp(id, folder, "node lab.mjs")
+  // The first command never answers, and is changed while the lab is trying to start.
+  let start = `node -e "setInterval(() => {}, 1000)"`
+  const opening = openLabApp(id, folder, async () => start)
   await new Promise((resolve) => setTimeout(resolve, 200))
+  start = "node lab.mjs"
   await stopLabApp(id)
   assert.ok("port" in (await opening))
 })
@@ -122,12 +164,12 @@ test("a lab being deleted can't be opened again half way", async (context) => {
   const folder = await temporaryFolder(context)
   await writeFile(join(folder, "lab.mjs"), SLOW_LAB)
   const id = `delete-${process.pid}`
-  assert.ok("port" in (await openLabApp(id, folder, "node lab.mjs")))
+  assert.ok("port" in (await openLabApp(id, folder, startOf(folder))))
   const deleting = withLabStopped(id, () => rm(folder, { recursive: true }))
-  const reopened = await openLabApp(id, folder, "node lab.mjs")
+  const reopened = await openLabApp(id, folder, startOf(folder))
   await deleting
   assert.ok("error" in reopened)
-  assert.match(reopened.error, /folder has gone/)
+  assert.match(reopened.error, /folder is missing/)
   await assert.rejects(stat(folder))
 })
 
