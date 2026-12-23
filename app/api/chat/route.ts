@@ -90,6 +90,7 @@ import {
   type PersistedAttachment,
 } from "@/lib/server/chat-turn/functions"
 import { openTurnLabs } from "@/lib/server/chat-turn/labs"
+import { receivedReply } from "@/lib/server/chat-turn/received"
 import { replayedChatPrompt } from "@/lib/server/chat-turn/replay"
 import {
   chatThreadSettings,
@@ -222,6 +223,12 @@ export async function POST(request: Request): Promise<Response> {
       }
       try {
         const client = convexClient()
+        const received = await receivedReply(client, input)
+        if (received) {
+          send({ type: "started", ...received })
+          send({ type: "complete", chatId: received.chatId })
+          return
+        }
         // The project that owns this chat's uploads, read without the transcript.
         const ownerProjectId = input.chatId
           ? ((

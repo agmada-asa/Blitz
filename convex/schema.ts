@@ -311,6 +311,8 @@ export default defineSchema({
     lessonAt: v.optional(v.number()),
     /** `refreshLessonKey` of the lesson used; the deck is out of date once the lesson's key differs. */
     lessonKey: v.optional(v.string()),
+    /** Set on a deck that came in a `.blitz` file, written from the sender's copy of the lesson. */
+    received: v.optional(v.boolean()),
     deck: v.optional(refreshDeckFields),
   })
     .index("by_unit_startedAt", ["unitId", "startedAt"])
@@ -759,6 +761,11 @@ export default defineSchema({
     /** Ids of the outline sections actually taught. */
     teachTaughtSectionIds: v.optional(v.array(v.string())),
     /**
+     * Sections a shared lesson arrived with already written, and `done` for its
+     * recap. Unset on lessons written here. See `receivedLessons.ts`.
+     */
+    teachReceivedSectionIds: v.optional(v.array(v.string())),
+    /**
      * Unit sources this session's outline reflects. Absent on sessions planned
      * before lesson updates existed, which fall back to the session's start date.
      */
@@ -862,6 +869,18 @@ export default defineSchema({
     .index("by_pinned_updatedAt", ["isPinned", "updatedAt"])
     .index("by_archived_updatedAt", ["isArchived", "updatedAt"])
     .index("by_unit_updatedAt", ["unitId", "updatedAt"]),
+
+  /**
+   * Written sections of a lesson that came in a `.blitz` file, kept until the
+   * learner reaches each one. `receivedLessons.next` then puts it in the lesson.
+   */
+  receivedLessonParts: defineTable({
+    chatId: v.id("workspaceChats"),
+    /** The outline section it teaches, or `done` for the recap. */
+    sectionId: v.string(),
+    content: v.string(),
+    citations: v.array(citationFields),
+  }).index("by_chat_section", ["chatId", "sectionId"]),
 
   /** User and assistant messages retained for a general Blitz session. */
   workspaceChatMessages: defineTable({

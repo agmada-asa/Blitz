@@ -198,7 +198,13 @@ export const apply = mutation({
       const entry = current.get(sourceId)
       if (entry) filenames.push(entry.filename)
     }
+    // A section the new files changed is written again here, and so is the
+    // recap, rather than used as it came in a shared lesson.
+    const rewritten = new Set([...result.sections.map((section) => section.id), "done"])
     await ctx.db.patch(chat._id, {
+      ...(chat.teachReceivedSectionIds && result.sections.length
+        ? { teachReceivedSectionIds: chat.teachReceivedSectionIds.filter((id) => !rewritten.has(id)) }
+        : {}),
       teachOutline: result.outline,
       ...(result.plan ? { teachSectionPlan: result.plan } : {}),
       teachSectionIndex: result.sectionIndex,

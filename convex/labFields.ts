@@ -37,4 +37,6 @@ export const labAppFields = v.object({
   dismissed: v.optional(v.number()),
   /** Its picture on the Labs page; unset when the page should pick an icon. */
   cover: v.optional(labCoverFields),
+  /** It came in a `.blitz` file and the learner hasn't agreed to run it yet. */
+  untrusted: v.optional(v.boolean()),
 })

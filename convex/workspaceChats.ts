@@ -671,6 +671,12 @@ export async function planChat(
       .query("workspaceChatAttachments")
       .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
   )
+  await planRows(
+    plan,
+    ctx.db
+      .query("receivedLessonParts")
+      .withIndex("by_chat_section", (index) => index.eq("chatId", chatId))
+  )
 }
 
 /**

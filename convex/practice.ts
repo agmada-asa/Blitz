@@ -61,7 +61,7 @@ function conceptTitle(title: string): string {
  * Concepts are per unit: a generic title in two weeks is two concepts.
  * @returns The concept document.
  */
-async function unitConcept(
+export async function unitConcept(
   ctx: Pick<MutationCtx, "db">,
   projectId: Id<"projects">,
   unitId: Id<"units">,
