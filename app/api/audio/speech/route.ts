@@ -1,4 +1,4 @@
-/** Exposes bounded, same-origin text-to-speech through the local Kokoro runtime. */
+/** Exposes bounded, same-origin text-to-speech in the local voices. */
 
 import { isVoiceId } from "@/lib/voices"
 import { SPEECH_OPENING_CHARS } from "@/lib/speech-text"
@@ -107,7 +107,7 @@ export async function POST(request: Request): Promise<Response> {
         error:
           error instanceof Error
             ? error.message
-            : "Kokoro could not create the audio.",
+            : "The audio couldn't be made. Try again.",
       },
       { status }
     )

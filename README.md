@@ -168,7 +168,7 @@ This version is a personal local app without account authentication. It is not c
 
 ## Credits
 
-Read aloud and podcasts use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), downloaded on first use. Spoken questions are transcribed on the Mac with [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml) by FluidInference and Moondream (CC BY 4.0) and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) through MLX, also downloaded on first use; see [local speech](docs/local-kokoro.md). The voice previews in `public/audio/voices/` were generated with Kokoro.
+Read aloud and podcasts use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0), downloaded on first use, or [Chatterbox Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo) (MIT) for the two lifelike voices, downloaded once one is chosen. Spoken questions are transcribed on the Mac with [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml) by FluidInference and Moondream (CC BY 4.0) and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) through MLX, also downloaded on first use; see [local speech](docs/local-kokoro.md). The voice previews in `public/audio/voices/` were made with the same models.
 
 ## License
 

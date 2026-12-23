@@ -27,7 +27,7 @@ One supervisor (`electron/service-manager.mjs`) starts and watches four services
 | Voice | WebSocket service that streams the microphone and finds turn boundaries | `scripts/voice-service.ts` |
 | Worker | Background loops (below) | `scripts/worker.ts` |
 
-Kokoro, Parakeet Ultra and Whisper run in worker processes, from the voice-engines package, that Next starts on demand and stops when idle (see [local speech](local-kokoro.md)).
+Kokoro, Chatterbox, Parakeet Ultra and Whisper run in worker processes, from the voice-engines package, that Next starts on demand and stops when idle (see [local speech](local-kokoro.md)).
 
 The same supervisor runs under three launchers:
 

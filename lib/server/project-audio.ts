@@ -21,7 +21,8 @@ import type { AudioVoices, VoiceId } from "@/lib/voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
-import { pythonExecutable, synthesizeToFile } from "./speech"
+import { synthesizeToFile } from "./speech"
+import { pythonExecutable } from "./speech-python"
 import { createPodcastScript, type PodcastSource } from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
 import { extractStoredSource } from "./source-ingestion/extract"
@@ -82,7 +83,7 @@ const audioProcessState = globalThis as typeof globalThis & {
   __blitzAudioJobs?: Map<string, Promise<void>>
   __blitzAudioStarts?: Set<string>
 }
-/** Active work in this local Next process; Kokoro serializes each speech chunk. */
+/** Active work in this local Next process; the speech queue makes one chunk at a time. */
 const activeJobs = (audioProcessState.__blitzAudioJobs ??= new Map())
 /** Projects with a start, retry or delete in progress, so near-simultaneous requests cannot collide. */
 const startingProjects = (audioProcessState.__blitzAudioStarts ??= new Set())

@@ -1,6 +1,6 @@
 /**
- * Owns the local Kokoro voice, from `voice-engines`, and the bounded read-aloud cache used by speech
- * routes. This module decides what is spoken when and what is kept; the package runs the model.
+ * Owns the local voices, from `voice-engines`, and the bounded read-aloud cache used by speech
+ * routes. This module decides what is spoken when and what is kept; the package runs the models.
  */
 
 import { createHash, randomUUID } from "node:crypto"
@@ -17,12 +17,14 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises"
-import { homedir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { isVoiceId, type VoiceId } from "@/lib/voices"
-import { Kokoro, KOKORO_VERSION, WorkerError } from "voice-engines"
+import { textForVoice } from "@/lib/spoken-audio"
+import { DEFAULT_VOICE, isLifelike, isVoiceId, type VoiceId } from "@/lib/voices"
+import { Chatterbox, CHATTERBOX_VERSION, Kokoro, KOKORO_VERSION, WorkerError } from "voice-engines"
+import { downloadLifelike, lifelikeStatus } from "./lifelike-voices"
+import { dataDirectory, pythonExecutable } from "./speech-python"
 import { SpeechQueue, type SpeechQueueOptions } from "./speech-queue"
-import { canSpeak } from "./speech-support"
+import { canSpeak, canSpeakLifelike } from "./speech-support"
 
 /** Describes a local speech failure suitable for an API response. */
 export class SpeechUnavailableError extends Error {
@@ -36,22 +38,6 @@ export class SpeechUnavailableError extends Error {
 /** Maximum text accepted by a single inference request; callers can submit multiple chunks. */
 export const SPEECH_MAX_TEXT_LENGTH = 12_000
 
-/**
- * Private folder for Kokoro's model, voices, cache and Python environment:
- * Application Support on macOS, the XDG data folder elsewhere. Must match
- * `scripts/setup-kokoro.sh`.
- */
-export const dataDirectory = resolve(
-  /* turbopackIgnore: true */
-  process.env.BLITZ_KOKORO_DIR ||
-    (process.platform === "darwin"
-      ? join(homedir(), "Library", "Application Support", "Blitz", "kokoro")
-      : join(
-          process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"),
-          "blitz",
-          "kokoro"
-        ))
-)
 /** Stores only recent read-aloud WAV output, not the source text. */
 const readAloudCacheDirectory = join(dataDirectory, "read-aloud-cache")
 /** Maximum disk space reserved for read-aloud WAV cache entries. */
@@ -60,23 +46,20 @@ const READ_ALOUD_CACHE_LIMIT_BYTES = 500 * 1024 * 1024
 const READ_ALOUD_CACHE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1_000
 /** Removes abandoned atomic-write files after one hour. */
 const READ_ALOUD_TEMP_MAX_AGE_MS = 60 * 60 * 1_000
-/** Python that runs the local speech workers, Kokoro's and speech to text. */
-export const pythonExecutable =
-  process.env.BLITZ_KOKORO_PYTHON?.trim() ||
-  join(dataDirectory, "venv", "bin", "python3")
 
-/** One process-wide runtime survives development reloads and shares startup with route bundles. */
-type KokoroState = {
-  runtime?: Kokoro
+/** One process-wide set of voices survives development reloads and shares startup with route bundles. */
+type SpeechState = {
+  kokoro?: Kokoro
+  chatterbox?: Chatterbox
   queue: SpeechQueue
   readAloudCacheMaintenance: Promise<void>
   readAloudCacheReady?: Promise<boolean>
   exitHandlerInstalled?: boolean
 }
 const processState = globalThis as typeof globalThis & {
-  __blitzKokoro?: KokoroState
+  __blitzSpeech?: SpeechState
 }
-const state = (processState.__blitzKokoro ??= {
+const state = (processState.__blitzSpeech ??= {
   queue: new SpeechQueue(),
   readAloudCacheMaintenance: Promise.resolve(),
 })
@@ -97,15 +80,39 @@ function validateRequest(
     )
   }
   if (!isVoiceId(voiceId)) {
-    throw new Error("Choose one of the available Kokoro voices.")
+    throw new Error("Choose one of the available voices.")
   }
 }
 
-/** Shares one loaded voice across development reloads and route bundles. */
-const runtime = (state.runtime ??= new Kokoro({
+/** Speaks every voice but the lifelike ones. */
+const kokoro = (state.kokoro ??= new Kokoro({
   python: pythonExecutable,
   dir: dataDirectory,
 }))
+/** Speaks the lifelike voices. It starts nothing until it's asked to speak. */
+const chatterbox = (state.chatterbox ??= new Chatterbox({
+  python: pythonExecutable,
+}))
+
+/**
+ * The voice to speak in now. A lifelike one that isn't here yet starts downloading, and the default
+ * voice speaks meanwhile, as it always does on a computer that can't run them.
+ */
+function voiceNow(voiceId: VoiceId): VoiceId {
+  if (!isLifelike(voiceId)) return voiceId
+  if (!canSpeakLifelike) return DEFAULT_VOICE
+  if (lifelikeStatus().state === "ready") return voiceId
+  void downloadLifelike().catch(() => undefined)
+  return DEFAULT_VOICE
+}
+
+/** The voice to make a recording in. Waits for a lifelike one to download, since a recording is kept. */
+async function voiceForRecording(voiceId: VoiceId): Promise<VoiceId> {
+  if (!isLifelike(voiceId)) return voiceId
+  if (!canSpeakLifelike) return DEFAULT_VOICE
+  await downloadLifelike()
+  return voiceId
+}
 
 /** Turns a model failure into copy for the learner. */
 function speechFailure(error: unknown): unknown {
@@ -129,24 +136,24 @@ async function runSynthesis(request: {
   voiceId: VoiceId
   outputPath: string
 }): Promise<void> {
+  const { voiceId, outputPath } = request
+  const text = textForVoice(request.text, voiceId)
   try {
-    await runtime.speakTo(request.outputPath, {
-      text: request.text,
-      voice: request.voiceId,
-    })
+    if (isLifelike(voiceId)) await chatterbox.speakTo(outputPath, { text, voice: voiceId })
+    else await kokoro.speakTo(outputPath, { text, voice: voiceId })
   } catch (error) {
     throw speechFailure(error)
   }
 }
 
-/** Loads the voice, downloading its model if it isn't there yet. */
+/** Loads Kokoro, downloading its model if it isn't there yet. */
 export async function loadDefaultVoice(): Promise<void> {
-  await runtime.warm()
+  await kokoro.warm()
 }
 
-/** Ends the voice's process, so the next request starts one in the Python environment there now. */
+/** Ends the voices' processes, so the next request starts one in the Python environment there now. */
 export async function stopSpeech(): Promise<void> {
-  await runtime.stop()
+  await Promise.all([kokoro.stop(), chatterbox.stop()])
 }
 
 /** Loads installed assets ahead of the first click without downloading anything at server startup. */
@@ -161,10 +168,10 @@ export async function warmSpeech(): Promise<void> {
   } catch {
     return
   }
-  await Promise.all([runtime.warm(), prepareReadAloudCache()])
+  await Promise.all([kokoro.warm(), prepareReadAloudCache()])
 }
 
-/** Writes one WAV file using the persistent local Kokoro model. */
+/** Writes one WAV file for a recording, in the voice asked for wherever it can speak. */
 export async function synthesizeToFile(
   options: {
     text: string
@@ -175,14 +182,11 @@ export async function synthesizeToFile(
   validateRequest(options.text, options.voiceId)
   const outputPath = resolve(options.outputPath)
   await mkdir(dirname(outputPath), { recursive: true })
+  // Before the queue, so nothing else waits for a download.
+  const voiceId = await voiceForRecording(options.voiceId)
   await state.queue.enqueue(
     `file:${outputPath}`,
-    () =>
-      runSynthesis({
-        text: options.text,
-        voiceId: options.voiceId,
-        outputPath,
-      }),
+    () => runSynthesis({ text: options.text, voiceId, outputPath }),
     options
   )
 }
@@ -329,10 +333,12 @@ export async function synthesizeWav(
 ): Promise<Buffer> {
   validateRequest(options.text, options.voiceId)
   options.signal?.throwIfAborted()
+  const voiceId = voiceNow(options.voiceId)
+  const version = isLifelike(voiceId) ? CHATTERBOX_VERSION : KOKORO_VERSION
   const key = createHash("sha256")
-    // The package's version is part of the key, so speech made before the voice changed isn't reused.
+    // The engine's version is part of the key, so speech made before the voice changed isn't reused.
     .update(
-      `read-aloud-engines-${KOKORO_VERSION}\0${options.voiceId}\0${options.text}`,
+      `read-aloud-engines-${version}\0${voiceId}\0${options.text}`,
       "utf8"
     )
     .digest("hex")
@@ -363,7 +369,7 @@ export async function synthesizeWav(
       }
       const audio = await synthesizeWavUncached({
         text: options.text,
-        voiceId: options.voiceId,
+        voiceId,
       })
       if (cacheAvailable) {
         try {
@@ -380,8 +386,11 @@ export async function synthesizeWav(
   )
 }
 
-/** Stops the resident worker when the Node.js process exits. */
+/** Stops the resident workers when the Node.js process exits. */
 if (!state.exitHandlerInstalled) {
   state.exitHandlerInstalled = true
-  process.once("exit", () => state.runtime?.killNow())
+  process.once("exit", () => {
+    state.kokoro?.killNow()
+    state.chatterbox?.killNow()
+  })
 }

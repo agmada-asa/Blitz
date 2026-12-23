@@ -1,23 +1,32 @@
-/** Defines the Kokoro voices offered in settings and validates saved voice IDs. */
+/** Defines the voices offered in settings and validates saved voice IDs. */
 
-/** Stable voice identifiers supported by the local Kokoro runtime. */
+/** The voices that sound most like a person. Chatterbox speaks them, only on Apple silicon Macs. */
+const LIFELIKE_VOICE_IDS = ["young", "american"] as const
+
+/** Every voice's stable identifier. Kokoro speaks the ones that aren't lifelike. */
 export const VOICE_IDS = [
   "af_heart",
   "af_bella",
   "af_nicole",
   "am_fenrir",
   "am_puck",
+  ...LIFELIKE_VOICE_IDS,
 ] as const
 
 /** Voice identifier accepted by the speech endpoint and saved audio settings. */
 export type VoiceId = (typeof VOICE_IDS)[number]
 
-/** Metadata used to present a Kokoro voice and its short listening preview. */
+/** One of the lifelike voices. */
+export type LifelikeVoiceId = (typeof LIFELIKE_VOICE_IDS)[number]
+
+/** Metadata used to present a voice and its short listening preview. */
 export const VOICES: ReadonlyArray<{
   id: VoiceId
   name: string
   description: string
 }> = [
+  { id: "young", name: "Young", description: "English and upbeat" },
+  { id: "american", name: "American", description: "Deep and unhurried" },
   { id: "af_heart", name: "Heart", description: "Warm and expressive" },
   { id: "af_bella", name: "Bella", description: "Bright and clear" },
   { id: "af_nicole", name: "Nicole", description: "Calm and measured" },
@@ -25,8 +34,8 @@ export const VOICES: ReadonlyArray<{
   { id: "am_puck", name: "Puck", description: "Lively and conversational" },
 ]
 
-/** The voice used for everything until the learner chooses others. */
-export const DEFAULT_VOICE: VoiceId = "af_heart"
+/** The voice used for everything until the learner chooses others, and wherever a lifelike one can't speak. */
+export const DEFAULT_VOICE = "af_heart" satisfies VoiceId
 
 /** The learner's saved voices. */
 export type AudioVoices = {
@@ -48,7 +57,7 @@ export function resolveAudioVoices(
   return { voiceIds, narratorVoiceId: saved?.narratorVoiceId ?? voiceIds[0] }
 }
 
-/** Checks whether an untrusted value is one of the supported Kokoro voice IDs. */
+/** Checks whether an untrusted value is one of the supported voice IDs. */
 export function isVoiceId(value: unknown): value is VoiceId {
   return (
     typeof value === "string" &&
@@ -56,7 +65,12 @@ export function isVoiceId(value: unknown): value is VoiceId {
   )
 }
 
-/** Validates that one or two unique Kokoro voices are selected, preserving order. */
+/** Whether a voice is one of the lifelike ones, which need Chatterbox. */
+export function isLifelike(voiceId: VoiceId): voiceId is LifelikeVoiceId {
+  return (LIFELIKE_VOICE_IDS as readonly string[]).includes(voiceId)
+}
+
+/** Validates that one or two unique voices are selected, preserving order. */
 export function validateVoiceIds(value: unknown): VoiceId[] {
   if (
     !Array.isArray(value) ||
@@ -65,7 +79,7 @@ export function validateVoiceIds(value: unknown): VoiceId[] {
     !value.every(isVoiceId) ||
     new Set(value).size !== value.length
   ) {
-    throw new Error("Choose one or two different Kokoro voices.")
+    throw new Error("Choose one or two different voices.")
   }
   return [...value]
 }

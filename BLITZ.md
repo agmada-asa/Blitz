@@ -148,7 +148,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 
 A project's **Listen** tab turns material into audio. An **audiobook** reads a file from start to finish, and a **podcast** is a conversation between two hosts (15 to 90 minutes) about the whole project or one unit. You can follow the transcript, skip back or forward 15 seconds, change the speed (0.75× to 2×, remembered for next time), and ask Blitz about the part you're hearing. **Space** plays and pauses. If a recording fails, **Try again** makes it again with the same choices. Audio is made on your computer, on macOS and Linux; on Windows, Listen and the other ways to hear Blitz aren't shown yet.
 
-Choose the podcast hosts and the narrator in **Settings › Audio**. The narrator also reads lessons and replies aloud.
+Choose the podcast hosts and the narrator in **Settings › Audio**. The narrator also reads lessons and replies aloud. On an Apple silicon Mac, **Young** and **American** sound the most like a person. Choosing either downloads both, about 0.7 GB, and Heart reads aloud until they're ready.
 
 ### Voice
 

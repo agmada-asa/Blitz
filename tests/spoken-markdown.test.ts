@@ -110,11 +110,11 @@ test("tolerates incomplete formulas without throwing", () => {
     assert.equal(typeof spokenMath(source), "string")
 })
 
-test("read aloud preserves normal words while expanding checked abbreviations", () => {
+test("read aloud keeps every word as it's written, for each voice to say its own way", () => {
   assert.equal(
     spokenMarkdownText(
       "## Registers and binary\n\nThe processor uses an **interface** for AI and ML."
     ),
-    "Registers and binary.\nThe processor uses an interface for eigh eye and em ell."
+    "Registers and binary.\nThe processor uses an interface for AI and ML."
   )
 })

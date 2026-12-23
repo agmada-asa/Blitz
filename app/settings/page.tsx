@@ -14,7 +14,7 @@ import { VoiceSettings } from "@/components/settings/voice-settings"
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
-import { canSpeak } from "@/lib/server/speech-support"
+import { canSpeak, canSpeakLifelike } from "@/lib/server/speech-support"
 
 /** The tabs in order. General has no query, so `/settings` opens it. */
 const TABS = [
@@ -53,7 +53,7 @@ export default async function SettingsPage({
             <DesktopLinkSettings />
           </>
         ) : current === "audio" ? (
-          <VoiceSettings />
+          <VoiceSettings lifelike={canSpeakLifelike} />
         ) : current === "ai" ? (
           <>
             <ProviderConnections />

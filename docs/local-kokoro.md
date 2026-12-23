@@ -1,6 +1,6 @@
 # Local speech
 
-Read aloud, podcasts and audiobooks use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) on the computer hosting Blitz, on macOS or Linux. Spoken questions use Parakeet Ultra and Whisper, on Apple silicon Macs only. The [voice-engines](https://github.com/agmada-asa/voice-engines) package runs each model in a worker process that Next.js starts on demand. How voice mode and dictation use them is in [voice](voice.md).
+Read aloud, podcasts and audiobooks use [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) on the computer hosting Blitz, on macOS or Linux. Two [lifelike voices](#lifelike-voices), on Apple silicon Macs only, use [Chatterbox Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo) instead. Spoken questions use Parakeet Ultra and Whisper, on Apple silicon Macs only. The [voice-engines](https://github.com/agmada-asa/voice-engines) package runs each model in a worker process that Next.js starts on demand. How voice mode and dictation use them is in [voice](voice.md).
 
 ## Setup
 
@@ -34,6 +34,16 @@ Until the first answer arrives, controls show as they do on an Apple silicon Mac
 On Apple silicon, the package's worker loads `mlx-community/Kokoro-82M-bf16` through MLX, which downloads it into the Hugging Face cache on first use. Elsewhere, or if MLX isn't installed, it uses the ONNX model and voice file, downloaded into the data directory on first use. Server startup warms the worker in the background only when the ONNX files are already there, so an MLX-only install loads on the first speech request instead. The worker runs a tiny inference before it reports ready, and shuts down after ten minutes without inference.
 
 British voices get British pronunciations. The silence around each piece is cut to a natural pause: 0.05 s before, and 0.25 s after a sentence or 0.12 s after a clause. Podcasts and audiobooks are made of the same pieces, so they pause the same way.
+
+## Lifelike voices
+
+Young and American (`young` and `american` in `lib/voices.ts`) are spoken by Chatterbox Turbo, in a worker of its own. They sound more like a person than Kokoro and take about five times as long: 0.3 to 0.5 seconds for a short line on an M3 Pro, and 2 to 3 seconds for ten seconds of speech. The worker uses about 1 GB of memory, and shuts down after ten minutes without inference like Kokoro's.
+
+The model is about 0.7 GB, so setup leaves it out. Choosing one of the voices in **Settings › Audio** downloads it: `POST /api/audio/voices` starts that, `GET` says how it's going, and `lib/server/lifelike-voices.ts` does it, leaving a `chatterbox-ready` file in the data directory once the whole model is there. If Blitz closes part way, Settings offers it again, and so does the first thing spoken in the voice.
+
+Until the model is there, anything read aloud is in Heart. A recording waits for it instead, because it's kept, and fails with the reason if the download does. On a computer that can't run the model the voices aren't offered, and Heart speaks for one that was chosen elsewhere.
+
+Kokoro needs a few abbreviations respelt, such as `AI` as "eigh eye", and Chatterbox reads them better as written. So text keeps its normal spelling until `textForVoice` in `lib/spoken-audio.ts` spells it for the voice about to speak.
 
 ## CPU and worker lifetime
 

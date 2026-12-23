@@ -87,7 +87,7 @@ function SelectContent({
         data-slot="select-content"
         position={position}
         className={cn(
-          "z-50 max-h-72 min-w-36 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+          "z-50 max-h-80 min-w-36 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
           position === "popper" &&
             "w-[var(--radix-select-trigger-width)] min-w-[var(--radix-select-trigger-width)]",
           className
@@ -96,7 +96,7 @@ function SelectContent({
       >
         <SelectPrimitive.Viewport
           className={cn(
-            "max-h-64 overflow-y-auto p-1",
+            "max-h-76 overflow-y-auto p-1",
             position === "popper" &&
               "w-full min-w-[var(--radix-select-trigger-width)]"
           )}

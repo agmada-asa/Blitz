@@ -10,7 +10,8 @@
 
 import { Recognizer, Whisper, WorkerError } from "voice-engines"
 
-import { SpeechUnavailableError, pythonExecutable } from "./speech"
+import { SpeechUnavailableError } from "./speech"
+import { pythonExecutable } from "./speech-python"
 import { canListen } from "./speech-support"
 import { validateSpeechWav } from "../speech-wav"
 

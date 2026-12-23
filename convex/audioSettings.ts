@@ -1,4 +1,4 @@
-/** Reads and saves the Kokoro voices chosen for podcast hosts and the narrator. */
+/** Reads and saves the voices chosen for podcast hosts and the narrator. */
 
 import {
   resolveAudioVoices,
@@ -6,19 +6,11 @@ import {
   type AudioVoices,
 } from "../lib/voices"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
+import { spokenVoice } from "./voiceFields"
 import { v } from "convex/values"
 
 /** Identifies the single application-wide audio settings record. */
 const GLOBAL_AUDIO_SCOPE = "global"
-
-/** Accepts one of the voices the local Kokoro runtime supports. */
-const voiceValidator = v.union(
-  v.literal("af_heart"),
-  v.literal("af_bella"),
-  v.literal("af_nicole"),
-  v.literal("am_fenrir"),
-  v.literal("am_puck")
-)
 
 /** Loads the saved record, or null before anything is chosen. */
 function loadSettings(ctx: QueryCtx) {
@@ -48,7 +40,7 @@ export const get = query({
  * changing a host never changes the voice that reads lessons.
  */
 export const save = mutation({
-  args: { voiceIds: v.array(voiceValidator) },
+  args: { voiceIds: v.array(spokenVoice) },
   handler: async (ctx, args): Promise<AudioVoices> => {
     const voiceIds = validateVoiceIds(args.voiceIds)
     const { narratorVoiceId } = resolveAudioVoices(await loadSettings(ctx))
@@ -58,7 +50,7 @@ export const save = mutation({
 
 /** Saves the voice that reads audiobooks, lessons and replies, leaving the hosts as they are. */
 export const saveNarrator = mutation({
-  args: { voiceId: voiceValidator },
+  args: { voiceId: spokenVoice },
   handler: async (ctx, args): Promise<AudioVoices> => {
     const { voiceIds } = resolveAudioVoices(await loadSettings(ctx))
     return storeVoices(ctx, { voiceIds, narratorVoiceId: args.voiceId })

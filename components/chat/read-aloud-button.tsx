@@ -134,7 +134,7 @@ export function ReadAloudButton({
     [voiceId, stopPlayback]
   )
 
-  /** Requests short Kokoro WAV sections and plays each as soon as it is ready. */
+  /** Requests short WAV sections and plays each as soon as it is ready. */
   async function startPlayback() {
     if (!chunks.length) return
     activeReadAloudStop?.stop()
