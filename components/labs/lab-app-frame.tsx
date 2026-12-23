@@ -78,6 +78,14 @@ export function LabAppFrame({ labId, title, fixing, onAsk, onFix, ref }: LabAppF
     setAttempt((value) => value + 1)
   }, [])
 
+  // A fix can leave the code as it was, such as installing a package, so nothing else would try the lab again.
+  const failed = opened !== null && "error" in opened
+  const wasFixing = useRef(fixing)
+  useEffect(() => {
+    if (wasFixing.current && !fixing && failed) reopen()
+    wasFixing.current = fixing
+  }, [fixing, failed, reopen])
+
   const origin = opened && "port" in opened && opened.src ? new URL(opened.src).origin : undefined
 
   /** Sends the lab a message, once it is open. */

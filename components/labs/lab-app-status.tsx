@@ -20,13 +20,13 @@ export function labAppProblem(app: LabAppState): string | null {
   return app.error ?? "Blitz stopped before this lab was ready. Its chat says why."
 }
 
-/** Shows that an agent is working on a lab, and for how long. */
-export function LabAppWorking({ since, ready }: { since: number; ready: boolean }) {
+/** Shows that an agent is working on a lab, and for how long once that is known. */
+export function LabAppWorking({ since, ready }: { since: number | null; ready: boolean }) {
   return (
     <span role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <LoadingIcon aria-hidden="true" className="size-4 shrink-0 animate-spin motion-reduce:animate-none" />
       <span>
-        {ready ? "Working on it" : "Making the lab"}… <ElapsedTime since={since} />
+        {ready ? "Working on it" : "Making the lab"}… {since === null ? null : <ElapsedTime since={since} />}
       </span>
     </span>
   )

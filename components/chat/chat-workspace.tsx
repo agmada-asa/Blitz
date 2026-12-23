@@ -1511,7 +1511,9 @@ export function ChatWorkspace({
     )
     /** This message creates the card's or passage's chat, which no other view may do meanwhile. */
     const startsCardChat = aboutSubject && !targetChatId
-    if (!options.continuationOf) {
+    if (options.buildIn) {
+      // Sent from a card in the chat, so what is being written stays as it is.
+    } else if (!options.continuationOf) {
       // Text typed since the follow-up was queued is a message of its own.
       if (!options.fromQueue) {
         setDraft("")
@@ -1660,7 +1662,8 @@ export function ChatWorkspace({
             reply.chatId = event.chatId
             inFlightRepliesRef.current = [...inFlightRepliesRef.current]
             setInFlightReplies(inFlightRepliesRef.current)
-            if (following) {
+            if (following && options.buildIn) showBuildAccess(options.buildIn)
+            else if (following) {
               if (!targetChatId) createdChatIdRef.current = event.chatId
               revokeDraftPreviews()
               setAttachments([])
@@ -1724,7 +1727,7 @@ export function ChatWorkspace({
             )
           )
         // Restore the draft only while the composer still shows this chat.
-        if (visible && !started && !options.continuationOf) {
+        if (visible && !started && !options.continuationOf && !options.buildIn) {
           // A rejected first turn has not saved its context for a retry.
           setAttachments(submittedAttachments)
           setDraft((current) =>
@@ -1757,17 +1760,26 @@ export function ChatWorkspace({
     return await sendPromise
   }
 
-  /** Gives this chat full access to a project and has it build the lab it offered. */
-  const makeLab = (lab: LabBlock, projectId: string): void => {
-    const buildIn = projectId as Id<"projects">
-    // The chat's settings show the new access at once, without changing what new chats start with.
+  /**
+   * Shows in the chat's settings the access it was given to build a lab, without
+   * changing what new chats start with. Only once the message has been taken, or
+   * one that wasn't would leave the next message with full access.
+   */
+  function showBuildAccess(projectId: Id<"projects">): void {
     setAgentAutonomy("full")
     setAgentInstructions(effectiveAgentInstructions)
-    setWorkingProjectId(buildIn)
+    setWorkingProjectId(projectId)
     setAgentPlanFirst(false)
     setAgentSettingsTouched(true)
+  }
+
+  /** Gives this chat full access to a project and has it build the lab it offered. */
+  const makeLab = (lab: LabBlock, projectId: string): void => {
     // The offer is the reply just before this, so the message only has to name it.
-    void sendMessage({ message: `Make the lab “${lab.title}” you just described.`, buildIn })
+    void sendMessage({
+      message: `Make the lab “${lab.title}” you just described.`,
+      buildIn: projectId as Id<"projects">,
+    })
   }
 
   /** Copies one user or assistant message and confirms the action inline. */

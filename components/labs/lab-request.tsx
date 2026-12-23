@@ -10,19 +10,11 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 
 import { DictationButton, DictationStatus, useDictation } from "@/components/learn/teach-voice"
+import { useLabWarning } from "@/components/labs/lab-warning"
 import type { ProjectUnit } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
 import { createLabApp } from "@/lib/client/labs"
 import { MAX_LAB_REQUEST_CHARACTERS } from "@/lib/labs/lab"
 
@@ -45,9 +37,9 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
   const [request, setRequest] = useState("")
   const [unitId, setUnitId] = useState(WHOLE_PROJECT)
   const [sending, setSending] = useState(false)
+  const sent = useRef(false)
   const [error, setError] = useState("")
-  const consent = useLabConsent()
-  const [warning, setWarning] = useState(false)
+  const warning = useLabWarning()
 
   // Spoken words join what was typed before them. Each update is all that has been said so far.
   const typed = useRef<string | null>(null)
@@ -65,16 +57,18 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
   /** Starts the lab, after the warning the first time. */
   function submit(event?: FormEvent) {
     event?.preventDefault()
-    if (!ready) return
-    if (consent.accepted) void make()
-    else setWarning(true)
+    if (ready) warning.ask("Make lab", () => void make())
   }
 
   /** Has an agent start on the lab, and clears the box once it has. */
   async function make() {
+    // Two presses can come before the box shows that it is sending.
+    if (sent.current) return
+    sent.current = true
     setSending(true)
     setError("")
     const result = await createLabApp(projectId, request, unitId === WHOLE_PROJECT ? undefined : unitId)
+    sent.current = false
     setSending(false)
     if (result.error) setError(result.error)
     else setRequest("")
@@ -100,9 +94,13 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
           rows={1}
           value={request}
           maxLength={MAX_LAB_REQUEST_CHARACTERS}
+          // What is typed while it is sent would go when the box clears.
+          readOnly={sending}
           onChange={(event) => setRequest(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.altKey || event.nativeEvent.isComposing) return
+            if (event.key !== "Enter" || event.shiftKey || event.altKey) return
+            // Enter that picks a word while writing in Japanese, say. Safari only marks it with this key code.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
             event.preventDefault()
             submit()
           }}
@@ -147,37 +145,21 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
         {IDEAS.map((idea) => (
           <li key={idea.label}>
             {/* Smaller on a phone, so all three stay on one line. */}
-            <Button type="button" variant="secondary" size="pill-sm" className="max-md:px-3 max-md:text-sm" onClick={() => use(idea.request)}>
+            <Button
+              type="button"
+              variant="secondary"
+              size="pill-sm"
+              className="max-md:px-3 max-md:text-sm"
+              disabled={sending}
+              onClick={() => use(idea.request)}
+            >
               {idea.label}
             </Button>
           </li>
         ))}
       </ul>
 
-      <Dialog open={warning} onOpenChange={setWarning}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Labs are real apps</DialogTitle>
-            <DialogDescription>{LAB_WARNING}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" className="h-11" onClick={() => setWarning(false)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              className="h-11"
-              onClick={() => {
-                consent.accept()
-                setWarning(false)
-                void make()
-              }}
-            >
-              Make lab
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {warning.dialog}
     </div>
   )
 }

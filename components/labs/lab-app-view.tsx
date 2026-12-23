@@ -7,7 +7,7 @@
  * nothing. It can ask Blitz about what is on screen, have the lab changed or
  * fixed in the chat that made it, and delete it.
  */
-import { useQuery } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -16,6 +16,7 @@ import { useRef, useState } from "react"
 import { LabAppFrame, type LabAppHandle } from "@/components/labs/lab-app-frame"
 import { chatHref, labAppProblem, LabAppWorking, LabChatLink } from "@/components/labs/lab-app-status"
 import { ChangeDialog, LabView } from "@/components/labs/lab-view"
+import { useLabWarning } from "@/components/labs/lab-warning"
 import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { projectHref } from "@/components/projects/project-page"
@@ -38,6 +39,7 @@ import {
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { LabAppState } from "@/convex/labApps"
+import { LAB_WARNING, useLabConsent } from "@/hooks/use-lab-consent"
 import { useLabsSync } from "@/hooks/use-labs-sync"
 import { labContext } from "@/lib/ask-blitz"
 import { changeLabApp, removeLabApp } from "@/lib/client/labs"
@@ -61,9 +63,16 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
   const [dialog, setDialog] = useState<"change" | "delete" | null>(null)
   const [error, setError] = useState("")
   const [deleting, setDeleting] = useState(false)
+  /** Whether work has been asked for and the server hasn't answered. The ref also stops a second press before this shows. */
+  const [asking, setAsking] = useState(false)
+  const asked = useRef(false)
+  const consent = useLabConsent()
+  const warning = useLabWarning()
+  const dismissError = useMutation(api.labApps.dismissError)
   const labs = projectHref(projectId, "labs")
   const { title } = lab
-  const working = app.workingSince !== null
+  // Deleting holds the lab the same way work does, and says so in its dialog.
+  const working = !deleting && (asking || app.workingSince !== null)
   const problem = error || app.error
   useLabsSync(projectId, working)
 
@@ -92,9 +101,21 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
 
   /** Has an agent work on the lab, and shows why if it couldn't start. */
   async function work(kind: "create" | "change" | "fix", text?: string): Promise<boolean> {
+    if (asked.current) return false
+    asked.current = true
+    setAsking(true)
+    setError("")
     const result = await changeLabApp(labId, kind, text)
+    asked.current = false
+    setAsking(false)
     setError(result.error ?? "")
     return !result.error
+  }
+
+  /** Puts away what went wrong. */
+  function dismiss() {
+    setError("")
+    void dismissError({ labId: lab.id }).catch(() => undefined)
   }
 
   /** Deletes the lab and goes back to the list. It stays open with the reason when it can't be. */
@@ -163,7 +184,7 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
       <main className="flex h-full min-w-0 flex-col text-foreground">
         {title && (working || problem) ? (
           <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-5 py-2 md:px-8">
-            {app.workingSince !== null ? (
+            {working ? (
               <>
                 <LabAppWorking since={app.workingSince} ready />
                 <span className="flex-1 text-[15px] text-muted-foreground max-md:hidden">
@@ -176,6 +197,11 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
               </p>
             )}
             {app.chatId ? <LabChatLink chatId={app.chatId} /> : null}
+            {working ? null : (
+              <Button variant="ghost" size="pill-sm" onClick={dismiss}>
+                Dismiss
+              </Button>
+            )}
           </div>
         ) : null}
 
@@ -188,13 +214,13 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
               title={title}
               fixing={working}
               onAsk={(question) => void askAbout(question)}
-              onFix={(log) => void work("fix", log)}
+              onFix={(log) => warning.ask("Fix it", () => void work("fix", log))}
             />
           ) : (
             <div className="mx-auto max-w-[784px] px-5 pt-7 pb-12 md:px-8 md:pt-13">
               <p className="text-lg leading-relaxed">{lab.request}</p>
               <div className="mt-4 space-y-4">
-                {app.workingSince !== null ? (
+                {working ? (
                   <>
                     <LabAppWorking since={app.workingSince} ready={false} />
                     <p className="text-[15px] text-muted-foreground">
@@ -209,7 +235,11 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
                 <div className="flex flex-wrap gap-2">
                   {app.chatId ? <LabChatLink chatId={app.chatId} /> : null}
                   {working ? null : (
-                    <Button variant="ghost" size="pill-sm" onClick={() => void work("create")}>
+                    <Button
+                      variant="ghost"
+                      size="pill-sm"
+                      onClick={() => warning.ask("Make lab", () => void work("create"))}
+                    >
                       Try again
                     </Button>
                   )}
@@ -221,10 +251,18 @@ function LabAppView({ projectId, labId, lab, app }: { projectId: string; labId: 
 
         <ChangeDialog
           open={dialog === "change"}
-          description="Blitz works on it in the lab's chat, with full access to your computer. What you've done in it is kept."
+          description={`${
+            consent.accepted
+              ? "Blitz works on it in the lab's chat, with full access to your computer."
+              : `Blitz works on it in the lab's chat. ${LAB_WARNING}`
+          } What you've done in it is kept.`}
           onOpenChange={(open) => setDialog(open ? "change" : null)}
-          onChange={(request) => work("change", request)}
+          onChange={(request) => {
+            consent.accept()
+            return work("change", request)
+          }}
         />
+        {warning.dialog}
         <Dialog open={dialog === "delete"} onOpenChange={(open) => setDialog(open ? "delete" : null)}>
           <DialogContent>
             <DialogHeader>
