@@ -1,6 +1,7 @@
 /** Opens a lab: starts it if need be, and says where a page can show it. */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { LAB_NOT_OPENING } from "@/lib/labs/app"
 import { serverConvexClient } from "@/lib/server/convex"
 import { labFolderPath, readLabManifest } from "@/lib/server/labs/app-folders"
 import { openLabApp } from "@/lib/server/labs/app-server"
@@ -14,9 +15,13 @@ export async function POST(request: Request): Promise<Response> {
   const body = await readLabRequest(request)
   if (body instanceof Response) return body
   if (!isLabRecordId(body.labId)) return labError("Choose a lab", 400)
-  const lab = await serverConvexClient().query(api.labApps.get, { labId: body.labId as Id<"labs"> })
+  const client = serverConvexClient()
+  const lab = await client.query(api.labApps.get, { labId: body.labId as Id<"labs"> })
   if (!lab) return labError("This lab was deleted.", 404)
   const folder = await labFolderPath(lab.projectId, lab.folder)
   const opened = await openLabApp(body.labId, folder, async () => (await readLabManifest(folder))?.start)
+  // It may have been fixed since Blitz last tried it.
+  if (!("error" in opened) && lab.state.error?.startsWith(LAB_NOT_OPENING))
+    await client.mutation(api.labApps.opened, { labId: body.labId as Id<"labs"> })
   return Response.json(opened, { status: "error" in opened ? 502 : 200 })
 }

@@ -14,7 +14,7 @@
 import { spawn } from "node:child_process"
 import { createHash } from "node:crypto"
 import { accessSync, constants } from "node:fs"
-import { access, mkdir, mkdtemp, open, readdir, rename, rm, stat } from "node:fs/promises"
+import { mkdir, mkdtemp, open, readdir, rename, rm, stat } from "node:fs/promises"
 import { homedir } from "node:os"
 import { delimiter, join, resolve } from "node:path"
 import { Readable } from "node:stream"
@@ -159,15 +159,23 @@ async function setUp(host: LabNodeHost): Promise<void> {
     const unpacked = join(work, name)
     const programs = join(unpacked, "bin")
     // A macOS too old for this Node.js is found out here rather than half way through a lab.
-    await run(join(programs, "npm"), ["--version"], { ...process.env, PATH: [programs, process.env.PATH].join(delimiter) })
+    await run(join(programs, "npm"), ["--version"], { ...process.env, PATH: [programs, process.env.PATH].join(delimiter) }).catch(
+      (error: unknown) => {
+        throw new LabNodeError("Node.js, which labs need, can't run on this Mac. It may need a newer version of macOS.", { cause: error })
+      }
+    )
     const place = join(host.folder, `${NODE_VERSION}-${host.build}`)
-    await rename(unpacked, place).catch(async (error: unknown) => {
+    await rename(unpacked, place).catch(async () => {
       // An agent's script and Blitz can both be setting it up, and either copy will do.
-      await access(join(place, "bin", "npm")).catch(() => Promise.reject(error))
+      if (canRun(join(place, "bin", "npm"))) return
+      // What is there has lost files, so it is replaced.
+      await rm(place, { recursive: true, force: true })
+      await rename(unpacked, place)
     })
     await removeOldVersions(host.folder)
   } catch (error) {
     console.error("Node.js for labs could not be set up", error)
+    if (error instanceof LabNodeError) throw error
     throw new LabNodeError(
       (error as NodeJS.ErrnoException).code === "ENOSPC"
         ? "There isn't enough space to download Node.js, which labs need. Free some up, then try again."

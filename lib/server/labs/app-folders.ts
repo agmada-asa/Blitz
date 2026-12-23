@@ -59,8 +59,9 @@ function scriptCommand(name: "check-lab.ts" | "setup-lab-node.ts"): string {
   const script = join(process.cwd(), "scripts", name)
   // Command Prompt knows only double quotes, and PowerShell doesn't run a program named in quotes.
   if (process.platform === "win32") return `node --experimental-strip-types "${script}"`
-  const node = process.versions.electron ? "node" : quoted(process.execPath)
-  return `${node} --experimental-strip-types ${quoted(script)}`
+  // Named in full, since an agent's shell can find an older Node.js first. In the Mac app this one is Electron.
+  const asNode = process.versions.electron ? "ELECTRON_RUN_AS_NODE=1 " : ""
+  return `${asNode}${quoted(process.execPath)} --experimental-strip-types ${quoted(script)}`
 }
 
 /** Turns a unit's title into a file name. */

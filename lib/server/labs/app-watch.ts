@@ -10,7 +10,7 @@ import type { ConvexHttpClient } from "convex/browser"
 
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
-import type { FailedLab } from "../../labs/app.ts"
+import { LAB_NOT_OPENING, type FailedLab } from "../../labs/app.ts"
 import { copyLab } from "./app-copy.ts"
 import { findLabFolders, fingerprint, labFolderPath, syncLabApps } from "./app-folders.ts"
 import { ensureLabNode } from "./app-node.ts"
@@ -109,12 +109,18 @@ export function watchLabs(
       const askedFor = lab.askedIn === reply.messageId && !tried.has(folder)
       if (codes.get(folder) === code && !askedFor) continue
       tried.add(folder)
-      await ensureLabNode()
-      const failure = await tryLab(path, manifest.start, signal)
-      if (failure) {
-        codes.delete(folder)
-        failing.push({ labId: lab.labId, folder, title: manifest.title, ...failure })
-      } else codes.set(folder, code)
+      try {
+        await ensureLabNode()
+        const failure = await tryLab(path, manifest.start, signal)
+        if (failure) {
+          codes.delete(folder)
+          failing.push({ labId: lab.labId, folder, title: manifest.title, ...failure })
+        } else codes.set(folder, code)
+      } catch (error) {
+        signal.throwIfAborted()
+        // One that can't be tried, such as when a file in it can't be copied, says nothing about the others.
+        console.warn("A lab could not be tried", error)
+      }
     }
     return failing
   }
@@ -143,7 +149,7 @@ export function watchLabs(
       return (finishing ??= sync(true).then(async () => {
         for (const { labId, error } of failing)
           await client
-            .mutation(api.labApps.setWork, { labId, error: `This lab doesn't open yet. ${error}` })
+            .mutation(api.labApps.setWork, { labId, error: `${LAB_NOT_OPENING} ${error}` })
             .catch((failure: unknown) => console.warn("A lab's error could not be saved", failure))
       }))
     },

@@ -456,9 +456,11 @@ export async function POST(request: Request): Promise<Response> {
         // A lesson never has a working project, so it never builds labs.
         if (mayBuildLabs(autonomy, workingProjectId)) {
           // An unwritable folder must not stop a chat that isn't about labs.
-          await prepareLabsFolder(client, workingProjectId).catch((error: unknown) =>
-            console.warn("A project's Labs folder could not be prepared", error)
-          )
+          // Labs aren't made in calls, so those don't wait for it.
+          if (!input.spoken)
+            await prepareLabsFolder(client, workingProjectId).catch((error: unknown) =>
+              console.warn("A project's Labs folder could not be prepared", error)
+            )
           labs = watchLabs(client, workingProjectId, replyIds)
         }
         const selection = savedChatReplySelection(configuredSelection, turn)

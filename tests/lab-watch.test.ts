@@ -128,6 +128,19 @@ test("only the labs a turn made, changed or was asked about are tried", async (c
   assert.match(String(errors[0].args.error), /doesn't open yet/)
 })
 
+test("a lab that can't be tried hides nothing about the others", { skip: process.platform === "win32" }, async (context) => {
+  context.mock.method(console, "warn", () => undefined)
+  const { projectId, labs, lab } = await project(context)
+  const watching = watchLabs(fakeClient({ broken: {}, unreadable: {} }).client, projectId, REPLY)
+  await settle()
+  await lab("broken", BROKEN)
+  await lab("unreadable", WORKS)
+  await writeFile(join(labs, "unreadable", "private.txt"), "", { mode: 0o000 })
+  const failing = await watching.failing(new AbortController().signal)
+  assert.deepEqual(failing.map((failed) => failed.folder), ["broken"])
+  await watching.finish()
+})
+
 /** A lab that failed. */
 const failed = { labId: "a", folder: "joins", title: "Joins", error: "It stopped as soon as it started.", log: "boom" } as unknown as FailingLab
 

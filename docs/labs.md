@@ -55,7 +55,7 @@ A lab whose chat ended without a `lab.json` says so and links to it. What went w
 
 An agent can call a lab finished without having run it. So before a turn's reply finishes, Blitz starts each lab the turn made or changed, or was asked about from its page, on a copy (`watchLabs` and `tryLab` in `lib/server/labs/app-watch.ts`). If one doesn't start and answer, `openTurnLabs` (`lib/server/chat-turn/labs.ts`) sends the agent the error and the end of the output in the same thread, and what it writes goes on the end of the same reply. Until then the lab counts as being worked on, and pages with it open keep the version they have. After two goes (`MAX_LAB_RETRIES`), the reply ends by saying which labs still don't open, and so does each lab's page, with **Fix it**.
 
-This only shows that a lab starts and its page answers. What the page looks like and whether the lab is right are for the agent to check. A turn that is stopped or fails is not checked.
+This only shows that a lab starts and its page answers. What the page looks like and whether the lab is right are for the agent to check. A turn that is stopped or fails is not checked. What a lab's page says about not opening goes when it does open.
 
 The first time in each browser that a button would give an agent full access, it shows a warning (`components/labs/lab-warning.tsx`, `hooks/use-lab-consent.ts`). **Change this lab** has it in its own dialog.
 
@@ -65,6 +65,7 @@ Labs are installed, and mostly started, with npm. Someone running Blitz from sou
 
 - `startLabWork` and `openLabApp` make sure it is there first (`ensureLabNode`), and show why when it can't be.
 - Where labs use the copy, the guide tells the agent to run `scripts/setup-lab-node.ts` first. A lab asked for in a chat is built part way through a turn, before Blitz could have set it up. It also keeps the agent on the same version as Blitz when its shell has another one, such as nvm's.
+- The guide names the Node.js that runs Blitz's own scripts in full (`scriptCommand`), because the agent's shell may have none, or one too old for them.
 - `withLabNode` puts it first on the `PATH` of agents and labs, and of nothing else.
 
 To move to a newer version, change `NODE_VERSION` and both SHA-256 values, from `https://nodejs.org/dist/<version>/SHASUMS256.txt`. The old copy is deleted once the new one is in place. On Windows and Linux Blitz only says that Node.js is needed. `BLITZ_LAB_NODE_DIR` puts the copy in another folder, for testing.

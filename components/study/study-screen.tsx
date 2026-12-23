@@ -93,7 +93,8 @@ export function StudyButton({ className, onClick, onKeyDown, ...props }: React.C
         onClick?.(event)
       }}
       onKeyDown={(event) => {
-        if (event.repeat) event.preventDefault()
+        // Other keys, such as Tab, still have to work while held.
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault()
         onKeyDown?.(event)
       }}
       {...props}

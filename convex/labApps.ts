@@ -12,7 +12,7 @@ import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { labCoverFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
-import { MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/app"
+import { LAB_NOT_OPENING, MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/app"
 
 /** What an agent is doing about a lab, for its row and its page. */
 export type LabAppState = {
@@ -225,6 +225,15 @@ export const giveUp = mutation({
     const lab = await ctx.db.get(labId)
     if (!lab?.app.work || lab.app.work.messageId || lab.app.work.since !== since) return
     await ctx.db.patch(labId, { app: { ...lab.app, work: undefined, error: error.slice(0, 300) }, updatedAt: Date.now() })
+  },
+})
+
+/** Takes away the news that a lab doesn't open, once it has. */
+export const opened = mutation({
+  args: { labId: v.id("labs") },
+  handler: async (ctx, { labId }) => {
+    const lab = await ctx.db.get(labId)
+    if (lab?.app.error?.startsWith(LAB_NOT_OPENING)) await ctx.db.patch(labId, { app: { ...lab.app, error: undefined } })
   },
 })
 
