@@ -40,7 +40,12 @@ export async function POST(request: Request): Promise<Response> {
     labId: labId as Id<"labs">,
     projectId: lab.projectId,
     message,
-    ...(lab.state.chatId ? { chatId: lab.state.chatId } : {}),
+    // A chat that got as far as starting has what was attached; a new one needs it again.
+    ...(lab.state.chatId
+      ? { chatId: lab.state.chatId }
+      : kind === "create" && lab.attached
+        ? { attached: lab.attached }
+        : {}),
   })
   return started.error ? labError(started.error, 503) : Response.json({ started: true })
 }

@@ -15,8 +15,8 @@ export const LABS_DIRECTORY = "Labs"
 /** File that describes a lab, at the top of its folder. */
 export const LAB_MANIFEST = "lab.json"
 
-/** Most characters in a request for a lab or a change to one. */
-export const MAX_LAB_REQUEST_CHARACTERS = 2_000
+/** Most characters in a request for a lab or a change to one. The chat takes 4,000, which leaves room for what is written around it. */
+export const MAX_LAB_REQUEST_CHARACTERS = 3_500
 
 /** Longest a chat turn that may build a lab can take. Installing, building and checking an app is slow. */
 export const LAB_BUILD_TIMEOUT_MS = 60 * 60 * 1000

@@ -10,7 +10,7 @@ import { v, type Infer } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
-import { labCoverFields } from "./labFields"
+import { labAttachedFields, labCoverFields } from "./labFields"
 import { sourcesInUnit } from "./sourceUnits"
 import { LAB_NOT_OPENING, MAX_LAB_REQUEST_CHARACTERS } from "../lib/labs/app"
 
@@ -103,6 +103,7 @@ export const get = query({
       folder: lab.app.folder,
       title: lab.title ?? null,
       request: lab.request,
+      attached: lab.attached ?? null,
       unitTitle: unit?.title ?? null,
       state: await labAppState(ctx, lab),
     }
@@ -154,9 +155,10 @@ export const create = mutation({
     projectId: v.id("projects"),
     unitId: v.optional(v.id("units")),
     request: v.string(),
+    attached: v.optional(labAttachedFields),
     folder: v.string(),
   },
-  handler: async (ctx, { projectId, unitId, request, folder }) => {
+  handler: async (ctx, { projectId, unitId, request, attached, folder }) => {
     if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
     const unit = unitId ? await ctx.db.get(unitId) : null
     if (unitId && unit?.projectId !== projectId) throw new Error("Unit not found")
@@ -168,6 +170,7 @@ export const create = mutation({
       projectId,
       ...(unitId ? { unitId } : {}),
       request: text,
+      ...(attached ? { attached } : {}),
       app: { folder, revision: 0, work: { since: now } },
       createdAt: now,
       updatedAt: now,

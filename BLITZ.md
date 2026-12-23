@@ -107,7 +107,7 @@ XP: 10 for a correct answer, 4 for an incorrect one, 25 for each lesson section 
 
 **Labs** are apps your AI agent builds for a project when you ask: practise SQL in a real editor on a real database, run a simulation, play a game, try an idea out. There are two ways to ask:
 
-- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you.
+- Open the project's **Labs** tab, say what you want, choose the unit to base it on (or the whole project) and send it. **Exam practice**, **A game** and **A simulator** start the request for you. The box works like the one in chat: **+**, pasting or dropping adds files, images or another project, and the model's name chooses which model makes labs.
 - Ask in any chat, such as "make me a lab to practise joins from week 3". Blitz replies with what it would make; choose the project and **Make lab**.
 
 The agent reads your material, then builds and tries out the app in a chat you can open to watch, answer or steer. That often takes ten minutes or more, and a larger model tends to make a richer lab. When it says it has finished, Blitz opens the lab itself, and sends the agent back if it doesn't start. You can leave the page. Keep Blitz running.

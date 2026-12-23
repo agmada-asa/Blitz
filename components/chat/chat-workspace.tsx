@@ -9,8 +9,6 @@ import {
   CheckUnread01Icon,
   Download01Icon,
   Delete02Icon,
-  File01Icon,
-  Folder01Icon,
   Menu01Icon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -31,8 +29,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ClipboardEvent,
-  type DragEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react"
@@ -55,6 +51,17 @@ import {
   useCachedAgentAutonomy,
   writeCachedAgentAutonomy,
 } from "@/components/chat/chat-agent-controls"
+import {
+  AddToMessageMenu,
+  AttachProjectDialog,
+  COMPOSER_BOX,
+  COMPOSER_OPTIONS,
+  COMPOSER_OPTIONS_BUTTON,
+  COMPOSER_TEXT,
+  DropOverlay,
+  useComposerAttachments,
+  type DraftAttachment,
+} from "@/components/chat/composer-attachments"
 import { AnnotatedAssistantMessage } from "@/components/chat/annotated-assistant-message"
 import { ExportChatDialog } from "@/components/chat/export-chat-dialog"
 import {
@@ -85,8 +92,6 @@ import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
 import {
@@ -96,7 +101,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import { type ChatAnnotation } from "@/components/ui/markdown"
 import {
   Popover,
@@ -134,10 +138,6 @@ import { providerThreadFeatures } from "@/lib/provider-thread-features"
 import type { TurnNotice } from "@/lib/turn-notices"
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
 import { isHandoffReason } from "@/lib/provider-handoff"
-import {
-  clipboardImageFiles,
-  droppedFiles,
-} from "@/lib/client/chat-composer-input"
 import { newChatFolderId } from "@/lib/chat-folder"
 import { openChatAgent } from "@/lib/client/open-chat-agent"
 import { openChats, sidePaneChats } from "@/lib/client/chat-presence"
@@ -163,33 +163,8 @@ const NEW_CHAT_SUGGESTIONS = [
 const QUIZ_ME_MESSAGE =
   "Quiz me on this: ask three questions that check I understood the key ideas, then tell me what to review."
 
-/** Maximum project collections accepted with one message. */
-const MAX_PROJECT_ATTACHMENTS = 3
 /** Maximum extracted characters retained for one browser-owned attachment. */
 const MAX_ATTACHMENT_TEXT = 48_000
-
-/** One unsent card, project, file, or public link shown above the composer. */
-type DraftAttachment = {
-  documentId?: Id<"chatDocuments">
-  ownerToken?: string
-  id: string
-  kind: "card" | "project" | "file" | "link"
-  label: string
-  projectId?: Id<"projects">
-  itemId?: Id<"learningItems">
-  mimeType?: string
-  previewUrl?: string
-  text?: string
-  url?: string
-}
-
-/** MIME types that can be previewed and delivered as native provider images. */
-const IMAGE_MIME_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-])
 
 /**
  * Returns whether the open list of chats takes the conversation's place: on a
@@ -198,11 +173,6 @@ const IMAGE_MIME_TYPES = new Set([
  */
 function listCoversChat(embedded: boolean): boolean {
   return !embedded && window.matchMedia("(max-width: 767px)").matches
-}
-
-/** Returns whether a browser file is a supported native image attachment. */
-function isImageFile(file: File): boolean {
-  return IMAGE_MIME_TYPES.has(file.type.toLowerCase())
 }
 
 /** Initial conversation or study context, with optional embedded panel behavior. */
@@ -456,7 +426,6 @@ export function ChatWorkspace({
     archived: true,
   }) as ChatHistoryItem[] | undefined
   const archivedCount = archivedChats?.length ?? 0
-  const fileInputRef = useRef<HTMLInputElement>(null)
   /** Scrolls the messages, with the composer floating over its bottom edge. */
   const conversationRef = useRef<HTMLDivElement>(null)
   /** The side pane's own area, which the chat list opens in the middle of. */
@@ -470,8 +439,6 @@ export function ChatWorkspace({
   const manuallyMarkedUnreadRef = useRef<Id<"workspaceChats"> | undefined>(
     undefined
   )
-  /** Blocks a second upload batch before the uploading state re-renders. */
-  const uploadingFilesRef = useRef(false)
   /** Whether the draft chat's project was chosen through the working project control. */
   const draftProjectFromWorkingRef = useRef(false)
   /** Names this view's unsaved chats in the queue, which have no chat ID yet. */
@@ -544,39 +511,6 @@ export function ChatWorkspace({
     api.practice.chatQuizTargets,
     activeChatId ? { chatId: activeChatId } : "skip"
   )
-  const [attachments, setAttachments] = useState<DraftAttachment[]>(() =>
-    initialCard
-      ? [draftAttachmentForCard(initialCard)]
-      : initialPassage
-        ? [
-            {
-              id: initialPassage.id,
-              kind: "file",
-              label: initialPassage.title.slice(0, 255),
-              text: initialPassage.text.slice(0, MAX_ATTACHMENT_TEXT),
-            },
-            ...(initialPassage.projectTitle
-              ? [
-                  {
-                    id: `project:${initialPassage.projectId}`,
-                    kind: "project" as const,
-                    label: initialPassage.projectTitle,
-                    projectId: initialPassage.projectId,
-                  },
-                ]
-              : []),
-          ]
-        : initialProject
-          ? [
-              {
-                id: `project:${initialProject._id}`,
-                kind: "project",
-                label: initialProject.title,
-                projectId: initialProject._id,
-              },
-            ]
-          : []
-  )
   const [draft, setDraft] = useState(() => initialPrompt?.slice(0, 4_000) ?? "")
   // A new prompt about the card, after another wrong answer, takes the place of the last one. It never
   // replaces what the learner typed or lands in a different chat opened here.
@@ -611,8 +545,6 @@ export function ChatWorkspace({
   const [historyOpen, setHistoryOpen] = useState(
     !embedded && !initialChatId && !initialCard && !initialPassage && !initialPrompt && !initialProject
   )
-  const [uploadingFiles, setUploadingFiles] = useState(false)
-  const [draggingFiles, setDraggingFiles] = useState(false)
   const [sourceSelection, setSourceSelection] = useState<{
     chatId: Id<"workspaceChats">
     messageId: Id<"workspaceChatMessages">
@@ -665,6 +597,56 @@ export function ChatWorkspace({
       lesson?.projectId ??
       initialProject?._id
   )
+  const {
+    attachments,
+    setAttachments,
+    add: addAttachment,
+    remove: dropAttachment,
+    revokePreviews: revokeDraftPreviews,
+    chooseFiles,
+    uploading: uploadingFiles,
+    dragging: draggingFiles,
+    paste: pasteFiles,
+    dropArea,
+  } = useComposerAttachments({
+    initial: () =>
+      initialCard
+        ? [draftAttachmentForCard(initialCard)]
+        : initialPassage
+          ? [
+              {
+                id: initialPassage.id,
+                kind: "file",
+                label: initialPassage.title.slice(0, 255),
+                text: initialPassage.text.slice(0, MAX_ATTACHMENT_TEXT),
+              },
+              ...(initialPassage.projectTitle
+                ? [
+                    {
+                      id: `project:${initialPassage.projectId}`,
+                      kind: "project" as const,
+                      label: initialPassage.projectTitle,
+                      projectId: initialPassage.projectId,
+                    },
+                  ]
+                : []),
+            ]
+          : initialProject
+            ? [
+                {
+                  id: `project:${initialProject._id}`,
+                  kind: "project",
+                  label: initialProject.title,
+                  projectId: initialProject._id,
+                },
+              ]
+            : [],
+    uploadProject: (attached) =>
+      activeChat?.projectId ??
+      newChatProjectId ??
+      attached.find((attachment) => attachment.kind === "project")?.projectId,
+    onError: setError,
+  })
   const composerRef = useRef<HTMLTextAreaElement>(null)
   // A spoken question joins whatever was typed before it, filling in live as it is spoken,
   // ready to edit or send. Each update is the whole dictation so far, so it replaces the last.
@@ -932,9 +914,6 @@ export function ChatWorkspace({
   const visibleComposerRequest = activeChatId
     ? composerAgentRequestEntry
     : undefined
-  const canAttachProject =
-    attachments.filter((attachment) => attachment.kind === "project").length <
-      MAX_PROJECT_ATTACHMENTS
   const activeChatTarget =
     chats?.find((chat) => chat.id === activeChatId) ??
     archivedChats?.find((chat) => chat.id === activeChatId)
@@ -1314,99 +1293,6 @@ export function ChatWorkspace({
     const projectId = await createProject({ title })
     return { _id: projectId, title: title.trim() }
   }
-
-  /** Adds an unsent attachment unless the same project or URL is already selected. */
-  const addAttachment = (attachment: DraftAttachment): void => {
-    setAttachments((current) => {
-      if (
-        current.some(
-          (item) =>
-            (attachment.projectId && item.projectId === attachment.projectId) ||
-            (attachment.url && item.url === attachment.url)
-        )
-      )
-        return current
-      return [...current, attachment]
-    })
-  }
-
-  /** Releases browser object URLs owned by unsent image previews. */
-  const revokeDraftPreviews = (): void => {
-    for (const attachment of attachments)
-      if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
-  }
-
-  /** Saves selected originals before allowing a message to use them as source context. */
-  const chooseFiles = async (files: File[]): Promise<void> => {
-    if (uploadingFilesRef.current) return
-    uploadingFilesRef.current = true
-    setUploadingFiles(true)
-    setError("")
-    const selected = files
-    const uploadProjectId = activeChat?.projectId ?? newChatProjectId ?? selectedProject?.projectId
-    for (const file of selected) {
-      try {
-        const response = await fetch("/api/chat/files", {
-          method: "POST",
-          headers: {
-            ...(uploadProjectId ? { "x-blitz-project-id": uploadProjectId } : {}),
-            "x-blitz-filename": encodeURIComponent(file.name),
-            "content-type": file.type || "application/octet-stream",
-          },
-          body: file,
-        })
-        const source = (await response.json()) as {
-          documentId: Id<"chatDocuments">
-          filename: string
-          mimeType?: string
-          ownerToken?: string
-          error?: string
-        }
-        if (!response.ok)
-          throw new Error(source.error || "File could not be attached.")
-        addAttachment({
-          id: crypto.randomUUID(),
-          kind: "file",
-          label: source.filename,
-          documentId: source.documentId,
-          ...(source.ownerToken ? { ownerToken: source.ownerToken } : {}),
-          ...(isImageFile(file)
-            ? {
-                mimeType: source.mimeType ?? file.type,
-                previewUrl: URL.createObjectURL(file),
-              }
-            : {}),
-        })
-      } catch (fileError) {
-        setError(messageForError(fileError, `Could not read ${file.name}.`))
-      }
-    }
-    if (fileInputRef.current) fileInputRef.current.value = ""
-    uploadingFilesRef.current = false
-    setUploadingFiles(false)
-  }
-
-  /** Handles files dropped anywhere on the chat pane while preserving ordinary text drops. */
-  const handleComposerDrop = (event: DragEvent<HTMLDivElement>): void => {
-    const files = droppedFiles(Array.from(event.dataTransfer.files))
-    if (!files.length) return
-    event.preventDefault()
-    setDraggingFiles(false)
-    if (!isRunning) void chooseFiles(files)
-  }
-
-  /** Handles clipboard screenshots without changing ordinary multiline text paste. */
-  const handleComposerPaste = (
-    event: ClipboardEvent<HTMLTextAreaElement>
-  ): void => {
-    const files = Array.from(event.clipboardData.files)
-    if (!files.length || isRunning) return
-    const images = clipboardImageFiles(files)
-    if (!images.length) return
-    event.preventDefault()
-    void chooseFiles(images)
-  }
-
 
   /**
    * Sends a chat's follow-up once the reply streamed here has ended. It is
@@ -2213,8 +2099,7 @@ export function ChatWorkspace({
 
   /** Takes something back out of the next message. A new chat without its project belongs to none. */
   const removeAttachment = (attachment: DraftAttachment): void => {
-    if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
-    setAttachments((current) => current.filter((item) => item.id !== attachment.id))
+    dropAttachment(attachment)
     if (attachment.kind !== "project" || attachment.projectId !== newChatProjectId) return
     setNewChatProjectId(undefined)
     setWorkingProjectId((current) => (current === attachment.projectId ? undefined : current))
@@ -2266,33 +2151,9 @@ export function ChatWorkspace({
           !embedded && historyOpen && "max-md:hidden",
           draggingFiles && "bg-brand/5"
         )}
-        onDragEnter={(event) => {
-          // Only file drags belong to the pane; in-page drags (such as
-          // reordering an ordering question) must reach their own handlers.
-          if (!event.dataTransfer.types.includes("Files")) return
-          event.preventDefault()
-          if (!isRunning && !continuableMessage) setDraggingFiles(true)
-        }}
-        onDragOver={(event) => {
-          // Forcing dropEffect "copy" on every drag cancels move drags, so
-          // leave non-file drags untouched.
-          if (!event.dataTransfer.types.includes("Files")) return
-          event.preventDefault()
-          event.dataTransfer.dropEffect = "copy"
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget === event.target) setDraggingFiles(false)
-        }}
-        onDrop={handleComposerDrop}
+        {...dropArea(isRunning || Boolean(continuableMessage))}
       >
-        {draggingFiles && (
-          <div className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center rounded-2xl border-2 border-dashed border-brand bg-background/80 backdrop-blur-xs">
-            <div className="flex flex-col items-center gap-2 text-brand">
-              <HugeiconsIcon icon={File01Icon} size={36} strokeWidth={1.8} />
-              <p className="text-base font-medium">Drop files to attach</p>
-            </div>
-          </div>
-        )}
+        {draggingFiles && <DropOverlay />}
         <header
           className={cn(
             "shrink-0",
@@ -2593,8 +2454,6 @@ export function ChatWorkspace({
                             )
                       )}
                     >
-                                reason={activeChat.lastErrorReason}
-                                problem={activeChat.lastError}
                       {message.role === "user" && messageAttachments.length > 0 ? (
                         <ul
                           aria-label="Attached files and context"
@@ -2710,8 +2569,10 @@ export function ChatWorkspace({
                             ) : message.status === "failed" ? (
                               // The chat's error belongs to its latest reply. An earlier one left
                               // empty, or one the learner stopped, such as by talking over it, just
-                              // says so rather than reporting a failure.
-                              latest && activeChat?.lastErrorReason !== "aborted" ? (
+                              // says so rather than reporting a failure. An unavailable model is
+                              // the title of the offer below.
+                              latest && activeChat?.lastErrorReason === "model-unavailable" ? null : latest &&
+                                activeChat?.lastErrorReason !== "aborted" ? (
                                 <p>
                                   {activeChat?.lastError ||
                                     "Blitz could not finish this reply."}
@@ -2731,6 +2592,8 @@ export function ChatWorkspace({
                                 chatId={activeChatId}
                                 messageId={message.id}
                                 providerId={activeChat.providerId}
+                                reason={activeChat.lastErrorReason}
+                                problem={activeChat.lastError}
                                 disabled={isRunning || Boolean(messageActionId)}
                                 onContinue={() => continueResponse(message.id)}
                               />
@@ -2975,7 +2838,7 @@ export function ChatWorkspace({
               ) : null}
               <div
                 className={cn(
-                  "rounded-3xl bg-muted/65 p-2 backdrop-blur-xs",
+                  COMPOSER_BOX,
                   draggingFiles && "ring-2 ring-brand",
                   (voiceOn || lessonVoice?.bar) && "hidden"
                 )}
@@ -3023,59 +2886,29 @@ export function ChatWorkspace({
                           ? "Ask about this, or just press Enter"
                           : "Message Blitz"
                   }
-                  className="max-h-40 min-h-11 resize-none border-0 bg-transparent px-3 py-2 text-base shadow-none focus-visible:ring-0 md:text-base dark:bg-transparent dark:disabled:bg-transparent"
+                  className={cn(COMPOSER_TEXT, "max-h-40")}
                   onChange={(event) => {
                     if (!draft.trim() && event.target.value.trim()) openAgent(false)
                     setDraft(event.target.value)
                     keepDraft(event.target.value)
                   }}
-                  onPaste={handleComposerPaste}
+                  onPaste={(event) => pasteFiles(event, isRunning)}
                   onKeyDown={handleComposerKeyDown}
                 />
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <div className="flex min-w-0 flex-1 items-center">
-                    <Input
-                      ref={fileInputRef}
-                      className="sr-only"
-                      type="file"
-                      multiple
-                      tabIndex={-1}
-                      aria-hidden="true"
-                      onChange={(event) =>
-                        void chooseFiles(Array.from(event.target.files ?? []))
-                      }
+                    <AddToMessageMenu
+                      disabled={isRunning || Boolean(continuableMessage)}
+                      onFiles={(files) => void chooseFiles(files)}
+                      onProject={() => setProjectDialogOpen(true)}
                     />
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-pill"
-                          className="hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
-                          disabled={isRunning || Boolean(continuableMessage)}
-                          aria-label="Add to this message"
-                        >
-                          <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent side="top" align="start">
-                        <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-                          <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
-                          File or image
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onSelect={() => setProjectDialogOpen(true)}>
-                          <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
-                          Project
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
                     <Popover>
                       <PopoverTrigger asChild>
                         <Button
                           type="button"
                           variant="ghost"
                           size="pill-sm"
-                          className="min-w-0 shrink px-3 font-normal max-sm:gap-1 max-sm:px-2 text-muted-foreground hover:bg-foreground/10 hover:text-foreground aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
+                          className={COMPOSER_OPTIONS_BUTTON}
                           disabled={Boolean(continuableMessage)}
                         >
                           <span className="sr-only">Reply options, </span>
@@ -3086,7 +2919,7 @@ export function ChatWorkspace({
                       <PopoverContent
                         side="top"
                         align="start"
-                        className="w-[min(32rem,calc(100vw-2rem))] rounded-2xl p-5"
+                        className={COMPOSER_OPTIONS}
                       >
                         <div className="space-y-5">
                           <section className="space-y-2.5">
@@ -3339,54 +3172,13 @@ export function ChatWorkspace({
         onDelete={chatManagement.requestDelete}
       />
 
-      <Dialog open={projectDialogOpen} onOpenChange={setProjectDialogOpen}>
-        <DialogContent aria-describedby="project-chat-description">
-          <DialogHeader>
-            <DialogTitle>Attach a project</DialogTitle>
-            <DialogDescription id="project-chat-description">
-              Blitz will read up to eight ready sources from the project.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="-mx-1 max-h-72 space-y-1 overflow-y-auto p-1">
-            {projects === undefined ? (
-              <p role="status" className="p-4 text-sm text-muted-foreground">
-                Loading projects…
-              </p>
-            ) : projects.length ? (
-              projects.map((project) => {
-                const attached = attachments.some(
-                  (attachment) => attachment.projectId === project._id
-                )
-                return (
-                  <Button
-                    key={project._id}
-                    type="button"
-                    variant="ghost"
-                    disabled={attached || !canAttachProject}
-                    className="h-auto w-full justify-start gap-3 rounded-xl px-3 py-3 text-left"
-                    onClick={() => attachProject(project)}
-                  >
-                    <HugeiconsIcon icon={Folder01Icon} className="size-5 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">
-                      {project.title}
-                    </span>
-                    {attached ? (
-                      <span className="text-sm text-muted-foreground">
-                        Attached
-                      </span>
-                    ) : null}
-                  </Button>
-                )
-              })
-            ) : (
-              <p className="p-4 text-sm text-muted-foreground">
-                Create a project in Library, then attach it here.
-              </p>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
-
+      <AttachProjectDialog
+        open={projectDialogOpen}
+        onOpenChange={setProjectDialogOpen}
+        projects={projects}
+        attachments={attachments}
+        onSelect={attachProject}
+      />
     </main>
   )
 }

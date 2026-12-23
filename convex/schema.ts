@@ -4,7 +4,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
-import { labAppFields } from "./labFields"
+import { labAppFields, labAttachedFields } from "./labFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
@@ -323,6 +323,8 @@ export default defineSchema({
     unitId: v.optional(v.id("units")),
     /** What the learner first asked for. */
     request: v.string(),
+    /** What came with the request, kept so making it again takes the same things. */
+    attached: v.optional(labAttachedFields),
     /** From its `lab.json`; unset until that has been written, which is when it can be opened. */
     title: v.optional(v.string()),
     summary: v.optional(v.string()),
@@ -686,12 +688,12 @@ export default defineSchema({
     researchEffort: v.optional(v.string()),
     replyEffort: v.optional(v.string()),
     cardGenerationEffort: v.optional(v.string()),
-    updatedAt: v.number(),
-  }).index("by_scope", ["scope"]),
     /** The choice for labs; missing while they follow the reply choice. */
     labProvider: v.optional(v.string()),
     labModel: v.optional(v.string()),
     labEffort: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_scope", ["scope"]),
 
   /**
    * One global record for the spending caps on background tasks while a

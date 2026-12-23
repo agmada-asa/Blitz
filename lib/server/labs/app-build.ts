@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto"
 import type { ConvexHttpClient } from "convex/browser"
 
 import { api } from "../../../convex/_generated/api.js"
-import type { Id } from "../../../convex/_generated/dataModel.js"
+import type { Doc, Id } from "../../../convex/_generated/dataModel.js"
 import { hasChatRun } from "../chat-run-registry.ts"
 import { ensureLabNode } from "./app-node.ts"
 
@@ -30,13 +30,22 @@ function serverUrl(): string {
 /** A chat's reply that work is being done in. */
 type Reply = { chatId: Id<"workspaceChats">; messageId: Id<"workspaceChatMessages"> }
 
+/** What the learner attached to a request for a lab, as it is kept on the lab. */
+export type LabAttached = NonNullable<Doc<"labs">["attached"]>
+
 /**
- * Sends a message with full access to the project's folder.
+ * Sends a message with full access to the project's folder. A new chat runs on the model chosen for labs.
  * @param chatId The chat to carry on in, or nothing for a new one.
+ * @param attached Files and other projects that go with the message.
  * @returns The chat and its reply, once the turn is saved.
  * @throws When the chat can't take the message, with a reason for the learner.
  */
-async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<"workspaceChats">): Promise<Reply> {
+async function sendWork(
+  projectId: Id<"projects">,
+  message: string,
+  chatId?: Id<"workspaceChats">,
+  attached?: LabAttached
+): Promise<Reply> {
   const response = await fetch(`${serverUrl()}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -44,15 +53,19 @@ async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<
       message,
       clientMessageId: randomUUID(),
       ...(chatId ? { chatId } : { projectId }),
-      projectIds: [],
-      attachments: [],
+      lab: true,
+      projectIds: attached?.projectIds ?? [],
+      attachments: (attached?.files ?? []).map((file) => ({ kind: "file", ...file })),
       autonomy: "full",
       additionalInstructions: "",
       workingProjectId: projectId,
       planFirst: false,
     }),
   })
-  if (!response.ok || !response.body) throw new Error("The chat could not be started.")
+  if (!response.ok || !response.body) {
+    const refusal = (await response.json().catch(() => null)) as { error?: unknown } | null
+    throw new Error(typeof refusal?.error === "string" ? refusal.error : "The chat could not be started.")
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let text = ""
   try {
@@ -78,11 +91,18 @@ async function sendWork(projectId: Id<"projects">, message: string, chatId?: Id<
 /**
  * Starts work on a lab that has been claimed for it, and notes the reply doing it.
  * @param options.chatId The chat that made the lab. A new one is started when there is none.
+ * @param options.attached Files and other projects the request came with.
  * @returns Why it couldn't start, or nothing once it has, or when it is taking so long that the page should stop waiting.
  */
 export async function startLabWork(
   client: ConvexHttpClient,
-  options: { labId: Id<"labs">; projectId: Id<"projects">; message: string; chatId?: Id<"workspaceChats"> }
+  options: {
+    labId: Id<"labs">
+    projectId: Id<"projects">
+    message: string
+    chatId?: Id<"workspaceChats">
+    attached?: LabAttached
+  }
 ): Promise<{ error?: string }> {
   /** Starts it, however long that takes, so the lab always ends up with its reply or let go of. */
   async function start(): Promise<{ error?: string }> {
@@ -90,7 +110,7 @@ export async function startLabWork(
     try {
       // The agent's environment is fixed when its turn starts, so npm has to be there by then.
       await ensureLabNode()
-      const reply = await sendWork(options.projectId, options.message, options.chatId)
+      const reply = await sendWork(options.projectId, options.message, options.chatId, options.attached)
       await client.mutation(api.labApps.setWork, { labId: options.labId, reply })
       return {}
     } catch (failure) {

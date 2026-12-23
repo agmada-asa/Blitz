@@ -21,11 +21,30 @@ async function post<Data>(path: string, body: object, fallback: string): Promise
 /** Where an open lab is served, or why it didn't start. `offline` is set when Blitz itself couldn't be asked. */
 export type OpenedLab = { port: number; key: string } | { error: string; log: string; offline?: boolean }
 
-/** Has an agent build a lab as an app, in a chat of its own. */
-export function createLabApp(projectId: string, request: string, unitId?: string) {
+/** A saved file that goes with a request for a lab. */
+export type LabFile = { documentId: string; label: string; mimeType?: string }
+
+/**
+ * Has an agent build a lab as an app, in a chat of its own.
+ * @param options.unitId The unit to base it on, or nothing for the whole project.
+ * @param options.projectIds Other projects the agent should read.
+ * @param options.files Files the learner attached.
+ */
+export function createLabApp(
+  projectId: string,
+  request: string,
+  options: { unitId?: string; projectIds?: string[]; files?: LabFile[] } = {}
+) {
+  const { unitId, projectIds = [], files = [] } = options
   return post<{ labId: string }>(
     "/api/labs/apps",
-    { projectId, request, ...(unitId ? { unitId } : {}) },
+    {
+      projectId,
+      request,
+      ...(unitId ? { unitId } : {}),
+      projectIds,
+      attachments: files.map((file) => ({ kind: "file", ...file })),
+    },
     "The lab could not be started. Try again."
   )
 }
