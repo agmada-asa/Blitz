@@ -21,7 +21,7 @@ import type { AudioVoices, VoiceId } from "@/lib/voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
-import { synthesizeToFile } from "./speech"
+import { synthesizeToFile, voiceForRecording } from "./speech"
 import { pythonExecutable } from "./speech-python"
 import { createPodcastScript, type PodcastSource } from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
@@ -556,6 +556,8 @@ async function runProjectAudio(
   projectTitle: string
 ): Promise<void> {
   try {
+    // A voice that can't be downloaded should stop the job before an agent is paid to write the script.
+    await Promise.all(manifest.voiceIds.map(voiceForRecording))
     manifest.status = "generating"
     manifest.stage = manifest.kind === "podcast" ? "writing" : "adapting"
     await writeManifest(manifest)

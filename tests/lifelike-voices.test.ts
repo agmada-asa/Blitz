@@ -11,12 +11,14 @@ import { Chatterbox } from "voice-engines"
 /** Stands in for the learner's speech folder. */
 const folder = mkdtempSync(join(tmpdir(), "blitz-lifelike-"))
 process.env.BLITZ_KOKORO_DIR = folder
+process.env.HF_HUB_CACHE = join(folder, "hub")
 delete process.env.BLITZ_KOKORO_PYTHON
 delete process.env.BLITZ_SPEECH_SETUP
 // The voices need an Apple silicon Mac, and these checks don't run them.
 Object.defineProperty(Chatterbox, "supported", { get: () => true })
 
-const marker = join(folder, "chatterbox-ready")
+const model = join(folder, "hub", "models--mlx-community--chatterbox-turbo-8bit")
+const marker = join(model, "blitz-ready")
 const python = join(folder, "venv", "bin", "python3")
 const downloads = join(folder, "downloads")
 
@@ -76,15 +78,21 @@ function installPython(code: number): void {
 
 beforeEach(() => {
   spoken.length = 0
-  for (const path of [marker, downloads, join(folder, "venv"), join(folder, "read-aloud-cache")])
+  for (const path of [model, downloads, join(folder, "venv"), join(folder, "read-aloud-cache")])
     rmSync(path, { recursive: true, force: true })
   mkdirSync(join(folder, "read-aloud-cache"))
 })
+
+/** Puts the model in place without a download. */
+function installModel(): void {
+  mkdirSync(model, { recursive: true })
+  writeFileSync(marker, "")
+}
 after(() => rmSync(folder, { recursive: true, force: true }))
 
 test("each voice is spoken by its own engine, with only Kokoro's words respelt", async () => {
   const { synthesizeWav, synthesizeToFile } = await load()
-  writeFileSync(marker, "")
+  installModel()
   await synthesizeWav({ text: "AI first.", voiceId: "young" })
   await synthesizeWav({ text: "AI first.", voiceId: "am_puck" })
   await synthesizeToFile({ text: "AI again.", voiceId: "american", outputPath: join(folder, "a.wav") })
@@ -98,18 +106,23 @@ test("each voice is spoken by its own engine, with only Kokoro's words respelt",
 test("reading aloud uses Heart until the voice has downloaded, and downloads it once", async () => {
   const { synthesizeWav, downloadLifelike, lifelikeStatus } = await load()
   installPython(0)
-  await Promise.all([
+  const replies = await Promise.all([
     synthesizeWav({ text: "One.", voiceId: "young" }),
     synthesizeWav({ text: "Two.", voiceId: "american" }),
   ])
+  // The browser is told, so it doesn't keep Heart's speech as the chosen voice's.
+  assert.deepEqual(replies.map((reply) => reply.voiceId), ["af_heart", "af_heart"])
   assert.deepEqual(spoken.sort(), ["kokoro af_heart: One.", "kokoro af_heart: Two."])
   assert.deepEqual(lifelikeStatus(), { state: "downloading" })
   await downloadLifelike()
   assert.deepEqual(lifelikeStatus(), { state: "ready" })
   assert.equal(readFileSync(downloads, "utf8"), "mlx-community/chatterbox-turbo-8bit\n")
   // The same words again are the chosen voice's, not Heart's from the cache.
-  await synthesizeWav({ text: "One.", voiceId: "young" })
+  assert.equal((await synthesizeWav({ text: "One.", voiceId: "young" })).voiceId, "young")
   assert.equal(spoken.at(-1), "chatterbox young: One.")
+  // Clearing the model away offers it again, instead of leaving the voice's own process to fetch it.
+  rmSync(model, { recursive: true })
+  assert.equal(lifelikeStatus().state, "missing")
 })
 
 test("a recording waits for the voice, so it's never made in another one", async () => {
@@ -120,7 +133,7 @@ test("a recording waits for the voice, so it's never made in another one", async
 })
 
 test("a failed download is said plainly, stops a recording, and can be tried again", async () => {
-  const { synthesizeToFile, downloadLifelike, lifelikeStatus } = await load()
+  const { synthesizeToFile, synthesizeWav, downloadLifelike, lifelikeStatus } = await load()
   const recording = { text: "Chapter one.", voiceId: "young" as const, outputPath: join(folder, "c.wav") }
   await assert.rejects(synthesizeToFile(recording), { message: /Set speech up first/ })
   installPython(1)
@@ -128,6 +141,10 @@ test("a failed download is said plainly, stops a recording, and can be tried aga
   assert.match(lifelikeStatus().error ?? "", /didn't download/)
   assert.equal(existsSync(marker), false)
   assert.deepEqual(spoken, [])
+  // Reading aloud carries on in Heart, without starting a download that has just failed for every piece.
+  await synthesizeWav({ text: "Three.", voiceId: "young" })
+  assert.deepEqual(spoken, ["kokoro af_heart: Three."])
+  assert.equal(lifelikeStatus().state, "missing")
   installPython(0)
   await downloadLifelike()
   assert.deepEqual(lifelikeStatus(), { state: "ready" })

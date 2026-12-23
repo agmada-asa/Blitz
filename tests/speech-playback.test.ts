@@ -6,6 +6,7 @@ import {
   playSpeechSections,
   prepareSpeechOpening,
 } from "../lib/client/speech-playback.ts"
+import { SPOKEN_VOICE_HEADER } from "../lib/voices.ts"
 
 /** A controlled Web Audio source lets tests finish playback without waiting for real audio. */
 class TestSource {
@@ -94,7 +95,9 @@ test("speech player prepares openings, buffers continuously, and releases cancel
         preparation: boolean
       }
       requests.push(body)
-      return new Response(new Uint8Array([1, 2, 3, 4]))
+      // Heart stands in for the lifelike voices until they're downloaded.
+      const spoken = body.voiceId === "young" ? "af_heart" : body.voiceId
+      return new Response(new Uint8Array([1, 2, 3, 4]), { headers: { [SPOKEN_VOICE_HEADER]: spoken } })
     }
   )
   const originalContext = globalThis.AudioContext
@@ -162,6 +165,14 @@ test("speech player prepares openings, buffers continuously, and releases cancel
     await replay
     assert.equal(requests[0].preparation, true)
     assert.equal(requests.at(-1)?.preparation, false)
+
+    const beforeStandIn = requests.length
+    prepareSpeechOpening("Prepared opening.", "young")
+    await until(() => requests.length === beforeStandIn + 1)
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    // Speech in another voice than the one asked for isn't kept, so this asks again.
+    prepareSpeechOpening("Prepared opening.", "young")
+    await until(() => requests.length === beforeStandIn + 2)
 
     context.state = "closed"
     const blockedResume = t.mock.method(

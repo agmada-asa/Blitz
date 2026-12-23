@@ -21,7 +21,7 @@ import { dirname, join, resolve } from "node:path"
 import { textForVoice } from "@/lib/spoken-audio"
 import { DEFAULT_VOICE, isLifelike, isVoiceId, type VoiceId } from "@/lib/voices"
 import { Chatterbox, CHATTERBOX_VERSION, Kokoro, KOKORO_VERSION, WorkerError } from "voice-engines"
-import { downloadLifelike, lifelikeStatus } from "./lifelike-voices"
+import { downloadLifelike, downloadLifelikeMeanwhile, lifelikeStatus } from "./lifelike-voices"
 import { dataDirectory, pythonExecutable } from "./speech-python"
 import { SpeechQueue, type SpeechQueueOptions } from "./speech-queue"
 import { canSpeak, canSpeakLifelike } from "./speech-support"
@@ -102,12 +102,15 @@ function voiceNow(voiceId: VoiceId): VoiceId {
   if (!isLifelike(voiceId)) return voiceId
   if (!canSpeakLifelike) return DEFAULT_VOICE
   if (lifelikeStatus().state === "ready") return voiceId
-  void downloadLifelike().catch(() => undefined)
+  downloadLifelikeMeanwhile()
   return DEFAULT_VOICE
 }
 
-/** The voice to make a recording in. Waits for a lifelike one to download, since a recording is kept. */
-async function voiceForRecording(voiceId: VoiceId): Promise<VoiceId> {
+/**
+ * The voice to make a recording in. Waits for a lifelike one to download, since a recording is kept.
+ * @throws Error with copy for the learner when it can't be downloaded.
+ */
+export async function voiceForRecording(voiceId: VoiceId): Promise<VoiceId> {
   if (!isLifelike(voiceId)) return voiceId
   if (!canSpeakLifelike) return DEFAULT_VOICE
   await downloadLifelike()
@@ -324,16 +327,27 @@ async function synthesizeWavUncached(options: {
   }
 }
 
-/** Returns local speech and reuses recent WAVs from a size- and age-limited cache. */
+/** Reads text aloud, and says which voice did, since the default one stands in for a lifelike one that isn't here. */
 export async function synthesizeWav(
   options: {
     text: string
     voiceId: VoiceId
   } & SpeechQueueOptions
-): Promise<Buffer> {
+): Promise<{ audio: Buffer; voiceId: VoiceId }> {
   validateRequest(options.text, options.voiceId)
   options.signal?.throwIfAborted()
   const voiceId = voiceNow(options.voiceId)
+  return { audio: await cachedWav({ ...options, voiceId }), voiceId }
+}
+
+/** Returns speech in exactly the voice given, and reuses recent WAVs from a size- and age-limited cache. */
+async function cachedWav(
+  options: {
+    text: string
+    voiceId: VoiceId
+  } & SpeechQueueOptions
+): Promise<Buffer> {
+  const { voiceId } = options
   const version = isLifelike(voiceId) ? CHATTERBOX_VERSION : KOKORO_VERSION
   const key = createHash("sha256")
     // The engine's version is part of the key, so speech made before the voice changed isn't reused.

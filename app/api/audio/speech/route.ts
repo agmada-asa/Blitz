@@ -1,6 +1,6 @@
 /** Exposes bounded, same-origin text-to-speech in the local voices. */
 
-import { isVoiceId } from "@/lib/voices"
+import { isVoiceId, SPOKEN_VOICE_HEADER } from "@/lib/voices"
 import { SPEECH_OPENING_CHARS } from "@/lib/speech-text"
 import {
   SPEECH_MAX_TEXT_LENGTH,
@@ -85,7 +85,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const audio = await synthesizeWav({
+    const { audio, voiceId } = await synthesizeWav({
       text: body.text,
       voiceId: body.voiceId,
       signal: request.signal,
@@ -97,6 +97,7 @@ export async function POST(request: Request): Promise<Response> {
         "Content-Length": String(audio.byteLength),
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        [SPOKEN_VOICE_HEADER]: voiceId,
       },
     })
   } catch (error) {

@@ -37,6 +37,9 @@ export const VOICES: ReadonlyArray<{
 /** The voice used for everything until the learner chooses others, and wherever a lifelike one can't speak. */
 export const DEFAULT_VOICE = "af_heart" satisfies VoiceId
 
+/** Response header naming the voice that spoke, which isn't the one asked for while that one downloads. */
+export const SPOKEN_VOICE_HEADER = "x-spoken-voice"
+
 /** The learner's saved voices. */
 export type AudioVoices = {
   /** One or two podcast hosts, in the order they speak. */
