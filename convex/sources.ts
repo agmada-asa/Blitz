@@ -307,6 +307,8 @@ export const createOriginalSource = mutation({
         await ctx.db.patch(duplicate._id, {
           status: "processing",
           error: undefined,
+          // Passages can't be saved for a file still marked unreadable.
+          ...(nowReadable ? { unsupported: false } : {}),
         })
         return {
           sourceId: duplicate._id,

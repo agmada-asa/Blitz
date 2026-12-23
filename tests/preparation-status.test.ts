@@ -369,6 +369,8 @@ test("a file an older Blitz couldn't read is read when it's added again", async 
   const added = await again(false)
   assert.deepEqual([added.sourceId, added.duplicate, added.ingestionStatus], [sourceId, false, "queued"])
   assert.equal((await db.get(jobId))?.status, "queued")
+  // Its passages are refused while it's still marked unreadable.
+  assert.equal((await db.get(sourceId))?.unsupported, false)
 
   // Once it has been read, adding it again changes nothing.
   await db.patch(jobId, { status: "completed" })
