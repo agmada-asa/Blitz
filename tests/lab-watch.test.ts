@@ -8,7 +8,7 @@ import { getFunctionName, type FunctionReference } from "convex/server"
 
 import { LAB_NOT_OPENING, labRetryMessage, labStillFailingNote, labUnmadeMessage, MAX_LAB_RETRIES } from "../lib/labs/app.ts"
 import type { CardChatResult } from "../lib/server/card-chat.ts"
-import { openTurnLabs } from "../lib/server/chat-turn/labs.ts"
+import { endsByAsking, openTurnLabs } from "../lib/server/chat-turn/labs.ts"
 import { tryLab, watchLabs, type FailingLab } from "../lib/server/labs/app-watch.ts"
 import { ensureProjectDirectory } from "../lib/server/project-files.ts"
 
@@ -193,6 +193,24 @@ test("an agent that stops without making the lab is sent back once, unless it as
   assert.equal(made.streamed, made.result.text)
   const asked = await open([[]], [], { said: "Which unit is it for?\n", unmade: "joins" })
   assert.deepEqual(asked.sent, [])
+})
+
+test("a reply ends by asking when its question is followed by the answers to choose from, or by a last sentence", () => {
+  for (const text of [
+    "Which unit is it for?",
+    "**Which unit is it for?**",
+    "Should it cover joins (inner and outer)? I can start once I know.",
+    "I read the material.\n\nWhich would you like?\n\n- A game\n- A simulator",
+    "Which would you like?\n1. A game\n\n2. A simulator",
+  ])
+    assert.equal(endsByAsking(text), true, text)
+  for (const text of [
+    "What does it need? A database.\n\nI'll build it next.",
+    "I'll build these next:\n\n- The editor\n- The marking",
+    "I'll follow https://example.com/search?q=joins next.",
+    "",
+  ])
+    assert.equal(endsByAsking(text), false, text)
 })
 
 test("a lab asked for from the Labs page counts as unmade until its folder has a lab.json", async (context) => {

@@ -71,14 +71,13 @@ export function ReplyModelName() {
   const settings = savedSettings ?? DEFAULT_AI_MODEL_SETTINGS
   const provider = resolveAiProvider(settings, "replyProvider")
   const catalog = cachedModels[provider]
+  const automatic = settings.replyModel === AUTO_AI_MODEL
   // Until one is picked, the reply runs on whichever model Blitz's default
   // settles on. That depends on the account, so it has no name before its models are known.
-  const model =
-    settings.replyModel !== AUTO_AI_MODEL
-      ? settings.replyModel
-      : catalog?.length
-        ? resolveAutoAiModel(provider, settings.replyEffort, catalog).model
-        : "default"
+  if (automatic && !catalog?.length) return <span className="truncate">Default model</span>
+  const model = automatic
+    ? resolveAutoAiModel(provider, settings.replyEffort, catalog ?? []).model
+    : settings.replyModel
   const label =
     catalog?.find((option) => option.id === model)?.label ??
     getAiModelPickerOptions(provider, model).find((option) => option.id === model)?.label ??

@@ -1,7 +1,6 @@
 /** Opens a lab: starts it if need be, and says where a page can show it. */
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { LAB_NOT_OPENING } from "@/lib/labs/app"
 import { serverConvexClient } from "@/lib/server/convex"
 import { labFolderPath, readLabManifest } from "@/lib/server/labs/app-folders"
 import { openLabApp } from "@/lib/server/labs/app-server"
@@ -21,7 +20,9 @@ export async function POST(request: Request): Promise<Response> {
   const folder = await labFolderPath(lab.projectId, lab.folder)
   const opened = await openLabApp(body.labId, folder, async () => (await readLabManifest(folder))?.start)
   // It may have been fixed since Blitz last tried it.
-  if (!("error" in opened) && lab.state.error === LAB_NOT_OPENING)
-    await client.mutation(api.labApps.opened, { labId: body.labId as Id<"labs"> })
+  if (!("error" in opened))
+    await client
+      .mutation(api.labApps.opened, { labId: body.labId as Id<"labs"> })
+      .catch((error: unknown) => console.warn("A lab's error could not be cleared", error))
   return Response.json(opened, { status: "error" in opened ? 502 : 200 })
 }

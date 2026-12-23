@@ -19,6 +19,24 @@ function joined(before: string | undefined, after: string | undefined): string |
   return [before, after].filter(Boolean).join(BREAK) || undefined
 }
 
+/** A line of a list, such as "- a game" or "2) a quiz". */
+const LIST_LINE = /^\s*([-*•]|\d+[.)])\s/
+
+/** A question mark that ends a sentence, with any closing marks after it. A link's address has them too, inside a word. */
+const QUESTION = /\?["'”’)\]*_`]*(\s|$)/
+
+/**
+ * Whether a reply ends by asking the learner something. The question can be
+ * followed by the rest of its paragraph or by a list of answers to choose from.
+ */
+export function endsByAsking(text: string): boolean {
+  const paragraphs = text.trim().split(/\n\s*\n/)
+  let last = paragraphs.length - 1
+  // A list's items can have gaps between them.
+  while (last > 0 && LIST_LINE.test(paragraphs[last])) last -= 1
+  return paragraphs.slice(last).some((paragraph) => QUESTION.test(paragraph))
+}
+
 /**
  * Opens a turn's labs, has the agent fix any that fail, and tries them again.
  * It stops after `MAX_LAB_RETRIES`, and then the reply says which still fail.
@@ -90,7 +108,7 @@ export async function openTurnLabs(options: {
   }
 
   // An agent that ends by asking something is waiting for the learner.
-  const unmade = result.text.trimEnd().endsWith("?") ? undefined : await labs.unmade()
+  const unmade = endsByAsking(result.text) ? undefined : await labs.unmade()
   if (unmade) await sendBack(labUnmadeMessage(unmade))
 
   let failing = await tryLabs(0)
