@@ -17,9 +17,11 @@ All speech runs on the computer hosting Blitz, in worker processes from the [voi
 
 | Computer running Blitz | Read aloud, podcasts and audiobooks | Dictation, Talk and voice lessons |
 | --- | --- | --- |
-| Apple silicon Mac (macOS 14 or later) | Shown | Shown |
+| Apple silicon Mac | Shown | Shown |
 | Intel Mac, Linux | Shown | Hidden |
 | Windows | Hidden, with the Listen tabs and **Settings › Audio** | Hidden |
+
+The models need macOS 14 or later. On an older one the controls still show, and setup stops with that message.
 
 Until the first answer arrives, controls show as they do on an Apple silicon Mac, so they don't shift the ones beside them. A new voice control should call `useSpeech`, check `speak` or `listen`, and start through `whenReady`, which offers the setup.
 

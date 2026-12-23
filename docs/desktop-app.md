@@ -33,7 +33,7 @@ What's installed is a shell: Electron, the icon and a small entry point that loa
 
 On launch, the installed app looks for a Blitz that's already serving: the background server on 3007, which it starts if it's installed but stopped, or `npm run dev:lan`. If it finds one, it opens that, and quitting leaves it running.
 
-Otherwise it runs the services itself, in production mode and on loopback only. Set `BLITZ_LAN_ADDRESS` to this computer's address to let other devices open that copy too.
+Otherwise it runs the services itself, in production mode and on loopback only. To let other devices open that copy too, start the app from a terminal with `BLITZ_LAN_ADDRESS` set to this computer's address (see [configuration](configuration.md#set-too-early-for-a-shell-profile)).
 
 | Service | The app's own copy | Background server or `dev:lan` |
 | --- | --- | --- |
