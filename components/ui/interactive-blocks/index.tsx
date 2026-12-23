@@ -3,7 +3,7 @@
 /**
  * Entry point for interactive Markdown block renderers.
  *
- * `Markdown` parses ```quiz, ```steps, ```graph, ```viz, and ```followups fences with `lib/interactive-blocks.ts`
+ * `Markdown` parses ```quiz, ```steps, ```graph, ```viz, ```followups and ```lab fences with `lib/interactive-blocks.ts`
  * and renders them here. Chat surfaces import `InteractiveBlocksProvider` from this module to supply
  * quiz scoring, recorded answers, streaming state, and follow-up handling.
  */
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import type { MarkdownRenderer } from "@/components/ui/interactive-blocks/context"
 import { FollowupsBlockView } from "@/components/ui/interactive-blocks/followups-block"
 import { GraphBlockView } from "@/components/ui/interactive-blocks/graph-block"
+import { LabBlockView } from "@/components/ui/interactive-blocks/lab-block"
 import { QuizBlockView } from "@/components/ui/interactive-blocks/quiz-block"
 import { StepsBlockView } from "@/components/ui/interactive-blocks/steps-block"
 import { VizBlockView } from "@/components/ui/interactive-blocks/viz-block"
@@ -36,6 +37,7 @@ const placeholderLabels: Record<
   steps: "Preparing worked example…",
   graph: "Drawing graph…",
   viz: "Preparing visualisation…",
+  lab: "Preparing lab…",
 }
 
 /**
@@ -93,5 +95,7 @@ export function InteractiveBlockView({
       return <VizBlockView block={block}>{source}</VizBlockView>
     case "followups":
       return <FollowupsBlockView block={block} streaming={streaming} />
+    case "lab":
+      return <LabBlockView block={block} />
   }
 }

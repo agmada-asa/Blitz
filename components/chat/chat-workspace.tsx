@@ -73,6 +73,7 @@ import {
   useDictation,
 } from "@/components/learn/teach-voice"
 import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
+import type { LabBlock } from "@/lib/interactive-blocks"
 import { MessageActions } from "@/components/chat/message-actions"
 import {
   ContinuedWithNote,
@@ -316,6 +317,8 @@ type SendMessageOptions = {
   annotations?: FloatingAnnotation[]
   /** Sent from the queue, not the composer, whose text is left alone. */
   fromQueue?: boolean
+  /** Project this chat gets full access to from this message on, to build a lab in. */
+  buildIn?: Id<"projects">
 }
 
 /** In-flight queued message waiting to send once the active response finishes. */
@@ -1617,14 +1620,16 @@ export function ChatWorkspace({
                   })),
                 }
               : {}),
-            autonomy: effectiveAgentAutonomy,
+            autonomy: options.buildIn ? "full" : effectiveAgentAutonomy,
             additionalInstructions: effectiveAgentInstructions,
-            ...(effectiveWorkingProjectId
-              ? {
-                  workingProjectId: effectiveWorkingProjectId,
-                  planFirst: effectivePlanFirst,
-                }
-              : {}),
+            ...(options.buildIn
+              ? { workingProjectId: options.buildIn, planFirst: false }
+              : effectiveWorkingProjectId
+                ? {
+                    workingProjectId: effectiveWorkingProjectId,
+                    planFirst: effectivePlanFirst,
+                  }
+                : {}),
           }),
         })
         if (!response.ok || !response.body) {
@@ -1750,6 +1755,19 @@ export function ChatWorkspace({
     const sendPromise = run()
     reply.promise = sendPromise
     return await sendPromise
+  }
+
+  /** Gives this chat full access to a project and has it build the lab it offered. */
+  const makeLab = (lab: LabBlock, projectId: string): void => {
+    const buildIn = projectId as Id<"projects">
+    // The chat's settings show the new access at once, without changing what new chats start with.
+    setAgentAutonomy("full")
+    setAgentInstructions(effectiveAgentInstructions)
+    setWorkingProjectId(buildIn)
+    setAgentPlanFirst(false)
+    setAgentSettingsTouched(true)
+    // The offer is the reply just before this, so the message only has to name it.
+    void sendMessage({ message: `Make the lab “${lab.title}” you just described.`, buildIn })
   }
 
   /** Copies one user or assistant message and confirms the action inline. */
@@ -2588,6 +2606,17 @@ export function ChatWorkspace({
                                     ? {
                                         onFollowUp: (text: string) =>
                                           void sendMessage({ message: text }),
+                                        labMaking: {
+                                          projects: (projects ?? []).map((project) => ({
+                                            id: String(project._id),
+                                            title: project.title,
+                                          })),
+                                          defaultProjectId:
+                                            effectiveWorkingProjectId ??
+                                            activeChat?.projectId ??
+                                            newChatProjectId,
+                                          onMake: makeLab,
+                                        },
                                       }
                                     : {}),
                                 }}

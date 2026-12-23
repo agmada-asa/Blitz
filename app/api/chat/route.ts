@@ -24,6 +24,7 @@ import {
   TEACH_QUICK_REPLIES,
   teachRedoMessage,
 } from "@/lib/teach"
+import { LAB_BUILD_TIMEOUT_MS } from "@/lib/labs/app"
 import { TEACH_MOVED_ON } from "@/lib/teach-focus"
 import type { AiProviderId } from "@/lib/ai-model-settings"
 import { createChatAgentSession } from "@/lib/server/chat-agent"
@@ -49,6 +50,7 @@ import {
 } from "@/lib/server/provider-handoff"
 import { getCodexModelCatalog } from "@/lib/server/providers/codex-models"
 import type { ProviderImageAttachment } from "@/lib/server/providers/types"
+import { prepareLabsFolder, syncLabApps } from "@/lib/server/labs/app-folders"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import { generateChatTitle } from "@/lib/server/chat-title"
 import {
@@ -102,6 +104,9 @@ export const maxDuration = 620
 
 /** Source lookups often need longer than the card-chat default deadline. */
 const WORKSPACE_CHAT_TIMEOUT_MS = 600_000
+
+/** How often the Labs page is brought up to date while an agent that may build labs works. */
+const LAB_SYNC_MS = 15_000
 
 /** Creates a server-side Convex client for resolving attached project context. */
 function convexClient(): ConvexHttpClient {
@@ -164,6 +169,30 @@ async function nameChat(
   }
 }
 
+/**
+ * Keeps the Labs page in step with a project's folder while an agent works in
+ * it. A failure is logged: the page also reads the folder when it is opened.
+ * @returns `finish`, which stops watching and restarts any lab whose code changed. Calling it again does nothing.
+ */
+function watchLabs(client: ConvexHttpClient, projectId: Id<"projects">, chatId: Id<"workspaceChats">) {
+  let last: Promise<void> = Promise.resolve()
+  /** Reads the folder once any earlier read is done. */
+  const sync = (finished: boolean): Promise<void> => {
+    last = last
+      .then(() => syncLabApps(client, projectId, { chatId, finished }))
+      .catch((error: unknown) => console.warn("A project's labs could not be read", error))
+    return last
+  }
+  const timer = setInterval(() => void sync(false), LAB_SYNC_MS)
+  let finishing: Promise<void> | undefined
+  return {
+    finish: (): Promise<void> => {
+      clearInterval(timer)
+      return (finishing ??= sync(true))
+    },
+  }
+}
+
 /** Starts or resumes one read-only Blitz conversation with optional source context. */
 export async function POST(request: Request): Promise<Response> {
   let input
@@ -181,10 +210,13 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
+  // An agent with full access to a project's folder can build labs there, which takes far longer than an answer.
+  const labProjectId = input.autonomy === "full" ? input.workingProjectId : undefined
+  const turnTimeoutMs = labProjectId ? LAB_BUILD_TIMEOUT_MS : WORKSPACE_CHAT_TIMEOUT_MS
   const turnAbort = new AbortController()
   const turnSignal = AbortSignal.any([
     turnAbort.signal,
-    AbortSignal.timeout(WORKSPACE_CHAT_TIMEOUT_MS),
+    AbortSignal.timeout(turnTimeoutMs),
   ])
   let deliveryCancelled = false
   const stream = new ReadableStream<Uint8Array>({
@@ -202,6 +234,7 @@ export async function POST(request: Request): Promise<Response> {
       let events: ReturnType<typeof createTurnEvents> | undefined
       let titlePromise: Promise<void> | undefined
       let unregisterRun: (() => void) | undefined
+      let labs: ReturnType<typeof watchLabs> | undefined
       /** Writes one event while tolerating a browser that has left the page. */
       const send = (value: unknown): void => {
         if (closed || deliveryCancelled) return
@@ -311,7 +344,7 @@ export async function POST(request: Request): Promise<Response> {
           turn.chatId,
           turn.assistantMessageId,
           turnAbort,
-          Date.now() + WORKSPACE_CHAT_TIMEOUT_MS
+          Date.now() + turnTimeoutMs
         )
         // A continued reply that stopped before any text resends its request
         // in place of the continue instruction.
@@ -442,6 +475,14 @@ export async function POST(request: Request): Promise<Response> {
             turn.replayContext.attachments,
             owners
           )
+        }
+        const buildsLabs = !teach && autonomy === "full" && workingProjectId !== undefined
+        if (buildsLabs) {
+          // An unwritable folder must not stop a chat that isn't about labs.
+          await prepareLabsFolder(client, workingProjectId).catch((error: unknown) =>
+            console.warn("A project's Labs folder could not be prepared", error)
+          )
+          labs = watchLabs(client, workingProjectId, turn.chatId)
         }
         const selection = savedChatReplySelection(configuredSelection, turn)
         if (input.spoken && !teach) await applySpokenModel(selection)
@@ -574,7 +615,8 @@ export async function POST(request: Request): Promise<Response> {
                     developerInstructions: projectAgentInstructions(
                       workspaceDirectory,
                       additionalInstructions,
-                      selection.providerId === "codex"
+                      selection.providerId === "codex",
+                      buildsLabs ? "build" : "offer"
                     ),
                     approvalPolicy,
                   }),
@@ -584,7 +626,7 @@ export async function POST(request: Request): Promise<Response> {
                 ? { mode: "plan" as const }
                 : {}),
               signal: turnSignal,
-              timeoutMs: WORKSPACE_CHAT_TIMEOUT_MS,
+              timeoutMs: turnTimeoutMs,
               ...(around.fork
                 ? {
                     fork: {
@@ -827,6 +869,8 @@ export async function POST(request: Request): Promise<Response> {
             })
           }
         }
+        // Before the reply is marked finished, so a lab it made is listed by then.
+        await labs?.finish()
         await progress.finish()
         await activity.flush()
         await events.settle()
@@ -900,6 +944,7 @@ export async function POST(request: Request): Promise<Response> {
         })
       } finally {
         unregisterRun?.()
+        await labs?.finish()
         await agentSession?.close()
         if (titlePromise) {
           await Promise.race([
