@@ -44,11 +44,13 @@ export function teachTurnSettings(
  * chat has none saved yet, with the server's environment fallbacks.
  *
  * @param settings - Saved model settings.
+ * @param task - `lab` for a chat started from the Labs page, which may have a model of its own.
  */
 export function chatReplySelection(
-  settings: Parameters<typeof resolveAiTaskSelection>[0]
+  settings: Parameters<typeof resolveAiTaskSelection>[0],
+  task: "reply" | "lab" = "reply"
 ): ReturnType<typeof resolveAiTaskSelection> {
-  return resolveAiTaskSelection(settings, "reply", {
+  return resolveAiTaskSelection(settings, task, {
     providerEnvironmentFallback: process.env.BLITZ_REPLY_PROVIDER,
     modelEnvironmentFallback: process.env.BLITZ_CODEX_MODEL,
     effortEnvironmentFallback: process.env.BLITZ_CODEX_EFFORT,

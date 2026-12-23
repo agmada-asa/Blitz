@@ -1,12 +1,15 @@
 # AI model settings
 
-**Settings › AI** stores one provider, model and reasoning level for each of three tasks, below the accounts they run on. Blitz is a personal local app, so every browser and worker connected to the same Convex database reads the same choices.
+**Settings › AI** stores one provider, model and reasoning level for each of four tasks, below the accounts they run on. Blitz is a personal local app, so every browser and worker connected to the same Convex database reads the same choices.
 
 | Setting | Used by |
 | --- | --- |
 | **Lessons and chat** (`reply*`) | Teach, chat, lesson updates, compaction and prewarming |
+| **Labs** (`lab*`) | Labs asked for on a project's Labs tab |
 | **Practice questions** (`cardGeneration*`) | Question banks, a unit's cards, past paper reading, mock exams and marking |
 | **Finding sources** (`research*`) | Find sources planning, podcast and audiobook scripts |
+
+The `lab*` fields are optional. Until a model is picked for labs, they follow the reply choice (`resolveAiTaskSelection`), so settings saved before they existed work as they did. The choice applies when a lab's chat starts. That chat then keeps its model, so **Change this lab** stays on the one that made it, and a lab asked for in an ordinary chat is made by that chat's model.
 
 A chat can override the reply choice for itself from its own model picker (see [workspace chat](workspace-chat.md#providers-and-limits)). Chat titles always use the cheapest available model with the lowest reasoning: on Codex, from the live catalogue, or from `CODEX_MODEL_OPTIONS` if it can't be read.
 

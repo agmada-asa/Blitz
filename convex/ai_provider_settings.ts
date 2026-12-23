@@ -32,6 +32,9 @@ function savedSettingsInput(
     cardGenerationEffort:
       settings.cardGenerationEffort ??
       DEFAULT_AI_REASONING_EFFORTS.cardGenerationEffort,
+    labProvider: settings.labProvider,
+    labModel: settings.labModel,
+    labEffort: settings.labEffort,
   }
 }
 

@@ -150,6 +150,33 @@ test("resolves a provider selection for each task", () => {
   })
 })
 
+test("labs use the reply model until one is picked for them", () => {
+  const reply = {
+    ...DEFAULT_AI_MODEL_SETTINGS,
+    replyProvider: "claude-code" as const,
+    replyModel: "claude-sonnet",
+    replyEffort: "high" as const,
+  }
+  const unpicked = validateAiModelSettings(reply)
+  assert.equal(unpicked.labModel, undefined)
+  assert.deepEqual(resolveAiTaskSelection(unpicked, "lab"), resolveAiTaskSelection(unpicked, "reply"))
+
+  const picked = validateAiModelSettings({
+    ...reply,
+    labProvider: "opencode",
+    labModel: "opencode/big-pickle",
+    labEffort: "default",
+  })
+  assert.deepEqual(resolveAiTaskSelection(picked, "lab"), {
+    providerId: "opencode",
+    model: "opencode/big-pickle",
+    effort: "default",
+  })
+  // Picking a model for labs leaves replies alone.
+  assert.deepEqual(resolveAiTaskSelection(picked, "reply"), resolveAiTaskSelection(unpicked, "reply"))
+  assert.throws(() => validateAiModelSettings({ ...reply, labModel: "x".repeat(500), labEffort: "high" }))
+})
+
 /** Confirms a selected model cannot be saved with a reasoning level it does not support. */
 test("rejects an unsupported model and reasoning combination", () => {
   assert.throws(

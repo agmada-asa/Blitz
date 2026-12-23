@@ -22,7 +22,7 @@ import {
   AI_PROVIDER_APPROVAL_POLICIES,
   AI_PROVIDER_OPTIONS,
   DEFAULT_AI_MODEL_SETTINGS,
-  resolveAiProvider,
+  resolveAiTaskSelection,
   resolveProviderApprovalPolicy,
   validateAiModelSettings,
   validateAiTaskProviders,
@@ -64,6 +64,14 @@ const MODEL_FIELDS: Array<{
     description: "Writes questions, cards and exams.",
   },
   {
+    task: "lab",
+    providerField: "labProvider",
+    modelField: "labModel",
+    effortField: "labEffort",
+    label: "Labs",
+    description: "Builds the labs you ask for on a project's Labs tab.",
+  },
+  {
     task: "research",
     providerField: "researchProvider",
     modelField: "researchModel",
@@ -72,6 +80,9 @@ const MODEL_FIELDS: Array<{
     description: "Searches the web, and writes audiobooks and podcasts.",
   },
 ]
+
+/** Added to the Labs description until a model is picked for them. */
+const LABS_FOLLOW_CHAT = "Same as Lessons and chat until you choose."
 
 /** The two sections of the form; a failed save is shown in the one that was changed. */
 type FormSection = "models" | "access"
@@ -120,8 +131,8 @@ function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSett
       const response = await fetch("/api/providers", { cache: "no-store" })
       if (!response.ok) throw new Error("Your agents couldn't be checked. Try again.")
       const availability = (await response.json()) as ProviderAvailability[]
-      for (const { providerField } of MODEL_FIELDS) {
-        const providerId = resolveAiProvider(settings, providerField)
+      for (const { task } of MODEL_FIELDS) {
+        const { providerId } = resolveAiTaskSelection(settings, task)
         const provider = availability.find((item) => item.providerId === providerId)
         if (!provider?.available || provider.authenticated === false) {
           // Every task's agent is checked, so name the one that isn't ready.
@@ -165,13 +176,15 @@ function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSett
         <SettingList>
           {MODEL_FIELDS.map(({ task, providerField, modelField, effortField, label, description }) => {
             const descriptionId = `ai-model-${modelField}-description`
+            const selection = resolveAiTaskSelection(draft, task)
+            const detail = draft[modelField] ? description : `${description} ${LABS_FOLLOW_CHAT}`
             return (
-              <SettingRow key={modelField} title={label} detail={description} detailId={descriptionId} stack>
+              <SettingRow key={modelField} title={label} detail={detail} detailId={descriptionId} stack>
                 <ModelReasoningPicker
                   task={task}
-                  provider={resolveAiProvider(draft, providerField)}
-                  model={draft[modelField]}
-                  reasoning={draft[effortField]}
+                  provider={selection.providerId}
+                  model={selection.model}
+                  reasoning={selection.effort}
                   disabled={isSaving}
                   labelPrefix={label}
                   aria-describedby={descriptionId}

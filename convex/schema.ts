@@ -688,6 +688,10 @@ export default defineSchema({
     cardGenerationEffort: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_scope", ["scope"]),
+    /** The choice for labs; missing while they follow the reply choice. */
+    labProvider: v.optional(v.string()),
+    labModel: v.optional(v.string()),
+    labEffort: v.optional(v.string()),
 
   /**
    * One global record for the spending caps on background tasks while a

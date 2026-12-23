@@ -11,6 +11,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, beforeEach, test } from "node:test"
 
+import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
 import {
   resetChatRouteHarness,
@@ -713,6 +714,29 @@ test("a provider handoff made while context loads is the one the turn starts wit
   await post(message())
 
   assert.equal(calls("workspaceChats:startTurn")[0].providerId, "claude-code")
+})
+
+test("only a chat started for a lab runs on the model picked for labs", async () => {
+  harness.handlers["settings:get"] = () => ({
+    ...DEFAULT_AI_MODEL_SETTINGS,
+    replyProvider: "codex",
+    replyModel: "gpt-6",
+    replyEffort: "medium",
+    labProvider: "claude-code",
+    labModel: "claude-opus-5-6",
+    labEffort: "high",
+  })
+  harness.attempts = [replies("Done."), replies("Done.")]
+
+  await post(message({ lab: true }))
+  await post(message())
+
+  const [lab, chat] = calls("workspaceChats:startTurn")
+  assert.deepEqual(
+    [lab.providerId, lab.providerModel, lab.providerEffort],
+    ["claude-code", "claude-opus-5-6", "high"]
+  )
+  assert.deepEqual([chat.providerId, chat.providerModel, chat.providerEffort], ["codex", "gpt-6", "medium"])
 })
 
 test("a failed Codex catalogue probe leaves Auto for turn preflight to resolve", async () => {

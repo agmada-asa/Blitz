@@ -100,13 +100,17 @@ export const AI_PROVIDER_FIELDS = [
   "researchProvider",
   "replyProvider",
   "cardGenerationProvider",
+  "labProvider",
 ] as const
 
 /** A field that selects one provider for one kind of AI work. */
 export type AiProviderField = (typeof AI_PROVIDER_FIELDS)[number]
 
-/** Stable task names used by server-side provider routing. */
-export type AiTask = "research" | "reply" | "cardGeneration"
+/**
+ * Stable task names used by server-side provider routing. `lab` follows
+ * `reply` until the learner picks a model for it.
+ */
+export type AiTask = "research" | "reply" | "cardGeneration" | "lab"
 
 /** Maps a task to its persisted provider field. */
 export const AI_TASK_PROVIDER_FIELDS: Readonly<
@@ -115,6 +119,7 @@ export const AI_TASK_PROVIDER_FIELDS: Readonly<
   research: "researchProvider",
   reply: "replyProvider",
   cardGeneration: "cardGenerationProvider",
+  lab: "labProvider",
 }
 
 /**
@@ -125,10 +130,10 @@ export const AI_TASK_PROVIDER_FIELDS: Readonly<
 export const AI_PROVIDER_TASKS: Readonly<
   Record<AiProviderId, readonly AiTask[]>
 > = {
-  codex: ["research", "reply", "cardGeneration"],
-  "claude-code": ["research", "reply", "cardGeneration"],
-  opencode: ["research", "reply", "cardGeneration"],
-  antigravity: ["research", "reply", "cardGeneration"],
+  codex: ["research", "reply", "cardGeneration", "lab"],
+  "claude-code": ["research", "reply", "cardGeneration", "lab"],
+  opencode: ["research", "reply", "cardGeneration", "lab"],
+  antigravity: ["research", "reply", "cardGeneration", "lab"],
 }
 
 /** Names the persisted model field used for each kind of AI work. */
@@ -136,6 +141,7 @@ export const AI_MODEL_FIELDS = [
   "researchModel",
   "replyModel",
   "cardGenerationModel",
+  "labModel",
 ] as const
 
 /** Names the persisted reasoning field used for each kind of AI work. */
@@ -143,6 +149,7 @@ export const AI_REASONING_FIELDS = [
   "researchEffort",
   "replyEffort",
   "cardGenerationEffort",
+  "labEffort",
 ] as const
 
 /** A field name that selects one configured AI model. */
@@ -150,6 +157,12 @@ export type AiModelField = (typeof AI_MODEL_FIELDS)[number]
 
 /** A field name that selects one configured AI reasoning level. */
 export type AiReasoningField = (typeof AI_REASONING_FIELDS)[number]
+
+/** Model fields every saved configuration has. Labs have none until a model is picked for them. */
+type RequiredModelField = Exclude<AiModelField, "labModel">
+
+/** Reasoning fields every saved configuration has. */
+type RequiredReasoningField = Exclude<AiReasoningField, "labEffort">
 
 /** The reasoning levels offered by the installed Codex model picker. */
 export const AI_REASONING_EFFORTS = [
@@ -321,16 +334,24 @@ export const AI_PROVIDER_MODEL_OPTIONS: Readonly<
 }
 
 /** Untrusted model and reasoning strings accepted at the persistence boundary. */
-export type AiModelSettingsInput = Record<AiModelField, string> &
-  Record<AiReasoningField, string> &
+export type AiModelSettingsInput = Record<RequiredModelField, string> &
+  Record<RequiredReasoningField, string> &
   Partial<Record<AiProviderField, string>> & {
+    labModel?: string
+    labEffort?: string
     providerApprovalPolicies?: Partial<Record<AiProviderId, string>>
   }
 
-/** One validated model and reasoning selection for every AI task Blitz runs. */
-export type AiModelSettings = Record<AiModelField, string> &
-  Record<AiReasoningField, AiReasoningEffort> &
+/**
+ * One validated model and reasoning selection for every AI task Blitz runs.
+ * The three `lab` fields are all set or all missing; while they are missing,
+ * labs use the `reply` choice, whatever it changes to.
+ */
+export type AiModelSettings = Record<RequiredModelField, string> &
+  Record<RequiredReasoningField, AiReasoningEffort> &
   Partial<Record<AiProviderField, AiProviderId>> & {
+    labModel?: string
+    labEffort?: AiReasoningEffort
     providerApprovalPolicies?: Partial<Record<AiProviderId, AiApprovalPolicy>>
   }
 
@@ -388,7 +409,7 @@ const DEFAULT_CODEX_MODEL = "gpt-6-luna"
  * it gets the provider's middle-tier model (Sonnet, Terra) whichever plan the
  * account is on, and a cheaper one (Haiku, Luna) when the plan lacks it.
  */
-export const DEFAULT_AI_MODELS: Readonly<Record<AiModelField, string>> = {
+export const DEFAULT_AI_MODELS: Readonly<Record<RequiredModelField, string>> = {
   researchModel: AUTO_AI_MODEL,
   replyModel: AUTO_AI_MODEL,
   cardGenerationModel: AUTO_AI_MODEL,
@@ -396,7 +417,7 @@ export const DEFAULT_AI_MODELS: Readonly<Record<AiModelField, string>> = {
 
 /** Reasoning level used by each task before a setting or legacy fallback exists. */
 export const DEFAULT_AI_REASONING_EFFORTS: Readonly<
-  Record<AiReasoningField, AiReasoningEffort>
+  Record<RequiredReasoningField, AiReasoningEffort>
 > = {
   researchEffort: "medium",
   replyEffort: "medium",
@@ -421,6 +442,7 @@ const AI_MODEL_FIELD_LABELS: Record<AiModelField, string> = {
   researchModel: "Research",
   replyModel: "Reply",
   cardGenerationModel: "Practice questions",
+  labModel: "Labs",
 }
 
 /** Labels reasoning settings in validation messages without leaking implementation field names. */
@@ -428,6 +450,7 @@ const AI_REASONING_FIELD_LABELS: Record<AiReasoningField, string> = {
   researchEffort: "Research",
   replyEffort: "Reply",
   cardGenerationEffort: "Practice questions",
+  labEffort: "Labs",
 }
 
 /** Labels provider fields in validation messages without exposing schema names. */
@@ -435,6 +458,7 @@ const AI_PROVIDER_FIELD_LABELS: Record<AiProviderField, string> = {
   researchProvider: "Research",
   replyProvider: "Reply",
   cardGenerationProvider: "Practice questions",
+  labProvider: "Labs",
 }
 
 /** Looks up curated model capabilities without constraining previously saved custom model IDs. */
@@ -649,6 +673,7 @@ const TASK_SETTING_FIELDS = [
   ["researchProvider", "researchModel", "researchEffort"],
   ["replyProvider", "replyModel", "replyEffort"],
   ["cardGenerationProvider", "cardGenerationModel", "cardGenerationEffort"],
+  ["labProvider", "labModel", "labEffort"],
 ] as const
 
 /**
@@ -662,7 +687,7 @@ function replaceRetiredModels(
 ): AiModelSettingsInput {
   const next = { ...settings }
   for (const [, modelField, effortField] of TASK_SETTING_FIELDS) {
-    const replacement = RETIRED_MODEL_REPLACEMENTS[next[modelField]?.trim()]
+    const replacement = RETIRED_MODEL_REPLACEMENTS[next[modelField]?.trim() ?? ""]
     if (!replacement) continue
     next[modelField] = replacement
     next[effortField] = "default"
@@ -797,13 +822,35 @@ export function validateAiModelSettings(
       cardGenerationProvider,
       modelCatalogs
     ),
+    ...validateLabSettings(settings, modelCatalogs),
+  }
+}
+
+/** Validates the model picked for labs. Returns no fields when none is, which leaves labs on the `reply` choice. */
+function validateLabSettings(
+  settings: AiModelSettingsInput,
+  modelCatalogs?: AiProviderModelCatalogs
+): Pick<AiModelSettings, "labProvider" | "labModel" | "labEffort"> {
+  if (settings.labModel === undefined) return {}
+  const labModel = validateAiModelName(settings.labModel, "labModel")
+  const labProvider = validateAiProviderId(settings.labProvider, "labProvider")
+  return {
+    labProvider,
+    labModel,
+    labEffort: validateAiReasoningEffort(
+      settings.labEffort ?? "default",
+      labModel,
+      "labEffort",
+      labProvider,
+      modelCatalogs
+    ),
   }
 }
 
 /** Resolves a saved model first, then the legacy worker fallback, then Blitz's default. */
 export function resolveAiModel(
   settings: AiModelSettings | null | undefined,
-  field: AiModelField,
+  field: RequiredModelField,
   environmentFallback?: string
 ): string {
   if (settings) return settings[field]
@@ -814,7 +861,7 @@ export function resolveAiModel(
 /** Resolves saved reasoning first, then the legacy worker fallback, then Blitz's default. */
 export function resolveAiReasoningEffort(
   settings: AiModelSettings | null | undefined,
-  field: AiReasoningField,
+  field: RequiredReasoningField,
   environmentFallback?: string
 ): string {
   if (settings) return settings[field]
@@ -834,7 +881,10 @@ export function resolveAiProvider(
   return fallback && isAiProviderId(fallback) ? fallback : "codex"
 }
 
-/** Returns the complete provider/model/reasoning selection for one task. */
+/**
+ * Returns the complete provider/model/reasoning selection for one task. Labs
+ * use the `reply` selection until a model is picked for them.
+ */
 export function resolveAiTaskSelection(
   settings: AiModelSettings | null | undefined,
   task: AiTask,
@@ -848,6 +898,14 @@ export function resolveAiTaskSelection(
   model: string
   effort: AiReasoningEffort
 } {
+  if (task === "lab") {
+    if (!settings?.labModel) return resolveAiTaskSelection(settings, "reply", options)
+    return {
+      providerId: resolveAiProvider(settings, "labProvider"),
+      model: settings.labModel,
+      effort: settings.labEffort ?? "default",
+    }
+  }
   const modelField =
     task === "research"
       ? "researchModel"

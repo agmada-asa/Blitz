@@ -75,6 +75,8 @@ export interface WorkspaceChatRequest {
    * Given to the model with this turn only; the saved message stays the learner's words.
    */
   voiceNote?: string
+  /** Asked for from the Labs page, so a new chat runs on the model chosen for labs. */
+  lab?: boolean
   message: string
   /** Optional learner guidance provided to steer an interrupted response. */
   steeringPrompt?: string
@@ -508,6 +510,7 @@ function boundedText(value: string, maximum: number): string {
   if (value.length <= maximum) return value
   const marker = "\n[remaining context omitted by Blitz]"
   return `${value.slice(0, maximum - marker.length)}${marker}`
+    ...(input.lab === true ? { lab: true } : {}),
 }
 
 /** Characters of a cut-off reply quoted back so the model can carry on from it. */

@@ -48,6 +48,9 @@ export const get = query({
       cardGenerationEffort:
         settings.cardGenerationEffort ??
         DEFAULT_AI_REASONING_EFFORTS.cardGenerationEffort,
+      labProvider: settings.labProvider,
+      labModel: settings.labModel,
+      labEffort: settings.labEffort,
     })
   },
 })
@@ -65,6 +68,10 @@ export const save = mutation({
     researchEffort: v.string(),
     replyEffort: v.string(),
     cardGenerationEffort: v.string(),
+    // Left out until a model is picked for labs, which follow the reply choice until then.
+    labProvider: v.optional(v.string()),
+    labModel: v.optional(v.string()),
+    labEffort: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<AiModelSettings> => {
     const settings = validateAiModelSettings(args)

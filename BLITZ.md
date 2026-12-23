@@ -161,7 +161,7 @@ The first time you use a voice button, Blitz offers to set speech up. Choose **S
 Blitz doesn't need an API key. It uses an AI coding agent you already have installed and signed in to: Claude Code, Codex, OpenCode or Antigravity. In **Settings › AI**:
 
 - **AI agents** shows each one as Connected, Sign in needed or Not installed. Choose **Connect** to sign in. Nothing can be taught until one is connected.
-- **Models** sets the model and reasoning for lessons and chat, for practice questions, and for finding sources. Until you pick one, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
+- **Models** sets the model and reasoning for lessons and chat, for labs, for practice questions, and for finding sources. Labs use the lessons and chat model until you pick one for them. Until you pick one for the others, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
 - **Access in chat** sets what each agent may do in a chat.
 - If Claude Code uses an API key, a spending limit caps what one background task can use.
 
