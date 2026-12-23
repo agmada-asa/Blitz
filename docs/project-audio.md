@@ -22,12 +22,12 @@ Audiobooks can be played once they are finished. A podcast can be played from it
 
 1. The writer works ahead. Each section is handed over as soon as it passes its checks (`onSection` in `podcast-script.ts`, `hand-off.ts`), so one is spoken while the next is written.
 2. Each spoken passage goes onto the end of `Audio/<id>/episode.unfinished.wav` (`growing-wav.ts`). When the last one is in, its header is completed and it is renamed to `episode.wav`. What plays early is therefore the start of the file that is kept and downloaded.
-3. While it is being made, the item's `audioUrl` is `…/file?through=<audio bytes>`. The route serves the file as it was at that length, with a header to match, so every copy is a complete WAV that any browser can seek in. Earlier copies keep working after the recording is finished.
+3. While it is being made, the item's `audioUrl` is `…/file?through=<audio bytes>&retry=<attempt>`. The route serves the file as it was at that length, with a header to match, so every copy is a complete WAV that any browser can seek in. Earlier copies keep working after the recording is finished.
 4. The listening room asks for the transcript again every 5 seconds, or every 1.5 seconds when playback has caught up. `RecordingPlayback` (`lib/client/recording-playback.ts`) plays the copy it has and moves to the newest at its end, which is always the end of a passage. If there is nothing newer it waits, then carries on by itself.
 
 One `<audio>` element is used throughout, because phones only let a page start one the listener has already played. The seek bar covers the length asked for and shades what is ready. **Download when finished** starts the download once the last part is in, if the page is still open.
 
-If a section can't be written, the ones before it are still spoken, and the podcast then fails with that audio still playable. **Try again** starts over and discards it.
+If a section can't be written, the ones before it are still spoken, and the podcast then fails with that audio still playable. **Try again** starts over and discards it. The new episode has the same ID but a higher `retries`, so saved positions and copies of the first one aren't used for it, and a room still open on the first reopens.
 
 ## Listening
 

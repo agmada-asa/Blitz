@@ -210,6 +210,17 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     if (!opened || !audio) return
     const playback = new RecordingPlayback(audio, opened.copy, setHeld)
     playbackRef.current = playback
+    /** Reopens a recording whose audio stopped loading because it was made again somewhere else. */
+    const reopenIfRemade = async (): Promise<void> => {
+      const latest = await fetchRecording().catch(() => null)
+      if (
+        latest &&
+        audioRef.current === audio &&
+        listeningProgressKey(projectId, audioId, latest.item.retries) !== opened.progressKey
+      )
+        void loadRecording()
+    }
+    audio.addEventListener("error", reopenIfRemade)
 
     let storage: ListeningProgressStorage | null = null
     try {
@@ -236,8 +247,9 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       progress.dispose()
       playback.dispose()
       playbackRef.current = null
+      audio.removeEventListener("error", reopenIfRemade)
     }
-  }, [opened])
+  }, [audioId, fetchRecording, loadRecording, opened, projectId])
 
   const activeIndex = segments.length ? passageAtTime(segments, currentTime) : -1
   const selection = useMemo(

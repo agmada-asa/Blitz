@@ -135,7 +135,12 @@ export async function GET(
     const recording =
       through === null
         ? await openCompletedAudio(projectId, audioId)
-        : await openProjectAudioThrough(projectId, audioId, Number(through))
+        : await openProjectAudioThrough(
+            projectId,
+            audioId,
+            Number(through),
+            Number(query.get("retry") ?? 0)
+          )
     if (!recording)
       return Response.json({ error: "Audio is not ready" }, { status: 404 })
     opened = recording.file

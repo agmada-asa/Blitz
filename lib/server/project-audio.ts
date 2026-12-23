@@ -280,17 +280,21 @@ export async function completedProjectAudio(
  * still being made, stopped part-way or has been finished since, so a page that
  * began playing an earlier copy can go on using it.
  *
+ * @param retry Which attempt the copy is from. Trying a failed podcast again
+ *   makes a different episode, which must not play in place of the first.
  * @returns The open file, which the caller must close, with a header that makes
- *   its first `size` bytes a complete WAV; null when the recording has no audio.
+ *   its first `size` bytes a complete WAV; null when the recording has no audio
+ *   or has been made again since.
  * @throws When that much audio isn't ready.
  */
 export async function openProjectAudioThrough(
   projectId: string,
   audioId: string,
-  audioBytes: number
+  audioBytes: number,
+  retry: number
 ): Promise<{ file: fs.FileHandle; header: Buffer; size: number } | null> {
   const manifest = await readManifest(projectId, audioId)
-  if (!manifest?.audioUrl) return null
+  if (!manifest?.audioUrl || (manifest.retries ?? 0) !== retry) return null
   // The unfinished file becomes the finished one in a single rename, so one of them is there.
   for (const name of [UNFINISHED_AUDIO, "episode.wav"]) {
     let file: fs.FileHandle
@@ -792,7 +796,7 @@ async function recordPodcast(
         await saveTranscript(manifest, audio.seconds, segments)
         if (audio.seconds >= PLAYABLE_FROM_SECONDS) {
           manifest.madeSeconds = audio.seconds
-          manifest.audioUrl = `${audioFileUrl(manifest)}?through=${audio.bytes}`
+          manifest.audioUrl = `${audioFileUrl(manifest)}?through=${audio.bytes}&retry=${manifest.retries ?? 0}`
         }
         await writeManifest(manifest)
       }
