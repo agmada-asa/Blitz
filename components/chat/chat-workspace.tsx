@@ -1425,6 +1425,12 @@ export function ChatWorkspace({
     // a message the learner sends in the gap goes first and the follow-up waits for its reply.
     setTimeout(() => {
       if (replyForView(inFlightRepliesRef.current, chatId, viewRef.current)) return
+      // Nothing can be sent while the chat's model is being saved, so the watcher sends it after that.
+      if (savingReplySettingsRef.current) {
+        const later = queuedMessages.get(chatId)
+        if (later) queuedMessages.put(chatId, { ...later, watched: true })
+        return
+      }
       const queued = queuedMessages.take(chatId)
       if (!queued) return
       // The latest one, since the reply may have changed the chat's access, as making a lab does.
@@ -1929,7 +1935,11 @@ export function ChatWorkspace({
   const onVoiceAsked = lessonVoice?.onAsked
   const askedId = useRef(0)
   const sendRef = useRef(sendMessage)
-  useEffect(() => { sendRef.current = sendMessage })
+  const savingReplySettingsRef = useRef(false)
+  useEffect(() => {
+    sendRef.current = sendMessage
+    savingReplySettingsRef.current = savingReplySettings
+  })
   useEffect(() => {
     if (!voiceAsk || askedId.current === voiceAsk.id) return
     if ((activeChatId && activeChat === undefined) || isRunning) return
