@@ -40,7 +40,7 @@ To publish, set **Settings › Pages › Source** to **GitHub Actions**, then ru
 - [Cards](refresh.md): flashcards replaying a taught unit, and how they are written from the lesson
 - [Questions and the timed test](study-sessions.md)
 - [Written practice](written-practice.md)
-- [Labs](labs.md): apps an agent builds for a project, how Blitz runs them, and the older single-file labs
+- [Labs](labs.md): apps an agent builds for a project, and how Blitz runs them
 - [Exam mode](exam-mode.md): past papers, mock exams and marking
 - [Learning core](learning-core.md): scoring answers and scheduling reviews
 - [Learning HTTP API](learning-api.md)
