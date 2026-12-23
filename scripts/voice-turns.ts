@@ -25,6 +25,8 @@ export type VoiceTurnHost = {
    * the reply's own echo is silenced where it stands apart from the learner's words.
    */
   clean?(pcm: Buffer, from: number): Buffer
+  /** Whether words written down from audio starting at microphone sample [from] are only the reply's own, heard back. */
+  echoed?(text: string, from: number): boolean
   /** Sends one protocol message to the browser. */
   send(value: object): void
   /** Tells the turn detector the current turn has ended. */
@@ -219,6 +221,7 @@ export class VoiceTurns {
     this.captioning = true
     const generation = this.generation
     const segment = this.segment
+    const from = this.segmentStart()
     try {
       const audio = this.speechSoFar().subarray(-MAX_CAPTION_BYTES)
       const { text, live } = this.host.caption
@@ -232,7 +235,7 @@ export class VoiceTurns {
         return
       }
       // Voice mode shows and acts on words only: noise never captions, and only real words stop a reply.
-      if (!meaningful(text)) return
+      if (!meaningful(text) || this.host.echoed?.(text, from)) return
       if (!opener(text)) this.interrupt()
       this.host.send({ type: "caption", text: join(this.held, text) })
     } catch {
@@ -305,6 +308,7 @@ export class VoiceTurns {
     rest.catch(() => undefined)
     // A caption may already have stopped the reply for this turn; it is stopped only once.
     const interrupted = this.interrupted
+    const from = this.segmentStart()
     this.nextSegment()
     const start = Date.now()
     this.host.send({ type: "state", state: "thinking" })
@@ -316,7 +320,7 @@ export class VoiceTurns {
         this.host.send({ type: "user", text: join(this.committed, last) })
         this.host.log({ transcript: last, transcriptionMs: Date.now() - start, mode: this.mode })
         this.committed = ""
-      } else this.finish(last, start, interrupted)
+      } else this.finish(last, start, interrupted, from)
     } catch (error) {
       if (generation === this.generation && !this.host.closed()) this.host.fail(error)
     } finally {
@@ -333,12 +337,14 @@ export class VoiceTurns {
   }
 
   /**
-   * Voice mode: decides what a finished turn's words are. Noise is dropped and listening carries on;
+   * Voice mode: decides what a finished turn's words are, from audio starting at microphone sample [from].
+   * Noise and the reply's own words heard back are dropped and listening carries on;
    * a lone opener waits briefly for the rest of the thought; anything else is the learner's turn.
    */
-  private finish(last: string, start: number, interrupted: boolean): void {
-    const real = meaningful(last)
-    this.host.log({ transcript: last, transcriptionMs: Date.now() - start, mode: this.mode, ...(real ? {} : { dropped: true }) })
+  private finish(last: string, start: number, interrupted: boolean, from: number): void {
+    const echo = this.host.echoed?.(last, from) ?? false
+    const real = meaningful(last) && !echo
+    this.host.log({ transcript: last, transcriptionMs: Date.now() - start, mode: this.mode, ...(real ? {} : { dropped: true }), ...(echo ? { echo } : {}) })
     if (!real || (opener(last) && !this.held)) {
       if (real) this.held = last
       // Words that stopped the reply came to nothing, so it can carry on. A held opener still
@@ -380,6 +386,11 @@ export class VoiceTurns {
   /** Words already dictated, as context for the next transcription. */
   private context(): string {
     return this.mode === "dictate" ? this.committed.slice(-CONTEXT_CHARS) : ""
+  }
+
+  /** The microphone sample the segment's audio starts at. */
+  private segmentStart(): number {
+    return this.received - this.bytes / 2
   }
 
   /** The segment's audio so far, with the reply's separate echo silenced when the host can. */

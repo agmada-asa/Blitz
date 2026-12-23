@@ -112,3 +112,21 @@ test("pieces of replies are numbered through the whole connection", () => {
     { type: "quiet", through: 2 },
   ])
 })
+
+test("the reply's own words heard back never caption, stop it or become a turn", async () => {
+  const logged: object[] = []
+  const starts: number[] = []
+  const { turns, sent } = host({
+    transcribe: async () => "CPIP.",
+    echoed: (text, from) => { starts.push(from / 16000); return text === "CPIP." },
+    log: value => { logged.push(value) },
+  })
+  for (const value of [1, 2, 3]) turns.audio(second(value))
+  turns.speech(2)
+  await turns.caption()
+  assert.deepEqual(sent, [])
+  await turns.take()
+  assert.deepEqual(sent.map(({ type }) => type), ["state", "state"])
+  assert.deepEqual(starts, [1.7, 1.7])
+  assert.equal((logged[0] as { echo?: boolean }).echo, true)
+})

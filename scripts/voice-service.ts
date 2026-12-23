@@ -115,6 +115,7 @@ sockets.on("connection", socket => {
     transcribe: async (pcm, context = "") => (await post<{ text: string }>(pcm, context)).text,
     caption: (pcm, context = "") => post<{ text: string; live: boolean }>(pcm, context, "?caption=1"),
     clean: (pcm, from) => listener?.clean(pcm, from).audio ?? pcm,
+    echoed: (text, from) => listener?.echoed(text, from) ?? false,
     send, log, fail,
     endTurn: () => listener?.endTurn(),
     closed: () => closed,
@@ -206,9 +207,11 @@ sockets.on("connection", socket => {
         void start(mode).catch(fail)
       }
       if (message.type === "stop" && turns.mode === "dictate") void turns.take()
-      if (message.type === "piece" && Number.isInteger(message.id) && typeof message.text === "string" && typeof message.voiceId === "string")
-        // Without its audio a piece can't be told from the learner, but the conversation still works.
+      if (message.type === "piece" && Number.isInteger(message.id) && typeof message.text === "string" && typeof message.voiceId === "string") {
+        listener?.says(message.id, message.text)
+        // Without its audio a piece's echo is told by its words alone, and the conversation still works.
         void fetchPiece(message.id, message.text, message.voiceId).catch(() => undefined)
+      }
       if (message.type === "playing" && Number.isInteger(message.id)) {
         // Placed on the mic's clock now, in order with its audio, even if the piece's own audio is still on its
         // way: waiting for it would line the echo up late, and the reply's first words would pass for the learner's.
