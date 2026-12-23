@@ -185,6 +185,21 @@ async function readExactly(file: fs.FileHandle, position: number, length: number
   return bytes
 }
 
+/**
+ * Returns whether a file that can't be opened begins as a `.blitz` file does, so
+ * is one that was cut short or altered, not another kind of file.
+ */
+export async function startsAsArchive(path: string): Promise<boolean> {
+  const file = await fs.open(path, "r")
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(60), 0, 60, 0)
+    if (bytesRead < 30 || buffer.readUInt32LE(0) !== LOCAL_HEADER) return false
+    return /^(units|text|originals|exams|labs|recordings)\/|^manifest\.json/.test(buffer.toString("latin1", 30))
+  } finally {
+    await file.close()
+  }
+}
+
 /** Reads one entry of the directory. */
 function directoryEntry(directory: Buffer, at: number): { entry: ShareArchiveEntry; next: number } {
   if (at + 46 > directory.length || directory.readUInt32LE(at) !== DIRECTORY_ENTRY)

@@ -5,7 +5,7 @@
  * A `.blitz` file is a zip. `manifest.json` lists what is in it, so the
  * import dialog never reads further than that. Everything else is in its own
  * entry, named after the manifest's keys: `units/<key>.json`,
- * `text/<key>.txt`, `originals/<key>/<filename>`, `exams/<key>.json`,
+ * `text/<key>.txt`, `originals/<key>/original`, `exams/<key>.json`,
  * `labs/<key>/…` and `recordings/<key>.json`.
  *
  * A file comes from someone else's computer, so every part is parsed with a

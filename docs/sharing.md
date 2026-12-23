@@ -10,7 +10,7 @@ A `.blitz` file is a zip with a `manifest.json` that says what is in it (`lib/sh
 | --- | --- |
 | `units/<key>.json` | A unit's lesson, practice questions, section recaps and cards |
 | `text/<key>.txt` | A course file's extracted text |
-| `originals/<key>/<filename>` | The course file itself, when it was ticked |
+| `originals/<key>/original` | The course file itself, when it was ticked |
 | `exams/<key>.json` | A paper with its answers and mark scheme |
 | `labs/<key>/…` | A lab's folder, without installed packages, saved work or secrets |
 | `recordings/<key>.json` | A recording's script |

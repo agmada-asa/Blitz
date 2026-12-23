@@ -34,7 +34,7 @@ import { persistedChunkRows } from "../source-ingestion/chunk-rows"
 import { normalizeSourceDocument } from "../source-ingestion/normalize"
 import { segmentPreparedDocument } from "../source-ingestion/prepare"
 import { boundedStoredText, CHUNK_BATCH } from "../source-ingestion/stored-text"
-import { MAX_SHARE_BYTES, ShareArchive, ShareArchiveError } from "./archive"
+import { MAX_SHARE_BYTES, ShareArchive, ShareArchiveError, startsAsArchive } from "./archive"
 import { cleanShareFolder, isShareToken } from "./export"
 import { addSharedLab } from "./labs"
 
@@ -65,7 +65,8 @@ async function readManifest(path: string): Promise<ShareManifest | ShareFileProb
   try {
     archive = await ShareArchive.open(path)
   } catch (error) {
-    if (error instanceof ShareArchiveError) return "not-blitz"
+    // One that was cut short still starts as a zip does, and is worth asking for again.
+    if (error instanceof ShareArchiveError) return (await startsAsArchive(path)) ? "damaged" : "not-blitz"
     throw error
   }
   try {

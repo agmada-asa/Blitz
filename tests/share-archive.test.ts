@@ -7,7 +7,13 @@ import { after, before, test } from "node:test"
 
 import { zipSync, strToU8, type Zippable } from "fflate"
 
-import { isSafeEntryName, ShareArchive, ShareArchiveError, ShareArchiveWriter } from "../lib/server/share/archive.ts"
+import {
+  isSafeEntryName,
+  ShareArchive,
+  ShareArchiveError,
+  ShareArchiveWriter,
+  startsAsArchive,
+} from "../lib/server/share/archive.ts"
 
 let folder = ""
 before(async () => {
@@ -95,6 +101,13 @@ test("something that isn't a zip, or was cut short, is refused", async () => {
   const path = join(folder, "not.blitz")
   await writeFile(path, "hello")
   await assert.rejects(ShareArchive.open(path), ShareArchiveError)
-  await writeFile(path, Buffer.from(zipSync({ "a.txt": strToU8("a".repeat(500)) })).subarray(0, 60))
+  assert.equal(await startsAsArchive(path), false)
+  /** Leaves the start of a zip with one entry. */
+  const cut = (name: string) =>
+    writeFile(path, Buffer.from(zipSync({ [name]: strToU8("a".repeat(500)) })).subarray(0, 60))
+  await cut("units/u1.json")
   await assert.rejects(ShareArchive.open(path), ShareArchiveError)
+  assert.equal(await startsAsArchive(path), true)
+  await cut("word/document.xml")
+  assert.equal(await startsAsArchive(path), false)
 })
