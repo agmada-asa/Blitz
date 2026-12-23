@@ -112,6 +112,30 @@ test("extracts a stored JSON file through the text helper", async () => {
   }
 })
 
+test("reads subtitles whatever type the browser gives them", async () => {
+  const root = await mkdtemp(join(tmpdir(), "blitz-stored-subtitles-"))
+  const cue = "\n\n00:00:01.000 --> 00:00:05.000\nPackets share links.\n"
+  try {
+    for (const [filename, contentType, text] of [
+      ["lecture.vtt", "text/vtt", `WEBVTT${cue}`],
+      ["lecture.vtt", null, `WEBVTT${cue}`],
+      ["lecture.srt", "application/x-subrip", `1${cue.slice(1).replaceAll(".000", ",000")}`],
+    ] as const) {
+      const path = join(root, filename)
+      await writeFile(path, text)
+      const result = await extractStoredSource({
+        path,
+        filename,
+        contentType,
+        sizeBytes: Buffer.byteLength(text),
+      })
+      assert.match(result.extractedText, /0:01[\s\S]*Packets share links\./, `${filename} as ${contentType}`)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 /** Covers book-sized extraction and splitting together so the old cap cannot return upstream. */
 test("extracts and splits a PDF longer than one source document", async () => {
   const pages = Array.from(

@@ -662,7 +662,8 @@ function detectFormat(
     mediaType === "text/plain" ||
     mediaType === "text/csv" ||
     mediaType === "application/json" ||
-    /\.(txt|csv|json|xml|ya?ml|toml|py|tsx?|jsx?|css|scss|sql|sh|bash|zsh|rs|go|c|cpp|h|java|kt|rb|php)$/i.test(
+    // Browsers call a .vtt file `text/vtt`, so subtitles are known by their name.
+    /\.(txt|vtt|srt|csv|json|xml|ya?ml|toml|py|tsx?|jsx?|css|scss|sql|sh|bash|zsh|rs|go|c|cpp|h|java|kt|rb|php)$/i.test(
       pathname
     ) ||
     !mediaType
