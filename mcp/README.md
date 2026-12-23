@@ -1,164 +1,99 @@
 # Blitz MCP server
 
-Lets agents outside Blitz (for example Codex, Claude and Gemini agents) see what's due and put course material into Blitz, over MCP stdio.
-
-```bash
-node mcp/server.mjs
-```
-
-| Tool              | What it does                                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `today`           | Streak, XP against the daily goal, concepts due for review (in total and by module) and the lesson to continue.    |
-| `list_modules`    | Every module with its units' Teach progress, the next unit, concepts due and whether it's archived.                |
-| `read_module`     | One module's units, each with its sources and Teach progress, plus unsorted and reference sources and week gaps.   |
-| `recent_material` | Units that got new files in the last few days, and whether they've been taught or need `update_unit`.              |
-| `weak_concepts`   | Concepts answered wrongly most often, weakest first, across every module or one.                                   |
-| `exams`           | A module's readiness estimate and its past and mock papers with their best scores.                                 |
-| `create_module`   | Creates an empty module.                                                                                           |
-| `add_material`    | Adds local files, public links and written notes to a unit, creating the unit when no existing one has that title. |
-| `update_unit`     | Updates a unit's lesson from files added after it was planned, keeping progress and past answers.                  |
-| `organise`        | Renames, archives or restores a module; renames or moves a unit; moves a source between units. Deletes nothing.    |
-| `how_blitz_works` | The learner's guide, [BLITZ.md](../BLITZ.md). Works without Blitz running.                                         |
-
-## Parameters
-
-Wherever a tool takes a `module`, it accepts the module's id, its exact title, or part of the title when only one module contains it. If no module matches, or several do, the error lists the candidates. `update_unit` and `organise` find a unit the same way. `add_material` doesn't: its `unit` has to be an existing unit's id or exact title, and anything else creates a new unit with that title.
-
-`today`, `list_modules` and `how_blitz_works` take no parameters.
-
-**`read_module`**
-
-| Parameter | Type   | Required | Meaning                       |
-| --------- | ------ | -------- | ----------------------------- |
-| `module`  | string | yes      | The module's title, or its id |
-
-```json
-{ "module": "Databases" }
-```
-
-**`recent_material`**
-
-| Parameter | Type   | Required | Meaning                                        |
-| --------- | ------ | -------- | ---------------------------------------------- |
-| `days`    | number | no       | How many days back to look, 1 to 60. Default 7 |
-
-```json
-{ "days": 14 }
-```
-
-**`weak_concepts`**
-
-| Parameter | Type   | Required | Meaning                                    |
-| --------- | ------ | -------- | ------------------------------------------ |
-| `module`  | string | no       | Limit to one module. Default: every module |
-| `limit`   | number | no       | How many to list, 1 to 50. Default 10      |
-
-```json
-{ "module": "Databases", "limit": 5 }
-```
-
-**`exams`**
-
-| Parameter | Type   | Required | Meaning                       |
-| --------- | ------ | -------- | ----------------------------- |
-| `module`  | string | yes      | The module's title, or its id |
-
-```json
-{ "module": "Databases" }
-```
-
-Papers are sat in the app, not through this tool.
-
-**`create_module`**
-
-| Parameter | Type   | Required | Meaning                                               |
-| --------- | ------ | -------- | ----------------------------------------------------- |
-| `title`   | string | yes      | The new module's title, e.g. `"Software Engineering"` |
-
-```json
-{ "title": "Software Engineering" }
-```
-
-**`add_material`**
-
-| Parameter       | Type     | Required | Meaning                                                                                               |
-| --------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------- |
-| `module`        | string   | yes      | The module's title, or its id                                                                         |
-| `unit`          | string   | yes      | An existing unit's exact title or id, or the title for a new unit                                     |
-| `files`         | string[] | no       | Absolute paths of local files: PDF, PowerPoint, Markdown, text or HTML, up to 100 MB each. `~/` works |
-| `links`         | string[] | no       | Public http(s) links to PDFs, slides or pages                                                         |
-| `notes`         | string   | no       | Text to add as a Markdown source                                                                      |
-| `notes_title`   | string   | no       | A title for the notes. Default: their first line                                                      |
-| `update_lesson` | boolean  | no       | Also update the unit's lesson if it's already been planned. Default `false`                           |
-
-It needs at least one of `files`, `links` or `notes`. Each item is reported separately, so one bad file doesn't stop the rest.
-
-```json
-{
-  "module": "Databases",
-  "unit": "Week 4: Normalisation",
-  "files": ["/path/to/week4-slides.pdf"],
-  "links": ["https://example.com/normal-forms.pdf"],
-  "notes": "Lecturer said 3NF vs BCNF will be on the exam.",
-  "notes_title": "Exam hints",
-  "update_lesson": true
-}
-```
-
-**`update_unit`**
-
-| Parameter | Type   | Required | Meaning                                                     |
-| --------- | ------ | -------- | ----------------------------------------------------------- |
-| `module`  | string | yes      | The module's title, or its id                               |
-| `unit`    | string | yes      | The unit's title, part of it if only one matches, or its id |
-
-```json
-{ "module": "Databases", "unit": "Week 4" }
-```
-
-It returns straight away. `read_module` shows when the update has finished.
-
-**`organise`**
-
-| Parameter  | Type   | Required | Meaning                                                                                                                                  |
-| ---------- | ------ | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `action`   | string | yes      | `rename_module`, `archive_module`, `restore_module`, `rename_unit`, `move_unit` or `move_source`                                         |
-| `module`   | string | yes      | The module's title, or its id                                                                                                            |
-| `unit`     | string | depends  | `rename_unit`, `move_unit`: the unit to change. `move_source`: the one unit to put it in (it leaves any others it was shared with); leave it out to take the source out of every unit |
-| `title`    | string | depends  | `rename_module`, `rename_unit`: the new title                                                                                            |
-| `position` | number | depends  | `move_unit`: where to put it in the learning path, counting from 1                                                                       |
-| `source`   | string | depends  | `move_source`: the source's id, or its file name (or part of it) when no other source shares it                                          |
-
-One call per line:
-
-```jsonl
-{ "action": "rename_unit", "module": "Databases", "unit": "Week 4", "title": "Week 4: Normal forms" }
-{ "action": "move_unit", "module": "Databases", "unit": "Week 4", "position": 2 }
-{ "action": "move_source", "module": "Databases", "source": "week4-slides.pdf", "unit": "Week 5: Transactions" }
-{ "action": "archive_module", "module": "Databases" }
-```
-
-Archiving keeps a module's material, answers and review schedules, and `restore_module` brings it back. Nothing is ever deleted.
-
-## How it works
-
-A module's gaps come from the week numbers in its unit titles ("Week 4", "Wk 4", "W4"): weeks between the first and last that have no unit, and weeks not taught although a later one has been.
-
-The web app and `add_material` share the same upload route. If an earlier upload is still reading a file, the route returns HTTP 202. The tool checks status in batches of 16 for up to 30 seconds. Remaining files are reported as pending and hold back `update_lesson`. A reference book stays in the module. Files moved or deleted while being read do not count toward the unit. The tool tries to remove a new unit that is still empty once processing finishes. For links that require sign-in, download the file first.
-
-A lesson already planned doesn't use new files until it is updated. `add_material` and `read_module` say when a unit needs that; `update_unit`, or `update_lesson: true` on `add_material`, starts it. The update runs in the app in the background, so the tool returns straight away and `read_module` shows when it has finished.
-
-The server keeps no state and needs Blitz running on the same computer. It finds the app on `3007` (the background server or `npm run dev:lan`) or `3008` (the desktop app's own copy); a `npm run dev` checkout on `3009` needs `BLITZ_URL`. It reads the Convex deployment from `.convex/local/default/config.json`. `BLITZ_URL` and `BLITZ_CONVEX_URL` override them. Links in its answers use the Mac's Tailscale name when it has one, so they open on a phone too; `BLITZ_PUBLIC_URL` overrides that.
-
-It's built on the official MCP SDK. Each tool declares its risk through annotations, and every read also returns its data as `structuredContent` for clients with a UI.
-
-An optional local module, `mcp/host-plugin.mjs`, can add what one host's mini app needs. It isn't in this repository, and its tools are offered only to a client that says it can show MCP Apps, because other clients wouldn't hide app-only tools from their model.
-
-## Adding it to an agent
-
-Register the command, for example:
+Lets agents outside Blitz, such as Codex and Claude, work with your Library over MCP: add course material, read lessons, make practice, and organise or delete things. You study in the app itself.
 
 ```bash
 claude mcp add blitz -s user -- node /path/to/Blitz/mcp/server.mjs
 codex mcp add blitz -- node /path/to/Blitz/mcp/server.mjs
 ```
+
+Blitz has to be running on the same computer.
+
+## Tools
+
+Each tool describes its own parameters to the agent, from `mcp/server.mjs`.
+
+**See where you are**
+
+| Tool | What it does |
+| --- | --- |
+| `today` | Streak, XP against the daily goal, concepts due by module, and the lesson to continue |
+| `list_modules` | Every module with its progress, the next unit, concepts due and whether it's archived |
+| `read_module` | One module's units, sources and progress, with week gaps and what's unsorted |
+| `recent_material` | Units that got new files lately, and whether they've been taught or need `update_unit` |
+| `weak_concepts` | What you get wrong most often, across every module or one |
+| `exams` | A module's readiness estimate, and its papers with their best scores |
+| `list_made` | A module's practice questions, cards, recordings, labs and Find sources results, with how each is getting on |
+
+**Read the content**
+
+| Tool | What it does |
+| --- | --- |
+| `read_lesson` | A unit's lesson, or one section of it |
+| `read_cards` | A unit's cards |
+| `search_material` | Passages from your own files, with the page, slide or time |
+| `list_chats`, `read_chat` | Your chats in Blitz, and what one says |
+| `how_blitz_works` | The learner's guide, [BLITZ.md](../BLITZ.md). Works without Blitz running |
+
+**Add and make**
+
+| Tool | What it does |
+| --- | --- |
+| `create_module` | An empty module |
+| `add_material` | Files in [any format Blitz reads](../docs/source-extraction.md#formats) up to 100 MB each, public links and notes, in a new or existing unit |
+| `update_unit` | Brings a unit's lesson up to date with files added after it was planned |
+| `make_questions`, `make_cards` | Practice questions or cards for a unit |
+| `make_mock_exam`, `add_past_paper` | An exam paper, written from your units or read from a file |
+| `make_recording` | A podcast on a module or unit, or a source read aloud |
+| `find_sources`, `import_sources` | A web search for sources, then the results you choose |
+| `retry` | Another go at a source, paper, recording or search that failed |
+| `share`, `open_shared` | Saves a [`.blitz` file](../docs/sharing.md), or adds one |
+
+**Change and delete**
+
+| Tool | What it does |
+| --- | --- |
+| `organise` | Renames, archives or restores a module; creates, renames or moves a unit; moves, shares or renames a source, or makes it a reference book |
+| `organise_chat` | Renames, pins, archives or restores a chat, or files it under a module |
+| `set_goal` | The daily goal and the reminder |
+| `restart_lesson` | Starts a unit's lesson over |
+| `delete` | Deletes a module, unit, source, exam paper, recording, lab, failed search or chat |
+
+`make_questions`, `make_cards`, `make_mock_exam`, `add_past_paper`, `update_unit`, `find_sources` and podcasts use your AI plan. They return at once and carry on in the background.
+
+## What stays in the app
+
+- **Studying**: lessons, answering questions and sitting exams. An agent answering for you would spoil what Blitz knows about your weak topics.
+- **Making or changing a lab.** It gives an agent full access to your computer, so Blitz asks you first.
+- **Accounts, models and spending limits**, in **Settings › AI**.
+- **Editing one question of an exam paper.**
+
+## Names
+
+A module, unit, source or chat can be given by id, by its whole title, or by part of a title when only one matches. If several match, nothing changes and the error lists them with their ids.
+
+Two tools are stricter:
+
+- `delete` and `restart_lesson` need the whole title or the id. They're also marked `destructiveHint`, so a client can ask you before each call.
+- `add_material` needs a unit's whole title or id. Any other title makes a new unit.
+
+For example:
+
+```jsonl
+{ "tool": "add_material", "module": "Databases", "unit": "Week 4: Normalisation", "files": ["~/Downloads/week4.pdf"], "update_lesson": true }
+{ "tool": "organise", "action": "move_unit", "module": "Databases", "unit": "Week 4", "position": 2 }
+{ "tool": "make_mock_exam", "module": "Databases", "units": ["Week 3", "Week 4"], "minutes": 60 }
+{ "tool": "delete", "kind": "unit", "module": "Databases", "name": "Week 9: Draft", "move_to": "Week 9: Transactions" }
+```
+
+## How it works
+
+`server.mjs` declares the tools. The work is in `blitz.mjs` (progress, material and organising), `read.mjs`, `make.mjs` and `remove.mjs`. They call the same Convex functions and `/api` routes as the app, so its checks and limits apply, and they keep no state.
+
+- **Finding Blitz**: port `3007` (the background server or `npm run dev:lan`), then `3008` (the desktop app's own copy). A `npm run dev` checkout on `3009` needs `BLITZ_URL`. The Convex address comes from `.convex/local/default/config.json`, or `BLITZ_CONVEX_URL`.
+- **Links** use the computer's Tailscale name when it has one, so they open on a phone. `BLITZ_PUBLIC_URL` overrides that.
+- **Week gaps** come from the numbers in unit titles ("Week 4", "Wk 4", "W4"): weeks with no unit, and weeks not taught although a later one has been.
+- **Files still being read** by another upload are waited for, up to 30 seconds, then reported as pending. A unit that `add_material` created is removed again if nothing could be added to it.
+- **Structured results**: the tools under "See where you are", apart from `list_made`, also return their data as `structuredContent`, for clients with a UI.
+
+An optional local module, `mcp/host-plugin.mjs`, can add tools for one host's own UI. It isn't in this repository, and only clients that can show MCP Apps are offered its tools.

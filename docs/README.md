@@ -16,7 +16,7 @@ How Blitz works, for anyone changing it. Start with [architecture](architecture.
 
 - [Local server and updates](local-server.md): the background server, releases and how an update works
 - [Desktop app](desktop-app.md): the app, its services and ports, links and project folders
-- [MCP server](../mcp/README.md): letting other agents read and add material
+- [MCP server](../mcp/README.md): letting other agents read, add to and organise the Library
 
 ## AI
 
