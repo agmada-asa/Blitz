@@ -59,6 +59,7 @@ console.log(await host.close(), host.errors)
 
 - It refuses to run in the main checkout, in an installed release, in a worktree whose database it didn't make, or with a Convex cloud deployment in `.env.local`.
 - The database is in the worktree's `.convex`, marked by `.convex/test-host.json`. Uploads, chat folders, the voice log, state and `host.log` are in `~/.blitz/test-hosts/<worktree>/`.
+- Speech is the exception: a host speaks and listens with your own Blitz's speech software, so it can't set speech up or replace it. To try the setup, or a branch that needs other speech packages, start the host with `BLITZ_KOKORO_DIR` set to an empty folder.
 - Its pages never hand themselves to the desktop app (`BLITZ_DESKTOP_HANDOFF=0`), which would open your own Blitz instead of the test host.
 - Ports are 3400–3499 for the app, 3500–3599 for voice and 3600–3799 for Convex. A worktree keeps the same ones each time.
 - Settings such as `BLITZ_CONVEX_URL` and `BLITZ_PORT` are not inherited from your shell.

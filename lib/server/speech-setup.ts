@@ -51,6 +51,8 @@ const TESTED_ON = "2026-12-23"
 const REQUIREMENTS = join(process.cwd(), "node_modules", "voice-engines", "requirements.txt")
 /** The environment `pythonExecutable` is in. */
 const ENVIRONMENT = join(dataDirectory, "venv")
+/** Here from when a setup starts until every model has loaded, so one that stops early is offered again. */
+const UNFINISHED = join(dataDirectory, "speech-unfinished")
 /** How temporary setup folders start. */
 const WORK_PREFIX = "setup-"
 /** A setup folder this old was left by one that never finished. */
@@ -89,9 +91,15 @@ async function packagesReady(): Promise<boolean> {
   }
 }
 
+/** Whether the last setup stopped before its models had loaded. */
+async function setupUnfinished(): Promise<boolean> {
+  if (process.env.BLITZ_KOKORO_PYTHON?.trim()) return false
+  return stat(UNFINISHED).then(() => true, () => false)
+}
+
 /** Says what this computer can do with speech and how setting it up is going. */
 export async function speechStatus(): Promise<SpeechStatus> {
-  const ready = await packagesReady()
+  const ready = (await packagesReady()) && !(await setupUnfinished())
   return {
     speak: canSpeak,
     listen: canListen,
@@ -126,19 +134,25 @@ function setupFailure(error: unknown): string {
 
 /** Installs what's missing, then loads each model once, which downloads it. */
 async function setUp(): Promise<void> {
+  // A test host shares the learner's own speech, so it must never replace it.
+  if (process.env.BLITZ_SPEECH_SETUP === "0")
+    throw new SetupError("A test host can't set speech up. Start it with BLITZ_KOKORO_DIR set to an empty folder to try this.")
+  await mkdir(dataDirectory, { recursive: true })
+  await writeFile(UNFINISHED, "")
   if (!(await packagesReady())) await installPackages()
   state.stage = "voices"
   await loadKokoro()
-  if (!canListen) return
-  state.stage = "recognition"
-  await warmSpeechToText()
+  if (canListen) {
+    state.stage = "recognition"
+    await warmSpeechToText()
+  }
+  await rm(UNFINISHED, { force: true })
 }
 
 /** Makes the Python environment, and swaps it for whatever was there once it's whole. */
 async function installPackages(): Promise<void> {
   if (canListen && Number.parseInt(release(), 10) < OLDEST_DARWIN)
     throw new SetupError("Speech needs macOS 14 or later on this Mac. Update macOS, then try again.")
-  await mkdir(dataDirectory, { recursive: true })
   await removeAbandoned()
   const { bavail, bsize } = await statfs(dataDirectory)
   if (bavail * bsize < SPACE_GB * 1e9)

@@ -97,12 +97,15 @@ export function SpeechProvider({ children }: { children: ReactNode }) {
     async function look() {
       const next = await askServer("GET")
       if (stopped) return
-      if (next) setStatus(next)
       if (next && awaiting && next.setup !== "installing") {
         setAwaiting(false)
-        if (!open)
-          notify(next.error ?? "Speech is ready to use.", undefined, undefined, "speech-setup")
-      }
+        // Blitz forgets a setup it was closed during, so there's no reason to give.
+        const error =
+          next.error ??
+          (next.setup === "missing" ? "Speech setup stopped before it finished. Try again." : undefined)
+        setStatus({ ...next, error })
+        if (!open) notify(error ?? "Speech is ready to use.", undefined, undefined, "speech-setup")
+      } else if (next) setStatus(next)
       timer = setTimeout(() => void look(), POLL_MS)
     }
     void look()

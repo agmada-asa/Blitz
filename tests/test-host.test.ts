@@ -88,6 +88,12 @@ test("drops inherited settings that point at another Blitz", () => {
     BLITZ_DATA_DIR: "/real",
     BLITZ_CODEX_COMMAND: "/opt/codex",
   })
+  // Setting speech up would replace the learner's own, unless the host was given a folder for it.
+  assert.equal(environment.BLITZ_SPEECH_SETUP, "0")
+  assert.equal(
+    hostEnvironment(paths, slotPorts(4), { NODE_ENV: "test", BLITZ_KOKORO_DIR: "/tmp/speech" }).BLITZ_SPEECH_SETUP,
+    undefined
+  )
   assert.equal(environment.PATH, "/bin")
   assert.equal(environment.BLITZ_CODEX_COMMAND, "/opt/codex")
   assert.equal(environment.BLITZ_DATA_DIR, paths.data)

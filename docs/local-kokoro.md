@@ -11,7 +11,7 @@ Press any voice control and choose **Set up**. It needs no Python on the compute
 3. The finished environment replaces `venv` in the data directory. Until then it's in a temporary folder there, so a setup that stops early leaves speech as it was.
 4. It loads each model once, which downloads it.
 
-`GET /api/audio/setup` says how far it has got. An environment counts as set up when it holds the packages voice-engines asks for, at their versions, so one made for an older Blitz is offered setup again.
+`GET /api/audio/setup` says how far it has got. An environment counts as set up when it holds the packages voice-engines asks for, at their versions, so one made for an older Blitz is offered setup again. So is one whose setup stopped before every model had loaded, which a `speech-unfinished` file in the data directory marks.
 
 To use your own Python instead, run `sh scripts/setup-kokoro.sh` from the repository after `npm install`, with Python 3.10 to 3.13 installed (Debian and Ubuntu first need `sudo apt install python3-venv`). The script creates an isolated environment in the speech data directory and installs the pinned Python packages voice-engines lists; on Apple silicon these include `mlx-audio` for Kokoro and `mlx-whisper` for transcription. On macOS with Homebrew it also asks you to install `espeak-ng` (`brew install espeak-ng`) for English phonemes.
 

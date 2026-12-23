@@ -28,6 +28,8 @@ mkdir -p "$DATA_DIR"
 "$PYTHON" -m venv "$DATA_DIR/venv"
 "$DATA_DIR/venv/bin/python3" -m pip install --upgrade pip
 "$DATA_DIR/venv/bin/python3" -m pip install -r "$REQUIREMENTS"
+# Left by an in-app setup that stopped early, which this replaces.
+rm -f "$DATA_DIR/speech-unfinished"
 
 if command -v brew >/dev/null 2>&1 && ! command -v espeak-ng >/dev/null 2>&1; then
   echo "Install espeak-ng with: brew install espeak-ng" >&2
