@@ -13,9 +13,10 @@
  * learner's projects. Copies of older builds are removed. Before any of that,
  * an app opened from outside Applications offers to move there.
  *
- * Like the shell `install-desktop.mjs` writes, it queues `blitz://` links on
- * `globalThis.blitzLinkQueue` until the loaded code takes them, because macOS
- * can deliver the link that launched the app before the import has finished.
+ * Like the shell `install-desktop.mjs` writes, it queues `blitz://` links and
+ * the paths of `.blitz` files on `globalThis.blitzLinkQueue` until the loaded
+ * code takes them, because macOS can deliver the one that launched the app
+ * before the import has finished.
  */
 
 import { app, dialog } from "electron"
@@ -44,16 +45,23 @@ if (testDataDirectory) {
 const links = []
 
 /**
- * Keeps a `blitz://` link that arrives before Blitz has loaded.
- * @param {Electron.Event} event The `open-url` event.
- * @param {string} link The link.
+ * Keeps a `blitz://` link or a `.blitz` file that arrives before Blitz has loaded.
+ * @param {Electron.Event} event The `open-url` or `open-file` event.
+ * @param {string} link The link, or the file's path.
  */
 const queueLink = (event, link) => {
   event.preventDefault()
   links.push(link)
 }
 app.on("open-url", queueLink)
-globalThis.blitzLinkQueue = { links, stop: () => app.off("open-url", queueLink) }
+app.on("open-file", queueLink)
+globalThis.blitzLinkQueue = {
+  links,
+  stop: () => {
+    app.off("open-url", queueLink)
+    app.off("open-file", queueLink)
+  },
+}
 
 /**
  * Returns the copy of this build that Blitz runs from, making it on the first

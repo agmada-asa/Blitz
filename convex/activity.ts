@@ -95,11 +95,14 @@ export const list = query({
         .query("questionGenerations")
         .withIndex("by_startedAt")
         .order("desc")
+        // What came in a shared file is no work done here, and the import says it arrived.
+        .filter((q) => q.neq(q.field("received"), true))
         .take(MAX_ROWS_PER_STATUS),
       ctx.db
         .query("examPapers")
         .withIndex("by_createdAt")
         .order("desc")
+        .filter((q) => q.neq(q.field("received"), true))
         .take(MAX_ROWS_PER_STATUS),
       ctx.db
         .query("examAttempts")

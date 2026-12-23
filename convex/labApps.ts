@@ -33,6 +33,8 @@ export type LabAppState = {
   modelGone: boolean
   /** Goes up each time its code changes. */
   revision: number
+  /** Whether someone else made it and the learner hasn't agreed to run it yet. */
+  untrusted: boolean
 }
 
 /**
@@ -75,6 +77,7 @@ export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): 
           (lab.app.error ?? (chatError && modelGone ? `${chatError} ${LAB_MODEL_GONE_ADVICE}` : chatError)),
     modelGone,
     revision: lab.app.revision,
+    untrusted: lab.app.untrusted === true,
   }
 }
 
@@ -285,6 +288,7 @@ function sameCover(a: Infer<typeof labCoverFields> | undefined, b: Infer<typeof 
  * @param cover Its picture on the Labs page, or nothing when it has none.
  * @param code A summary of its code, given when it is first found and once an agent has finished with it.
  * @param agent The chat an agent is working in and when that turn began, credited with a lab nobody else made since.
+ * @param untrusted Whether its folder still says it came from a file and hasn't been agreed to.
  */
 export const save = mutation({
   args: {
@@ -296,8 +300,9 @@ export const save = mutation({
     cover: v.optional(labCoverFields),
     code: v.optional(v.string()),
     agent: v.optional(v.object({ chatId: v.id("workspaceChats"), since: v.number() })),
+    untrusted: v.optional(v.boolean()),
   },
-  handler: async (ctx, { projectId, labId, folder, title, summary, cover, code, agent }) => {
+  handler: async (ctx, { projectId, labId, folder, title, summary, cover, code, agent, untrusted }) => {
     if (!(await ctx.db.get(projectId))) throw new Error("Project not found")
     if (labId && !(await ctx.db.get(labId))) return
     const now = Date.now()
@@ -308,7 +313,13 @@ export const save = mutation({
         request: title,
         title,
         summary,
-        app: { folder, revision: 1, cover, ...(code ? { code } : {}), ...(agent ? { chatId: agent.chatId } : {}) },
+        app: {
+          folder,
+          revision: 1,
+          cover,
+          ...(code ? { code } : {}),
+          ...(untrusted ? { untrusted } : agent ? { chatId: agent.chatId } : {}),
+        },
         createdAt: now,
         updatedAt: now,
       })
@@ -316,14 +327,16 @@ export const save = mutation({
     }
     const changed = code !== undefined && code !== lab.app.code
     // The page can notice a new lab before the chat making it does.
-    const credited = agent !== undefined && !lab.app.chatId && lab.createdAt >= agent.since
-    if (changed || credited || lab.title !== title || lab.summary !== summary || !sameCover(lab.app.cover, cover))
+    const credited = agent !== undefined && !untrusted && !lab.app.chatId && lab.createdAt >= agent.since
+    const agreed = Boolean(lab.app.untrusted) !== Boolean(untrusted)
+    if (changed || credited || agreed || lab.title !== title || lab.summary !== summary || !sameCover(lab.app.cover, cover))
       await ctx.db.patch(lab._id, {
         title,
         summary,
         app: {
           ...lab.app,
           cover,
+          untrusted: untrusted || undefined,
           ...(credited ? { chatId: agent.chatId } : {}),
           // The first summary has nothing to differ from, so an open page keeps what it has.
           ...(changed ? { code, revision: lab.app.revision + (lab.app.code ? 1 : 0) } : {}),

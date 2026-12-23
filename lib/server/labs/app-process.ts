@@ -5,7 +5,7 @@
  * agent runs while building one (`scripts/check-lab.ts`), so both see the same
  * environment. It imports only what that script can load too.
  */
-import { spawn } from "node:child_process"
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
 import { get } from "node:http"
 import { createServer } from "node:net"
 import { delimiter, dirname, join } from "node:path"
@@ -100,24 +100,42 @@ export function pageStatus(port: number, host = LAB_HOST): Promise<number | unde
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
+ * Runs a shell command in a lab's folder. Closing its input stops it and
+ * everything it started, which also happens when this process goes.
+ * @param env The command's environment.
+ * @param runner Path of `scripts/run-lab.mjs`, which does the stopping.
+ */
+export function spawnLabCommand(
+  folder: string,
+  command: string,
+  env: NodeJS.ProcessEnv,
+  runner = join(process.cwd(), "scripts", "run-lab.mjs")
+): ChildProcessWithoutNullStreams {
+  const child = spawn(process.execPath, [runner, command], {
+    cwd: folder,
+    // Inside the Mac app, Blitz's own Node is Electron, which needs this to run a script.
+    env: { ...env, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  })
+  // It may have gone before its input is closed.
+  child.stdin.on("error", () => undefined)
+  return child
+}
+
+/**
  * Starts a lab.
  * @param folder The lab's folder, absolute.
  * @param start Its start command.
- * @param runner Path of `scripts/run-lab.mjs`, which stops everything the lab started when this process goes.
+ * @param runner Path of `scripts/run-lab.mjs`.
  */
 export async function startLabProcess(
   folder: string,
   start: string,
-  runner = join(process.cwd(), "scripts", "run-lab.mjs")
+  runner?: string
 ): Promise<LabProcess> {
   const port = await freePort()
-  const child = spawn(process.execPath, [runner, start], {
-    cwd: folder,
-    // Inside the Mac app, Blitz's own Node is Electron, which needs this to run a script.
-    env: { ...labEnvironment(port), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}) },
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
-  })
+  const child = spawnLabCommand(folder, start, labEnvironment(port), runner)
   let output = ""
   let over = false
   /** Keeps the end of what the lab prints. */
@@ -126,8 +144,6 @@ export async function startLabProcess(
   }
   child.stdout.on("data", keep)
   child.stderr.on("data", keep)
-  // Closing its input is how the lab is stopped, and it may have gone first.
-  child.stdin.on("error", () => undefined)
   const ended = new Promise<void>((resolve) => {
     const end = () => {
       over = true

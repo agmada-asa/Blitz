@@ -77,6 +77,11 @@ export function changeLabApp(labId: string, kind: "create" | "change" | "fix", t
   )
 }
 
+/** Agrees to run a lab that came in a `.blitz` file. */
+export function acceptLabApp(labId: string) {
+  return post<{ accepted: boolean }>("/api/labs/apps/accept", { labId }, "Blitz couldn't save that. Try again.")
+}
+
 /** Brings the Labs page up to date with the project's folder. */
 export function syncLabApps(projectId: string) {
   return post<{ synced: boolean }>("/api/labs/apps/sync", { projectId }, "The Labs folder could not be read.")

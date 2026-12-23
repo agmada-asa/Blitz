@@ -62,6 +62,21 @@ A unit's menu also has **Rename unit**, **Move its material to** and **Remove un
 
 A file can belong to more than one unit, such as a formula sheet that several weeks use. In the file's menu choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
+### Sharing
+
+You can send anything you've made in Blitz to someone else who uses it: a whole project, a unit, an exam, a lab or a recording. Open its **⋯** menu and choose **Share**, tick what to include, then **Download** the file and send it however you like. In the Mac app, **Share** opens the usual share menu, with AirDrop, Messages and Mail.
+
+- The file holds lessons with their full plan, practice questions and cards, exams with their mark schemes, labs and recordings. It also has the text of your course files, which lets the other person's Blitz write what's missing. The files themselves are left out unless you tick **Original course files**. Check that you're allowed to pass those on.
+- Your answers, progress, chats and saved work in labs are never included.
+- A recording goes as its script, which keeps the file small.
+
+To add a file someone sent you, choose **Import** in the Library, or double-click it on a Mac with the Blitz app. Blitz shows what's in it and asks which project it should go in.
+
+- A shared lesson opens with a **quick check**, like any other. It skips what you know, shows the sections that came with it, and has your own AI agent write any you need that weren't there. Choose **Skip** to have all of it.
+- A recording is on the **Listen** tab. **Make audio** turns its script into audio on your computer, and you can start a podcast while the rest is being made.
+- A lab runs code from whoever made it, so Blitz asks before it opens one for the first time. Only run it if you trust them.
+- If the file was made with a newer version of Blitz, update yours first.
+
 ### Lessons
 
 Open a unit, or choose **Start lesson** on a project.

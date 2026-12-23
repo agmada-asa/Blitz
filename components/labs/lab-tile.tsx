@@ -67,12 +67,17 @@ function Status({ lab }: { lab: LabRow }) {
 }
 
 /** Renders a lab. Its page has the request and the chat until it is ready, so it always opens. */
-export function LabTile({ lab, href }: { lab: LabRow; href: string }) {
+export function LabTile({ projectId, lab, href }: { projectId: string; lab: LabRow; href: string }) {
   const { app } = lab
   // The margins line its dots up with the title's first line without pushing down the text below.
   // It sits above the link that covers the tile.
   const actions = (
-    <LabActions lab={lab} working={app.workingSince !== null} className="relative z-10 -mt-2 -mr-1.5 -mb-3 shrink-0" />
+    <LabActions
+      projectId={projectId}
+      lab={lab}
+      working={app.workingSince !== null}
+      className="relative z-10 -mt-2 -mr-1.5 -mb-3 shrink-0"
+    />
   )
   if (lab.title)
     return (

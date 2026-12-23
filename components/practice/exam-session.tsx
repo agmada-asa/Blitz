@@ -173,6 +173,7 @@ export function ExamSession({
         practiceHref={practiceHref}
         actions={
           <ExamPaperActions
+            projectId={projectId}
             paper={{
               id: paper.id,
               title: paper.title,

@@ -5,6 +5,9 @@
  * can be played while it is made: each section is spoken while the next is being
  * written, and its audio goes straight onto the end of the recording's own file
  * (`growing-wav.ts`), so what plays early is the start of what is kept.
+ *
+ * A recording that came in a `.blitz` file has only its script. Its audio is made
+ * here the way a podcast's is, with the learner's own voices and no agent.
  */
 
 import { randomUUID } from "node:crypto"
@@ -24,6 +27,8 @@ import type {
   ProjectAudioSegment,
   ProjectAudioTranscript,
 } from "@/lib/project-audio-types"
+import type { ShareRecording } from "@/lib/share/format"
+import { shareRecordingSchema } from "@/lib/share/format"
 import type { AudioVoices, VoiceId } from "@/lib/voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
@@ -36,7 +41,6 @@ import {
   createPodcastScript,
   type PodcastSection,
   type PodcastSource,
-  type PodcastTurn,
 } from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
 import { extractStoredSource } from "./source-ingestion/extract"
@@ -61,6 +65,12 @@ const PLAYABLE_FROM_SECONDS = 30
 
 /** A podcast's audio while it is being made, inside its `Audio/<id>/` folder. */
 const UNFINISHED_AUDIO = "episode.unfinished.wav"
+
+/** The script a recording came with in a `.blitz` file, inside its `Audio/<id>/` folder. */
+const SHARED_SCRIPT = "shared.json"
+
+/** Longest run of one speaker's words shared as a single turn. */
+const MAX_SHARED_TURN = 50_000
 
 /** Validates on-disk transcript content before it reaches a client or model. */
 const transcriptSchema = z.object({
@@ -89,6 +99,8 @@ type AudioManifest = ProjectAudioItem & {
   voiceIds: VoiceId[]
   requestedMinutes?: 15 | 30 | 60 | 90
   focus?: string
+  /** It came in a `.blitz` file, so it is spoken from `shared.json` and nothing is written. */
+  shared?: boolean
 }
 
 /** Requests accepted by the project audio route after input validation. */
@@ -357,6 +369,68 @@ export async function projectTranscript(
   }
 }
 
+/** Reads the script a recording came with, or null when it has none. */
+async function sharedScript(projectId: string, audioId: string): Promise<ShareRecording | null> {
+  const path = await resolveProjectFile(projectId, `Audio/${audioId}/${SHARED_SCRIPT}`)
+  const text = await fs.readFile(path, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null
+    throw error
+  })
+  return text === null ? null : shareRecordingSchema.parse(JSON.parse(text))
+}
+
+/**
+ * Returns what is said in a recording, for sharing it without its audio.
+ * @returns Null when the recording is unfinished, or its words were never saved.
+ */
+export async function projectAudioScript(projectId: string, audioId: string): Promise<ShareRecording | null> {
+  const manifest = await readManifest(projectId, audioId)
+  if (!manifest) return null
+  if (manifest.shared) return sharedScript(projectId, audioId)
+  if (manifest.status !== "completed") return null
+  const recording = await projectTranscript(projectId, audioId)
+  if (!recording) return null
+  const turns: ShareRecording["turns"] = []
+  // Passages were cut short to be spoken and followed, so a speaker's go back together.
+  for (const { speaker, text } of recording.transcript.segments) {
+    const last = turns.at(-1)
+    if (last?.speaker === speaker && last.text.length < MAX_SHARED_TURN) last.text += ` ${text}`
+    else turns.push({ speaker, text })
+  }
+  return {
+    kind: manifest.kind,
+    title: manifest.title,
+    durationMinutes: recording.transcript.durationSeconds / 60,
+    turns,
+  }
+}
+
+/** Adds a recording that came in a `.blitz` file. Its audio is made when the learner asks for it. */
+export async function addSharedAudio(
+  projectId: string,
+  recording: ShareRecording,
+  unitId?: string
+): Promise<string> {
+  const id = randomUUID()
+  const now = Date.now()
+  await storeProjectFile(projectId, `Audio/${id}/${SHARED_SCRIPT}`, JSON.stringify(recording, null, 2))
+  await writeManifest({
+    id,
+    projectId,
+    kind: recording.kind,
+    title: recording.title,
+    status: "script",
+    createdAt: now,
+    updatedAt: now,
+    workerPid: process.pid,
+    voiceIds: [],
+    shared: true,
+    ...(unitId ? { unitId } : {}),
+    ...(recording.durationMinutes ? { durationMinutes: recording.durationMinutes } : {}),
+  })
+  return id
+}
+
 /**
  * Lists the extracted text of every ready source the podcast should cover, so
  * coverage is not silently truncated. A unit podcast reads that unit's
@@ -592,7 +666,7 @@ async function audiobookPass(
 
 /** Splits a section's turns into speakable passages in each host's voice. */
 function podcastPassages(
-  turns: PodcastTurn[],
+  turns: ReadonlyArray<{ speaker: ProjectAudioSegment["speaker"]; text: string }>,
   voiceIds: VoiceId[]
 ): AudioPassage[] {
   return turns.flatMap((turn) =>
@@ -632,6 +706,16 @@ async function writePodcast(
     onSection,
     signal,
   })
+}
+
+/** What is spoken next: a section's turns, and the script they are from when it was written here. */
+type SpokenSection = { title: string; script?: PodcastSection["script"]; turns: ShareRecording["turns"] }
+
+/** Hands over the script a recording came with. */
+async function* savedSections(manifest: AudioManifest): AsyncGenerator<SpokenSection> {
+  const script = await sharedScript(manifest.projectId, manifest.id)
+  if (!script) throw new Error("This recording's script is missing")
+  yield { title: manifest.title, turns: script.turns }
 }
 
 /** The route that plays a recording. */
@@ -742,6 +826,8 @@ async function recordAudiobook(
  *
  * If a section can't be written, the ones before it are still spoken first. The
  * audio made by then stays playable after the failure.
+ *
+ * A recording that came with its script, narration included, is spoken from that.
  */
 async function recordPodcast(
   manifest: AudioManifest,
@@ -757,25 +843,28 @@ async function recordPodcast(
   const segments: ProjectAudioSegment[] = []
   const writing = new AbortController()
   try {
-    const sections = handOff<PodcastSection>((handOver) =>
-      writePodcast(
-        manifest,
-        client,
-        projectId,
-        projectTitle,
-        handOver,
-        writing.signal
-      )
-    )
-    for await (const { script, turns } of sections) {
-      manifest.title = script.title
+    const sections = manifest.shared
+      ? savedSections(manifest)
+      : handOff<SpokenSection>((handOver) =>
+          writePodcast(
+            manifest,
+            client,
+            projectId,
+            projectTitle,
+            ({ script, turns }) => handOver({ title: script.title, script, turns }),
+            writing.signal
+          )
+        )
+    for await (const { title, script, turns } of sections) {
+      manifest.title = title
       manifest.stage = "recording"
       await writeManifest(manifest)
-      await storeProjectFile(
-        manifest.projectId,
-        `Audio/${manifest.id}/script.json`,
-        JSON.stringify(script, null, 2)
-      )
+      if (script)
+        await storeProjectFile(
+          manifest.projectId,
+          `Audio/${manifest.id}/script.json`,
+          JSON.stringify(script, null, 2)
+        )
       for (const passage of podcastPassages(turns, manifest.voiceIds)) {
         await synthesizeToFile({
           text: passage.spokenText,
@@ -824,9 +913,9 @@ async function runProjectAudio(
     // A voice that can't be downloaded should stop the job before an agent is paid to write the script.
     await Promise.all(manifest.voiceIds.map(voiceForRecording))
     manifest.status = "generating"
-    manifest.stage = manifest.kind === "podcast" ? "writing" : "adapting"
+    manifest.stage = manifest.shared ? "recording" : manifest.kind === "podcast" ? "writing" : "adapting"
     await writeManifest(manifest)
-    if (manifest.kind === "audiobook")
+    if (manifest.kind === "audiobook" && !manifest.shared)
       await recordAudiobook(manifest, client, projectId)
     else await recordPodcast(manifest, client, projectId, projectTitle)
   } catch (error) {
@@ -957,13 +1046,14 @@ export async function createProjectAudio(
 }
 
 /**
- * Starts a failed recording again from the same request (source, unit, length
+ * Makes the audio of a recording that came with only its script, or starts a
+ * failed recording again from the same request (source, unit, length
  * and focus), in place, so it keeps its place in the list. It uses the voices
  * saved now, in case the learner changed them to fix the failure, and discards
  * any half-recorded sections from the failed run.
  *
  * @returns The queued recording, or null when it no longer exists.
- * @throws When the recording has not failed or another recording is running.
+ * @throws When the recording has audio already or another recording is running.
  */
 export async function retryProjectAudio(
   projectId: string,
@@ -975,7 +1065,7 @@ export async function retryProjectAudio(
     const saved = await readManifest(projectId, audioId)
     if (!saved) return null
     const manifest = await recoverInterrupted(saved)
-    if (manifest.status !== "failed")
+    if (manifest.status !== "failed" && manifest.status !== "script")
       throw new Error("Only a failed recording can be tried again")
     await assertNoUnfinishedAudio(projectId)
     const settings = await client.query(api.audioSettings.get, {})
@@ -987,14 +1077,14 @@ export async function retryProjectAudio(
     // Clear the failed run's progress; undefined fields are left out of the saved JSON.
     Object.assign(manifest, {
       madeSeconds: undefined,
-      retries: (manifest.retries ?? 0) + 1,
+      retries: (manifest.retries ?? 0) + (manifest.status === "failed" ? 1 : 0),
       status: "queued",
       error: undefined,
       stage: undefined,
       completedChunks: undefined,
       totalChunks: undefined,
       audioUrl: undefined,
-      durationMinutes: manifest.requestedMinutes,
+      durationMinutes: manifest.shared ? manifest.durationMinutes : manifest.requestedMinutes,
       workerPid: process.pid,
       voiceIds: recordingVoices(manifest.kind, settings),
     } satisfies Partial<AudioManifest>)

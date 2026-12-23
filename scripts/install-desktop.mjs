@@ -8,7 +8,8 @@
  * 3. Packages a small Electron shell and installs it where the system looks
  *    for apps: `~/Applications/Blitz.app` on macOS, the Start menu on Windows,
  *    the applications menu on Linux. Each registers `blitz://` links (see
- *    `electron/open-links.mjs`).
+ *    `electron/open-links.mjs`), and the Mac app `.blitz` files
+ *    (`electron/shared-files.mjs`).
  *
  * The shell holds Electron, the icon and a small entry point. The entry runs
  * `electron/main.mjs` from the current release (`~/.blitz/current`), so the
@@ -30,8 +31,9 @@ import { dirname, join, resolve } from "node:path"
 import sharp from "sharp"
 import { isServerInstalled } from "../electron/background-server.mjs"
 import { blitzHome, readServerConfig, updateSource } from "../electron/release-manager.mjs"
+import { SHARED_FILE_ICON, SHARED_FILE_INFO } from "../electron/shared-files.mjs"
 import { desktopExecQuote, packIco } from "./desktop-files.mjs"
-import { buildIcns, FLAT_ICON, renderIcon } from "./desktop-icons.mjs"
+import { buildIcns, FLAT_ICON, renderFileIcon, renderIcon } from "./desktop-icons.mjs"
 import { ensureLocalDatabase, setUpHome } from "./install-home.mjs"
 import { mainCheckout } from "./main-checkout.mjs"
 
@@ -95,9 +97,9 @@ async function buildIco(sourceSvg, workDirectory) {
  * tracked branch rather than whatever this checkout has checked out. Without
  * a release it falls back to this checkout.
  *
- * On macOS the entry also queues `blitz://` links on `globalThis.blitzLinkQueue`
- * until the loaded code takes them, because macOS can deliver the link that
- * launched the app before that import has finished. Windows and Linux pass
+ * On macOS the entry also queues `blitz://` links and `.blitz` files on
+ * `globalThis.blitzLinkQueue` until the loaded code takes them, because macOS
+ * can deliver the one that launched the app before that import has finished. Windows and Linux pass
  * the link on the command line, which the loaded code reads itself.
  * @param {string} directory A scratch folder.
  * @param {string} checkout This checkout.
@@ -136,7 +138,14 @@ const queueLink = (event, link) => {
   links.push(link)
 }
 app.on("open-url", queueLink)
-globalThis.blitzLinkQueue = { links, stop: () => app.off("open-url", queueLink) }
+app.on("open-file", queueLink)
+globalThis.blitzLinkQueue = {
+  links,
+  stop: () => {
+    app.off("open-url", queueLink)
+    app.off("open-file", queueLink)
+  },
+}
 try {
   await import(pathToFileURL(main).href)
 } catch (error) {
@@ -187,6 +196,8 @@ async function packageShell(checkout, workDirectory) {
           appBundleId: "dev.blitz.desktop",
           appCategoryType: "public.app-category.education",
           protocols: [{ name: APP_NAME, schemes: [LINK_SCHEME] }],
+          extendInfo: SHARED_FILE_INFO,
+          extraResource: [await buildIcns(icon, workDirectory, SHARED_FILE_ICON, renderFileIcon)],
           usageDescription: {
             Microphone:
               "Blitz listens when you ask the tutor a question with the mic. Recordings stay on this Mac.",

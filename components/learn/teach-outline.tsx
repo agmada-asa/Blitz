@@ -43,6 +43,8 @@ export type TeachOutlineProps = {
   taughtSectionIds: ReadonlySet<string>
   /** Skip, skim, or teach per section from the pre-check, once agreed. */
   plan?: TeachSectionPlan | null
+  /** Sections a shared lesson came without, until the learner starts it. */
+  unwritten?: ReadonlySet<string>
   /** Sections a lesson update is waiting to teach. */
   pending?: readonly TeachPendingSection[]
   /** Disables teaching from the menu while a reply is being written. */
@@ -130,6 +132,7 @@ export function TeachOutlineList({
   sectionIndex,
   taughtSectionIds,
   plan,
+  unwritten,
   pending,
   busy,
   sectionReplies,
@@ -148,11 +151,14 @@ export function TeachOutlineList({
         const taught = taughtSectionIds.has(section.id)
         const state = sectionState(index, sectionIndex, taught, mode)
         const waiting = pending?.find((entry) => entry.id === section.id)
+        const missing = !waiting && Boolean(unwritten?.has(section.id))
         const label = waiting
           ? UPDATE_LABELS[waiting.change].label
-          : taught
-            ? undefined
-            : mode && MODE_LABELS[mode]
+          : missing
+            ? "Not written yet"
+            : taught
+              ? undefined
+              : mode && MODE_LABELS[mode]
         // A section has somewhere to go only once a reply teaches it.
         const reply = sectionReplies.get(section.id)
         return (
@@ -174,15 +180,17 @@ export function TeachOutlineList({
                 {section.title}
                 <span className="sr-only"> ({pathStateLabel(state)})</span>
                 {label ? (
-                  <span className="ml-2 inline-block text-[15px] text-muted-foreground">
+                  <span className={cn("text-[15px] text-muted-foreground", missing ? "block" : "ml-2 inline-block")}>
                     {label}
-                    <span className="sr-only">
-                      {waiting
-                        ? UPDATE_LABELS[waiting.change].detail
-                        : mode === "skip"
-                          ? ": the check showed you know this"
-                          : ": taught briefly"}
-                    </span>
+                    {missing ? null : (
+                      <span className="sr-only">
+                        {waiting
+                          ? UPDATE_LABELS[waiting.change].detail
+                          : mode === "skip"
+                            ? ": the check showed you know this"
+                            : ": taught briefly"}
+                      </span>
+                    )}
                   </span>
                 ) : null}
               </span>

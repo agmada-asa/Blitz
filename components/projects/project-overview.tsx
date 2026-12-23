@@ -15,6 +15,7 @@ import { EmptyPage, PageContainer, PageTitle, SectionHeading } from "@/component
 import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import {
   ProjectPage,
+  lessonWaiting,
   projectHref,
   unitHref,
   unitStatus,
@@ -59,6 +60,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { openShare } from "@/lib/client/share"
 import { startTeachUpdate } from "@/lib/client/teach-update"
 import { isTeachUpdateRunning } from "@/lib/teach-updates"
 
@@ -78,12 +80,13 @@ function unitSegments(unit: ProjectUnit) {
   const teach = unit.teach
   if (!teach?.sectionIds.length) return []
   const taught = new Set(teach.taughtSectionIds)
+  const waiting = lessonWaiting(unit)
   return pathSegments(
     teach.sectionIds.map((id, index) => ({
       key: id,
       state: teach.completed
         ? "done"
-        : index === teach.sectionIndex
+        : index === teach.sectionIndex && !waiting
           ? "current"
           : taught.has(id)
             ? "done"
@@ -98,9 +101,12 @@ function unitSegments(unit: ProjectUnit) {
  */
 function nextUnit(units: ProjectUnit[]): ProjectUnit | undefined {
   const inProgress = units
-    .filter((unit) => unit.teach && unit.teach.sectionCount > 0 && !unit.teach.completed)
+    .filter((unit) => unit.teach && unit.teach.sectionCount > 0 && !unit.teach.completed && !lessonWaiting(unit))
     .sort((a, b) => (b.teach?.updatedAt ?? 0) - (a.teach?.updatedAt ?? 0))
-  return inProgress[0] ?? units.find((unit) => !unit.teach?.completed && unit.sources.length)
+  // A shared lesson can come without its files, and is ready all the same.
+  return (
+    inProgress[0] ?? units.find((unit) => !unit.teach?.completed && (unit.sources.length || lessonWaiting(unit)))
+  )
 }
 
 /** Joins a count and a noun, adding "s" for anything but one. */
@@ -164,13 +170,15 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
 
           {next ? (
             <section
-              aria-label={next.teach?.sectionCount ? "Continue" : "Start"}
+              aria-label={next.teach?.sectionCount && !lessonWaiting(next) ? "Continue" : "Start"}
               className="mt-7 flex flex-col gap-4.5 rounded-2xl bg-brand/14 px-5 py-5 md:mt-8 md:flex-row md:items-center md:gap-6 md:px-7 md:py-6"
             >
               <div className="min-w-0 flex-1">
                 <h2 className="text-lg leading-snug font-semibold break-words md:text-xl">{next.title}</h2>
                 <p className="mt-1 text-base text-muted-foreground">
-                  {next.teach?.sectionCount
+                  {lessonWaiting(next)
+                    ? unitStatus(next)
+                    : next.teach?.sectionCount
                     ? [unitStatus(next), next.teach.currentSectionTitle].filter(Boolean).join(": ")
                     : `${plural(next.sources.length, "source")} ready to learn`}
                 </p>
@@ -178,7 +186,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
               </div>
               <Button asChild variant="brand" size="pill" className="max-md:h-13 max-md:text-[17px]">
                 <Link href={unitHref(projectId, next.id)}>
-                  {next.teach?.sectionCount ? "Continue lesson" : "Start lesson"}
+                  {next.teach?.sectionCount && !lessonWaiting(next) ? "Continue lesson" : "Start lesson"}
                 </Link>
               </Button>
             </section>
@@ -409,6 +417,9 @@ function UnitListItem({
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => openShare({ kind: "unit", projectId, id: unit.id, title: unit.title })}>
+            Share unit
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={onAddMaterial}>Add material</DropdownMenuItem>
           {newFiles && !updating ? (
             <DropdownMenuItem

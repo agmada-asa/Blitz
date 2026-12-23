@@ -7,6 +7,7 @@
 import { v } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
+import { receivedLessonStarted } from "./units"
 import { answersToStrong, conceptStrength } from "../lib/drill"
 import { readiness as moduleReadiness } from "../lib/learning/fsrs"
 import {
@@ -142,6 +143,8 @@ export const today = query({
       const total = chat.teachOutline?.sections.length ?? 0
       const index = chat.teachSectionIndex ?? 0
       if (total && index >= total) continue
+      // A lesson that came in a file is nothing to go back to until it is begun.
+      if (chat.teachReceivedSectionIds && !receivedLessonStarted(chat)) continue
       const unit = await ctx.db.get(chat.unitId)
       const project = await ctx.db.get(chat.projectId)
       if (!unit || !project) continue

@@ -13,4 +13,17 @@ contextBridge.exposeInMainWorld("blitzDesktop", {
     ipcRenderer.invoke("desktop:reveal-file", { projectId, path }),
   /** Reveals the log of the last update that failed. */
   showBuildLog: () => ipcRenderer.invoke("desktop:show-build-log"),
+  // Only macOS has a share menu.
+  ...(process.platform === "darwin"
+    ? {
+        /** Opens the share menu for a `.blitz` file that was just made. */
+        shareFile: (token) => ipcRenderer.invoke("desktop:share-file", token),
+      }
+    : {}),
+  ...(process.argv.includes("--blitz-updatable")
+    ? {
+        /** Looks for a new version, as the app menu does. */
+        checkForUpdates: () => ipcRenderer.invoke("desktop:check-updates"),
+      }
+    : {}),
 })

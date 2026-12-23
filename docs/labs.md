@@ -82,6 +82,12 @@ The gateway adds a small script to the lab's pages (`labBridge`). It sets the th
 
 `scripts/run-lab.mjs` runs the start command and stops everything it started when Blitz stops the lab, quits or crashes. It ends once all of that has, and starting, stopping and deleting a lab take turns (`app-server.ts`), so two copies never use the same files. A program that turns itself into a daemon can't be found, so the guide tells agents not to use one.
 
+### Shared labs
+
+A lab that came in a [`.blitz` file](sharing.md) doesn't start until the learner agrees. Its folder has a `.shared.json` marker (`app-shared.ts`), and while that says it hasn't been agreed to, opening it, watching it and changing it are all refused, and its page shows `components/labs/shared-lab-warning.tsx` instead of the lab. **Run lab** posts to `/api/labs/apps/accept`. The marker is in the folder, not only the database, so moving the folder can't lose it.
+
+The packages a lab installed aren't shared. The first start puts them back with `npm ci`, or `npm install` without a lockfile, and runs its build script if it has one.
+
 ### Renaming and deleting
 
 The folder is the record of what a lab is called, so **Edit name and description** (`POST /api/labs/apps/edit`) writes the title and summary into `lab.json` first (`writeLabDetails`) and then onto the lab's row (`describe`). The rest of the file, the folder's name and an open lab are left alone. It is refused while an agent works on the lab, because the agent could write over it, and the guide tells agents to keep a title and summary they weren't asked to change.

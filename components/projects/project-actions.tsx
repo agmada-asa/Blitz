@@ -1,6 +1,6 @@
 "use client"
 
-/** Shares the project menu: rename, archive and confirmed deletion, used by the library cards and the project page. */
+/** The project menu used by the library cards and the project page: rename, share, archive and confirmed deletion. */
 
 import { useRef, useState } from "react"
 import { useMutation } from "convex/react"
@@ -11,6 +11,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { useBackgroundNotice } from "@/components/background-notices"
 import { Button } from "@/components/ui/button"
 import { stopLabApps } from "@/lib/client/labs"
+import { openShare } from "@/lib/client/share"
 import { isArchived } from "@/lib/projects"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -111,6 +112,11 @@ export function ProjectActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onSelect={() => openShare({ kind: "project", projectId: project._id, id: project._id, title: project.title })}
+          >
+            Share project
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => open("rename")}>
             Rename project
           </DropdownMenuItem>

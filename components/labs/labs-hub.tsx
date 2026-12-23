@@ -64,6 +64,7 @@ export function LabsHub({ projectId }: { projectId: string }) {
               {data.labs.map((lab) => (
                 <LabTile
                   key={lab.id}
+                  projectId={projectId}
                   lab={lab}
                   href={`${projectHref(projectId, "labs")}/${encodeURIComponent(String(lab.id))}`}
                 />

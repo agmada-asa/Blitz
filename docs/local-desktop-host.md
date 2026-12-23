@@ -78,7 +78,7 @@ installing both builds once), then packages the shell and installs it:
 
 | System | Installed at | Registered in |
 | --- | --- | --- |
-| macOS | `~/Applications/Blitz.app` | Launch Services, for `blitz://` |
+| macOS | `~/Applications/Blitz.app` | Launch Services, for `blitz://` and `.blitz` files |
 | Windows | `%LOCALAPPDATA%\Programs\Blitz\Blitz.exe` | A Start menu shortcut, and `blitz://` under `HKCU\Software\Classes` |
 | Linux | `~/.local/share/blitz/app/blitz` | `dev.blitz.Blitz.desktop` in `~/.local/share/applications`, for the applications menu and `blitz://` |
 
@@ -148,6 +148,10 @@ arrives while Blitz is starting waits until the app has loaded
 (`electron/open-links.mjs`). macOS hands the link to the running app;
 Windows and Linux start a second copy with the link on its command line, which
 passes it to the first and quits.
+
+On macOS a [`.blitz` file](sharing.md) opened from Finder arrives the same way,
+and the window shows what is in it (`electron/shared-files.mjs`). On Windows and
+Linux it is opened with **Import** in the Library.
 
 Ordinary `http` links keep working on a phone. On macOS, when one opens in a
 browser on this Mac, the page hands itself to the app through a hidden frame, so the

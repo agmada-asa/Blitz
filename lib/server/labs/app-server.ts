@@ -10,6 +10,7 @@ import { createHash, randomBytes } from "node:crypto"
 
 import { openLabGateway, type LabGateway } from "./app-gateway.ts"
 import { ensureLabNode, LabNodeError } from "./app-node.ts"
+import { LabInstallError, prepareSharedLab } from "./app-shared.ts"
 import { LAB_HOST, LabStartError, startLabProcess, type LabProcess } from "./app-process.ts"
 
 /** How long a lab runs with no page using it. */
@@ -42,8 +43,19 @@ export type LabStartFailure = { error: string; log: string }
 /** Longest to wait for a stopped lab to end. Its runner kills it well before this. */
 const STOP_TIMEOUT_MS = 10_000
 
-/** The labs running, and the last start or stop asked for of each, which the next one waits for. */
-type Registry = { labs: Map<string, Running>; turns: Map<string, Promise<unknown>>; sweep: NodeJS.Timeout }
+/**
+ * The labs running, the last start or stop asked for of each, which the next
+ * one waits for, what stops the starts that are still waiting or installing,
+ * and the shared labs whose packages are being installed, with whether one was
+ * asked to stop meanwhile because it had changed.
+ */
+type Registry = {
+  labs: Map<string, Running>
+  turns: Map<string, Promise<unknown>>
+  starts: Map<string, Set<AbortController>>
+  installing: Map<string, boolean>
+  sweep: NodeJS.Timeout
+}
 
 /** Everything running, kept on the global object because routes are bundled apart and dev reloads modules. */
 const REGISTRY = Symbol.for("blitz.lab-apps")
@@ -57,7 +69,7 @@ function registry(): Registry {
       for (const [labId, lab] of running()) if (lab.usedAt < Date.now() - IDLE_MS) void stopLabApp(labId)
     }, 60_000)
     sweep.unref()
-    target[REGISTRY] = { labs: new Map(), turns: new Map(), sweep }
+    target[REGISTRY] = { labs: new Map(), turns: new Map(), starts: new Map(), installing: new Map(), sweep }
   }
   return target[REGISTRY]
 }
@@ -101,13 +113,28 @@ async function close(labId: string): Promise<void> {
   clearTimeout(timer)
 }
 
-/** Stops a lab. Resolves once it has ended, at once when it isn't running. */
+/** Gives up installing a shared lab's packages, which could otherwise hold up its turn for minutes. */
+function stopInstalling(labId: string): void {
+  for (const start of registry().starts.get(labId) ?? []) start.abort()
+}
+
+/**
+ * Stops a lab. Resolves once it has ended, at once when it isn't running. One
+ * whose packages are being installed isn't running yet, and waiting for that
+ * could take minutes, so it is only noted that they need installing again.
+ */
 export function stopLabApp(labId: string): Promise<void> {
+  const { installing } = registry()
+  if (installing.has(labId)) {
+    installing.set(labId, true)
+    return Promise.resolve()
+  }
   return inTurn(labId, () => close(labId))
 }
 
-/** Stops a lab and does something with its folder before anyone can open it again. */
+/** Stops a lab that is going, installing included, and does something with its folder before anyone can open it again. */
 export function withLabStopped<Result>(labId: string, work: () => Promise<Result>): Promise<Result> {
+  stopInstalling(labId)
   return inTurn(labId, async () => {
     await close(labId)
     return work()
@@ -117,20 +144,48 @@ export function withLabStopped<Result>(labId: string, work: () => Promise<Result
 /** Reads a lab's start command from its folder, or nothing when it has none to read. */
 type ReadStart = () => Promise<string | undefined>
 
+/** Gets a shared lab ready to start, over again for as long as it is changed meanwhile. */
+async function prepare(labId: string, folder: string, signal: AbortSignal): Promise<void> {
+  const { installing } = registry()
+  try {
+    let changed = false
+    do {
+      installing.set(labId, false)
+      await prepareSharedLab(folder, signal, changed)
+      changed = installing.get(labId) === true
+    } while (changed)
+  } finally {
+    installing.delete(labId)
+  }
+}
+
 /** Joins a lab that is running or starts it, making room if need be. Nothing when it has gone. */
 function joinOrStart(labId: string, folder: string, readStart: ReadStart): Promise<Running | undefined> {
+  const { starts } = registry()
+  const start = new AbortController()
+  const waiting = starts.get(labId) ?? new Set()
+  starts.set(labId, waiting.add(start))
+  /** Forgets this start once it is over. */
+  const over = () => {
+    waiting.delete(start)
+    if (!waiting.size && starts.get(labId) === waiting) starts.delete(labId)
+  }
+  const { signal } = start
   return inTurn(labId, async () => {
     const already = running().get(labId)
     if (already) return already
+    if (!(await readStart())) return undefined
+    // Here, where every way of opening a lab passes, so one that hasn't been agreed to can't start.
+    await prepare(labId, folder, signal)
     // Read now rather than when it was asked for, since a change to it may be what the lab was stopped for.
-    const start = await readStart()
-    if (!start) return undefined
+    const command = await readStart()
+    if (!command) return undefined
     const oldest = [...running()].sort(([, a], [, b]) => a.usedAt - b.usedAt)
     if (oldest.length >= MAX_RUNNING) void stopLabApp(oldest[0][0])
-    const lab = begin(labId, await startLabProcess(folder, start))
+    const lab = begin(labId, await startLabProcess(folder, command))
     running().set(labId, lab)
     return lab
-  })
+  }).finally(over)
 }
 
 /**
@@ -147,7 +202,13 @@ export async function openLabApp(labId: string, folder: string, readStart: ReadS
     return { error: error instanceof LabNodeError ? error.message : "Blitz couldn't open it.", log: "" }
   }
   for (let again = false; ; again = true) {
-    const lab = await joinOrStart(labId, folder, readStart)
+    let lab: Running | undefined
+    try {
+      lab = await joinOrStart(labId, folder, readStart)
+    } catch (error) {
+      if (!(error instanceof LabStartError)) throw error
+      return { error: error.message, log: error instanceof LabInstallError ? error.log : "" }
+    }
     if (!lab) return { error: "Its folder is missing or has no lab.json.", log: "" }
     lab.usedAt = Date.now()
     try {

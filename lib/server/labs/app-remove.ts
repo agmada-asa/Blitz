@@ -12,7 +12,7 @@ import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { pauseAndAwaitChatRun } from "../chat-run-registry.ts"
 import { labFolderPath } from "./app-folders.ts"
-import { stopLabApp, withLabStopped } from "./app-server.ts"
+import { withLabStopped } from "./app-server.ts"
 
 /** Longest to wait for an agent to stop working on a lab. */
 const STOP_WORK_MS = 15_000
@@ -69,5 +69,5 @@ export async function removeLab(client: Client, labId: Id<"labs">, waitMs = STOP
 /** Stops every lab of a project that is running, for when the project is deleted. Their folders stay. */
 export async function stopProjectLabs(client: Client, projectId: Id<"projects">): Promise<void> {
   const labs = await client.query(api.labApps.known, { projectId })
-  await Promise.all(labs.map(({ labId }) => stopLabApp(labId)))
+  await Promise.all(labs.map(({ labId }) => withLabStopped(labId, async () => undefined)))
 }

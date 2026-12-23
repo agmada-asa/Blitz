@@ -160,6 +160,7 @@ function PaperRow({ paper, projectId }: { paper: PaperSummary; projectId: string
           )}
           <div className="relative z-10">
             <ExamPaperActions
+              projectId={projectId}
               paper={{
                 id: paper.id,
                 title: paper.title,

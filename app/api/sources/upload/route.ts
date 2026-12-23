@@ -9,6 +9,7 @@ import { resolveProjectFile } from "@/lib/server/project-files"
 import { SourceIngestionError } from "@/lib/server/source-ingestion/errors"
 import { persistedChunkRows } from "@/lib/server/source-ingestion/chunk-rows"
 import { prepareStoredSource } from "@/lib/server/source-ingestion/prepare"
+import { boundedStoredText, CHUNK_BATCH } from "@/lib/server/source-ingestion/stored-text"
 import { duplicateUploadStatus, sourceUploadResponse } from "@/lib/source-upload"
 
 /** Uses Node.js streams and the local filesystem for durable upload storage. */
@@ -50,34 +51,10 @@ function sourceFormat(filename: string): {
 }
 
 /**
- * Largest extracted text stored on the source record. Convex documents are
- * capped near 1 MB; the complete text stays searchable through source chunks.
- */
-const MAX_STORED_TEXT_BYTES = 450_000
-
-/** Sections written per Convex call, keeping each request well under its size limit. */
-const CHUNK_BATCH = 200
-
-/**
  * Extracted characters above which a source is a module-wide reference, about
  * 250 dense pages. Teach searches references instead of reading them whole.
  */
 const REFERENCE_SOURCE_CHARACTERS = 600_000
-
-/** Truncates text to a UTF-8 byte budget without splitting a character. */
-function boundedStoredText(text: string): string {
-  const encoder = new TextEncoder()
-  if (encoder.encode(text).byteLength <= MAX_STORED_TEXT_BYTES) return text
-  let low = 0
-  let high = text.length
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if (encoder.encode(text.slice(0, middle)).byteLength <= MAX_STORED_TEXT_BYTES)
-      low = middle
-    else high = middle - 1
-  }
-  return text.slice(0, low)
-}
 
 /**
  * Stores one original upload after validating its required transport metadata.

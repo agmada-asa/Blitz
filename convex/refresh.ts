@@ -228,9 +228,11 @@ export const forUnit = query({
 
     // A deck is out of date once the lesson it was written from has changed
     // (a section added, taught again or updated), or the unit has a different
-    // Teach session.
+    // Teach session. One that came in a file was written from the whole lesson
+    // the sender had, so it stays right while that lesson is worked through.
     let outdated = false
-    if (ready && chat)
+    if (ready?.received) outdated = Boolean(chat && !chat.teachReceivedSectionIds)
+    else if (ready && chat)
       outdated =
         ready.chatId !== chat._id ||
         (chat.teachOutline !== undefined &&

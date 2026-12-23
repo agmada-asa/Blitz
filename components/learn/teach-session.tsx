@@ -52,6 +52,7 @@ import {
 } from "@/components/learn/teach-voice"
 import type { FunctionReturnType } from "convex/server"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { usePaneWidth } from "@/hooks/use-pane-width"
@@ -97,6 +98,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ChatCitation } from "@/lib/citations"
 import { findInLesson, setLessonHighlight, type LessonPassage } from "@/lib/client/lesson-passage-dom"
+import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
 import { inlineMathToText } from "@/lib/math-text"
@@ -108,6 +110,7 @@ import {
 } from "@/lib/client/teach-turn"
 import { startTeachUpdate } from "@/lib/client/teach-update"
 import { providerThreadFeatures } from "@/lib/provider-thread-features"
+import { receivedLessonIntro } from "@/lib/share/words"
 import type { QuizBlock } from "@/lib/interactive-blocks"
 import {
   isTeachPrecheck,
@@ -126,6 +129,7 @@ import {
   followTeachReplies,
   isTeachUpdateRunning,
   nextTeachTarget,
+  receivedTeachTarget,
   replacesCountedReply,
   type TeachReplyMarker,
 } from "@/lib/teach-updates"
@@ -440,6 +444,24 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     ? nextTeachTarget({ outline, plan, taughtSectionIds, pending: pendingSections, sectionIndex })
     : null
   const nextTitle = target?.kind === "section" ? target.section.title : null
+  // A section that came in a `.blitz` file needs no agent, so a failed reply
+  // doesn't hold it up. Judged from the saved progress alone, as the server
+  // does: a reply that stopped part way has shown its section but not taught it.
+  const receivedNextId =
+    outline &&
+    receivedTeachTarget(
+      TEACH_QUICK_REPLIES.next,
+      {
+        outline,
+        plan,
+        taughtSectionIds: new Set(unit.teach?.taughtSectionIds),
+        pending: savedPending ?? [],
+        sectionIndex: Math.max(0, unit.teach?.sectionIndex ?? 0),
+      },
+      new Set(unit.teach?.received?.sectionIds),
+      false
+    )
+  const receivedNext = outline?.sections.find(({ id }) => id === receivedNextId)?.title
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -448,6 +470,30 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const precheckAnswered = awaitingPlan
     ? Object.keys(answered?.[lastMessage.id] ?? {}).length
     : 0
+
+  // A lesson that came in a `.blitz` file opens on its contents, with what is
+  // written so far, until the learner takes its quick check or skips it.
+  const received = unit.teach?.received && !unit.teach.received.started ? unit.teach.received : null
+  const [checkOpened, setCheckOpened] = useState(false)
+  const holding = Boolean(
+    received &&
+      outline &&
+      chat &&
+      !running &&
+      !checkOpened &&
+      !precheckAnswered &&
+      lastMessage?.status === "completed" &&
+      lastMessage.id === messages.find((message) => message.role === "assistant")?.id
+  )
+  const unwritten = received
+    ? new Set(outline?.sections.map(({ id }) => id).filter((id) => !received.sectionIds.includes(id)))
+    : undefined
+
+  /** Shows the quick check a shared lesson came with. */
+  function openCheck() {
+    flushSync(() => setCheckOpened(true))
+    reveal(document.querySelector(`[data-message-id="${lastMessage?.id}"]`))
+  }
 
   /** Sends a quick reply or resumes a paused reply. */
   const send = useCallback(
@@ -825,8 +871,10 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     if (!nextHeld || !voiceOn || running || sending || nextSent.current === nextFrom) return
     nextSent.current = nextFrom
     // A failed reply is resumed, as the dock does; moving on from it could
-    // repeat its section if its progress wasn't saved.
-    const failed = lastMessage?.role === "assistant" && lastMessage.status === "failed"
+    // repeat its section if its progress wasn't saved. A section that needs no
+    // reply is shown instead, as the dock offers.
+    const failed =
+      lastMessage?.role === "assistant" && lastMessage.status === "failed" && !receivedNext
     void send(
       failed ? "" : TEACH_QUICK_REPLIES.next,
       failed ? nextFrom : undefined,
@@ -842,7 +890,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         report("The next section didn't start. Say next again.")
       })
       .finally(() => setNextFrom(null))
-  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage])
+  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage, receivedNext])
   /** Starts voice afresh, without a question or "next" left from an earlier session. */
   const startVoice = voice.start
   const voiceStarter = useMemo(
@@ -955,7 +1003,11 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         : updating
           ? { kind: "updating" }
         : lastMessage?.role === "assistant" && lastMessage.status === "failed"
-          ? { kind: "paused", hasText: Boolean(lastMessage.content.trim()) }
+          ? {
+              kind: "paused",
+              hasText: Boolean(lastMessage.content.trim()),
+              ...(receivedNext ? { next: receivedNext } : {}),
+            }
           : awaitingPlan
             ? { kind: "precheck", answered: precheckAnswered }
             : complete
@@ -1005,6 +1057,12 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         ) : null}
         <DropdownMenuItem onSelect={() => setSourcesOpen(true)} className="min-h-11">
           Sources
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => openShare({ kind: "unit", projectId: unit.projectId, id: unit.id, title: unit.title })}
+          className="min-h-11"
+        >
+          Share unit
         </DropdownMenuItem>
         {features.contextUsage && chat?.contextUsage ? (
           <DropdownMenuItem onSelect={() => setContextOpen(true)} className="group min-h-11">
@@ -1092,7 +1150,11 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                 <h1 className="font-heading text-[36px] leading-[1.08] font-semibold tracking-[-0.032em] text-balance break-words md:text-[52px]">
                   {unit.title}
                 </h1>
-                {subtitle ? (
+                {received && outline ? (
+                  <p className="mt-3 text-lg leading-normal text-pretty text-muted-foreground md:text-xl">
+                    {receivedLessonIntro(received.sectionIds.length, outline.sections.length, awaitingPlan)}
+                  </p>
+                ) : subtitle ? (
                   <p className="mt-3 text-lg leading-normal text-pretty text-muted-foreground md:text-xl">
                     {subtitle}
                   </p>
@@ -1104,6 +1166,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                       sectionIndex={shownIndex}
                       taughtSectionIds={taughtSectionIds}
                       plan={plan}
+                      unwritten={unwritten}
                       pending={pendingSections}
                       busy={running || updating}
                       sectionReplies={sectionReplies}
@@ -1124,7 +1187,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                       <Link href={projectHref(String(unit.projectId))}>Add material</Link>
                     </Button>
                   </>
-                ) : chat ? (
+                ) : holding ? null : chat ? (
                   <TeachLesson
                     messages={messages}
                     outline={outline}
@@ -1212,7 +1275,36 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               </div>
             ) : null}
             {/* Trying again on a model the account can't use only fails, so the offer takes the button's place. */}
-            {voiceOn || modelGone ? null : (
+            {voiceOn || modelGone ? null : holding && !error && !updating && !compacting ? (
+              <div className="mx-auto flex w-full max-w-[508px] gap-2.5 px-5 pb-[max(1.125rem,env(safe-area-inset-bottom))] md:pb-6">
+                {awaitingPlan ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="pill-lg"
+                      onClick={() => void send(TEACH_QUICK_REPLIES.skipPrecheck, undefined, false, lastMessage?.id)}
+                      className="min-w-0 flex-1"
+                    >
+                      Skip
+                    </Button>
+                    <Button type="button" variant="brand" size="pill-lg" onClick={openCheck} className="min-w-0 flex-1">
+                      Quick check
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="brand"
+                    size="pill-lg"
+                    onClick={() => void send(TEACH_QUICK_REPLIES.next, undefined, false, lastMessage?.id)}
+                    className="min-w-0 flex-1"
+                  >
+                    Start lesson
+                  </Button>
+                )}
+              </div>
+            ) : (
               <TeachDock
                 state={dockState}
                 error={error}

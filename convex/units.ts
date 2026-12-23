@@ -107,7 +107,7 @@ async function latestTeachChat(
  * moment between the planning reply finishing and its plan being saved. Only
  * a finished reply to `Plan my lesson` counts, never a failed or partial one.
  */
-async function planFromReplies(
+export async function planFromReplies(
   ctx: Pick<QueryCtx, "db">,
   chatId: Id<"workspaceChats">,
   outline: TeachOutline
@@ -215,6 +215,11 @@ function teachUpdateSummary(
   }
 }
 
+/** Whether the learner has begun a lesson that came in a file, by planning it or being taught any of it. */
+export function receivedLessonStarted(chat: Doc<"workspaceChats">): boolean {
+  return Boolean(chat.teachSectionPlan || chat.teachTaughtSectionIds?.length || chat.teachSectionIndex)
+}
+
 /**
  * Summarises a Teach session's position in its outline.
  * @param sources The unit's sources, when the caller wants its update state.
@@ -246,6 +251,16 @@ function teachSummary(
       total && reached >= 0 && reached < total
         ? chat.teachOutline!.sections[reached].title
         : null,
+    /**
+     * For a lesson that came in a `.blitz` file: the sections it arrived with,
+     * and whether the learner has moved on from the quick check yet.
+     */
+    received: chat.teachReceivedSectionIds
+      ? {
+          sectionIds: chat.teachReceivedSectionIds.filter((id) => id !== "done"),
+          started: receivedLessonStarted(chat),
+        }
+      : null,
     updatedAt: chat.updatedAt,
     /** New files and lesson update state; null when the caller did not ask or there is no outline. */
     update: sources ? teachUpdateSummary(chat, sources) : null,
@@ -1119,7 +1134,8 @@ export const libraryProgress = query({
       else if (!entry.nextUnitTitle) entry.nextUnitTitle = unit.title
       entry.lastStudiedAt = Math.max(
         entry.lastStudiedAt,
-        chat?.updatedAt ?? 0,
+        // Adding a shared lesson isn't studying it.
+        chat && (!chat.teachReceivedSectionIds || receivedLessonStarted(chat)) ? chat.updatedAt : 0,
         unit.startedAt ?? 0
       )
       byProject.set(key, entry)

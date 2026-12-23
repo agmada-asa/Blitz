@@ -5,7 +5,8 @@
  * Create recording action, used by the project's Listen tab and by a unit's.
  * A podcast opens as soon as there is enough to start on. A failed recording can
  * be tried again, and any recording that is not still being made can be
- * downloaded or deleted from its menu.
+ * shared, downloaded or deleted from its menu. One that came in a `.blitz` file
+ * is only a script until its audio is made here.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -46,6 +47,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { listeningProgressKey } from "@/lib/client/listening-progress"
+import { openShare } from "@/lib/client/share"
 import { madePercent, type ProjectAudioItem } from "@/lib/project-audio-types"
 import { sourceDisplayName } from "@/lib/source-display"
 
@@ -218,7 +220,8 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
   }
 
   /**
-   * Starts a failed recording again with its original choices and swaps the
+   * Starts a failed recording again with its original choices, or makes the audio
+   * of one that came as a script, and swaps the
    * queued copy into the list, which then polls its progress. A refusal (such
    * as another recording still running) stays on that recording's row.
    */
@@ -358,8 +361,14 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                 }
                 detail={
                   <span className="flex flex-wrap gap-x-3.5" role={active ? "status" : undefined}>
-                    <span>{item.kind === "audiobook" ? "Audiobook" : "Podcast"}</span>
-                    {active ? (
+                    <span>
+                      {item.status === "script"
+                        ? "Audio not made yet"
+                        : item.kind === "audiobook"
+                          ? "Audiobook"
+                          : "Podcast"}
+                    </span>
+                    {item.status === "script" ? null : active ? (
                       <span>{generationLabel(item)}</span>
                     ) : minutes ? (
                       <span>{Math.max(1, Math.round(minutes))} min</span>
@@ -368,8 +377,8 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                 }
                 actions={
                   <>
-                    {item.status === "failed" && speech.speak ? (
-                      // Another recording in progress blocks a retry, as it blocks Create recording.
+                    {(item.status === "failed" || item.status === "script") && speech.speak ? (
+                      // Another recording in progress blocks this, as it blocks Create recording.
                       <Button
                         type="button"
                         variant="secondary"
@@ -379,7 +388,7 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                         disabled={retryingId !== null || hasActiveJobs}
                         onClick={() => speech.whenReady(() => void retryAudio(item))}
                       >
-                        {retryingId === item.id ? "Starting…" : "Try again"}
+                        {retryingId === item.id ? "Starting…" : item.status === "script" ? "Make audio" : "Try again"}
                       </Button>
                     ) : null}
                     {active ? null : (
@@ -396,6 +405,13 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
+                          {item.status === "completed" || item.status === "script" ? (
+                            <DropdownMenuItem
+                              onSelect={() => openShare({ kind: "recording", projectId, id: item.id, title: item.title })}
+                            >
+                              Share recording
+                            </DropdownMenuItem>
+                          ) : null}
                           {item.status === "completed" && playable ? (
                             <DropdownMenuItem asChild>
                               <a href={`${item.audioUrl}?download=1`} download>

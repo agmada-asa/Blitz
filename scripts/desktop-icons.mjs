@@ -1,6 +1,6 @@
 /**
- * Draws Blitz's desktop app icons from `app/icon.svg`: the macOS `.icns` and
- * the flat tile Windows and Linux use. Shared by `install-desktop.mjs`, which
+ * Draws Blitz's desktop icons from `app/icon.svg`: the macOS `.icns`, the flat
+ * tile Windows and Linux use, and the page Finder shows for a `.blitz` file. Shared by `install-desktop.mjs`, which
  * installs the app on this computer, and `package-mac.mjs`, which builds a
  * disk image to share. No derived image is committed.
  */
@@ -35,6 +35,14 @@ function squirclePath(center, radius, exponent = 5, steps = 360) {
   return `M${points.join("L")}Z`
 }
 
+/** Reads the bolt out of the app icon, without its background. */
+function readMark(sourceSvg) {
+  return readFileSync(sourceSvg, "utf8")
+    .replace(/<svg[^>]*>/, "")
+    .replace("</svg>", "")
+    .replace(/<rect[^>]*\/>/, "")
+}
+
 /**
  * Draws the bolt from `app/icon.svg` on a dark rounded tile, centred on a
  * transparent 1024 px canvas, and returns it as a PNG. macOS wants Apple's
@@ -46,10 +54,6 @@ function squirclePath(center, radius, exponent = 5, steps = 360) {
  * @returns {Promise<Buffer>} A 1024 px PNG.
  */
 export async function renderIcon(sourceSvg, { tile, shadow }) {
-  const mark = readFileSync(sourceSvg, "utf8")
-    .replace(/<svg[^>]*>/, "")
-    .replace("</svg>", "")
-    .replace(/<rect[^>]*\/>/, "")
   const path = squirclePath(512, tile / 2)
   const inset = (1024 - tile) / 2
   return sharp(
@@ -61,7 +65,32 @@ export async function renderIcon(sourceSvg, { tile, shadow }) {
   </defs>
   <path d="${path}" fill="#0c0c0e"${shadow ? ' filter="url(#shadow)"' : ""}/>
   <path d="${path}" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="3"/>
-  <svg x="${inset}" y="${inset}" width="${tile}" height="${tile}" viewBox="0 0 1000 1000" fill="none">${mark}</svg>
+  <svg x="${inset}" y="${inset}" width="${tile}" height="${tile}" viewBox="0 0 1000 1000" fill="none">${readMark(sourceSvg)}</svg>
+</svg>`)
+  )
+    .png()
+    .toBuffer()
+}
+
+/**
+ * Draws a `.blitz` file as Finder shows it: a page with a folded corner in the
+ * app icon's colours, with its bolt on it.
+ * @param {string} sourceSvg The app icon.
+ * @returns {Promise<Buffer>} A 1024 px PNG.
+ */
+export async function renderFileIcon(sourceSvg) {
+  const page = "M224 48H596L864 316V912A64 64 0 0 1 800 976H224A64 64 0 0 1 160 912V112A64 64 0 0 1 224 48Z"
+  return sharp(
+    Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000000" flood-opacity="0.3"/>
+    </filter>
+  </defs>
+  <path d="${page}" fill="#0c0c0e" filter="url(#shadow)"/>
+  <path d="${page}" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="8"/>
+  <path d="M596 48V252A64 64 0 0 0 660 316H864Z" fill="#3a3a40"/>
+  <svg x="152" y="152" width="720" height="720" viewBox="0 0 1000 1000" fill="none">${readMark(sourceSvg)}</svg>
 </svg>`)
   )
     .png()
@@ -74,12 +103,13 @@ export async function renderIcon(sourceSvg, { tile, shadow }) {
  * @param {string} sourceSvg The app icon.
  * @param {string} workDirectory A scratch folder.
  * @param {string} name The file name without its extension.
+ * @param {(sourceSvg: string) => Promise<Buffer>} [render] Draws it at 1024 px. The app's own icon unless given.
  * @returns {Promise<string>} The `.icns` path.
  * @throws When sips or iconutil fails.
  */
-export async function buildIcns(sourceSvg, workDirectory, name) {
+export async function buildIcns(sourceSvg, workDirectory, name, render = (svg) => renderIcon(svg, MAC_ICON)) {
   const sourcePng = join(workDirectory, `${name}.png`)
-  writeFileSync(sourcePng, await renderIcon(sourceSvg, MAC_ICON))
+  writeFileSync(sourcePng, await render(sourceSvg))
   const iconset = join(workDirectory, `${name}.iconset`)
   mkdirSync(iconset, { recursive: true })
   for (const size of [16, 32, 128, 256, 512]) {
