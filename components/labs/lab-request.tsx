@@ -91,7 +91,7 @@ export function LabRequest({ projectId, units }: { projectId: string; units: rea
     <div className="mx-auto w-full max-w-174">
       <form
         onSubmit={submit}
-        className="rounded-3xl bg-muted/65 p-2 has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring"
+        className="rounded-3xl bg-muted/65 p-2"
       >
         <Textarea
           ref={box}
