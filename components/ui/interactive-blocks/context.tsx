@@ -24,7 +24,7 @@ export type InteractiveBlocksContextValue = {
   ) => Promise<{ correct: boolean } | null>
   /**
    * True where answers become review evidence (Teach and drills), so quizzes
-   * offer the "I'm guessing" toggle and pass its value to `onQuizAnswer`.
+   * offer the "Mark as a guess" toggle and pass its value to `onQuizAnswer`.
    */
   acceptsConfidence?: boolean
   /** Previously recorded answers keyed by quiz id, so reloads show answered state. */

@@ -1,8 +1,8 @@
-/** Resolves the practice question route and starts immediate-feedback practice. */
+/** Resolves the practice question route and shows a project's questions. */
 
-import { StudySession } from "@/components/study-session/study-session"
+import { PracticeQuestions } from "@/components/study-session/practice-questions"
 
-/** Renders a project's question session with an optional topic filter. */
+/** Renders a project's questions, checked one by one, with an optional topic filter. */
 export default async function PracticeQuestionsPage({
   params,
   searchParams,
@@ -13,10 +13,9 @@ export default async function PracticeQuestionsPage({
   const [{ projectId }, query] = await Promise.all([params, searchParams])
   // A new project or topic is a new session, so its progress starts afresh.
   return (
-    <StudySession
+    <PracticeQuestions
       key={`${projectId}:${query.topicId ?? ""}`}
       projectId={projectId}
-      mode="practice"
       topicId={query.topicId}
     />
   )

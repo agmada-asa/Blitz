@@ -5,8 +5,6 @@
  * a file, with or without the agent's working notes and tool calls. Opened
  * from the chat workspace's chat menu.
  */
-import { Copy01Icon, Download01Icon } from "@hugeicons/core-free-icons"
-import { HugeiconsIcon } from "@hugeicons/react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -87,36 +85,26 @@ function ExportChatContent({ title, messages }: ExportChatProps) {
       <DialogHeader>
         <DialogTitle>Export chat</DialogTitle>
         <DialogDescription id="export-chat-description">
-          Export the full conversation as Markdown, including your messages and
-          replies.
+          Save the whole conversation as Markdown.
         </DialogDescription>
       </DialogHeader>
-      <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
+      <label className="flex cursor-pointer items-start gap-3 text-base">
         <Checkbox
           checked={includeAgentActivity}
           onCheckedChange={(checked) => setIncludeAgentActivity(checked === true)}
-          className="mt-0.5"
+          className="mt-1"
         />
-        <span className="grid gap-1">
-          <span className="font-medium">
-            Include agent working and tool calls
-          </span>
-          <span className="text-muted-foreground">
-            Adds available working notes, tool activity, and agent requests.
-          </span>
-        </span>
+        Include working notes and tool calls
       </label>
       <p aria-live="polite" className="min-h-5 text-sm text-muted-foreground">
         {notice}
       </p>
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={() => void copy()}>
-          <HugeiconsIcon icon={Copy01Icon} size={15} aria-hidden="true" />
-          Copy to clipboard
+        <Button type="button" variant="secondary" onClick={() => void copy()}>
+          Copy
         </Button>
-        <Button type="button" onClick={download}>
-          <HugeiconsIcon icon={Download01Icon} size={15} aria-hidden="true" />
-          Export as Markdown
+        <Button type="button" variant="brand" onClick={download}>
+          Download
         </Button>
       </DialogFooter>
     </>

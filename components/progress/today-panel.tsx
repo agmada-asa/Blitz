@@ -1,10 +1,9 @@
 "use client"
 
 /**
- * Today's study summary: the streak, today's XP against the daily goal, the
- * last seven days, and the two ways to continue: resume the last Teach
- * session or review what is due. It sits above the Library, which is the
- * start page; the XP chip also rides over the Review feed.
+ * Today's study summary at the top of the Library: the streak, today's XP
+ * against the daily goal, the last seven days, and the two ways to continue:
+ * the lesson last open, and Review.
  */
 
 import Link from "next/link"
@@ -41,9 +40,15 @@ function longDate(day: string): string {
   })
 }
 
+/** Describes the next review session: how long it is, or that nothing has to be reviewed yet. */
+function reviewDetail(due: boolean, count: number, minutes: number): string {
+  if (!due) return "Questions from your projects"
+  return `${count} ${count === 1 ? "question" : "questions"} from your projects, about ${minutes} ${minutes === 1 ? "minute" : "minutes"}`
+}
+
 /**
- * Renders the Today panel above the Library. Renders nothing for a learner who
- * has not studied yet, so a fresh install opens straight onto project creation.
+ * Renders the Today panel above the projects. Renders nothing for a learner
+ * who has not studied yet, so the page opens on their projects.
  */
 export function TodayPanel() {
   // Days follow the learner's local midnight.
@@ -59,11 +64,11 @@ export function TodayPanel() {
 
   if (summary === undefined)
     return (
-      <div className="mb-10 space-y-3" aria-label="Loading today">
-        <Skeleton className="h-9 w-1/2" />
-        <Skeleton className="h-2 w-full" />
-        <Skeleton className="h-20 w-full" />
-      </div>
+      <section aria-busy="true" aria-label="Today">
+        <Skeleton className="h-10 w-56 max-w-full rounded-xl" />
+        <Skeleton className="mt-3 h-5 w-40 rounded-lg" />
+        <Skeleton className="mt-7 h-60 w-full rounded-[20px]" />
+      </section>
     )
 
   const studied = summary.week.some((entry) => entry.xp > 0) || summary.streak.current > 0
@@ -73,23 +78,23 @@ export function TodayPanel() {
   const resumeTaught = new Set(resume?.taughtSectionIds ?? [])
 
   return (
-    <section aria-label="Today" className="mb-12">
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+    <section aria-label="Today">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-4 md:gap-x-6">
         <div className="min-w-0">
-          <p className="text-sm text-muted-foreground">{longDate(summary.today)}</p>
-          <h2 className="mt-1 flex items-center gap-2.5 text-3xl font-medium tracking-[-0.04em]">
+          <h2 className="flex items-center gap-1.5 font-heading text-[26px] leading-[1.1] font-semibold tracking-[-0.028em] md:gap-3 md:text-[40px]">
             <ZapIcon
               aria-hidden="true"
               className={cn(
-                "size-[0.8em] shrink-0",
+                "-ml-1 size-[0.8em] shrink-0",
                 summary.streak.current ? "text-brand" : "text-muted-foreground",
                 glowArmed && goalMet && "goal-met-glow"
               )}
             />
-            {summary.streak.current ? `${summary.streak.current}-day streak` : "Start a streak today"}
+            {summary.streak.current ? `${summary.streak.current}-day streak` : "No streak yet"}
           </h2>
+          <p className="mt-1.5 text-base text-muted-foreground">{longDate(summary.today)}</p>
         </div>
-        <GoalBadge
+        <DailyGoal
           xp={summary.todayXp}
           goal={summary.goal}
           freezes={summary.streak.freezes}
@@ -97,23 +102,27 @@ export function TodayPanel() {
         />
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,16rem)]">
-        <div className="flex flex-col gap-3">
+      <div className="mt-5.5 grid grid-cols-1 gap-3 md:mt-7.5 md:grid-cols-[minmax(0,1fr)_272px]">
+        <div className="flex min-w-0 flex-col gap-3">
           {resume ? (
             <Link
               href={`/projects/${encodeURIComponent(resume.projectId)}/learn/${encodeURIComponent(resume.unitId)}`}
-              className="group flex items-center gap-4 rounded-2xl border border-brand/25 bg-brand/[0.05] px-5 py-4 transition-colors hover:bg-brand/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-6 sm:py-5"
+              aria-label={`Continue ${resume.unitTitle}, ${resume.projectTitle}. ${resume.detail}`}
+              className="group flex flex-1 items-center gap-3.5 rounded-[20px] bg-brand/11 p-4.5 transition-colors hover:bg-brand/16 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:gap-6 md:px-6 md:py-5.5"
             >
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-medium text-brand">
-                  Continue {resume.projectTitle}
-                </span>
-                <span className="mt-0.5 block text-lg leading-snug font-medium text-balance">
+                <span className="block text-[19px] leading-[1.3] font-semibold tracking-[-0.012em] text-balance break-words md:text-[21px]">
                   {resume.unitTitle}
                 </span>
-                <span className="line-clamp-2 text-sm text-muted-foreground">{resume.detail}</span>
+                <span className="mt-0.5 block truncate text-[15px] leading-normal text-muted-foreground">
+                  {resume.projectTitle}
+                </span>
+                {/* Before its sections are planned there is no place to name. */}
+                {resume.sectionCount ? (
+                  <span className="line-clamp-2 text-[15px] leading-normal text-muted-foreground">{resume.detail}</span>
+                ) : null}
                 <SegmentedBar
-                  className="mt-3 max-w-sm"
+                  className="mt-4 max-w-85 [&>span]:bg-brand/20"
                   segments={pathSegments(
                     resume.sectionIds.map((id, index) => ({
                       key: id,
@@ -125,39 +134,24 @@ export function TodayPanel() {
               </span>
               <span
                 aria-hidden="true"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand text-brand-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+                className="flex size-11.5 shrink-0 items-center justify-center rounded-full bg-brand text-brand-foreground"
               >
                 <ArrowRightIcon className="size-5" />
               </span>
             </Link>
           ) : null}
-          {summary.dueConcepts ? (
-            <Link
-              href="/review"
-              className="group flex items-center gap-4 rounded-2xl border border-border bg-card px-5 py-4 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <span className="min-w-0 flex-1">
-                <span className="block font-medium">
-                  Review {summary.review.count} {summary.review.count === 1 ? "question" : "questions"}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  About {summary.review.minutes} min
-                  {summary.review.waiting ? ` · ${summary.review.waiting} more due after this` : ""}
-                </span>
+          <Link
+            href="/review"
+            className="flex items-center gap-4 rounded-[20px] border border-border bg-card px-4.5 py-4 transition-colors hover:border-brand focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:px-6"
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-lg font-semibold">Review</span>
+              <span className="block text-[15px] text-pretty text-muted-foreground">
+                {reviewDetail(summary.dueConcepts > 0, summary.review.count, summary.review.minutes)}
               </span>
-              <ArrowRightIcon
-                aria-hidden="true"
-                className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-              />
-            </Link>
-          ) : studied ? (
-            <Link
-              href="/review"
-              className="w-fit text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              Review what you&apos;ve studied
-            </Link>
-          ) : null}
+            </span>
+            <ArrowRightIcon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+          </Link>
         </div>
         <WeekChart
           week={summary.week}
@@ -166,36 +160,6 @@ export function TodayPanel() {
         />
       </div>
     </section>
-  )
-}
-
-/**
- * Today's XP against the daily goal as a small chip, shown over the Review
- * feed so the goal stays in view while scrolling, like the session XP chip in Teach.
- * Renders nothing while loading.
- */
-export function TodayXpChip() {
-  const [tzOffsetMinutes] = useState(() => new Date().getTimezoneOffset())
-  const now = useMinuteClock()
-  const summary = useQuery(api.progress.today, { tzOffsetMinutes, now })
-  if (!summary) return null
-  const met = summary.todayXp >= summary.goal
-  return (
-    <p
-      className={cn(
-        "flex h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm tabular-nums backdrop-blur-md",
-        met
-          ? "border-brand/30 bg-brand/10 text-brand"
-          : "border-border/80 bg-background/80 text-muted-foreground"
-      )}
-    >
-      <ZapIcon aria-hidden="true" className="size-4" />
-      <span>
-        {summary.todayXp}
-        <span className="sr-only sm:not-sr-only"> / {summary.goal}</span> XP
-      </span>
-      <span className="sr-only">{met ? "today, daily goal met" : `today of a ${summary.goal} XP goal`}</span>
-    </p>
   )
 }
 
@@ -214,58 +178,48 @@ function WeekChart({
 }) {
   const ceiling = Math.max(goal, ...week.map((entry) => entry.xp))
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card px-5 py-4">
-      <p className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="text-muted-foreground">Last 7 days</span>
-        <span aria-hidden="true" className="text-xs text-muted-foreground">
-          XP per day
-        </span>
-      </p>
-      <ol aria-label="XP over the last seven days" className="mt-auto grid h-24 grid-cols-7 items-end gap-2">
+    <div className="flex flex-col gap-3.5 rounded-[20px] border border-border bg-card px-5.5 pt-4.5 pb-4">
+      <p className="text-[15px] text-muted-foreground">Last 7 days</p>
+      <ol aria-label="XP over the last seven days" className="grid h-26 grid-cols-7 items-end gap-2.25 md:h-auto md:min-h-30 md:flex-1">
         {week.map((entry, index) => {
-        const met = entry.xp >= goal
-        const isToday = index === week.length - 1
-        const frozen = frozenDays.includes(entry.day)
-        return (
-          // Hovering anywhere in the day's column shows its XP; screen readers
-          // get the same figure, and more, from the hidden text below.
-          <Tooltip key={entry.day}>
-            <TooltipTrigger asChild>
-              <li className="flex h-full flex-col items-center justify-end gap-1.5">
-                <span className="sr-only">
-                  {weekday(entry.day, "long")}: {entry.xp} XP{met ? ", goal met" : ""}
-                  {frozen ? ", covered by a streak freeze" : ""}
-                </span>
-                {frozen ? (
-                  <SnowflakeIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                ) : null}
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "w-full max-w-7 rounded-[5px]",
-                    // Today is the full accent; earlier days are quieter so today reads first.
-                    isToday
-                      ? entry.xp
-                        ? "bg-brand"
-                        : "bg-muted"
-                      : met
-                        ? "bg-brand/55"
-                        : entry.xp
-                          ? "bg-brand/30"
-                          : "bg-muted"
-                  )}
-                  style={{ height: `${Math.max(4, (entry.xp / ceiling) * 100)}%` }}
-                />
-                <span aria-hidden="true" className={cn("text-[11px] leading-none text-muted-foreground", isToday && "font-medium text-foreground")}>
-                  {weekday(entry.day, "narrow")}
-                </span>
-              </li>
-            </TooltipTrigger>
-            <TooltipContent side="top" aria-hidden="true" className="tabular-nums">
-              {entry.xp} XP
-            </TooltipContent>
-          </Tooltip>
-        )
+          const met = entry.xp >= goal
+          const isToday = index === week.length - 1
+          const frozen = frozenDays.includes(entry.day)
+          return (
+            // Hovering anywhere in the day's column shows its XP; screen readers
+            // get the same figure, and more, from the hidden text below.
+            <Tooltip key={entry.day}>
+              <TooltipTrigger asChild>
+                <li className="flex h-full flex-col items-center gap-2">
+                  <span className="sr-only">
+                    {weekday(entry.day, "long")}: {entry.xp} XP{met ? ", goal met" : ""}
+                    {frozen ? ", covered by a streak freeze" : ""}
+                  </span>
+                  {/* Fills the column above the letter, so a bar's height is a share of the space it has. */}
+                  <span aria-hidden="true" className="flex min-h-0 w-full flex-1 flex-col items-center justify-end gap-1.5">
+                    {frozen ? <SnowflakeIcon className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+                    <span
+                      className={cn(
+                        "w-full shrink rounded-md",
+                        // Today is the full accent; earlier days are quieter so today reads first.
+                        !entry.xp ? "bg-muted" : isToday ? "bg-brand" : met ? "bg-brand/58" : "bg-brand/32"
+                      )}
+                      style={{ height: `${Math.max(5, (entry.xp / ceiling) * 100)}%` }}
+                    />
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={cn("text-[13px] leading-none text-muted-foreground", isToday && "font-semibold text-foreground")}
+                  >
+                    {weekday(entry.day, "narrow")}
+                  </span>
+                </li>
+              </TooltipTrigger>
+              <TooltipContent side="top" aria-hidden="true" className="tabular-nums">
+                {entry.xp} XP
+              </TooltipContent>
+            </Tooltip>
+          )
         })}
       </ol>
     </div>
@@ -273,12 +227,12 @@ function WeekChart({
 }
 
 /**
- * Today's XP against the daily goal as one small pill beside the streak. A met
- * goal shows a tick; otherwise a ring fills toward the goal. Streak freezes
- * show as secondary text, and the streak message (such as how to keep the
- * streak today) shows on hover and is read out with the badge.
+ * Today's XP against the daily goal, beside the streak. A met goal shows a
+ * tick; otherwise a ring fills toward it. Streak freezes in hand follow the
+ * XP, and the streak message (such as how to keep the streak today) shows on
+ * hover and is read out with the rest.
  */
-function GoalBadge({
+function DailyGoal({
   xp,
   goal,
   freezes,
@@ -295,20 +249,18 @@ function GoalBadge({
 }) {
   const met = xp >= goal
   const share = Math.min(1, xp / goal)
-  // A 26px ring: circumference of r=11.
+  // The ring's length: circumference of r=11.
   const circumference = 2 * Math.PI * 11
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div
-          className="flex items-center gap-2.5 rounded-full border border-border bg-card py-1.5 pr-4 pl-1.5"
-        >
+        <div className="flex items-center gap-2.5 md:gap-3">
           <span
             aria-hidden="true"
-            className="relative flex size-7 shrink-0 items-center justify-center rounded-full bg-brand/12 text-brand"
+            className="relative flex size-9 md:size-9.5 shrink-0 items-center justify-center rounded-full bg-brand/18 text-brand"
           >
             {met ? (
-              <CheckIcon className="size-4" strokeWidth={2.2} />
+              <CheckIcon className="size-4.5" strokeWidth={2.4} />
             ) : (
               <svg viewBox="0 0 26 26" className="absolute inset-0 size-full -rotate-90">
                 <circle cx="13" cy="13" r="11" fill="none" strokeWidth="2.5" className="stroke-muted" />
@@ -325,15 +277,15 @@ function GoalBadge({
               </svg>
             )}
           </span>
-          <span className="min-w-0 leading-tight">
-            <span className="block text-sm font-medium">
-              {met ? "Today's goal met" : `${Math.max(0, goal - xp)} XP to today's goal`}
+          <span className="min-w-0">
+            <span className="block text-base leading-tight font-semibold">
+              {met ? "Daily goal met" : `${goal - xp} XP to daily goal`}
             </span>
-            <span className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
-              {xp} XP · goal {goal}
+            <span className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums text-muted-foreground">
+              {xp} of {goal} XP
               {freezes ? (
-                <span className="flex items-center gap-1" title="A freeze covers a day you miss">
-                  · <SnowflakeIcon aria-hidden="true" className="size-3" />
+                <span className="flex items-center gap-1 pl-1.5">
+                  <SnowflakeIcon aria-hidden="true" className="size-3.5" />
                   {freezes} {freezes === 1 ? "freeze" : "freezes"}
                 </span>
               ) : null}
@@ -344,6 +296,7 @@ function GoalBadge({
       </TooltipTrigger>
       <TooltipContent side="bottom" aria-hidden="true" className="max-w-64">
         {message}
+        {freezes ? " A freeze covers a day you miss." : ""}
       </TooltipContent>
     </Tooltip>
   )

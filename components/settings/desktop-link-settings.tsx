@@ -10,8 +10,9 @@
 
 import { useEffect, useState } from "react"
 
-import { Card, CardContent } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
+import { SectionHeading } from "@/components/page-container"
+import { SettingRow } from "@/components/settings/setting-row"
+import { Switch } from "@/components/ui/switch"
 import {
   desktopAppAnswersLinks,
   isMacBrowser,
@@ -44,46 +45,22 @@ export function DesktopLinkSettings() {
   if (!available) return null
 
   return (
-    <section aria-labelledby="desktop-app-heading" className="space-y-4">
-      <div>
-        <h2
-          id="desktop-app-heading"
-          className="scroll-mt-8 font-heading text-xl font-medium tracking-tight"
-        >
-          Desktop app
-        </h2>
-        <p className="mt-1 text-sm leading-5 text-muted-foreground">
-          Choose where links to Blitz open on this Mac.
-        </p>
-      </div>
-      <Card className="gap-0 py-0">
-        <CardContent className="px-0">
-          <label
-            htmlFor="open-links-in-app"
-            className="flex cursor-pointer items-start gap-3 px-4 py-5"
-          >
-            <Checkbox
-              id="open-links-in-app"
-              checked={openInApp}
-              onCheckedChange={(checked) => {
-                const next = checked === true
-                setOpenInApp(next)
-                saveLinkPreference(next ? "app" : "browser")
-              }}
-              className="mt-0.5"
-            />
-            <span>
-              <span className="block text-sm font-medium">
-                Open links in the app
-              </span>
-              <span className="mt-1 block text-sm leading-5 text-muted-foreground">
-                A link to Blitz that opens in this browser moves to the Blitz
-                app. Turn this off to stay in the browser.
-              </span>
-            </span>
-          </label>
-        </CardContent>
-      </Card>
+    <section aria-labelledby="desktop-app-heading">
+      <SectionHeading id="desktop-app-heading">Desktop app</SectionHeading>
+      <SettingRow
+        title="Open links in the app"
+        detail="Links to Blitz open in the app, not the browser."
+        htmlFor="open-links-in-app"
+      >
+        <Switch
+          id="open-links-in-app"
+          checked={openInApp}
+          onCheckedChange={(checked) => {
+            setOpenInApp(checked)
+            saveLinkPreference(checked ? "app" : "browser")
+          }}
+        />
+      </SettingRow>
     </section>
   )
 }

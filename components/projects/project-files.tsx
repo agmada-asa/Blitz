@@ -4,16 +4,16 @@
 
 import { useState } from "react"
 
+import { PageList, PageRow, SectionHeading } from "@/components/page-container"
 import { SourceList } from "@/components/projects/source-list"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import {
-  ArrowUpRightIcon,
-  CheckCircleIcon,
-  FileIcon,
-  FolderIcon,
-  LoadingIcon,
-} from "@/components/ui/icon"
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { FileIcon, FolderIcon, LoadingIcon } from "@/components/ui/icon"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { SourceState } from "@/convex/preparation"
 
@@ -70,6 +70,8 @@ export type ProjectFilesProps = {
   projectId: Id<"projects"> | string
   sources: ProjectFileSource[]
   units?: ProjectFileUnit[]
+  /** What the learner typed in the page's search box; empty lists every file. */
+  filter?: string
   artifacts?: ProjectArtifact[]
   actions?: ProjectFilesActions
 }
@@ -79,6 +81,7 @@ export function ProjectFiles({
   projectId,
   sources,
   units = [],
+  filter = "",
   artifacts = [],
   actions = {},
 }: ProjectFilesProps) {
@@ -114,108 +117,99 @@ export function ProjectFiles({
       : "Show in folder"
 
   return (
-    <div className="space-y-10">
-      <section aria-labelledby="your-sources-heading">
-        <h2 id="your-sources-heading" className="sr-only">
-          Your sources
-        </h2>
-        <SourceList
-          projectId={String(projectId)}
-          sources={sources}
-          units={units}
-          onRetryIngestion={actions.onRetryIngestion}
-        />
-      </section>
+    <>
+      <SourceList
+        projectId={String(projectId)}
+        sources={sources}
+        units={units}
+        filter={filter}
+        onRetryIngestion={actions.onRetryIngestion}
+      />
 
-      {/* Files an agent wrote for the module; the section only appears once there are some. */}
+      {/* Files an agent wrote for the project; the section only appears once there are some. */}
       {activeArtifacts.length ? (
-      <Card className="border-border bg-card">
-        <CardContent className="p-5 sm:p-7">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="font-heading text-xl">Created files</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Your agent may have created files for this project.
-              </p>
-            </div>
-            {actions.onOpenCreatedFilesFolder ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={actions.onOpenCreatedFilesFolder}
-              >
-                <FolderIcon size={15} />{" "}
-                {revealLabel === "Show in Finder"
-                  ? "Open in Finder"
-                  : "Open folder"}
-              </Button>
-            ) : null}
-          </div>
-          <div className="mt-4 space-y-2">
-            {activeArtifacts.map((artifact) => (
-                <div
-                  key={artifact.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 p-3"
+        <section aria-labelledby="created-files-heading">
+          <SectionHeading
+            id="created-files-heading"
+            actions={
+              actions.onOpenCreatedFilesFolder ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="pill-sm"
+                  onClick={actions.onOpenCreatedFilesFolder}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  {revealLabel === "Show in Finder" ? "Open in Finder" : "Open folder"}
+                </Button>
+              ) : null
+            }
+          >
+            Files made by your agent
+          </SectionHeading>
+          <PageList aria-labelledby="created-files-heading">
+            {activeArtifacts.map((artifact) => (
+              <PageRow
+                key={artifact.id}
+                lead={
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
                     {artifact.kind === "directory" ? (
-                      <FolderIcon size={19} aria-hidden="true" />
+                      <FolderIcon size={18} aria-hidden="true" />
                     ) : (
-                      <FileIcon size={19} aria-hidden="true" />
+                      <FileIcon size={18} aria-hidden="true" />
                     )}
-                    <span className="min-w-0 text-sm font-medium break-words">
-                      {artifact.relativeKey}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap gap-2 [&_button]:min-h-10">
-                    {actions.onOpenArtifact ? (
+                  </span>
+                }
+                title={artifact.relativeKey}
+                actions={
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
                       <Button
+                        type="button"
                         variant="ghost"
-                        size="sm"
-                        onClick={() => actions.onOpenArtifact?.(artifact)}
-                      >
-                        <ArrowUpRightIcon size={15} /> Open
-                      </Button>
-                    ) : null}
-                    {actions.onRevealArtifact ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => actions.onRevealArtifact?.(artifact)}
-                      >
-                        <FolderIcon size={15} /> {revealLabel}
-                      </Button>
-                    ) : null}
-                    {actions.onAddArtifactToSources &&
-                    artifact.kind === "file" ? (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busyArtifactId === artifact.id}
-                        onClick={() => void addArtifact(artifact)}
+                        size="icon-pill"
+                        className="text-xl leading-none text-muted-foreground"
+                        aria-label={`Actions for ${artifact.relativeKey}`}
                       >
                         {busyArtifactId === artifact.id ? (
-                          <LoadingIcon className="animate-spin" size={15} />
+                          <LoadingIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
                         ) : (
-                          <CheckCircleIcon size={15} />
+                          "⋯"
                         )}
-                        {busyArtifactId === artifact.id
-                          ? "Adding…"
-                          : "Add to sources"}
                       </Button>
-                    ) : null}
-                  </div>
-                  {artifactError?.id === artifact.id ? (
-                    <p role="alert" className="w-full text-sm text-destructive">
-                      {artifactError.message}
-                    </p>
-                  ) : null}
-                </div>
-              ))}
-          </div>
-        </CardContent>
-      </Card>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {actions.onOpenArtifact ? (
+                        <DropdownMenuItem onSelect={() => actions.onOpenArtifact?.(artifact)}>
+                          Open
+                        </DropdownMenuItem>
+                      ) : null}
+                      {actions.onRevealArtifact ? (
+                        <DropdownMenuItem onSelect={() => actions.onRevealArtifact?.(artifact)}>
+                          {revealLabel}
+                        </DropdownMenuItem>
+                      ) : null}
+                      {actions.onAddArtifactToSources && artifact.kind === "file" ? (
+                        <DropdownMenuItem
+                          disabled={busyArtifactId === artifact.id}
+                          onSelect={() => void addArtifact(artifact)}
+                        >
+                          Add to sources
+                        </DropdownMenuItem>
+                      ) : null}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                }
+              >
+                {artifactError?.id === artifact.id ? (
+                  <p role="alert" className="mt-1 text-[15px] text-destructive">
+                    {artifactError.message}
+                  </p>
+                ) : null}
+              </PageRow>
+            ))}
+          </PageList>
+        </section>
       ) : null}
-    </div>
+    </>
   )
 }

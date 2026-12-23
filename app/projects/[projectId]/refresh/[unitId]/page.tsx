@@ -1,13 +1,13 @@
-/** Opens the refresher for one unit of a module: its taught lesson replayed as flashcards. */
+/** Sends the old Refresh address to the unit's Cards tab, which took its place. */
 
-import { RefreshSession } from "@/components/refresh/refresh-session"
+import { redirect } from "next/navigation"
 
-/** Resolves the Next.js 16 route segments and renders the Refresh screen. */
+/** Resolves the route segments and redirects. */
 export default async function UnitRefreshPage({
   params,
 }: {
   params: Promise<{ projectId: string; unitId: string }>
 }) {
   const { projectId, unitId } = await params
-  return <RefreshSession projectId={projectId} unitId={unitId} />
+  redirect(`/projects/${encodeURIComponent(projectId)}/learn/${encodeURIComponent(unitId)}?tab=cards`)
 }

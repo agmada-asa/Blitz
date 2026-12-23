@@ -17,7 +17,7 @@ import type {
   ProjectAudioSegment,
   ProjectAudioTranscript,
 } from "@/lib/project-audio-types"
-import { validateKokoroVoiceIds, type KokoroVoiceId } from "@/lib/kokoro-voices"
+import type { AudioVoices, KokoroVoiceId } from "@/lib/kokoro-voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
@@ -691,6 +691,11 @@ function startProjectAudioJob(
   )
 }
 
+/** Returns the voices a new recording uses: the narrator for an audiobook, the hosts for a podcast. */
+function recordingVoices(kind: ProjectAudioKind, voices: AudioVoices): KokoroVoiceId[] {
+  return kind === "audiobook" ? [voices.narratorVoiceId] : voices.voiceIds
+}
+
 /** Validates the selected source and starts one local job without holding the HTTP request open. */
 export async function createProjectAudio(
   projectId: string,
@@ -720,8 +725,7 @@ export async function createProjectAudio(
         throw new Error("Choose a ready source with readable text")
       sourceFilename = source.filename
     }
-    const saved = await client.query(api.audioSettings.get, {})
-    const voiceIds = validateKokoroVoiceIds(saved?.voiceIds ?? ["af_heart"])
+    const voiceIds = recordingVoices(input.kind, await client.query(api.audioSettings.get, {}))
     const now = Date.now()
     const id = randomUUID()
     const manifest: AudioManifest = {
@@ -790,7 +794,7 @@ export async function retryProjectAudio(
       audioUrl: undefined,
       durationMinutes: manifest.requestedMinutes,
       workerPid: process.pid,
-      voiceIds: validateKokoroVoiceIds(settings?.voiceIds ?? ["af_heart"]),
+      voiceIds: recordingVoices(manifest.kind, settings),
     } satisfies Partial<AudioManifest>)
     await writeManifest(manifest)
     startProjectAudioJob(manifest, client, projectTitle)

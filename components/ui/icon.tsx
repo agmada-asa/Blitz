@@ -25,6 +25,7 @@ import {
   Link02Icon,
   Loading03Icon,
   Moon02Icon,
+  PlayIcon as PlayGlyph,
   PlusIcon as PlusGlyph,
   Refresh04Icon as Refresh04Glyph,
   RotateLeft01Icon,
@@ -100,6 +101,8 @@ export const SparklesIcon = makeIcon(AiSparklesIcon)
 export const SunIcon = makeIcon(Sun03Icon)
 /** Snowflake for streak freezes. */
 export const SnowflakeIcon = makeIcon(SnowflakeGlyph)
+/** Play a recording. */
+export const PlayIcon = makeIcon(PlayGlyph)
 /** Search field glyph. */
 export const SearchIcon = makeIcon(Search01Icon)
 /** Sort order glyph. */

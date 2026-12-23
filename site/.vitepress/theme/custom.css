@@ -443,19 +443,6 @@ a:focus-visible {
   border-radius: 22px;
 }
 
-.product-preview figcaption {
-  margin-top: 8px;
-  color: var(--ae-ink-subtle);
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.product-preview a {
-  color: var(--ae-blue-deep);
-  text-decoration: underline;
-}
-
 @media (min-width: 960px) {
   .VPHome .VPHero.has-image .main {
     width: 49%;

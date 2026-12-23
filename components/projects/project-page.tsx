@@ -1,0 +1,160 @@
+"use client"
+
+/**
+ * The frame around a project's five parts: Units, Practice, Labs, Sources and
+ * Listen. They share one header with tabs, a progress line with a segment per
+ * unit, Ask Blitz and the project menu, so moving between them never changes
+ * where anything is. Pages opened from a part, such as a drill, a lab or a
+ * source, use their own `PageHeader`.
+ */
+
+import Link from "next/link"
+import { useQuery } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
+import type { ReactNode } from "react"
+
+import { EmptyPage } from "@/components/page-container"
+import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
+import type { BarSegment } from "@/components/progress/progress-path"
+import {
+  AskBlitzLayout,
+  projectAskSubject,
+  type AskBlitz,
+} from "@/components/projects/ask-blitz-pane"
+import { ProjectActions } from "@/components/projects/project-actions"
+import { Button } from "@/components/ui/button"
+import { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
+
+/** The parts of a project that have a tab. */
+export type ProjectTab = "units" | "practice" | "labs" | "sources" | "listen"
+
+/** One unit of a project, as `units.listForProject` returns it. */
+export type ProjectUnit = FunctionReturnType<typeof api.units.listForProject>["units"][number]
+
+/** Tab names in order. */
+const TAB_LABELS: Record<ProjectTab, string> = {
+  units: "Units",
+  practice: "Practice",
+  labs: "Labs",
+  sources: "Sources",
+  listen: "Listen",
+}
+
+/** The address of a project, or of one of its parts. */
+export function projectHref(projectId: string, tab: ProjectTab = "units"): string {
+  const base = `/projects/${encodeURIComponent(projectId)}`
+  return tab === "units" ? base : `${base}/${tab}`
+}
+
+/** The parts of a unit that have a tab. */
+export type UnitTab = "lesson" | "test" | "cards" | "listen"
+
+/** The address of a unit, or of one of its parts. */
+export function unitHref(projectId: string, unitId: string, tab: UnitTab = "lesson"): string {
+  const base = `/projects/${encodeURIComponent(projectId)}/learn/${encodeURIComponent(unitId)}`
+  return tab === "lesson" ? base : `${base}?tab=${tab}`
+}
+
+/** Says where a unit stands: complete, part way, or not started. */
+export function unitStatus(unit: ProjectUnit): string {
+  const teach = unit.teach
+  if (!teach || teach.sectionCount === 0) return "Not started"
+  if (teach.completed) return "Complete"
+  return `Section ${teach.sectionIndex + 1} of ${teach.sectionCount}`
+}
+
+/** One segment per unit, filled as far as its lesson has been taught. */
+function unitProgress(units: readonly ProjectUnit[]): BarSegment[] {
+  return units.map(({ id, teach }) => {
+    const covered = teach ? new Set([...teach.taughtSectionIds, ...teach.skippedSectionIds]).size : 0
+    return {
+      key: id,
+      fill: teach?.completed ? 1 : teach?.sectionCount ? covered / teach.sectionCount : 0,
+    }
+  })
+}
+
+/**
+ * Renders one part of a project inside the shared frame, or a short message
+ * when the project no longer exists.
+ * @param ask The page's `useAskBlitz` state, so the page can open the pane too.
+ * @param children The part's own content, starting with a `PageContainer`.
+ */
+export function ProjectPage({
+  projectId,
+  tab,
+  ask,
+  children,
+}: {
+  projectId: string
+  tab: ProjectTab
+  ask: AskBlitz
+  children: ReactNode
+}) {
+  const id = projectId as Id<"projects">
+  const project = useQuery(api.projects.getProject, { projectId: id })
+  // An unknown project has no units to read, so the second query waits for the first.
+  const data = useQuery(api.units.listForProject, project ? { projectId: id } : "skip")
+  const units = data?.units ?? []
+
+  if (project === null) return <ProjectNotFound />
+
+  return (
+    <AskBlitzLayout
+      ask={ask}
+      header={
+        <PageHeader
+          back={{ href: "/", label: "Library" }}
+          title={project?.title ?? <span aria-hidden="true">&nbsp;</span>}
+          center={
+            <HeaderTabs
+              label="Project"
+              current={tab}
+              tabs={(Object.keys(TAB_LABELS) as ProjectTab[]).map((value) => ({
+                value,
+                label: TAB_LABELS[value],
+                href: projectHref(projectId, value),
+              }))}
+            />
+          }
+          progress={unitProgress(units)}
+          actions={
+            project ? (
+              <>
+                <AskBlitzButton
+                  open={ask.open !== null}
+                  onClick={(trigger) =>
+                    ask.toggle(
+                      projectAskSubject({
+                        id,
+                        title: project.title,
+                        page: TAB_LABELS[tab],
+                        details: units.map((unit) => `Unit: ${unit.title} (${unitStatus(unit)})`),
+                      }),
+                      trigger
+                    )
+                  }
+                />
+                <ProjectActions project={project} returnToLibrary />
+              </>
+            ) : null
+          }
+        />
+      }
+    >
+      {children}
+    </AskBlitzLayout>
+  )
+}
+
+/** Says a project no longer exists, with the way back to the Library. */
+export function ProjectNotFound() {
+  return (
+    <EmptyPage title="Project not found" detail="It may have been deleted.">
+      <Button asChild variant="secondary" size="pill">
+        <Link href="/">Back to Library</Link>
+      </Button>
+    </EmptyPage>
+  )
+}

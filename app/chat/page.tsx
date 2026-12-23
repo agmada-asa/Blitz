@@ -5,7 +5,7 @@
  * (`projectId` and `itemId`) open the project's workspace chat.
  */
 
-import { use } from "react"
+import { use, type ReactNode } from "react"
 import { useQuery } from "convex/react"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
 import { api } from "@/convex/_generated/api"
@@ -16,6 +16,17 @@ function chatIdFromQuery(value?: string): Id<"workspaceChats"> | undefined {
   return value && /^[a-z0-9]{32}$/.test(value)
     ? (value as Id<"workspaceChats">)
     : undefined
+}
+
+/** Fills the page with one line while what a link opens is loading, or when it is gone. */
+function ChatPageMessage({ alert = false, children }: { alert?: boolean; children: ReactNode }) {
+  return (
+    <main className="flex min-h-[calc(100svh-68px-env(safe-area-inset-bottom))] items-center justify-center px-5">
+      <p className="text-base text-muted-foreground" role={alert ? "alert" : "status"}>
+        {children}
+      </p>
+    </main>
+  )
 }
 
 /** Routes card links and legacy card links to workspace chat. */
@@ -47,22 +58,9 @@ export default function ChatPage({
     projectId ? { projectId: projectId as Id<"projects"> } : "skip"
   )
   if (cardProjectId && cardId) {
-    if (newCard === undefined)
-      return (
-        <main className="flex min-h-[calc(100svh-68px-env(safe-area-inset-bottom))] items-center justify-center px-5">
-          <p className="text-sm text-muted-foreground" role="status">
-            Loading card…
-          </p>
-        </main>
-      )
+    if (newCard === undefined) return <ChatPageMessage>Loading card…</ChatPageMessage>
     if (!newCard)
-      return (
-        <main className="flex min-h-[calc(100svh-68px-env(safe-area-inset-bottom))] items-center justify-center px-5">
-          <p className="text-sm text-muted-foreground" role="status">
-            That card is no longer available.
-          </p>
-        </main>
-      )
+      return <ChatPageMessage alert>That card is no longer available.</ChatPageMessage>
     return (
       <ChatWorkspace
         key={`${newCard.projectId}:${newCard.id}`}
@@ -73,21 +71,9 @@ export default function ChatPage({
   }
   if (!projectId || !itemId)
     if (projectId && workingProject === undefined)
-      return (
-        <main className="flex min-h-[calc(100svh-68px-env(safe-area-inset-bottom))] items-center justify-center px-5">
-          <p className="text-sm text-muted-foreground" role="status">
-            Loading project…
-          </p>
-        </main>
-      )
+      return <ChatPageMessage>Loading project…</ChatPageMessage>
   if (projectId && workingProject === null)
-    return (
-      <main className="flex min-h-[calc(100svh-68px-env(safe-area-inset-bottom))] items-center justify-center px-5">
-        <p className="text-sm text-destructive" role="alert">
-          That project is no longer available.
-        </p>
-      </main>
-    )
+    return <ChatPageMessage alert>That project is no longer available.</ChatPageMessage>
   return (
     <ChatWorkspace
       key={`${workingProject?._id ?? "chat"}:${chatId ?? "new"}`}

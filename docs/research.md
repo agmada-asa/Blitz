@@ -4,21 +4,21 @@
 
 ## In the app
 
-The Sources page of a module has an `Ask Blitz to find sources` button that opens `ResearchPanel` (`components/projects/research-panel.tsx`) in a dialog. A unit's menu on the module page also has `Find sources`, which opens `/projects/[projectId]/sources?unit=…` with that unit picked.
+`Find sources` on a module's Sources tab opens a page of its own, `/projects/[projectId]/sources/find`, holding `ResearchPanel` (`components/projects/research-panel.tsx`). A unit's menu on the module page has it too, and adds `?unit=…` so that unit is picked. Older links to `/sources?research=…` and `/sources?unit=…` redirect there.
 
-The learner describes what they want to learn and presses `Find sources`. The panel restores the latest proposal after a reload and polls it every three seconds while the dialog is open. Closing the dialog while it works shows `Finding sources in background`; the request carries on in the worker.
+The learner describes what they want to learn and presses `Search`. The panel restores the latest proposal after a reload and polls it every three seconds while the page is open. Leaving while it works shows `Finding sources in background`; the request carries on in the worker.
 
-A ready proposal shows a short scope, optional topics, suggested links with reasons, and outlines of notes Blitz could write. Suggested links sit under `Suggested sources`; they came from a web search and have not been read. The note outlines are previews only, and nothing creates those notes yet.
+A ready proposal shows a short scope, optional topics, suggested links with reasons, and outlines of notes Blitz could write. The links came from a web search and have not been read. The note outlines are previews only, and nothing creates those notes yet.
 
-The learner ticks sources, picks a unit under `Add to` (`New unit`, or any unit in the module) and presses `Import selected`. Each source then shows queued, importing, imported or failed. A failed source shows why and has `Try again`, which imports it into the unit chosen at that moment. An imported source says `Added to <unit>` with `Start learning`, which opens that unit's Teach session. Closing the dialog during imports shows `Importing sources in background`.
+The learner ticks sources, picks a unit under `Add to` (`New unit`, or any unit in the module) and presses `Import`. Each source then shows queued, importing, imported or failed. A failed source shows why and has `Try again`, which imports it into the unit chosen at that moment. An imported source has `Start learning`, which opens that unit's lesson. Leaving during imports shows `Importing sources in background`.
 
-While planning, the dialog shows the latest stage and the elapsed time, with the full trace under `Activity details`. `BackgroundNotices` (`components/background-notices.tsx`) shows these notices for eight seconds and keeps them across navigation.
+While planning, the page shows the latest stage and the elapsed time, with the full trace under `Activity details`. `BackgroundNotices` (`components/background-notices.tsx`) shows these notices for eight seconds and keeps them across navigation.
 
 ## Planning
 
 `POST /api/research/proposals` takes `projectId`, `requestId` and the request text (at most 2,000 characters) and queues one idempotent planning request. `GET /api/research/proposals?projectId=…&requestId=…` returns its state; without `requestId` it lists recent proposals (`limit` 1–20). A proposal moves through `queued`, `running`, `searching`, `synthesizing`, then `completed` or `failed`. `POST /api/research/proposals/retry` retries a failed one, and `POST /api/research/proposals/delete` (`research.remove`) deletes a failed one with any import rows, so it leaves the panel and notifications. A proposal that has not failed is refused with 409, and both routes refuse requests from another site's page with 403. After a delete the panel keeps the request text; searching again with it creates a new request.
 
-The planner is the `research` loop of the background worker (`scripts/worker.ts`; see [architecture](architecture.md#the-background-worker)). It uses the provider and model saved for Research in Settings, which defaults to Codex with `gpt-6-luna`. A research turn keeps only the provider's own web search and page fetch: files, commands and edits are off, Codex runs with a read-only sandbox and approvals declined, and on Codex web search is turned on only for this process. A turn times out after 120 seconds, and a reply that isn't valid JSON gets one repair attempt.
+The planner is the `research` loop of the background worker (`scripts/worker.ts`; see [architecture](architecture.md#the-background-worker)). It uses the provider and model saved for **Finding sources** in Settings, which defaults to Codex with `gpt-6-luna`. A research turn keeps only the provider's own web search and page fetch: files, commands and edits are off, Codex runs with a read-only sandbox and approvals declined, and on Codex web search is turned on only for this process. A turn times out after 120 seconds, and a reply that isn't valid JSON gets one repair attempt.
 
 The worker only saves suggested links if it saw the provider actually search: Codex and Claude Code report a `web-search` tool, and the ACP runtimes a built-in tool named like `search_web` (Antigravity) or `websearch` (OpenCode). Links are saved as `suggested-unverified`. Planned notes carry the fixed `generated` label.
 

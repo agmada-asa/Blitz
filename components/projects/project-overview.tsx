@@ -1,19 +1,25 @@
 "use client"
 
 /**
- * A module's home: the one next thing to learn, the learning path of units
- * (weeks or lectures) with their Teach progress, and a way to add this week's
- * material. Practice, sources, and listening are secondary destinations.
+ * A project's Units tab: the lesson to carry on with, then every unit in order
+ * with where it stands and a menu for its other parts and its material.
+ * Practice, Labs, Sources and Listen are the project's other tabs.
  */
 
 import Link from "next/link"
 import { useMutation, useQuery } from "convex/react"
-import type { FunctionReturnType } from "convex/server"
 import { useState } from "react"
 
 import { AddMaterial } from "@/components/learn/add-material"
-import { PageContainer } from "@/components/page-container"
-import { ProjectActions } from "@/components/projects/project-actions"
+import { EmptyPage, PageContainer, PageTitle, SectionHeading } from "@/components/page-container"
+import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import {
+  ProjectPage,
+  projectHref,
+  unitHref,
+  unitStatus,
+  type ProjectUnit,
+} from "@/components/projects/project-page"
 import {
   PathConnector,
   PathMarker,
@@ -38,17 +44,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ChatIcon,
-  FileIcon,
-  HeadphonesIcon,
-  LabIcon,
-  PlusIcon,
-  RefreshIcon,
-  ZapIcon,
-} from "@/components/ui/icon"
+import { PlusIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -60,65 +56,24 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
-import type { Doc, Id } from "@/convex/_generated/dataModel"
+import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { startTeachUpdate } from "@/lib/client/teach-update"
 import { isTeachUpdateRunning } from "@/lib/teach-updates"
-import { cn } from "@/lib/utils"
-
-/** One unit as listed on the module page. */
-type UnitRow = FunctionReturnType<typeof api.units.listForProject>["units"][number]
-
-/** Renders project metadata first so an invalid ID does not start dependent queries. */
-export function ProjectOverview({ projectId }: { projectId: string }) {
-  const convexProjectId = projectId as Id<"projects">
-  const project = useQuery(api.projects.getProject, {
-    projectId: convexProjectId,
-  })
-
-  if (project === undefined) {
-    return (
-      <PageContainer className="space-y-6">
-        <Skeleton className="h-10 w-56" />
-        <Skeleton className="h-36 w-full rounded-2xl" />
-      </PageContainer>
-    )
-  }
-  if (project === null) {
-    return (
-      <PageContainer>
-        <h1 className="text-2xl font-semibold">Project not found</h1>
-        <Button asChild variant="outline" className="mt-5">
-          <Link href="/">Back to library</Link>
-        </Button>
-      </PageContainer>
-    )
-  }
-  return <ModuleOverview project={project} />
-}
-
-/** Returns a unit's Teach status in words. */
-function unitStatus(unit: UnitRow): string {
-  const sources = `${unit.sources.length} source${unit.sources.length === 1 ? "" : "s"}`
-  const teach = unit.teach
-  if (!teach || teach.sectionCount === 0) return `${sources} · Not started`
-  if (teach.completed) return `${sources} · Done`
-  return `${sources} · Section ${teach.sectionIndex + 1} of ${teach.sectionCount}`
-}
 
 /**
- * Whether at least one section of a unit has been taught, so it has a lesson
- * to refresh. A unit finished with every section skipped has none.
+ * Whether at least one section of a unit has been taught, so it has cards to
+ * flick through. A unit finished with every section skipped has none.
  */
-function hasLesson(unit: UnitRow): boolean {
+function hasLesson(unit: ProjectUnit): boolean {
   return Boolean(unit.teach?.taughtSectionIds.length)
 }
 
 /**
  * Returns one bar segment per section of a unit's outline: taught sections are
- * full, the current one half, and the rest empty, as in the Teach header.
+ * full, the current one half, and the rest empty, as in the lesson's header.
  */
-function unitSegments(unit: UnitRow) {
+function unitSegments(unit: ProjectUnit) {
   const teach = unit.teach
   if (!teach?.sectionIds.length) return []
   const taught = new Set(teach.taughtSectionIds)
@@ -140,273 +95,143 @@ function unitSegments(unit: UnitRow) {
  * Picks what to learn next: the most recently studied unfinished unit, then
  * the first unit not yet started.
  */
-function nextUnit(units: UnitRow[]): UnitRow | undefined {
+function nextUnit(units: ProjectUnit[]): ProjectUnit | undefined {
   const inProgress = units
     .filter((unit) => unit.teach && unit.teach.sectionCount > 0 && !unit.teach.completed)
     .sort((a, b) => (b.teach?.updatedAt ?? 0) - (a.teach?.updatedAt ?? 0))
   return inProgress[0] ?? units.find((unit) => !unit.teach?.completed && unit.sources.length)
 }
 
-/** Renders the module page once its project has loaded. */
-function ModuleOverview({ project }: { project: Doc<"projects"> }) {
-  const projectId = project._id
-  const base = `/projects/${encodeURIComponent(String(projectId))}`
-  const data = useQuery(api.units.listForProject, { projectId })
+/** Joins a count and a noun, adding "s" for anything but one. */
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`
+}
+
+/** Renders a project's Units tab. */
+export function ProjectOverview({ projectId }: { projectId: string }) {
+  const id = projectId as Id<"projects">
+  const project = useQuery(api.projects.getProject, { projectId: id })
+  // An unknown project has no units to read, so the second query waits for the first.
+  const data = useQuery(api.units.listForProject, project ? { projectId: id } : "skip")
   const createUnit = useMutation(api.units.create)
   const moveSource = useMutation(api.units.moveSource)
   const [adding, setAdding] = useState<{ unitId?: Id<"units"> } | null>(null)
   const [grouping, setGrouping] = useState(false)
+  const ask = useAskBlitz()
 
   const units = data?.units ?? []
   const next = nextUnit(units)
-  const allDone = units.length > 0 && units.every((unit) => unit.teach?.completed)
-  const teachHref = (unit: UnitRow) => `${base}/learn/${encodeURIComponent(String(unit.id))}`
-  const refreshHref = (unit: UnitRow) => `${base}/refresh/${encodeURIComponent(String(unit.id))}`
-  // The unit studied most recently, offered first for a refresher once all are taught.
-  const lastTaught = allDone
-    ? units.filter(hasLesson).sort((a, b) => (b.teach?.updatedAt ?? 0) - (a.teach?.updatedAt ?? 0))[0]
-    : undefined
+  const unsorted = data?.unsortedSources.length ?? 0
 
   /** Gathers sources imported before units existed into one unit. */
   async function groupUnsorted() {
     if (!data?.unsortedSources.length || grouping) return
     setGrouping(true)
     try {
-      const unitId = await createUnit({
-        projectId,
-        title: "Earlier material",
-        titleSource: "auto",
-      })
-      for (const source of data.unsortedSources)
-        await moveSource({ sourceId: source.id, unitId })
+      const unitId = await createUnit({ projectId: id, title: "Earlier material", titleSource: "auto" })
+      for (const source of data.unsortedSources) await moveSource({ sourceId: source.id, unitId })
     } finally {
       setGrouping(false)
     }
   }
 
   return (
-    <PageContainer className="text-foreground">
-      <Button asChild variant="ghost" size="sm" className="mb-3 -ml-2 min-h-9">
-        <Link href="/">
-          <ArrowLeftIcon aria-hidden="true" /> Projects
-        </Link>
-      </Button>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="min-w-0 font-heading text-3xl font-semibold tracking-tight break-words sm:text-4xl">
-          {project.title}
-        </h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" className="min-h-10 rounded-full px-4">
-            <Link href={`/chat?projectId=${encodeURIComponent(String(projectId))}`}>
-              <ChatIcon aria-hidden="true" /> Ask Blitz
-            </Link>
-          </Button>
-          <ProjectActions project={project} returnToLibrary />
-        </div>
-      </header>
-
-      {data === undefined ? (
-        <section aria-label="Loading project" className="mt-8 space-y-4">
-          <Skeleton className="h-28 w-full rounded-2xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
-          <Skeleton className="h-16 w-full rounded-xl" />
-        </section>
+    <ProjectPage projectId={projectId} tab="units" ask={ask}>
+      {!project || data === undefined ? (
+        <PageContainer aria-busy="true" aria-label="Loading units">
+          <Skeleton className="h-11 w-72 max-w-full" />
+          <Skeleton className="mt-8 h-28 w-full rounded-2xl" />
+          <Skeleton className="mt-12 h-64 w-full rounded-2xl" />
+        </PageContainer>
+      ) : !units.length && !unsorted ? (
+        <main>
+          <EmptyPage
+            title="Add your first unit"
+            detail="Add the slides, transcripts and notes for one week or topic. Blitz turns them into a lesson."
+          >
+            <Button type="button" variant="brand" size="pill" onClick={() => setAdding({})}>
+              Add material
+            </Button>
+            <Button asChild variant="secondary" size="pill">
+              <Link href={`${projectHref(projectId, "sources")}/find`}>Find sources</Link>
+            </Button>
+          </EmptyPage>
+        </main>
       ) : (
-        <>
-          {/* The module's other areas sit first, so they are reachable without scrolling past the path. */}
-          <nav aria-label="Project areas" className="mt-8 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                href: `${base}/practice`,
-                label: "Practice",
-                detail: "Drills and mock exams",
-                icon: ZapIcon,
-              },
-              {
-                href: `${base}/sources`,
-                label: "Sources",
-                // A file shared across units is counted once.
-                detail: `${new Set([...units.flatMap((unit) => unit.sources), ...data.unsortedSources, ...data.referenceSources].map((source) => String(source.id))).size} files and links`,
-                icon: FileIcon,
-              },
-              {
-                href: `${base}/labs`,
-                label: "Labs",
-                detail: "Simulators, games and tools",
-                icon: LabIcon,
-              },
-              {
-                href: `${base}/listen`,
-                label: "Listen",
-                detail: "Podcasts made from your units",
-                icon: HeadphonesIcon,
-              },
-            ].map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="flex min-h-16 items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              >
-                <item.icon aria-hidden="true" className="size-5 shrink-0 text-brand" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{item.label}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{item.detail}</span>
-                </span>
-              </Link>
-            ))}
-          </nav>
+        <PageContainer>
+          <PageTitle>{project.title}</PageTitle>
 
           {next ? (
-            <section className="mt-8 flex flex-col gap-4 rounded-2xl border border-brand/25 bg-brand/[0.05] p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <section
+              aria-label={next.teach?.sectionCount ? "Continue" : "Start"}
+              className="mt-7 flex flex-col gap-4.5 rounded-2xl bg-brand/14 px-5 py-5 md:mt-8 md:flex-row md:items-center md:gap-6 md:px-7 md:py-6"
+            >
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-brand">
-                  {next.teach?.sectionCount ? "Continue where you left off" : "Up next"}
+                <h2 className="text-lg leading-snug font-semibold break-words md:text-xl">{next.title}</h2>
+                <p className="mt-1 text-base text-muted-foreground">
+                  {next.teach?.sectionCount
+                    ? [unitStatus(next), next.teach.currentSectionTitle].filter(Boolean).join(": ")
+                    : `${plural(next.sources.length, "source")} ready to learn`}
                 </p>
-                <h2 className="mt-1 font-heading text-xl font-semibold break-words">{next.title}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {next.teach?.currentSectionTitle
-                    ? `Section ${next.teach.sectionIndex + 1} of ${next.teach.sectionCount} · ${next.teach.currentSectionTitle}`
-                    : next.teach?.sectionCount
-                      ? unitStatus(next)
-                      : `${next.sources.length} source${next.sources.length === 1 ? "" : "s"} ready to teach`}
-                </p>
-                <SegmentedBar segments={unitSegments(next)} className="mt-3 max-w-md" />
+                <SegmentedBar segments={unitSegments(next)} className="mt-4 max-w-96 [&>span]:bg-brand/20" />
               </div>
-              <Button
-                asChild
-                className="min-h-11 w-full shrink-0 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85 sm:w-auto"
-              >
-                <Link href={teachHref(next)}>
-                  {next.teach?.sectionCount ? "Continue learning" : "Start learning"}
-                  <ArrowRightIcon aria-hidden="true" />
+              <Button asChild variant="brand" size="pill" className="max-md:h-13 max-md:text-[17px]">
+                <Link href={unitHref(projectId, next.id)}>
+                  {next.teach?.sectionCount ? "Continue lesson" : "Start lesson"}
                 </Link>
               </Button>
             </section>
-          ) : allDone ? (
-            <section className="mt-8 flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-              <div className="min-w-0">
-                <h2 className="font-heading text-xl font-semibold">Every unit is taught</h2>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Flick back through a unit as cards, then practise it.
-                </p>
-              </div>
-              <div className="flex min-w-0 flex-wrap gap-2">
-                {lastTaught ? (
-                  // A long unit title is cut short rather than pushing the button out of the card.
-                  <Button
-                    asChild
-                    className="min-h-11 max-w-full rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-                  >
-                    <Link href={refreshHref(lastTaught)}>
-                      <RefreshIcon aria-hidden="true" />
-                      <span className="min-w-0 truncate">Refresh {lastTaught.title}</span>
-                    </Link>
-                  </Button>
-                ) : null}
-                <Button asChild variant="outline" className="min-h-11 rounded-full px-6">
-                  <Link href={`${base}/practice`}>Practice</Link>
-                </Button>
-              </div>
-            </section>
-          ) : !units.length && !data.unsortedSources.length && !data.referenceSources.length ? (
-            <section className="mt-8 rounded-2xl border border-border bg-card p-6 text-center sm:p-10">
-              <h2 className="font-heading text-xl font-semibold">Add your first unit</h2>
-              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-                Upload a unit&apos;s transcripts, slides, and notes. Blitz starts
-                teaching them straight away.
+          ) : null}
+
+          <SectionHeading
+            id="units-heading"
+            actions={
+              <Button type="button" variant="secondary" size="pill-sm" onClick={() => setAdding({})}>
+                <PlusIcon aria-hidden="true" /> Add material
+              </Button>
+            }
+          >
+            Units
+          </SectionHeading>
+          <ol aria-labelledby="units-heading">
+            {units.map((unit, index) => (
+              <UnitListItem
+                key={unit.id}
+                projectId={projectId}
+                unit={unit}
+                number={index + 1}
+                state={unit.teach?.completed ? "done" : unit.id === next?.id ? "current" : "ahead"}
+                isFirst={index === 0}
+                isLast={index === units.length - 1}
+                otherUnits={units
+                  .filter((other) => other.id !== unit.id)
+                  .map((other) => ({ id: other.id, title: other.title }))}
+                onAddMaterial={() => setAdding({ unitId: unit.id })}
+              />
+            ))}
+          </ol>
+          {unsorted ? (
+            <div className="mt-6 flex flex-col gap-3 border-t border-border pt-5 md:flex-row md:items-center md:justify-between">
+              <p className="text-base text-muted-foreground">
+                {plural(unsorted, "earlier source")} {unsorted === 1 ? "isn't" : "aren't"} in a unit yet.
               </p>
               <Button
                 type="button"
-                onClick={() => setAdding({})}
-                className="mt-5 min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
+                variant="secondary"
+                size="pill-sm"
+                disabled={grouping}
+                onClick={() => void groupUnsorted()}
               >
-                <PlusIcon aria-hidden="true" /> Add material
+                {grouping ? "Grouping…" : "Group into a unit"}
               </Button>
-            </section>
+            </div>
           ) : null}
-
-          {units.length || data.unsortedSources.length ? (
-            <section aria-labelledby="learning-path-heading" className="mt-10">
-              <div className="flex items-center justify-between gap-3">
-                <h2 id="learning-path-heading" className="font-heading text-lg font-semibold">
-                  Learning path
-                </h2>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setAdding({})}
-                  className="min-h-10 rounded-full px-4"
-                >
-                  <PlusIcon aria-hidden="true" /> Add material
-                </Button>
-              </div>
-              <ol className="mt-4 space-y-1">
-                {units.map((unit, index) => (
-                  <UnitListItem
-                    key={unit.id}
-                    unit={unit}
-                    number={index + 1}
-                    state={unit.teach?.completed ? "done" : unit.id === next?.id ? "current" : "ahead"}
-                    href={teachHref(unit)}
-                    isFirst={index === 0}
-                    isLast={index === units.length - 1}
-                    otherUnits={units
-                      .filter((other) => other.id !== unit.id)
-                      .map((other) => ({ id: other.id, title: other.title }))}
-                    onAddMaterial={() => setAdding({ unitId: unit.id })}
-                    refreshHref={hasLesson(unit) ? refreshHref(unit) : undefined}
-                    findSourcesHref={`${base}/sources?unit=${encodeURIComponent(String(unit.id))}`}
-                  />
-                ))}
-              </ol>
-              {data.unsortedSources.length ? (
-                <div className="mt-6 flex flex-col gap-3 rounded-xl border border-dashed border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="text-sm text-muted-foreground">
-                    {data.unsortedSources.length} earlier source
-                    {data.unsortedSources.length === 1 ? " isn't" : "s aren't"} in a unit yet.
-                  </p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={grouping}
-                    onClick={() => void groupUnsorted()}
-                    className="min-h-10 rounded-full px-4"
-                  >
-                    {grouping ? "Grouping…" : "Group into a unit"}
-                  </Button>
-                </div>
-              ) : null}
-            </section>
-          ) : null}
-
-          {data.referenceSources.length ? (
-            <section aria-labelledby="reference-heading" className="mt-10">
-              <h2 id="reference-heading" className="font-heading text-lg font-semibold">
-                Reference books
-              </h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                The tutor searches these for every unit to add depth and extra examples.
-              </p>
-              <ul className="mt-3 space-y-1.5">
-                {data.referenceSources.map((source) => (
-                  <li key={source.id}>
-                    <Link
-                      href={`${base}/sources/${encodeURIComponent(String(source.id))}`}
-                      className="text-sm underline-offset-4 hover:underline"
-                    >
-                      {source.filename}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </>
+        </PageContainer>
       )}
 
       {adding ? (
         <AddMaterial
-          projectId={projectId}
+          projectId={id}
           units={units.map((unit) => ({ id: unit.id, title: unit.title }))}
           {...(adding.unitId ? { defaultUnitId: adding.unitId } : {})}
           open
@@ -415,39 +240,33 @@ function ModuleOverview({ project }: { project: Doc<"projects"> }) {
           }}
         />
       ) : null}
-    </PageContainer>
+    </ProjectPage>
   )
 }
 
 /** Props for one unit row. */
 type UnitListItemProps = {
-  unit: UnitRow
+  projectId: string
+  unit: ProjectUnit
   number: number
-  /** Where the unit stands on the path: taught, up next, or ahead. */
+  /** Where the unit stands on the path: complete, up next, or ahead. */
   state: PathState
-  href: string
   isFirst: boolean
   isLast: boolean
-  /** The module's other units, offered as a home for this unit's material when it is removed. */
+  /** The project's other units, offered as a home for this unit's material when it is removed. */
   otherUnits: { id: Id<"units">; title: string }[]
   onAddMaterial: () => void
-  /** Sources page with this unit picked for approved research. */
-  findSourcesHref: string
-  /** The unit's refresher, once part of it has been taught. */
-  refreshHref?: string
 }
 
 /** Select value for leaving a removed unit's material outside every unit. */
 const NO_UNIT = "none"
 
-/** Renders one unit with its progress and an actions menu. */
+/** Renders one unit with where it stands and an actions menu. */
 function UnitListItem({
+  projectId,
   unit,
   number,
   state,
-  href,
-  findSourcesHref,
-  refreshHref,
   isFirst,
   isLast,
   otherUnits,
@@ -464,7 +283,6 @@ function UnitListItem({
   const [destination, setDestination] = useState(NO_UNIT)
   const [removeError, setRemoveError] = useState("")
   const [busy, setBusy] = useState(false)
-  const segments = unitSegments(unit)
   const fileCount = unit.sources.length
   const now = useMinuteClock()
   const [updateError, setUpdateError] = useState<string | null>(null)
@@ -532,61 +350,61 @@ function UnitListItem({
   }
 
   return (
-    <li
-      className={cn(
-        "group relative flex items-start gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-muted/60",
-        state === "current" && "bg-brand/[0.06]"
-      )}
-    >
-      {/* The path joins each unit's marker to the next; taught stretches are filled. */}
+    <li className="group relative -mx-2.5 flex min-h-17 items-start gap-3.5 rounded-xl px-2.5 py-3 transition-colors hover:bg-muted/60">
+      {/* The path joins each unit's marker to the next; completed stretches are filled. */}
       {!isLast ? (
-        <PathConnector done={state === "done"} className="top-[48px] -bottom-[16px] left-[27.5px] z-10" />
+        <PathConnector done={state === "done"} className="top-[50px] -bottom-[8px] left-[25.5px] z-10" />
       ) : null}
       <PathMarker state={state} number={number} size="md" />
-      <div className="min-w-0 flex-1 pt-0.5">
+      <div className="min-w-0 flex-1">
         <Link
-          href={href}
+          href={unitHref(projectId, unit.id)}
           aria-current={state === "current" ? "step" : undefined}
-          className={cn(
-            "block font-medium break-words after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring",
-            state === "ahead" && "text-foreground/85"
-          )}
+          className="block text-base leading-snug font-medium break-words after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring md:text-[17px]"
         >
           {unit.title}
           <span className="sr-only"> ({pathStateLabel(state)})</span>
         </Link>
-        <p className="mt-0.5 text-xs text-muted-foreground">{unitStatus(unit)}</p>
-        <SegmentedBar size="sm" segments={segments} className="mt-2 max-w-sm" />
+        <p className="mt-0.5 flex flex-wrap gap-x-3.5 text-[15px] text-muted-foreground">
+          <span>{unitStatus(unit)}</span>
+          <span>{plural(fileCount, "source")}</span>
+        </p>
         {updating ? (
-          <p role="status" className="mt-1.5 text-xs text-muted-foreground">
+          <p role="status" className="mt-1 text-[15px] text-muted-foreground">
             Updating the lesson…
           </p>
         ) : failure ? (
-          <p role="alert" className="mt-1.5 text-xs text-destructive">
+          <p role="alert" className="mt-1 text-[15px] text-destructive">
             {failure}
           </p>
         ) : newFiles ? (
-          <p className="mt-1.5 text-xs font-medium text-brand">
-            {newFiles} new file{newFiles === 1 ? "" : "s"} not in this lesson yet
-          </p>
+          <p className="mt-1 text-[15px] text-brand">{plural(newFiles, "new file")} not in this lesson yet</p>
         ) : null}
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            className="relative z-10 min-h-10 min-w-10 rounded-full"
+            size="icon-pill"
+            className="relative z-10 -mr-1.5 text-xl leading-none text-muted-foreground"
             aria-label={`Actions for ${unit.title}`}
           >
             ⋯
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {refreshHref ? (
+          <DropdownMenuItem asChild>
+            <Link href={unitHref(projectId, unit.id, "test")}>Test</Link>
+          </DropdownMenuItem>
+          {hasLesson(unit) ? (
             <DropdownMenuItem asChild>
-              <Link href={refreshHref}>Refresh</Link>
+              <Link href={unitHref(projectId, unit.id, "cards")}>Cards</Link>
             </DropdownMenuItem>
           ) : null}
+          <DropdownMenuItem asChild>
+            <Link href={unitHref(projectId, unit.id, "listen")}>Listen</Link>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onAddMaterial}>Add material</DropdownMenuItem>
           {newFiles && !updating ? (
             <DropdownMenuItem
@@ -599,12 +417,12 @@ function UnitListItem({
             </DropdownMenuItem>
           ) : null}
           {failure && !updating ? (
-            <DropdownMenuItem onSelect={() => void dismissFailure()}>
-              Dismiss error
-            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void dismissFailure()}>Dismiss error</DropdownMenuItem>
           ) : null}
           <DropdownMenuItem asChild>
-            <Link href={findSourcesHref}>Find sources</Link>
+            <Link href={`${projectHref(projectId, "sources")}/find?unit=${encodeURIComponent(unit.id)}`}>
+              Find sources
+            </Link>
           </DropdownMenuItem>
           <DropdownMenuItem
             onSelect={() => {
@@ -615,7 +433,6 @@ function UnitListItem({
           >
             Rename
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
           <DropdownMenuItem
             disabled={isFirst}
             onSelect={() => void move({ unitId: unit.id, direction: "earlier" })}
@@ -683,9 +500,9 @@ function UnitListItem({
           <DialogHeader>
             <DialogTitle>Remove {unit.title}?</DialogTitle>
             <DialogDescription>
-              Its Teach session and lesson progress are removed. Its {fileCount}{" "}
-              {fileCount === 1 ? "file stays" : "files stay"} in the project, and your
-              answers and XP still count.
+              Its lesson and lesson progress are removed. Its {fileCount}{" "}
+              {fileCount === 1 ? "file stays" : "files stay"} in the project, and your answers and XP
+              still count.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -710,12 +527,7 @@ function UnitListItem({
             </p>
           ) : null}
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => setRemoving(false)}
-            >
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setRemoving(false)}>
               Cancel
             </Button>
             <Button

@@ -26,6 +26,7 @@ import {
   answerCueClass,
   type AnswerCue,
 } from "@/components/ui/interactive-blocks/answer-feedback"
+import { answerRowClass } from "@/components/ui/interactive-blocks/answer-options"
 import type { MarkdownRenderer } from "@/components/ui/interactive-blocks/context"
 import {
   Select,
@@ -52,11 +53,11 @@ export const structuredHints: Record<
   "cloze" | "ordering" | "matching" | "code-output",
   string
 > = {
-  cloze: "Fill in the blanks",
-  ordering: "Put in order, first at the top",
-  matching: "Match each item",
+  cloze: "Fill in the blanks.",
+  ordering: "Put these in order, first at the top.",
+  matching: "Match each item.",
   // "Answer", not "output": some of these questions trace a process in prose rather than run code.
-  "code-output": "Type the exact answer",
+  "code-output": "Type the exact answer.",
 }
 
 /** Props shared by every structured answer input. */
@@ -104,8 +105,8 @@ function RowMark({ correct, label }: { correct: boolean; label?: string }) {
   return (
     <span
       className={cn(
-        "flex shrink-0 items-center gap-1 text-xs font-medium",
-        correct ? "text-emerald-700 dark:text-emerald-300" : "text-destructive"
+        "flex shrink-0 items-center gap-1.5 text-[15px] font-medium",
+        correct ? "text-success" : "text-destructive"
       )}
     >
       <Icon size={15} aria-hidden="true" />
@@ -114,12 +115,11 @@ function RowMark({ correct, label }: { correct: boolean; label?: string }) {
   )
 }
 
-/** Row styling shared by ordering and matching; answered rows get a tinted border. */
+/** Row styling shared by ordering and matching; answered rows are tinted. */
 function rowClass(mark: boolean | undefined) {
   return cn(
-    "flex min-h-11 w-full items-center gap-2 rounded-xl border border-border bg-background px-3 py-2 text-sm leading-5",
-    mark === true && "border-emerald-500/45 bg-emerald-500/[0.06]",
-    mark === false && "border-destructive/45 bg-destructive/[0.06]"
+    "flex min-h-14 w-full items-center gap-3 px-4 py-2 text-base leading-snug md:text-[17px]",
+    answerRowClass(mark === undefined ? undefined : mark ? "correct" : "incorrect")
   )
 }
 
@@ -213,7 +213,7 @@ function OrderingAnswer({
                 />
               ) : null}
               <span
-                className="flex size-7 shrink-0 items-center justify-center rounded-full border border-border text-xs text-muted-foreground tabular-nums"
+                className="w-4 shrink-0 text-center font-medium text-muted-foreground tabular-nums"
                 aria-hidden="true"
               >
                 {index + 1}
@@ -229,7 +229,7 @@ function OrderingAnswer({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-11 sm:size-8"
+                    className="size-11 rounded-full"
                     data-move="up"
                     disabled={disabled || index === 0}
                     aria-label={`Move up, position ${index + 1}`}
@@ -242,7 +242,7 @@ function OrderingAnswer({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-11 sm:size-8"
+                    className="size-11 rounded-full"
                     data-move="down"
                     disabled={disabled || index === value.length - 1}
                     aria-label={`Move down, position ${index + 1}`}
@@ -258,7 +258,7 @@ function OrderingAnswer({
         })}
       </ol>
       {correctOrder && value.some((id, index) => correctOrder[index] !== id) ? (
-        <div className="text-sm">
+        <div className="text-base">
           <p className="font-medium">Correct order</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5 text-muted-foreground">
             {correctOrder.map((id) => (
@@ -318,7 +318,7 @@ function MatchingAnswer({
               }}
             >
               <SelectTrigger
-                className="h-11 w-full min-w-0 sm:h-9"
+                className="h-11 w-full min-w-0 rounded-xl text-base"
                 aria-labelledby={labelId}
               >
                 <SelectValue placeholder="Choose a match" />
@@ -332,7 +332,7 @@ function MatchingAnswer({
               </SelectContent>
             </Select>
             {mark !== undefined ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:col-span-2">
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px] text-muted-foreground sm:col-span-2">
                 <RowMark correct={mark} />
                 {mark === false && expected ? (
                   <span>
@@ -374,11 +374,11 @@ function ClozeAnswer({
           : undefined
         const inputId = `${idBase}-blank-${index}`
         return (
-          <div key={index} className="grid gap-1">
-            <span className="flex items-center justify-between gap-2">
+          <div key={index} className="grid content-start gap-1">
+            <span className="flex min-h-6.5 items-center justify-between gap-2">
               <label
                 htmlFor={inputId}
-                className="text-xs font-medium text-muted-foreground"
+                className="text-[15px] font-medium text-muted-foreground"
               >
                 {single ? "Your answer" : `Blank ${index + 1}`}
               </label>
@@ -392,9 +392,9 @@ function ClozeAnswer({
               autoCapitalize="off"
               spellCheck={false}
               className={cn(
-                "h-11 font-mono sm:h-9",
-                mark === true && "border-emerald-500/45",
-                mark === false && "border-destructive/45"
+                "h-13 rounded-2xl border-transparent bg-(--answer-row,var(--muted)) px-4 font-mono text-base md:text-base dark:bg-(--answer-row,var(--muted))",
+                mark === true && "border-success/60",
+                mark === false && "border-destructive/60"
               )}
               onChange={(event) => {
                 const next = [...value]
@@ -403,7 +403,7 @@ function ClozeAnswer({
               }}
             />
             {accepted && mark === false ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-[15px] text-muted-foreground">
                 {accepted.length > 1 ? "Accepted answers" : "Answer"}:{" "}
                 {accepted.join(", ")}
               </p>
@@ -430,7 +430,7 @@ function OutputAnswer({
     <div className="grid gap-2">
       <label
         htmlFor={inputId}
-        className="text-xs font-medium text-muted-foreground"
+        className="text-[15px] font-medium text-muted-foreground"
       >
         Output
       </label>
@@ -442,13 +442,13 @@ function OutputAnswer({
         spellCheck={false}
         autoCapitalize="off"
         autoComplete="off"
-        className="font-mono"
+        className="rounded-2xl border-transparent bg-(--answer-row,var(--muted)) p-4 font-mono text-base md:text-base dark:bg-(--answer-row,var(--muted))"
         onChange={(event) => onChange([event.target.value])}
       />
       {expected !== undefined && correct === false ? (
-        <div className="text-sm">
+        <div className="text-base">
           <p className="font-medium">Expected output</p>
-          <pre className="mt-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs">
+          <pre className="mt-1 overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-sm">
             {expected}
           </pre>
         </div>

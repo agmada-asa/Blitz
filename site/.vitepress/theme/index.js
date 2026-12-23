@@ -25,11 +25,6 @@ const theme = {
             height: 1000,
             alt: "A Teach lesson on hash tables, open on a laptop and a phone",
           }),
-          h("figcaption", null, [
-            "Sample lesson based on Wikipedia's ",
-            h("a", { href: "https://en.wikipedia.org/wiki/Hash_table" }, "Hash table"),
-            " article (CC BY-SA 4.0).",
-          ]),
         ]),
       "home-features-before": () => h(HomeHighlights),
     }),

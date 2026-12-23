@@ -404,16 +404,15 @@ export function AddMaterial({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add material</DialogTitle>
-          <DialogDescription>
-            Add a week&apos;s transcripts, slides, and notes together. Blitz can
-            teach them as soon as they&apos;re read.
+          <DialogDescription className="text-base">
+            Add a week&apos;s slides, transcripts and notes together.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-2">
-          <Label htmlFor="material-unit">Add to</Label>
+          <Label htmlFor="material-unit" className="text-[15px]">Add to</Label>
           <Select value={target} onValueChange={setTarget} disabled={busy || Boolean(doneUnitId)}>
-            <SelectTrigger id="material-unit" className="min-h-11 w-full">
+            <SelectTrigger id="material-unit" className="h-11 w-full rounded-xl px-3.5 text-base">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -427,11 +426,11 @@ export function AddMaterial({
           </Select>
         </div>
 
-        <Tabs defaultValue="files">
-          <TabsList className="w-full">
-            <TabsTrigger value="files" className="flex-1">Files</TabsTrigger>
-            <TabsTrigger value="paste" className="flex-1">Paste</TabsTrigger>
-            <TabsTrigger value="link" className="flex-1">Link</TabsTrigger>
+        <Tabs defaultValue="files" className="min-w-0">
+          <TabsList className="h-11 w-full rounded-full">
+            <TabsTrigger value="files" className="h-9 flex-1 rounded-full text-[15px]">Files</TabsTrigger>
+            <TabsTrigger value="paste" className="h-9 flex-1 rounded-full text-[15px]">Paste</TabsTrigger>
+            <TabsTrigger value="link" className="h-9 flex-1 rounded-full text-[15px]">Link</TabsTrigger>
           </TabsList>
           <TabsContent value="files" className="mt-3">
             <div
@@ -444,20 +443,20 @@ export function AddMaterial({
               onDragLeave={() => setDragging(false)}
               onDrop={onDrop}
               className={cn(
-                "flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border px-4 py-8 text-center transition-colors",
+                "flex flex-col items-center gap-3 rounded-2xl border border-dashed border-input px-4 py-8 text-center transition-colors",
                 dragging && "border-brand bg-brand/5"
               )}
             >
               <FileIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-              <p className="text-sm text-muted-foreground">
-                Drop PDFs, slides, transcripts (.txt, .vtt, .srt), or notes here
+              <p className="text-base text-pretty text-muted-foreground">
+                Drop PDFs, slides, transcripts (.txt, .vtt, .srt) or notes here
               </p>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
+                size="pill"
                 disabled={busy}
                 onClick={() => inputRef.current?.click()}
-                className="min-h-11 rounded-full px-5"
               >
                 Choose files
               </Button>
@@ -485,14 +484,15 @@ export function AddMaterial({
               value={paste}
               onChange={(event) => setPaste(event.target.value)}
               placeholder="Paste lecture notes or a transcript"
-              className="min-h-40"
+              className="min-h-40 rounded-xl px-3.5 text-base md:text-base"
               disabled={busy}
             />
             <Button
               type="button"
+              variant="brand"
+              size="pill"
               disabled={busy || !paste.trim()}
               onClick={addPaste}
-              className="min-h-11 rounded-full px-5"
             >
               Add notes
             </Button>
@@ -508,14 +508,15 @@ export function AddMaterial({
               value={url}
               onChange={(event) => setUrl(event.target.value)}
               placeholder="https://"
-              className="min-h-11"
+              className="h-11 rounded-xl px-3.5 text-base md:text-base"
               disabled={busy}
             />
             <Button
               type="button"
+              variant="brand"
+              size="pill"
               disabled={busy || !url.trim()}
               onClick={addLink}
-              className="min-h-11 rounded-full px-5"
             >
               Add link
             </Button>
@@ -525,8 +526,8 @@ export function AddMaterial({
         {shownRows.length ? (
           <ul aria-label="Upload progress" aria-live="polite" className="space-y-1.5">
             {shownRows.map((row, index) => (
-              <li key={`${row.name}-${index}`} className="flex items-start gap-2.5 text-sm">
-                <span aria-hidden="true" className="mt-0.5 size-4 shrink-0">
+              <li key={`${row.name}-${index}`} className="flex items-start gap-2.5 text-base">
+                <span aria-hidden="true" className="mt-1 size-4 shrink-0">
                   {row.state === "uploading" || row.state === "reading" ? (
                     <LoadingIcon className="size-4 motion-safe:animate-spin" />
                   ) : row.state === "ready" ? (
@@ -540,7 +541,7 @@ export function AddMaterial({
                   {row.detail ? (
                     <span
                       className={cn(
-                        "block text-xs",
+                        "block text-[15px]",
                         row.state === "failed" ? "text-destructive" : "text-muted-foreground"
                       )}
                     >
@@ -554,8 +555,9 @@ export function AddMaterial({
                 {rows[index] && canRetry(rows[index]) ? (
                   <Button
                     type="button"
-                    variant="outline"
-                    className="-my-1 min-h-9 shrink-0 rounded-full px-4"
+                    variant="secondary"
+                    size="pill-sm"
+                    className="-my-1 shrink-0"
                     aria-label={`Try again: ${row.name}`}
                     disabled={busy}
                     onClick={() => retryRow(index)}
@@ -569,7 +571,7 @@ export function AddMaterial({
         ) : null}
 
         {error ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-base text-destructive">
             {error}
           </p>
         ) : null}
@@ -581,7 +583,9 @@ export function AddMaterial({
               onOpenChange(false)
               router.push(teachHref)
             }}
-            className="min-h-11 w-full rounded-full bg-brand text-brand-foreground hover:bg-brand/85"
+            variant="brand"
+            size="pill"
+            className="w-full"
           >
             Start learning
           </Button>

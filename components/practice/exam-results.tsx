@@ -1,28 +1,33 @@
 "use client"
 
 /**
- * Results of a submitted exam attempt: the score, the state of written
- * answer marking (with a retry when it failed), a per-concept breakdown with
- * the weakest concept first, and every question with the learner's answer,
- * the correct or model answer, and feedback. Topics and questions that lost
- * marks can be asked about in a chat beside the results.
+ * Results of a submitted exam attempt: the score, the state of written answer
+ * marking (with a retry when it failed), each topic with the weakest first,
+ * and every question with the learner's answer, the right one and feedback.
+ * Topics, questions and the exam as a whole can be asked about in a chat
+ * beside the results.
  */
 
 import Link from "next/link"
 import type { FunctionReturnType } from "convex/server"
 import { useState, type ReactNode } from "react"
 
+import { BlitzLogo } from "@/components/blitz-logo"
+import { PageContainer, PageList, PageRow, PageTitle, SectionHeading } from "@/components/page-container"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { QuestionResult, type ResultTone } from "@/components/study/question-result"
 import { Button } from "@/components/ui/button"
-import { CancelIcon, CheckCircleIcon, LoadingIcon } from "@/components/ui/icon"
+import { LoadingIcon } from "@/components/ui/icon"
+import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
-import { Progress } from "@/components/ui/progress"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
   examQuestionContext,
   examQuestionPrompt,
   lostMarks,
+  roundPrompt,
   topicContext,
   topicPrompt,
 } from "@/lib/ask-blitz"
@@ -48,30 +53,20 @@ function marksOf(awarded: number, available: number): string {
   return `${formatMarks(awarded)} of ${formatMarks(available)} mark${available === 1 ? "" : "s"}`
 }
 
-/** Text and colour for a question's outcome, never relying on colour alone. */
-function outcomeLabel(item: ReviewItem): { text: string; tone: "good" | "bad" | "neutral" } {
-  if (item.outcome === "correct") return { text: "Correct", tone: "good" }
-  if (item.outcome === "incorrect") return { text: "Incorrect", tone: "bad" }
-  if (item.outcome === "unanswered") return { text: "Not answered", tone: "neutral" }
-  if (item.outcome === "pending") return { text: "Waiting for marking", tone: "neutral" }
+/** What a question's row says it scored. */
+function questionMark(item: ReviewItem): { mark: string; tone: ResultTone } {
+  if (item.outcome === "pending") return { mark: "Marking", tone: "neutral" }
+  if (item.outcome === "unanswered") return { mark: "Not answered", tone: "neutral" }
   const awarded = item.awardedMarks ?? 0
   return {
-    text: marksOf(awarded, item.marks),
+    mark: `${formatMarks(awarded)} of ${formatMarks(item.marks)}`,
     tone: awarded >= item.marks ? "good" : awarded === 0 ? "bad" : "neutral",
   }
 }
 
-/** Tailwind classes for each outcome tone. */
-const toneClass = {
-  good: "text-emerald-700 dark:text-emerald-300",
-  bad: "text-destructive",
-  neutral: "text-muted-foreground",
-} as const
-
 /**
  * Renders the results of one submitted attempt, with Ask Blitz beside them.
- * @param back The link back to Practice shown above the results.
- * @param onTakeAgain Starts a new attempt at the same paper.
+ * @param onRetake Starts a new attempt at the same paper.
  * @param startError Why a new attempt could not start; empty when nothing failed.
  */
 export function ExamResults({
@@ -79,26 +74,22 @@ export function ExamResults({
   title,
   review,
   practiceHref,
-  back,
-  onTakeAgain,
-  startingAgain,
+  onRetake,
+  starting,
   startError,
 }: {
   projectId: Id<"projects">
   title: string
   review: Review
   practiceHref: string
-  back: ReactNode
-  onTakeAgain: () => void
-  startingAgain: boolean
+  onRetake: () => void
+  starting: boolean
   startError: string
 }) {
   const ask = useAskBlitz()
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
   const { totals } = review
-  const marking = review.gradingStatus === "running"
-  const markingFailed = review.gradingStatus === "failed"
 
   /** Asks the server to mark the written answers again. */
   async function retryMarking() {
@@ -110,7 +101,31 @@ export function ExamResults({
       body: JSON.stringify({ attemptId: review.id }),
     }).catch(() => null)
     setRetrying(false)
-    if (!response?.ok) setRetryError("Marking could not be restarted. Try again.")
+    if (!response?.ok) setRetryError("Marking couldn't be restarted. Try again.")
+  }
+
+  /** Opens or closes a chat about the exam as a whole, naming the topics that lost marks. */
+  function toggleAsk(trigger: HTMLElement): void {
+    const weak = review.breakdown.filter((row) => row.percentage < 100)
+    ask.toggle(
+      {
+        key: "exam",
+        passage: {
+          id: `exam:${review.id}`,
+          projectId,
+          projectTitle: review.projectTitle,
+          title,
+          text: [
+            `Exam: ${title}`,
+            `Project: ${review.projectTitle}`,
+            `Result: ${marksOf(totals.awarded, totals.available)}`,
+            ...review.breakdown.map((row) => `Topic: ${row.concept}, ${marksOf(row.awarded, row.available)}`),
+          ].join("\n"),
+          prompt: roundPrompt(weak.map((row) => row.concept)),
+        },
+      },
+      trigger
+    )
   }
 
   /** Opens a chat about a topic, with every question on it that lost marks attached. */
@@ -176,351 +191,224 @@ export function ExamResults({
     )
   }
 
-  const results = (
-    <>
-      <section aria-labelledby="results-heading">
-        <p className="text-sm text-muted-foreground">{title}</p>
-        <h1 id="results-heading" className="mt-1 font-heading text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
-          {formatMarks(totals.awarded)} of {formatMarks(totals.available)} marks
+  return (
+    <AskBlitzLayout
+      ask={ask}
+      header={
+        <PageHeader
+          back={{ href: practiceHref, label: "Practice" }}
+          title={title}
+          actions={<AskBlitzButton open={ask.open !== null} onClick={toggleAsk} />}
+          progress={review.items.map((item) => ({
+            key: item.id,
+            fill: item.outcome === "pending" ? 0 : 1,
+            ...(lostMarks(item) ? { tone: "bg-warning" } : {}),
+          }))}
+        />
+      }
+    >
+      <PageContainer width="narrow">
+        <PageTitle className="flex flex-wrap items-baseline gap-x-3 tabular-nums">
+          <span>
+            {formatMarks(totals.awarded)} of {formatMarks(totals.available)}
+            <span className="sr-only"> marks</span>
+          </span>
           {totals.percentage !== null ? (
-            <span className="ml-3 text-xl font-medium text-muted-foreground sm:text-2xl">
+            <span className="text-xl font-medium tracking-normal text-muted-foreground md:text-2xl">
               {totals.percentage}%
             </span>
           ) : null}
-        </h1>
-        {totals.pending > 0 ? (
-          <p className="mt-1 text-sm text-muted-foreground">
-            So far. {formatMarks(totals.pending)} mark{totals.pending === 1 ? "" : "s"} for written
-            answers still to come.
-          </p>
-        ) : null}
+        </PageTitle>
 
-        {review.autoSubmitted ? (
-          <p className="mt-4 rounded-xl border border-border bg-muted/40 p-3 text-sm">
-            Time ran out, so your paper was submitted automatically with the answers you had
-            saved.
-          </p>
-        ) : null}
-        {marking ? (
-          <p role="status" className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-            <LoadingIcon aria-hidden="true" className="size-4 motion-safe:animate-spin" />
-            Marking written answers…
-          </p>
-        ) : null}
-        {markingFailed ? (
-          <div role="alert" className="mt-4 rounded-xl border border-destructive/40 p-4 text-sm">
-            <p className="text-destructive">
-              {review.gradingError ?? "Written answers could not be marked. Try again."}
-            </p>
-            <p className="mt-1 text-muted-foreground">
-              Your choice-question results are below.
-            </p>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={retrying}
-              onClick={() => void retryMarking()}
-              className="mt-3 min-h-10 rounded-full px-4"
-            >
-              {retrying ? (
-                <>
-                  <LoadingIcon aria-hidden="true" className="motion-safe:animate-spin" /> Restarting
-                </>
-              ) : (
-                "Try marking again"
-              )}
-            </Button>
-            {retryError ? <p className="mt-2 text-destructive">{retryError}</p> : null}
-          </div>
-        ) : null}
-
-        <div className="mt-6 flex flex-wrap gap-2">
-          <Button
-            type="button"
-            disabled={startingAgain}
-            onClick={onTakeAgain}
-            className="min-h-11 rounded-full bg-brand px-6 text-brand-foreground hover:bg-brand/85"
-          >
-            {startingAgain ? (
-              <>
-                <LoadingIcon aria-hidden="true" className="motion-safe:animate-spin" /> Starting
-              </>
-            ) : (
-              "Take again"
-            )}
-          </Button>
-          <Button asChild variant="outline" className="min-h-11 rounded-full px-5">
-            <Link href={practiceHref}>Back to Practice</Link>
-          </Button>
-        </div>
-      </section>
-
-      {review.breakdown.length ? (
-        <section aria-labelledby="topics-heading" className="mt-10">
-          <h2 id="topics-heading" className="font-heading text-lg font-semibold">
-            By topic
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Weakest first.
-            {totals.pending > 0 ? " Written answers join in once they are marked." : ""}
-          </p>
-          <ul className="mt-3 divide-y divide-border rounded-xl border border-border bg-card">
-            {review.breakdown.map((row) => (
-              <li
-                key={row.concept}
-                className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium break-words">{row.concept}</p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {marksOf(row.awarded, row.available)} · {row.percentage}%
-                    {row.unanswered ? ` · ${row.unanswered} not answered` : ""}
-                  </p>
-                  <Progress
-                    value={row.percentage}
-                    aria-label={`${row.concept}: ${row.percentage}%`}
-                    className="mt-2 h-1 max-w-xs [&_[data-slot=progress-indicator]]:bg-brand"
-                  />
-                </div>
-                {row.percentage < 100 ? (
-                  <Button
-                    variant="outline"
-                    className="min-h-10 shrink-0 rounded-full px-4"
-                    aria-label={`Ask Blitz about ${row.concept}`}
-                    onClick={(event) => askAboutTopic(row, event.currentTarget)}
-                  >
-                    Ask Blitz
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <section aria-labelledby="answers-heading" className="mt-10">
-        <h2 id="answers-heading" className="font-heading text-lg font-semibold">
-          Questions
-        </h2>
-        <ol className="mt-3 space-y-6">
-          {review.items.map((item) => (
-            <li key={item.id}>
-              <ReviewedQuestion item={item} onAsk={askAboutQuestion} />
-            </li>
-          ))}
-        </ol>
-      </section>
-    </>
-  )
-
-  return (
-    <AskBlitzLayout ask={ask}>
-      <main className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
-        {back}
-        <div className="mt-6">
-          {results}
-          {startError ? (
-            <p role="alert" className="mt-3 text-sm text-destructive">
-              {startError}
+        <div className="mt-2.5 space-y-1.5 text-base text-muted-foreground empty:hidden md:text-lg">
+          {review.autoSubmitted ? <p>Submitted when the time ran out.</p> : null}
+          {review.gradingStatus === "running" ? (
+            <p role="status" className="flex items-center gap-2.5">
+              <LoadingIcon aria-hidden="true" className="size-5 shrink-0 motion-safe:animate-spin" />
+              Marking written answers, worth {formatMarks(totals.pending)} mark
+              {totals.pending === 1 ? "" : "s"}
             </p>
           ) : null}
         </div>
-      </main>
+        {review.gradingStatus === "failed" ? (
+          <div role="alert" className="mt-4">
+            <p className="text-base text-destructive">
+              {review.gradingError ?? "Written answers couldn't be marked."}
+            </p>
+            <Button
+              variant="secondary"
+              size="pill-sm"
+              className="mt-3"
+              disabled={retrying}
+              onClick={() => void retryMarking()}
+            >
+              {retrying ? "Starting…" : "Try marking again"}
+            </Button>
+            {retryError ? <p className="mt-2 text-base text-destructive">{retryError}</p> : null}
+          </div>
+        ) : null}
+
+        <div className="mt-6 flex flex-wrap gap-2.5 max-sm:*:flex-1">
+          <Button variant="brand" size="pill" disabled={starting} onClick={onRetake}>
+            {starting ? "Starting…" : "Retake exam"}
+          </Button>
+          <Button asChild variant="secondary" size="pill">
+            <Link href={practiceHref}>Back to Practice</Link>
+          </Button>
+        </div>
+        {startError ? (
+          <p role="alert" className="mt-3 text-base text-destructive">
+            {startError}
+          </p>
+        ) : null}
+
+        {review.breakdown.length ? (
+          <section aria-labelledby="topics-heading">
+            <SectionHeading id="topics-heading">Topics</SectionHeading>
+            <PageList>
+              {review.breakdown.map((row) => (
+                <PageRow
+                  key={row.concept}
+                  title={row.concept}
+                  detail={<span className="tabular-nums">{marksOf(row.awarded, row.available)}</span>}
+                  actions={
+                    <>
+                      <TopicBar percentage={row.percentage} />
+                      {row.percentage < 100 ? (
+                        <Button
+                          variant="ghost"
+                          size="icon-pill"
+                          aria-label={`Ask Blitz about ${row.concept}`}
+                          title="Ask Blitz"
+                          onClick={(event) => askAboutTopic(row, event.currentTarget)}
+                        >
+                          <BlitzLogo mono size={18} className="size-4.5 text-brand" />
+                        </Button>
+                      ) : (
+                        // Keeps every bar in line.
+                        <span aria-hidden="true" className="size-11" />
+                      )}
+                    </>
+                  }
+                />
+              ))}
+            </PageList>
+          </section>
+        ) : null}
+
+        <section aria-labelledby="questions-heading">
+          <SectionHeading id="questions-heading">Questions</SectionHeading>
+          <ol className="divide-y divide-border border-y border-border">
+            {review.items.map((item) => (
+              <QuestionResult
+                key={item.id}
+                number={item.number}
+                topic={item.concept}
+                {...questionMark(item)}
+                onAsk={
+                  lostMarks(item) ? (trigger) => askAboutQuestion(item, trigger) : undefined
+                }
+              >
+                <ReviewedQuestion item={item} />
+              </QuestionResult>
+            ))}
+          </ol>
+        </section>
+      </PageContainer>
     </AskBlitzLayout>
   )
 }
 
-/**
- * Panel style for each part of a reviewed written answer. Each part gets its
- * own treatment so the learner can tell at a glance where their answer ends
- * and the feedback, model answer and mark scheme begin: their own words sit
- * in a plain fill, feedback has a brand tint, the model answer has a tint of
- * the same green used for correct options, and the mark scheme is a quiet
- * outline because it is reference material.
- */
-const sectionTone = {
-  answer: "bg-muted/60",
-  feedback: "bg-brand/[0.07]",
-  model: "bg-emerald-500/[0.06]",
-  scheme: "border border-border",
-} as const
-
-/** Heading colour for each section, matched to its panel. */
-const sectionTitleTone = {
-  answer: "text-muted-foreground",
-  feedback: "text-brand",
-  model: toneClass.good,
-  scheme: "text-muted-foreground",
-} as const
-
-/**
- * One labelled part of a reviewed written answer, drawn as its own panel.
- * @param title Visible section heading, such as "Feedback".
- * @param tone Which part this is; sets the panel and heading styles.
- * @param children The section's content.
- */
-function ReviewSection({
-  title,
-  tone,
-  children,
-}: {
-  title: string
-  tone: keyof typeof sectionTone
-  children: ReactNode
-}) {
+/** How much of a topic's marks were won. The row's text says the same, so it is decorative. */
+function TopicBar({ percentage }: { percentage: number }) {
   return (
-    <div className={cn("rounded-lg px-4 py-3", sectionTone[tone])}>
-      <h4 className={cn("mb-1.5 text-xs font-semibold", sectionTitleTone[tone])}>{title}</h4>
-      <div className="min-w-0 leading-relaxed">{children}</div>
+    <span aria-hidden="true" className="flex h-1 w-20 overflow-hidden rounded-full bg-muted md:w-37">
+      <span
+        className={cn("rounded-full", percentage < 100 ? "bg-warning" : "bg-brand")}
+        style={{ width: `${percentage}%` }}
+      />
+    </span>
+  )
+}
+
+/** A labelled part of a written answer's review. */
+function ReviewPart({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mt-5">
+      <h4 className="mb-1.5 text-[15px] font-medium text-muted-foreground">{title}</h4>
+      <div className="min-w-0 text-[17px] leading-relaxed">{children}</div>
     </div>
   )
 }
 
-/**
- * One question with the learner's answer, the correct or model answer, and feedback.
- * @param onAsk Opens a chat about the question, from the button that was pressed.
- */
-function ReviewedQuestion({
-  item,
-  onAsk,
-}: {
-  item: ReviewItem
-  onAsk: (item: ReviewItem, trigger: HTMLElement) => void
-}) {
-  const label = outcomeLabel(item)
-
+/** One question with the learner's answer, the correct or model answer, and feedback. */
+function ReviewedQuestion({ item }: { item: ReviewItem }) {
   return (
-    <article
-      aria-labelledby={`review-${item.id}`}
-      className="rounded-xl border border-border bg-card p-4 sm:p-5"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h3 id={`review-${item.id}`} className="text-sm font-semibold">
-          Question {item.number}
-          <span className="ml-2 font-normal text-muted-foreground">{item.concept}</span>
-        </h3>
-        <p className={cn("flex items-center gap-1 text-xs font-medium", toneClass[label.tone])}>
-          {label.tone === "good" ? (
-            <CheckCircleIcon size={14} aria-hidden="true" />
-          ) : label.tone === "bad" ? (
-            <CancelIcon size={14} aria-hidden="true" />
-          ) : null}
-          {item.outcome === "marked" || item.outcome === "pending"
-            ? label.text
-            : `${label.text} · ${marksOf(item.awardedMarks ?? 0, item.marks)}`}
-        </p>
-      </div>
-      <div className="mt-2 min-w-0 text-sm">{plainMarkdownRenderer(item.prompt)}</div>
-
+    <>
+      <div className="min-w-0 text-[17px]">{plainMarkdownRenderer(item.prompt)}</div>
       {item.type === "written" ? (
-        <div className="mt-5 space-y-3 border-t border-border pt-5 text-sm">
-          <ReviewSection title="Your answer" tone="answer">
+        <>
+          <ReviewPart title="Your answer">
             {item.text.trim() ? (
-              <p className="break-words whitespace-pre-wrap">{item.text}</p>
+              <p className="rounded-2xl bg-muted px-4 py-3 break-words whitespace-pre-wrap">{item.text}</p>
             ) : (
-              <p className="text-muted-foreground">Not answered.</p>
+              <p>Not answered</p>
             )}
-          </ReviewSection>
+          </ReviewPart>
           {item.feedback ? (
-            <ReviewSection title="Feedback" tone="feedback">
-              <p>{item.feedback}</p>
-            </ReviewSection>
+            <ReviewPart title="Feedback">
+              <p className="break-words">{item.feedback}</p>
+            </ReviewPart>
           ) : null}
           {item.modelAnswer ? (
-            <ReviewSection title="Model answer" tone="model">
-              {plainMarkdownRenderer(item.modelAnswer)}
-            </ReviewSection>
+            <ReviewPart title="Model answer">{plainMarkdownRenderer(item.modelAnswer)}</ReviewPart>
           ) : null}
           {item.markScheme.length ? (
-            <ReviewSection title="Mark scheme" tone="scheme">
-              <ul className="divide-y divide-border">
-                {item.markScheme.map((point, index) => (
-                  <li key={index} className="flex items-baseline gap-4 py-2 first:pt-0 last:pb-0">
-                    <span className="min-w-0 flex-1">{point.point}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                      {formatMarks(point.marks)} mark{point.marks === 1 ? "" : "s"}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </ReviewSection>
+            <ReviewPart title="Mark scheme">
+              <MarkScheme points={item.markScheme} />
+            </ReviewPart>
           ) : null}
-        </div>
+        </>
       ) : (
         <>
-          <ul className="mt-3 grid gap-2">
-            {item.options.map((option, index) => {
-              const chosen = item.selectedOptionIds.includes(option.id)
-              const correct = item.correctOptionIds.includes(option.id)
-              const mark = chosen
-                ? correct
-                  ? "Your answer, correct"
-                  : "Your answer, incorrect"
-                : correct
-                  ? "Correct answer"
-                  : ""
-              return (
-                <li
-                  key={option.id}
-                  className={cn(
-                    "flex min-h-11 items-center gap-3 rounded-xl border border-border bg-background px-3 py-2.5 text-sm",
-                    correct && "border-emerald-500/45 bg-emerald-500/[0.06]",
-                    chosen && !correct && "border-destructive/45 bg-destructive/[0.06]"
-                  )}
-                >
-                  {item.type !== "true-false" ? (
-                    <span aria-hidden="true" className="text-xs text-muted-foreground">
-                      {String.fromCharCode(65 + index)}
-                    </span>
-                  ) : null}
-                  <span className="min-w-0 flex-1">
-                    {plainMarkdownRenderer(option.text, { inline: true })}
-                  </span>
-                  {mark ? (
-                    <span
-                      className={cn(
-                        "ml-auto flex shrink-0 items-center gap-1 text-xs font-medium",
-                        correct ? toneClass.good : toneClass.bad
-                      )}
-                    >
-                      {correct ? (
-                        <CheckCircleIcon size={14} aria-hidden="true" />
-                      ) : (
-                        <CancelIcon size={14} aria-hidden="true" />
-                      )}
-                      {mark}
-                    </span>
-                  ) : null}
-                </li>
-              )
-            })}
-          </ul>
+          <div className="mt-3">
+            <AnswerOptions
+              type={item.type}
+              options={item.options}
+              selected={item.selectedOptionIds}
+              correctIds={item.correctOptionIds}
+              locked
+              showLabels
+              label={`Answers to question ${item.number}`}
+              renderMarkdown={plainMarkdownRenderer}
+            />
+          </div>
           {item.explanation ? (
-            <div className="mt-3 text-sm">
-              <ReviewSection title="Explanation" tone="feedback">
-                {plainMarkdownRenderer(item.explanation)}
-              </ReviewSection>
-            </div>
+            <div className="mt-4 text-base">{plainMarkdownRenderer(item.explanation)}</div>
           ) : null}
         </>
       )}
-
       {item.answerSource === "inferred" ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          No solutions covered this question, so its answer was worked out for you. Check it
-          against your notes.
+        <p className="mt-4 text-[15px] text-muted-foreground">
+          The mark scheme didn&apos;t cover this question, so Blitz worked out the answer.
         </p>
       ) : null}
-      {lostMarks(item) ? (
-        <Button
-          variant="outline"
-          className="mt-3 min-h-10 rounded-full px-4"
-          aria-label={`Ask Blitz about question ${item.number}`}
-          onClick={(event) => onAsk(item, event.currentTarget)}
-        >
-          Ask Blitz
-        </Button>
-      ) : null}
-    </article>
+    </>
+  )
+}
+
+/** A mark scheme: what earns marks, and how many. */
+export function MarkScheme({ points }: { points: ReadonlyArray<{ point: string; marks: number }> }) {
+  return (
+    <ul className="divide-y divide-border">
+      {points.map((point, index) => (
+        <li key={index} className="flex items-baseline gap-4 py-2 first:pt-0 last:pb-0">
+          <span className="min-w-0 flex-1 break-words">{point.point}</span>
+          <span className="shrink-0 text-[15px] text-muted-foreground tabular-nums">
+            {formatMarks(point.marks)} mark{point.marks === 1 ? "" : "s"}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }

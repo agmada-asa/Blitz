@@ -1,17 +1,18 @@
 "use client"
 
-/** Renders the saved chat rail with view mode toggling, project badges, archiving, and deletion. */
+/**
+ * The list of saved chats: a column beside the conversation on a computer, a
+ * page of its own on a phone, and a dialog from the Ask Blitz pane. Chats sit
+ * under the day they were last used or under their project, and each row's
+ * menu renames, pins, archives or deletes it.
+ */
 
 import {
   Add01Icon,
   Archive02Icon,
   ArrowDown01Icon,
-  ArrowRight01Icon,
-  Chat01Icon,
   CheckUnread01Icon,
-  Clock01Icon,
   Delete02Icon,
-  Folder01Icon,
   Loading03Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
@@ -20,7 +21,6 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMemo, useState, useSyncExternalStore } from "react"
 
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   ContextMenu,
@@ -36,14 +36,23 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { SegmentedControl } from "@/components/ui/segmented-control"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { groupByDay } from "@/lib/day-groups"
 import { cn } from "@/lib/utils"
 
-/** Supported layout modes for the saved chats rail. */
+/** How the list is grouped: by when a chat was last used, or by its project. */
 export type ChatViewMode = "chronological" | "project"
 
-/** Key used to remember user's chat rail view mode across sessions. */
+/** Key used to remember the learner's grouping across sessions. */
 const VIEW_MODE_STORAGE_KEY = "blitz_chat_view_mode"
+
+/** The two groupings, as the control above the list names them. */
+const VIEW_MODES = [
+  { value: "chronological", label: "Recent" },
+  { value: "project", label: "By project" },
+] as const
 
 /** Summary needed to identify and display one persisted chat. */
 export type ChatHistoryItem = {
@@ -58,39 +67,222 @@ export type ChatHistoryItem = {
   updatedAt: number
 }
 
-/** Data and actions shared by the desktop rail and mobile history dialog. */
-type ChatHistoryProps = {
-  chats?: ChatHistoryItem[]
-  activeChatId?: Id<"workspaceChats">
-  onSelect: (chatId: Id<"workspaceChats">) => void
-  onNew: () => void
-  onNewInProject?: (project: { _id: Id<"projects">; title: string }) => void
+/** What a chat's menu can do to it. */
+type ChatActions = {
   onRename: (chatId: Id<"workspaceChats">) => void
   onToggleUnread: (chatId: Id<"workspaceChats">, unread: boolean) => void
   onTogglePin: (chatId: Id<"workspaceChats">, pinned: boolean) => void
   onToggleArchive: (chatId: Id<"workspaceChats">, archived: boolean) => void
   onDelete: (chatId: Id<"workspaceChats">) => void
+}
+
+/** Data and actions shared by the column, the phone page and the dialog. */
+type ChatHistoryProps = ChatActions & {
+  chats?: ChatHistoryItem[]
+  activeChatId?: Id<"workspaceChats">
+  onSelect: (chatId: Id<"workspaceChats">) => void
+  onNew: () => void
+  onNewInProject?: (project: { _id: Id<"projects">; title: string }) => void
   onOpenArchived?: () => void
   archivedCount?: number
   className?: string
 }
 
-/** Displays new-chat access, view mode toggle, recent conversations, and archive entry. */
+/** One heading and the chats under it. */
+type ChatGroup = {
+  key: string
+  title: string
+  projectId?: Id<"projects">
+  chats: ChatHistoryItem[]
+}
+
+/** Puts pinned chats first, then the rest under the day they were last used. */
+function groupsByDay(chats: ChatHistoryItem[], now: number): ChatGroup[] {
+  const pinned = chats.filter((chat) => chat.isPinned)
+  const days = groupByDay(
+    chats.filter((chat) => !chat.isPinned),
+    (chat) => chat.updatedAt,
+    now
+  )
+  return [
+    ...(pinned.length ? [{ key: "pinned", title: "Pinned", chats: pinned }] : []),
+    ...days.map((day) => ({ key: day.label, title: day.label, chats: day.items })),
+  ]
+}
+
+/** Puts chats under their projects by name, with chats in no project last. */
+function groupsByProject(chats: ChatHistoryItem[]): ChatGroup[] {
+  const groups = new Map<string, ChatGroup>()
+  for (const chat of chats) {
+    const key = chat.projectId ?? "unassigned"
+    const group = groups.get(key)
+    if (group) group.chats.push(chat)
+    else
+      groups.set(key, {
+        key,
+        projectId: chat.projectId,
+        title: chat.projectTitle || (chat.projectId ? "Project" : "General"),
+        chats: [chat],
+      })
+  }
+  return Array.from(groups.values()).sort((a, b) => {
+    if (!a.projectId) return 1
+    if (!b.projectId) return -1
+    return a.title.localeCompare(b.title)
+  })
+}
+
+/**
+ * The entries of a chat's menu, drawn with either menu's own item, so the
+ * button's menu and the right-click menu always offer the same things.
+ */
+function ChatMenuItems({
+  chat,
+  actions,
+  Item,
+  Separator,
+}: {
+  chat: ChatHistoryItem
+  actions: ChatActions
+  Item: typeof DropdownMenuItem | typeof ContextMenuItem
+  Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator
+}) {
+  return (
+    <>
+      <Item onSelect={() => actions.onRename(chat.id)}>
+        <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
+        Rename
+      </Item>
+      <Item onSelect={() => actions.onToggleUnread(chat.id, !chat.isUnread)}>
+        <HugeiconsIcon icon={CheckUnread01Icon} aria-hidden="true" />
+        {chat.isUnread ? "Mark as read" : "Mark as unread"}
+      </Item>
+      <Item onSelect={() => actions.onTogglePin(chat.id, !chat.isPinned)}>
+        <HugeiconsIcon icon={Pin02Icon} aria-hidden="true" />
+        {chat.isPinned ? "Unpin" : "Pin"}
+      </Item>
+      <Item onSelect={() => actions.onToggleArchive(chat.id, !chat.isArchived)}>
+        <HugeiconsIcon icon={Archive02Icon} aria-hidden="true" />
+        {chat.isArchived ? "Restore" : "Archive"}
+      </Item>
+      <Separator />
+      <Item
+        className="text-destructive focus:text-destructive"
+        onSelect={() => actions.onDelete(chat.id)}
+      >
+        <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
+        Delete chat
+      </Item>
+    </>
+  )
+}
+
+/** One saved chat, with its project under the title when the group doesn't say it. */
+function ChatRow({
+  chat,
+  selected,
+  showProject,
+  actions,
+  onSelect,
+}: {
+  chat: ChatHistoryItem
+  selected: boolean
+  showProject: boolean
+  actions: ChatActions
+  onSelect: () => void
+}) {
+  const project = showProject ? chat.projectTitle : null
+  return (
+    <li className="group/chat relative min-w-0">
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <button
+            type="button"
+            aria-current={selected ? "page" : undefined}
+            aria-label={`${chat.title}${project ? ` (${project})` : ""}${chat.isUnread ? " (unread)" : ""}${chat.isPinned ? " (pinned)" : ""}`}
+            onClick={onSelect}
+            className={cn(
+              "block min-h-11 w-full min-w-0 cursor-pointer rounded-xl px-3 py-2.5 text-left transition-colors outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring",
+              // On a phone the list and the chat are never on screen together.
+              selected && "md:bg-muted md:hover:bg-muted"
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate text-base leading-snug",
+                  chat.isUnread ? "font-semibold" : "font-medium"
+                )}
+              >
+                {chat.title}
+              </span>
+              {chat.status === "running" ? (
+                <HugeiconsIcon
+                  icon={Loading03Icon}
+                  size={15}
+                  strokeWidth={2}
+                  className="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                  aria-label="Reply in progress"
+                />
+              ) : null}
+              {chat.isUnread ? (
+                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand" />
+              ) : null}
+            </span>
+            {project ? (
+              <span className="mt-0.5 block truncate text-sm text-muted-foreground">{project}</span>
+            ) : null}
+          </button>
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <ChatMenuItems
+            chat={chat}
+            actions={actions}
+            Item={ContextMenuItem}
+            Separator={ContextMenuSeparator}
+          />
+        </ContextMenuContent>
+      </ContextMenu>
+      {/* A touch screen opens the same menu with a long press on the row. */}
+      <div className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full bg-muted opacity-0 transition-opacity group-hover/chat:opacity-100 focus-within:opacity-100 has-data-[state=open]:opacity-100 [@media(hover:none)]:hidden">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className="size-8 rounded-full p-0 text-muted-foreground hover:text-foreground"
+              aria-label={`Options for ${chat.title}`}
+            >
+              <HugeiconsIcon icon={MoreHorizontalIcon} />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <ChatMenuItems
+              chat={chat}
+              actions={actions}
+              Item={DropdownMenuItem}
+              Separator={DropdownMenuSeparator}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    </li>
+  )
+}
+
+/** Displays new-chat access, the grouping control, saved chats and the archive. */
 export function ChatHistory({
   chats,
   activeChatId,
   onSelect,
   onNew,
   onNewInProject,
-  onRename,
-  onToggleUnread,
-  onTogglePin,
-  onToggleArchive,
-  onDelete,
   onOpenArchived,
-  archivedCount,
+  archivedCount = 0,
   className,
+  ...actions
 }: ChatHistoryProps) {
+  const now = useMinuteClock()
   const hydrated = useSyncExternalStore(
     () => () => undefined,
     () => true,
@@ -100,9 +292,7 @@ export function ChatHistory({
     if (typeof window === "undefined") return "chronological"
     try {
       const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY)
-      if (saved === "chronological" || saved === "project") {
-        return saved
-      }
+      if (saved === "chronological" || saved === "project") return saved
     } catch {
       // Ignore localStorage read errors in restricted contexts.
     }
@@ -110,11 +300,9 @@ export function ChatHistory({
   })
   // Use the server's default for the first client render, then show the saved preference.
   const viewMode = hydrated ? preferredViewMode : "chronological"
-  const [collapsedProjects, setCollapsedProjects] = useState<
-    Record<string, boolean>
-  >({})
+  const [collapsedProjects, setCollapsedProjects] = useState<Record<string, boolean>>({})
 
-  /** Updates view mode and persists preference. */
+  /** Updates the grouping and remembers it. */
   const changeViewMode = (mode: ChatViewMode): void => {
     setViewMode(mode)
     try {
@@ -124,462 +312,116 @@ export function ChatHistory({
     }
   }
 
-  /** Toggles collapsed state for a project group in project-based view. */
-  const toggleProjectCollapse = (projectKey: string): void => {
-    setCollapsedProjects((prev) => ({
-      ...prev,
-      [projectKey]: !prev[projectKey],
-    }))
-  }
+  /** Opens or closes one project's chats. */
+  const toggleProjectCollapse = (key: string): void =>
+    setCollapsedProjects((current) => ({ ...current, [key]: !current[key] }))
 
-  /** Groups chats by project for the project-based view. */
-  const projectGroups = useMemo(() => {
-    if (!chats) return []
-    const groupsMap = new Map<
-      string,
-      {
-        key: string
-        projectId?: Id<"projects">
-        title: string
-        chats: ChatHistoryItem[]
-      }
-    >()
-
-    for (const chat of chats) {
-      const key = chat.projectId ?? "unassigned"
-      const existing = groupsMap.get(key)
-      if (existing) {
-        existing.chats.push(chat)
-      } else {
-        groupsMap.set(key, {
-          key,
-          projectId: chat.projectId,
-          title: chat.projectTitle || (chat.projectId ? "Project" : "General"),
-          chats: [chat],
-        })
-      }
-    }
-
-    // Sort projects alphabetically, keeping unassigned/general at the end.
-    return Array.from(groupsMap.values()).sort((a, b) => {
-      if (!a.projectId) return 1
-      if (!b.projectId) return -1
-      return a.title.localeCompare(b.title)
-    })
-  }, [chats])
-
-  /** Renders context menu and row dropdown menu actions for a chat. */
-  const renderChatActions = (chat: ChatHistoryItem) => (
-    <>
-      <ContextMenuItem onSelect={() => onRename(chat.id)}>
-        <HugeiconsIcon icon={PencilEdit02Icon} size={16} aria-hidden="true" />
-        Rename chat
-      </ContextMenuItem>
-      <ContextMenuItem onSelect={() => onToggleUnread(chat.id, !chat.isUnread)}>
-        <HugeiconsIcon icon={CheckUnread01Icon} size={16} aria-hidden="true" />
-        {chat.isUnread ? "Mark as read" : "Mark as unread"}
-      </ContextMenuItem>
-      <ContextMenuItem onSelect={() => onTogglePin(chat.id, !chat.isPinned)}>
-        <HugeiconsIcon icon={Pin02Icon} size={16} aria-hidden="true" />
-        {chat.isPinned ? "Unpin chat" : "Pin chat"}
-      </ContextMenuItem>
-      <ContextMenuItem
-        onSelect={() => onToggleArchive(chat.id, !chat.isArchived)}
-      >
-        <HugeiconsIcon icon={Archive02Icon} size={16} aria-hidden="true" />
-        {chat.isArchived ? "Restore chat" : "Archive chat"}
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      <ContextMenuItem
-        className="text-destructive focus:text-destructive"
-        onSelect={() => onDelete(chat.id)}
-      >
-        <HugeiconsIcon icon={Delete02Icon} size={16} aria-hidden="true" />
-        Delete chat
-      </ContextMenuItem>
-    </>
-  )
-
-  /** Renders the dropdown menu items for the row options button. */
-  const renderDropdownItems = (chat: ChatHistoryItem) => (
-    <>
-      <DropdownMenuItem onSelect={() => onRename(chat.id)}>
-        <HugeiconsIcon icon={PencilEdit02Icon} size={15} aria-hidden="true" />
-        Rename chat
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => onToggleUnread(chat.id, !chat.isUnread)}
-      >
-        <HugeiconsIcon icon={CheckUnread01Icon} size={15} aria-hidden="true" />
-        {chat.isUnread ? "Mark as read" : "Mark as unread"}
-      </DropdownMenuItem>
-      <DropdownMenuItem onSelect={() => onTogglePin(chat.id, !chat.isPinned)}>
-        <HugeiconsIcon icon={Pin02Icon} size={15} aria-hidden="true" />
-        {chat.isPinned ? "Unpin chat" : "Pin chat"}
-      </DropdownMenuItem>
-      <DropdownMenuItem
-        onSelect={() => onToggleArchive(chat.id, !chat.isArchived)}
-      >
-        <HugeiconsIcon icon={Archive02Icon} size={15} aria-hidden="true" />
-        {chat.isArchived ? "Restore chat" : "Archive chat"}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        className="text-destructive focus:text-destructive"
-        onSelect={() => onDelete(chat.id)}
-      >
-        <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true" />
-        Delete chat
-      </DropdownMenuItem>
-    </>
+  const groups = useMemo(
+    () =>
+      !chats ? [] : viewMode === "project" ? groupsByProject(chats) : groupsByDay(chats, now),
+    [chats, viewMode, now]
   )
 
   return (
-    <div
-      className={cn(
-        "flex h-full w-full min-w-0 flex-col overflow-hidden",
-        className
-      )}
-    >
-      <div className="flex h-14 shrink-0 items-center justify-between px-4">
-        <h2 className="text-sm font-medium">Chats</h2>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="rounded-full"
-          aria-label="New chat"
-          onClick={onNew}
-        >
-          <HugeiconsIcon icon={Add01Icon} size={18} strokeWidth={1.8} />
+    <div className={cn("flex h-full w-full min-w-0 flex-col overflow-hidden px-2 md:px-3", className)}>
+      <div className="flex h-16 shrink-0 items-center justify-between pr-1 pl-3">
+        <h2 className="text-[30px] font-semibold tracking-tight md:text-xl">Chats</h2>
+        <Button type="button" variant="ghost" size="icon-pill" aria-label="New chat" onClick={onNew}>
+          <HugeiconsIcon icon={Add01Icon} strokeWidth={1.8} />
         </Button>
       </div>
+      <SegmentedControl
+        label="Group chats"
+        options={VIEW_MODES}
+        value={viewMode}
+        onChange={changeViewMode}
+        className="mx-1 shrink-0"
+      />
 
-      <div className="shrink-0 px-3 pb-2">
-        <div
-          role="radiogroup"
-          aria-label="Chat view mode"
-          className="grid grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1 text-xs"
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={viewMode === "chronological"}
-            className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md py-1 font-medium transition-colors",
-              viewMode === "chronological"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => changeViewMode("chronological")}
-          >
-            <HugeiconsIcon icon={Clock01Icon} size={13} strokeWidth={1.8} />
-            <span>Recent</span>
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={viewMode === "project"}
-            className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md py-1 font-medium transition-colors",
-              viewMode === "project"
-                ? "bg-background text-foreground shadow-xs"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => changeViewMode("project")}
-          >
-            <HugeiconsIcon icon={Folder01Icon} size={13} strokeWidth={1.8} />
-            <span>By project</span>
-          </button>
-        </div>
-      </div>
-
-      <nav
-        aria-label="Chat history"
-        className="min-h-0 flex-1 overflow-y-auto px-3 pb-2"
-      >
+      <nav aria-label="Chat history" className="min-h-0 flex-1 overflow-y-auto pt-1.5 pb-4">
         {chats === undefined ? (
-          <p role="status" className="px-3 py-4 text-xs text-muted-foreground">
+          <p role="status" className="px-3 py-5 text-[15px] text-muted-foreground">
             Loading chats…
           </p>
         ) : chats.length === 0 ? (
-          <div className="px-3 py-8 text-center text-muted-foreground">
-            <HugeiconsIcon
-              icon={Chat01Icon}
-              size={22}
-              strokeWidth={1.6}
-              className="mx-auto"
-              aria-hidden="true"
-            />
-            <p className="mt-3 text-xs leading-5">
-              Your saved chats will appear here.
-            </p>
-          </div>
-        ) : viewMode === "chronological" ? (
-          /* Chronological view with project badge beneath each chat */
-          <ul className="w-full min-w-0 space-y-1" role="list">
-            {chats.map((chat) => {
-              const selected = chat.id === activeChatId
-              return (
-                <li key={chat.id} className="group relative min-w-0">
-                  <ContextMenu>
-                    <ContextMenuTrigger asChild>
+          <p className="px-3 py-5 text-[15px] text-muted-foreground">Your chats appear here.</p>
+        ) : (
+          groups.map((group) => {
+            const byProject = viewMode === "project"
+            const collapsed = byProject && Boolean(collapsedProjects[group.key])
+            return (
+              <section key={group.key} aria-label={group.title}>
+                {byProject ? (
+                  <div className="group/project flex items-center gap-1 pt-3 pb-0.5">
+                    <h3 className="min-w-0 flex-1">
                       <button
                         type="button"
-                        aria-current={selected ? "page" : undefined}
-                        aria-label={`${chat.title}${chat.projectTitle ? ` (${chat.projectTitle})` : ""}${chat.isUnread ? " (unread)" : ""}${chat.isPinned ? " (pinned)" : ""}`}
-                        className={cn(
-                          "flex w-full min-w-0 flex-col gap-1 overflow-hidden rounded-lg px-3 py-2 text-left transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                          chat.isUnread && "font-medium",
-                          selected && "bg-muted hover:bg-muted"
-                        )}
-                        onClick={() => onSelect(chat.id)}
+                        aria-expanded={!collapsed}
+                        onClick={() => toggleProjectCollapse(group.key)}
+                        className="flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-left text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        <div className="flex w-full min-w-0 items-center justify-between gap-1.5">
-                          <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                            {chat.title}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1.5">
-                            {chat.isUnread ? (
-                              <span
-                                className="size-1.5 rounded-full bg-brand"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            {chat.isPinned ? (
-                              <HugeiconsIcon
-                                icon={Pin02Icon}
-                                size={14}
-                                strokeWidth={1.8}
-                                className="text-muted-foreground"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            {chat.status === "running" ? (
-                              <HugeiconsIcon
-                                icon={Loading03Icon}
-                                size={14}
-                                strokeWidth={2}
-                                className="animate-spin text-muted-foreground motion-reduce:animate-none"
-                                aria-label="Reply in progress"
-                              />
-                            ) : null}
-                          </span>
-                        </div>
-                        {chat.projectTitle ? (
-                          <div className="flex items-center">
-                            <Badge
-                              variant="outline"
-                              className="h-4.5 max-w-[190px] truncate border-border/60 px-1.5 py-0 text-[10px] font-normal text-muted-foreground"
-                            >
-                              {chat.projectTitle}
-                            </Badge>
-                          </div>
-                        ) : null}
+                        <span className="truncate">{group.title}</span>
+                        <HugeiconsIcon
+                          icon={ArrowDown01Icon}
+                          size={15}
+                          aria-hidden="true"
+                          className={cn(
+                            "shrink-0 transition-transform motion-reduce:transition-none",
+                            collapsed && "-rotate-90"
+                          )}
+                        />
                       </button>
-                    </ContextMenuTrigger>
-                    <ContextMenuContent>
-                      {renderChatActions(chat)}
-                    </ContextMenuContent>
-                  </ContextMenu>
-
-                  {/* Accessible row menu trigger */}
-                  <div className="absolute right-2 bottom-2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          className="size-5 rounded-md text-muted-foreground hover:text-foreground"
-                          aria-label={`Options for ${chat.title}`}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <HugeiconsIcon icon={MoreHorizontalIcon} size={13} />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {renderDropdownItems(chat)}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        ) : (
-          /* Project-based view with collapsible project sections */
-          <div className="space-y-3">
-            {projectGroups.map((group) => {
-              const isCollapsed = collapsedProjects[group.key] ?? false
-              return (
-                <div key={group.key} className="space-y-1">
-                  <div className="group/project flex items-center justify-between rounded-md pr-1 transition-colors hover:bg-muted/40">
-                    <button
-                      type="button"
-                      className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                      onClick={() => toggleProjectCollapse(group.key)}
-                      aria-expanded={!isCollapsed}
-                    >
-                      <HugeiconsIcon
-                        icon={isCollapsed ? ArrowRight01Icon : ArrowDown01Icon}
-                        size={12}
-                        className="shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <HugeiconsIcon
-                        icon={Folder01Icon}
-                        size={14}
-                        className="shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1 truncate">
-                        {group.title}
-                      </span>
-                    </button>
+                    </h3>
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon-xs"
-                      className="size-6 shrink-0 rounded-md text-muted-foreground opacity-60 transition-opacity group-hover/project:opacity-100 hover:text-foreground focus-visible:opacity-100"
+                      className="size-9 shrink-0 rounded-full p-0 text-muted-foreground hover:text-foreground"
                       aria-label={`New chat in ${group.title}`}
                       title={`New chat in ${group.title}`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        if (isCollapsed) {
-                          toggleProjectCollapse(group.key)
-                        }
-                        if (group.projectId && onNewInProject) {
-                          onNewInProject({
-                            _id: group.projectId,
-                            title: group.title,
-                          })
-                        } else {
-                          onNew()
-                        }
+                      onClick={() => {
+                        if (group.projectId && onNewInProject)
+                          onNewInProject({ _id: group.projectId, title: group.title })
+                        else onNew()
                       }}
                     >
-                      <HugeiconsIcon
-                        icon={PencilEdit02Icon}
-                        size={13}
-                        strokeWidth={1.8}
-                      />
+                      <HugeiconsIcon icon={Add01Icon} strokeWidth={1.8} />
                     </Button>
                   </div>
-
-                  {!isCollapsed && (
-                    <ul
-                      className="ml-2 w-full min-w-0 space-y-1 border-l border-border/40 pl-2"
-                      role="list"
-                    >
-                      {group.chats.map((chat) => {
-                        const selected = chat.id === activeChatId
-                        return (
-                          <li key={chat.id} className="group relative min-w-0">
-                            <ContextMenu>
-                              <ContextMenuTrigger asChild>
-                                <button
-                                  type="button"
-                                  aria-current={selected ? "page" : undefined}
-                                  aria-label={`${chat.title}${chat.isUnread ? " (unread)" : ""}${chat.isPinned ? " (pinned)" : ""}`}
-                                  className={cn(
-                                    "flex h-8 w-full min-w-0 items-center gap-2 overflow-hidden rounded-lg px-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                                    chat.isUnread && "font-medium",
-                                    selected && "bg-muted hover:bg-muted"
-                                  )}
-                                  onClick={() => onSelect(chat.id)}
-                                >
-                                  <span className="min-w-0 flex-1 truncate text-xs">
-                                    {chat.title}
-                                  </span>
-                                  <span className="flex shrink-0 items-center gap-1.5">
-                                    {chat.isUnread ? (
-                                      <span
-                                        className="size-1.5 rounded-full bg-brand"
-                                        aria-hidden="true"
-                                      />
-                                    ) : null}
-                                    {chat.isPinned ? (
-                                      <HugeiconsIcon
-                                        icon={Pin02Icon}
-                                        size={13}
-                                        strokeWidth={1.8}
-                                        className="text-muted-foreground"
-                                        aria-hidden="true"
-                                      />
-                                    ) : null}
-                                    {chat.status === "running" ? (
-                                      <HugeiconsIcon
-                                        icon={Loading03Icon}
-                                        size={13}
-                                        strokeWidth={2}
-                                        className="animate-spin text-muted-foreground motion-reduce:animate-none"
-                                        aria-label="Reply in progress"
-                                      />
-                                    ) : null}
-                                  </span>
-                                </button>
-                              </ContextMenuTrigger>
-                              <ContextMenuContent>
-                                {renderChatActions(chat)}
-                              </ContextMenuContent>
-                            </ContextMenu>
-
-                            {/* Accessible row menu trigger */}
-                            <div className="absolute top-1.5 right-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    className="size-5 rounded-md text-muted-foreground hover:text-foreground"
-                                    aria-label={`Options for ${chat.title}`}
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    <HugeiconsIcon
-                                      icon={MoreHorizontalIcon}
-                                      size={13}
-                                    />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  {renderDropdownItems(chat)}
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          </li>
-                        )
-                      })}
-                    </ul>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+                ) : (
+                  <h3 className="px-3 pt-4.5 pb-1.5 text-sm font-medium text-muted-foreground">
+                    {group.title}
+                  </h3>
+                )}
+                {collapsed ? null : (
+                  <ul>
+                    {group.chats.map((chat) => (
+                      <ChatRow
+                        key={chat.id}
+                        chat={chat}
+                        selected={chat.id === activeChatId}
+                        showProject={!byProject}
+                        actions={actions}
+                        onSelect={() => onSelect(chat.id)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )
+          })
         )}
-      </nav>
-
-      {/* Footer: Archived chats entry point */}
-      {onOpenArchived && (
-        <div className="shrink-0 border-t border-border/50 p-2">
+        {onOpenArchived && archivedCount > 0 ? (
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="h-8 w-full justify-start gap-2 px-2 text-xs text-muted-foreground hover:text-foreground"
+            size="pill-sm"
+            className="mt-4 px-3 text-muted-foreground"
             onClick={onOpenArchived}
           >
-            <HugeiconsIcon icon={Archive02Icon} size={15} strokeWidth={1.8} />
-            <span>Archived chats</span>
-            {archivedCount !== undefined && archivedCount > 0 ? (
-              <span className="py-0.2 ml-auto rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
-                {archivedCount}
-              </span>
-            ) : null}
+            Archived ({archivedCount})
           </Button>
-        </div>
-      )}
+        ) : null}
+      </nav>
     </div>
   )
 }

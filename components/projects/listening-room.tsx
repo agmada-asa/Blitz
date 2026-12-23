@@ -1,25 +1,28 @@
 "use client"
 
 /**
- * Plays a project recording with timed passages and the shared Ask Blitz side
- * panel. On desktop the panel's left edge drags to resize it, and the width is
- * remembered in this browser.
+ * Plays a project recording beside its timed transcript. The line being spoken
+ * is highlighted, clicking a line plays from there, and Ask Blitz opens a chat
+ * about that line, or about the lines ticked, in the side pane.
  */
 
-import Link from "next/link"
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import type { ChatPassage } from "@/components/chat/chat-workspace"
-import type { SourceSelection } from "@/components/chat/source-pane"
-import {
-  LearningSidePane,
-  type LearningSidePaneTab,
-} from "@/components/projects/learning-side-pane"
+import { BlitzLogo } from "@/components/blitz-logo"
+import { EmptyPage, PageContainer } from "@/components/page-container"
+import { AskBlitzButton, PageHeader } from "@/components/page-header"
+import { AskBlitzLayout, useAskBlitz, type AskSubject } from "@/components/projects/ask-blitz-pane"
+import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
-import { ResizeHandle } from "@/components/ui/resize-handle"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSwitchItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
-import { usePaneWidth } from "@/hooks/use-pane-width"
 import type { Id } from "@/convex/_generated/dataModel"
 import type {
   ProjectAudioItem,
@@ -33,14 +36,8 @@ import {
 } from "@/lib/client/listening-progress"
 import { cn } from "@/lib/utils"
 
-/** Where the side panel's dragged width is saved in this browser. */
-const SIDE_PANE_WIDTH_KEY = "blitz.listen.sidePaneWidth"
-
-/** The side panel's narrowest width in CSS pixels. */
-const SIDE_PANE_MIN_WIDTH = 384
-
-/** Room the transcript keeps beside the panel, matching the grid's `calc(100%-30rem)`. */
-const TRANSCRIPT_MIN_WIDTH = 480
+/** Most lines one question can be about. */
+const MAX_ASKED_LINES = 12
 
 /** Props identify one completed local recording inside its owning project. */
 type ListeningRoomProps = { projectId: string; audioId: string }
@@ -57,10 +54,7 @@ function formatTime(seconds: number): string {
 }
 
 /** Finds the passage containing the player's current position. */
-function passageAtTime(
-  segments: ProjectAudioSegment[],
-  seconds: number
-): number {
+function passageAtTime(segments: ProjectAudioSegment[], seconds: number): number {
   let left = 0
   let right = segments.length - 1
   while (left <= right) {
@@ -79,7 +73,7 @@ function speakerLabel(segment: ProjectAudioSegment): string {
   return "Narrator"
 }
 
-/** Fetches a completed transcript, follows playback, and manages selected text chat. */
+/** Fetches a completed transcript, follows playback, and asks about chosen lines. */
 export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   const [recording, setRecording] = useState<{
     item: ProjectAudioItem
@@ -89,15 +83,8 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   const [error, setError] = useState<string | null>(null)
   const [currentTime, setCurrentTime] = useState(0)
   const [followAlong, setFollowAlong] = useState(true)
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(
-    () => new Set()
-  )
-  const [chatPassage, setChatPassage] = useState<ChatPassage>()
-  const [sourceSelection, setSourceSelection] = useState<SourceSelection>()
-  const [sidePaneTab, setSidePaneTab] = useState<LearningSidePaneTab>("chat")
-  /** The side panel's width once the user drags it, remembered between visits. */
-  const sidePaneWidth = usePaneWidth(SIDE_PANE_WIDTH_KEY)
-  const mainRef = useRef<HTMLElement>(null)
+  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => new Set())
+  const ask = useAskBlitz()
   const audioRef = useRef<HTMLAudioElement>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
   const passageRefs = useRef<Array<HTMLDivElement | null>>([])
@@ -109,28 +96,18 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       setLoading(true)
       setError(null)
       try {
-        const response = await fetch(`${baseUrl}/transcript`, {
-          signal,
-          cache: "no-store",
-        })
+        const response = await fetch(`${baseUrl}/transcript`, { signal, cache: "no-store" })
         const payload = (await response.json()) as {
           item?: ProjectAudioItem
           transcript?: ProjectAudioTranscript
           error?: string
         }
         if (!response.ok || !payload.item || !payload.transcript)
-          throw new Error(
-            payload.error || "This recording could not be loaded."
-          )
-        if (!signal?.aborted)
-          setRecording({ item: payload.item, transcript: payload.transcript })
+          throw new Error(payload.error || "This recording could not be loaded.")
+        if (!signal?.aborted) setRecording({ item: payload.item, transcript: payload.transcript })
       } catch (cause) {
         if (!signal?.aborted)
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : "This recording could not be loaded."
-          )
+          setError(cause instanceof Error ? cause.message : "This recording could not be loaded.")
       } finally {
         if (!signal?.aborted) setLoading(false)
       }
@@ -167,7 +144,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       key: listeningProgressKey(projectId, audioId),
       onPosition: setCurrentTime,
     })
-    /** Saves the playback time when the browser hides the listening room. */
+    /** Saves the playback time when the browser hides the page. */
     const flushWhenHidden = (): void => {
       if (document.visibilityState === "hidden") progress.flush()
     }
@@ -180,9 +157,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     }
   }, [audioId, projectId, recording])
 
-  const activeIndex = segments.length
-    ? passageAtTime(segments, currentTime)
-    : -1
+  const activeIndex = segments.length ? passageAtTime(segments, currentTime) : -1
   const selection = useMemo(
     () => [...selectedIndices].sort((left, right) => left - right),
     [selectedIndices]
@@ -193,13 +168,9 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     const container = transcriptRef.current
     const passage = passageRefs.current[activeIndex]
     if (!container || !passage) return
-    const top =
-      passage.offsetTop - container.clientHeight / 2 + passage.clientHeight / 2
     container.scrollTo({
-      top,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ? "instant"
-        : "smooth",
+      top: passage.offsetTop - container.clientHeight / 2 + passage.clientHeight / 2,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     })
   }, [activeIndex, followAlong])
 
@@ -224,299 +195,214 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     })
   }
 
-  const sidePaneOpen = Boolean(chatPassage || sourceSelection)
-
-  /** Pauses playback and attaches up to twelve valid passages to a fresh project chat. */
-  function openAsk(indices: number[]): void {
+  /** Describes up to twelve lines of the transcript as something to ask about. */
+  function subjectFor(indices: number[]): AskSubject | undefined {
     const ordered = [...new Set(indices)].sort((left, right) => left - right)
-    if (!recording || !ordered.length || ordered.length > 12) return
-    const selected = ordered.map((index) => segments[index])
-    if (selected.some((segment) => !segment)) return
-    audioRef.current?.pause()
-    const times = selected
-      .map(
-        (segment) =>
-          `${formatTime(segment.startSeconds)}–${formatTime(segment.endSeconds)}`
-      )
-      .join(", ")
-    setChatPassage({
-      id: `passage:${audioId}:${ordered.join(",")}`,
-      projectId: projectId as Id<"projects">,
-      title: `${recording.item.title} · ${times}`,
-      text: selected
-        .map(
-          (segment) =>
-            `[${formatTime(segment.startSeconds)}–${formatTime(segment.endSeconds)}] ${speakerLabel(segment)}: ${segment.text}`
-        )
-        .join("\n\n"),
-    })
-    setSidePaneTab("chat")
-  }
-
-  /** Opens a chat citation in the shared panel without discarding the conversation. */
-  function openSource(selection: SourceSelection): void {
-    setSourceSelection(selection)
-    setSidePaneTab("source")
-  }
-
-  /** Closes the active tool and reveals the other tab when one remains. */
-  function closeActiveSidePaneTab(): void {
-    if (sidePaneTab === "source") {
-      setSourceSelection(undefined)
-      if (chatPassage) setSidePaneTab("chat")
-    } else {
-      setChatPassage(undefined)
-      if (sourceSelection) setSidePaneTab("source")
+    if (!recording || !ordered.length || ordered.length > MAX_ASKED_LINES) return undefined
+    const chosen = ordered.map((index) => segments[index])
+    if (chosen.some((segment) => !segment)) return undefined
+    const key = `passage:${audioId}:${ordered.join(",")}`
+    const range = (segment: ProjectAudioSegment) =>
+      `${formatTime(segment.startSeconds)}–${formatTime(segment.endSeconds)}`
+    return {
+      key,
+      passage: {
+        id: key,
+        projectId: projectId as Id<"projects">,
+        title: `${recording.item.title} · ${chosen.map(range).join(", ")}`,
+        text: chosen
+          .map((segment) => `[${range(segment)}] ${speakerLabel(segment)}: ${segment.text}`)
+          .join("\n\n"),
+      },
     }
   }
 
-  /** Closes both tools when the mobile panel is dismissed. */
-  function closeSidePane(): void {
-    setChatPassage(undefined)
-    setSourceSelection(undefined)
+  /** Asks about the ticked lines, or the line being spoken, and pauses playback. */
+  function askAboutLines(trigger: HTMLElement): void {
+    const subject = subjectFor(selection.length ? selection : [activeIndex])
+    if (!subject) return
+    audioRef.current?.pause()
+    ask.ask(subject, trigger)
   }
+
+  const back = { href: projectHref(projectId, "listen"), label: "Listen" }
 
   if (loading)
     return (
-      <main
-        className="mx-auto max-w-6xl space-y-5 px-4 py-8 sm:px-8"
-        aria-busy="true"
-      >
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-96 w-full" />
-      </main>
+      <>
+        <PageHeader back={back} title="Recording" />
+        <PageContainer width="narrow" aria-busy="true" aria-label="Loading recording">
+          <Skeleton className="h-96 w-full rounded-2xl" />
+        </PageContainer>
+      </>
     )
 
   if (!recording || error)
     return (
-      <main className="mx-auto max-w-4xl space-y-4 px-4 py-8 sm:px-8">
-        <Button asChild variant="outline">
-          <Link href={`/projects/${encodeURIComponent(projectId)}/listen`}>
-            Back to Listen
-          </Link>
-        </Button>
-        <p role="alert" className="text-sm text-destructive">
-          {error || "This recording is unavailable."}
-        </p>
-        <Button onClick={() => void loadRecording()}>Try again</Button>
-      </main>
+      <>
+        <PageHeader back={back} title="Recording" />
+        <main>
+          <EmptyPage title="This recording can't be played" detail={error || "It may have been deleted."}>
+            <Button type="button" variant="secondary" size="pill" onClick={() => void loadRecording()}>
+              Try again
+            </Button>
+          </EmptyPage>
+        </main>
+      </>
     )
 
+  const audioUrl = recording.item.audioUrl || `${baseUrl}/file`
+
   return (
-    <main
-      ref={mainRef}
-      className={cn(
-        "grid min-w-0 grid-cols-1 lg:h-svh lg:overflow-hidden",
-        // The panel's column follows a dragged width, but never leaves the
-        // transcript less than 30rem, even after the window shrinks.
-        sidePaneOpen &&
-          "lg:grid-cols-[minmax(0,1fr)_min(var(--side-pane-width,420px),calc(100%-30rem))]"
-      )}
-      style={
-        sidePaneWidth.width === null
-          ? undefined
-          : ({
-              "--side-pane-width": `${sidePaneWidth.width}px`,
-            } as CSSProperties)
+    <AskBlitzLayout
+      ask={ask}
+      fill
+      header={
+        <PageHeader
+          back={back}
+          title={recording.item.title}
+          titleAsHeading
+          progress={[
+            {
+              key: "played",
+              fill: recording.transcript.durationSeconds
+                ? currentTime / recording.transcript.durationSeconds
+                : 0,
+            },
+          ]}
+          actions={
+            <>
+              <AskBlitzButton
+                open={ask.open !== null}
+                onClick={(trigger) => (ask.open ? ask.close() : askAboutLines(trigger))}
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-pill"
+                    className="text-xl leading-none text-muted-foreground"
+                    aria-label="Recording options"
+                  >
+                    ⋯
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuSwitchItem checked={followAlong} onCheckedChange={setFollowAlong}>
+                    Follow along
+                  </DropdownMenuSwitchItem>
+                  <DropdownMenuItem asChild>
+                    <a href={`${audioUrl}?download=1`} download>
+                      Download audio
+                    </a>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+        />
       }
     >
-      <div className="mx-auto w-full max-w-6xl min-w-0 px-4 pt-6 pb-28 sm:px-8 sm:pt-10 lg:h-full lg:overflow-y-auto lg:pb-10">
-        <Button asChild variant="ghost" className="mb-6 -ml-3">
-          <Link href={`/projects/${encodeURIComponent(projectId)}/listen`}>
-            ← Back to Listen
-          </Link>
-        </Button>
-        <div className="mb-8">
-          <p className="text-sm text-muted-foreground">
-            {recording.item.kind === "podcast" ? "Podcast" : "Audiobook"} ·{" "}
-            {formatTime(recording.transcript.durationSeconds)}
-          </p>
-          <h1 className="mt-1 font-heading text-3xl font-medium tracking-tight sm:text-4xl">
-            {recording.item.title}
-          </h1>
-        </div>
-
-        <div
-          className={cn(
-            "grid gap-8 lg:items-start",
-            sidePaneOpen
-              ? "xl:grid-cols-[minmax(0,260px)_minmax(0,1fr)]"
-              : "lg:grid-cols-[minmax(0,320px)_minmax(0,1fr)]"
-          )}
-        >
-          <section
-            aria-label="Audio player"
-            className={cn(
-              "space-y-4",
-              sidePaneOpen ? "xl:sticky xl:top-8" : "lg:sticky lg:top-8"
-            )}
-          >
-            <audio
-              ref={audioRef}
-              className="w-full"
-              controls
-              preload="metadata"
-              src={recording.item.audioUrl || `${baseUrl}/file`}
-              onTimeUpdate={(event) =>
-                setCurrentTime(event.currentTarget.currentTime)
-              }
-              onSeeked={(event) =>
-                setCurrentTime(event.currentTarget.currentTime)
-              }
-            >
-              Your browser does not support audio playback.
-            </audio>
-            <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
-              <span>
-                {formatTime(currentTime)} /{" "}
-                {formatTime(recording.transcript.durationSeconds)}
-              </span>
-              <Button asChild variant="link" size="sm">
-                <a
-                  href={`${recording.item.audioUrl || `${baseUrl}/file`}?download=1`}
-                  download
+      <main className="flex h-full min-h-0 flex-col">
+        <div ref={transcriptRef} className="relative min-h-0 flex-1 overflow-y-auto">
+          <section aria-label="Transcript" className="mx-auto max-w-[720px] px-3 py-5 md:px-5 md:py-9">
+            {segments.map((segment, index) => {
+              const active = index === activeIndex
+              const selected = selectedIndices.has(index)
+              return (
+                <div
+                  key={segment.index}
+                  ref={(element) => {
+                    passageRefs.current[index] = element
+                  }}
+                  className={cn(
+                    "group flex items-start gap-1 rounded-xl px-2 transition-colors hover:bg-muted/50 md:px-3",
+                    active && "bg-brand/14 hover:bg-brand/14"
+                  )}
                 >
-                  Download WAV
-                </a>
-              </Button>
-            </div>
-            <Button
-              variant="outline"
-              className="w-full"
-              disabled={activeIndex < 0}
-              onClick={() => openAsk([activeIndex])}
-            >
-              Ask about this passage
-            </Button>
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 rounded-lg py-3 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-current={active ? "true" : undefined}
+                    onClick={() => seekTo(index)}
+                  >
+                    <span className="flex gap-3 text-sm text-muted-foreground tabular-nums">
+                      <span>{formatTime(segment.startSeconds)}</span>
+                      {recording.item.kind === "podcast" ? <span>{speakerLabel(segment)}</span> : null}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 block text-[17px] leading-relaxed",
+                        !active && "text-foreground/80"
+                      )}
+                    >
+                      {segment.text}
+                    </span>
+                  </button>
+                  {/* Ticking lines is for asking about several at once, so on a computer it waits for the pointer. */}
+                  <label
+                    className={cn(
+                      "flex size-11 shrink-0 cursor-pointer items-center justify-center md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100",
+                      selection.length > 0 && "md:opacity-100"
+                    )}
+                  >
+                    <Checkbox
+                      checked={selected}
+                      onCheckedChange={(value) => togglePassage(index, value === true)}
+                      aria-label={`Select the line at ${formatTime(segment.startSeconds)}`}
+                    />
+                  </label>
+                </div>
+              )
+            })}
           </section>
-
-          <section aria-labelledby="transcript-heading" className="min-w-0">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2
-                  id="transcript-heading"
-                  className="font-heading text-xl font-medium"
-                >
-                  Transcript
-                </h2>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-pressed={followAlong}
-                onClick={() => setFollowAlong((current) => !current)}
-              >
-                {followAlong ? "Follow along on" : "Follow along off"}
-              </Button>
-            </div>
+        </div>
+        <section
+          aria-label="Audio player"
+          className="shrink-0 border-t border-border bg-background px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:px-5"
+        >
+          <div className="mx-auto flex max-w-[720px] flex-col gap-2">
             {selection.length ? (
-              <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-muted/60 px-3 py-2">
-                <span className="text-sm">{selection.length} selected</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-auto text-[15px] text-muted-foreground">
+                  {selection.length > MAX_ASKED_LINES
+                    ? `Select up to ${MAX_ASKED_LINES} lines`
+                    : `${selection.length} ${selection.length === 1 ? "line" : "lines"} selected`}
+                </span>
                 <Button
-                  size="sm"
-                  disabled={selection.length > 12}
-                  onClick={() => openAsk(selection)}
-                >
-                  Ask Blitz
-                </Button>
-                <Button
-                  size="sm"
+                  type="button"
                   variant="ghost"
+                  size="pill-sm"
                   onClick={() => setSelectedIndices(new Set())}
                 >
                   Clear
                 </Button>
-                {selection.length > 12 ? (
-                  <span className="text-sm text-destructive">
-                    Select up to 12 passages.
-                  </span>
-                ) : null}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="pill-sm"
+                  disabled={selection.length > MAX_ASKED_LINES}
+                  onClick={(event) => askAboutLines(event.currentTarget)}
+                >
+                  <BlitzLogo mono size={16} className="size-4 text-brand" /> Ask Blitz
+                </Button>
               </div>
             ) : null}
-            <div
-              ref={transcriptRef}
-              className="relative max-h-[60svh] overflow-y-auto rounded-xl border border-border/70 lg:max-h-[72svh]"
+            <audio
+              ref={audioRef}
+              className="h-12 w-full"
+              controls
+              preload="metadata"
+              src={audioUrl}
+              onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+              onSeeked={(event) => setCurrentTime(event.currentTarget.currentTime)}
             >
-              {segments.map((segment, index) => {
-                const active = index === activeIndex
-                const selected = selectedIndices.has(index)
-                return (
-                  <div
-                    key={segment.index}
-                    ref={(element) => {
-                      passageRefs.current[index] = element
-                    }}
-                    className={cn(
-                      "flex items-start gap-2 border-b border-border/50 px-3 py-3 last:border-b-0 sm:gap-3 sm:px-4",
-                      active && "bg-brand/10",
-                      selected && "ring-1 ring-brand/50 ring-inset"
-                    )}
-                  >
-                    <label className="flex min-h-10 min-w-10 shrink-0 items-center justify-center">
-                      <Checkbox
-                        checked={selected}
-                        onCheckedChange={(value) =>
-                          togglePassage(index, value === true)
-                        }
-                        aria-label={`Select passage at ${formatTime(segment.startSeconds)}`}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 rounded-md py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                      aria-current={active ? "true" : undefined}
-                      onClick={() => seekTo(index)}
-                    >
-                      <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                        <span>{formatTime(segment.startSeconds)}</span>
-                        {recording.item.kind === "podcast" ? (
-                          <span>{speakerLabel(segment)}</span>
-                        ) : null}
-                      </span>
-                      <span
-                        className={cn(
-                          "mt-1 block text-sm leading-6",
-                          active && "font-medium"
-                        )}
-                      >
-                        {segment.text}
-                      </span>
-                    </button>
-                  </div>
-                )
-              })}
-            </div>
-          </section>
-        </div>
-      </div>
-      {sidePaneOpen ? (
-        <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
-          {/* Only the desktop panel resizes; on smaller screens it is a full-screen dialog. */}
-          <ResizeHandle
-            label="Resize side panel"
-            min={SIDE_PANE_MIN_WIDTH}
-            max={() =>
-              (mainRef.current?.clientWidth ?? window.innerWidth) -
-              TRANSCRIPT_MIN_WIDTH
-            }
-            onResize={sidePaneWidth.resize}
-            onResizeEnd={sidePaneWidth.save}
-            onReset={sidePaneWidth.reset}
-            className="hidden lg:block"
-          />
-          <LearningSidePane
-            sourceSelection={sourceSelection}
-            chatOpen={Boolean(chatPassage)}
-            chatPassage={chatPassage}
-            activeTab={sidePaneTab}
-            onTabChange={setSidePaneTab}
-            onCloseTab={closeActiveSidePaneTab}
-            onClose={closeSidePane}
-            onOpenSource={openSource}
-          />
-        </div>
-      ) : null}
-    </main>
+              Your browser does not support audio playback.
+            </audio>
+          </div>
+        </section>
+      </main>
+    </AskBlitzLayout>
   )
 }

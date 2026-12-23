@@ -727,10 +727,20 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index("by_scope", ["scope"]),
 
-  /** One global record for the ordered Kokoro voices used as podcast hosts. */
+  /** One global record for the Kokoro voices: podcast hosts in order, and the narrator. */
   audioVoiceSettings: defineTable({
     scope: v.literal("global"),
     voiceIds: v.array(
+      v.union(
+        v.literal("af_heart"),
+        v.literal("af_bella"),
+        v.literal("af_nicole"),
+        v.literal("am_fenrir"),
+        v.literal("am_puck")
+      )
+    ),
+    /** Reads audiobooks, lessons and replies. Absent until chosen, when the first host reads them. */
+    narratorVoiceId: v.optional(
       v.union(
         v.literal("af_heart"),
         v.literal("af_bella"),

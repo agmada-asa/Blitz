@@ -32,6 +32,8 @@ type FeedCardBase = {
   projectId: string
   conceptId: string
   topicId?: string
+  /** The unit whose lesson teaches it, when it has one. */
+  unitId?: string
   title: string
   sourceLabel: string
   sourceIds: string[]

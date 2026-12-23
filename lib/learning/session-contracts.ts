@@ -18,6 +18,10 @@ export interface SessionQuestion {
   readonly conceptId: string
   /** Optional topic identifier for a project-scoped deck. */
   readonly topicId?: string
+  /** Unit whose lesson teaches the question, when it has one. */
+  readonly unitId?: string
+  /** That unit's title, shown beside the question. */
+  readonly unitTitle?: string
   /** Question format used to render and normalize the answer. */
   readonly type: SessionQuestionType
   /** Short label shown above the prompt. */

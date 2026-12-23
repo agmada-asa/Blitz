@@ -29,7 +29,8 @@ has an outline (`startFirstQuestionBank` in `lib/server/question-bank.ts`,
 called from the Teach turn in `lib/server/chat-turn/teach.ts`), so
 Practice and Review have questions by the time the pre-check is done. When the
 outline lists concepts, every generated question is tagged with one of them.
-Later batches are written on request from the Practice screen.
+Later batches are written on request, from the unit's menu under **Questions by
+unit** on the Practice tab.
 
 ## Saving chat quizzes
 
@@ -48,24 +49,46 @@ generated ones.
 
 `/projects/[projectId]/practice/drill` asks ten questions, optionally for one
 unit (`?unit=`), only weak topics (`?focus=weak`), or only chosen concepts
-(`?concepts=<id>,<id>`, at most 30, as [Refresh](refresh.md) links to). `practice.drill` orders them with `selectDrillQuestions`
+(`?concepts=<id>,<id>`, at most 30). A unit's **Test** tab is the same drill
+over that unit. `practice.drill` orders them with `selectDrillQuestions`
 (`lib/drill.ts`): questions answered wrongly first, then concepts due for
 review, then unanswered questions on weak concepts, then the rest, avoiding the
 same concept twice in a row. The deck is fetched once per drill so answering
 does not reshuffle it. Answers go to `POST /api/learning/answer`.
 
-A finished drill shows the session summary (`components/progress/session-summary.tsx`):
-XP earned, accuracy, and time; each concept answered with its current strength;
-today's goal and streak; then the missed questions with Ask Blitz.
-`progress.sessionSummary` counts answers and Teach milestones from the drill's
-start, limited to the module and, when set, the unit.
+A finished drill shows its results (`components/study/study-results.tsx`): the
+score, the topics answered incorrectly with a link to each one's place in the
+lesson, the XP earned, **Restart**, and **Retry incorrect**.
+`progress.sessionSummary` counts the XP from the drill's start, limited to the
+module and, when set, the unit.
 
 `conceptStrength` classifies a concept as new, weak, learning, or strong from
 its review history.
 
+## The question screen
+
+Drills, a unit's Test tab, Review, Questions and the timed test share one
+screen in `components/study/`:
+
+- `StudyScreen` is the frame: one reading column, and a bar at the bottom that
+  always holds the next step. `StudyMessage` and `StudyLoading` fill the same
+  space when there is no question.
+- `QuestionView` draws a question of any type and its answer controls. It holds
+  no state, so the timed test uses it too.
+- `QuestionStep` asks one question and checks it straight away. Choosing an
+  option checks it; the other types have **Check answer**. Before the answer it
+  offers **Hint**, **Skip** and **Mark as a guess**. Afterwards it says
+  **Correct** or **Incorrect** with the explanation, and the bar holds **Ask
+  Blitz** beside **Next**, with **View in lesson** as a small link.
+- `StudyResults` ends every round.
+- `useQuestionAsk` keeps the Ask Blitz message in step with the question.
+
+`lib/study-question.ts` turns each screen's own question into the shape they
+share.
+
 ## Ask Blitz
 
-Drills, weak topics, exam results, the Review feed and Refresh cards all offer **Ask Blitz**. It
+Every page of a module offers **Ask Blitz** in its header, and questions, weak topics, exam results and cards offer it about themselves. It
 opens an ordinary chat in the side pane (`LearningSidePane`), with what the
 learner is looking at attached and an unsent message in the composer. The page
 stays where it was, and nothing is ever added to the unit's lesson.
@@ -74,19 +97,20 @@ hold the pane for all of them.
 
 | Asked from | Attached | Message |
 | --- | --- | --- |
-| A drill question that was missed | The question, as the chat's card | `missedQuestionPrompt` (`lib/drill.ts`) |
+| A question answered incorrectly | The question, as the chat's card | `missedQuestionPrompt` (`lib/drill.ts`) |
+| The results of a drill, test or Review round | The score and the questions answered incorrectly as text, and the project | `roundPrompt` |
+| A page with nothing more particular on it | The project and what the page is, as text | None |
 | A weak topic | The topic, its units and score as text, and the project | `topicPrompt` |
 | A topic in exam results | The same, with its questions that lost marks | `topicPrompt` |
 | An exam choice question that lost marks | The question, as the chat's card | `examQuestionPrompt` |
 | An exam written answer that lost marks | The question, answer, feedback and mark scheme as text, and the project | `examQuestionPrompt` |
-| A Review card | The card | `reviewCardPrompt` |
-| A Refresh card | Both sides of the card and the lesson's explanation as text, and the project | `refreshCardPrompt` |
+| A unit's card | Both sides of the card and the lesson's explanation as text, and the project | `refreshCardPrompt` |
 
-The messages and texts other than the drill's are written by `lib/ask-blitz.ts`.
-A topic, a written exam question and a Refresh card have no learning item, so they go as text;
+The messages and texts other than the first are written by `lib/ask-blitz.ts`.
+A topic, a written exam question and a unit's card have no learning item, so they go as text;
 the project goes along so the chat searches its material and can cite it. That
 search uses the first few words of the message, so each message names its topic
-early. Before a Review card is answered the message asks for a hint, so it never
+early. Before a question is answered the message asks for a hint, so it never
 gives the answer away.
 
 - Asking about the same thing again on that page reopens its chat. If the
@@ -107,12 +131,12 @@ gives the answer away.
 - Keys pressed in the pane never answer or move past the question beside it
   (`hooks/use-quiz-shortcuts.ts`).
 
-## Exam prep
+## Exams
 
-The Practice screen's Exam prep section holds past papers and mock exams:
-upload a paper (with optional solutions) or write a mock from chosen units,
-then sit it against the clock and get it marked, with a per-concept breakdown
-whose weak topics offer Ask Blitz. See `docs/exam-mode.md`.
+The Practice tab's Exams section lists past papers and mock exams together.
+**New exam** creates a mock from chosen units or adds a past paper (with
+optional solutions). The learner takes it against the clock and gets it marked,
+with a per-concept breakdown whose weak topics offer Ask Blitz. See `docs/exam-mode.md`.
 
 Choice questions on a paper are learning items with `origin: "exam"`. Their
 answers update concept review, so drills and the feed learn from exams, but
@@ -130,16 +154,16 @@ shown and a count of all cards shown, which keys each card so a repeat in a
 later round is a new card; when everything has been shown, a new round begins
 that still skips the most recent eight. The feed never ends.
 
-`/review` (`components/feed/feed.tsx`) loads 20 cards at a time and fetches
+`/review` (`components/feed/feed.tsx`) shows one card at a time on the
+[question screen](#the-question-screen). It loads 20 at a time and fetches
 the next page as the learner nears the end. Explanation and recap cards show
 their body at once; a question's explanation stays hidden until
-`POST /api/learning/answer` returns the scored result. Multiple-answer cards
-submit with **Check answers**. **Skip** records a passive event
-(`POST /api/learning/event`) and moves on without counting as wrong. **Ask
-Blitz** opens a chat about the card beside the feed. A picker narrows
+`POST /api/learning/answer` returns the scored result. **Skip** records a
+passive event (`POST /api/learning/event`) and moves on without counting as
+incorrect. A picker narrows
 the feed to one module; there is no topic filter, and an older `/review` link
 with `topicId` opens its module's feed. A load follows at most three pages in
-a row that add no new cards before it waits for the learner to scroll again.
+a row that add no new cards before it waits for the learner to move on again.
 The screen keeps at most 120 cards (`lib/learning/review-feed.ts`), dropping
 ones already passed, and tracks answers and recall grades per card key, so
 answering a repeated card records a new answer while retrying a lost request
@@ -147,18 +171,18 @@ reuses its event ID.
 
 Each visit to `/review` is a **session** with a target: the number of concepts
 due for review, capped at `REVIEW_SESSION_SIZE` (20), or a round of ten when
-nothing is due. The header counts answers against the target and shows the current run
-of right answers; reaching the target opens the session summary, and **Keep
-going** carries on with the feed. The Today panel offers the same session as
-"Review 20 questions, about 7 min", with what is left after it.
+nothing is due. The header's line fills a segment per answer and shows the current run
+of right answers; reaching the target shows the results, and **Review
+more** carries on with the feed. The Library offers the same session with its
+size and rough time. No screen shows how many concepts are due in total.
 
 About half the single-choice questions that make sense without their options
 start as **recall** (`lib/learning/recall.ts`): the learner answers in their
 head, taps **Show answer** (`POST /api/learning/recall`, which records
-nothing), then says **I knew it** or **I didn't**, which is recorded as a
-self-graded answer. **Show options** turns the card back into a normal
-question. Every question, here and in Teach and drills, has an **I'm
-guessing** toggle; a right guess schedules sooner (see
+nothing), then marks themselves **Correct** or **Incorrect**, which is recorded
+as a self-graded answer. **Show options** turns the card back into a normal
+question. Every question, here and in Teach and drills, has a **Mark as a
+guess** toggle; a right guess schedules sooner (see
 `docs/learning-core.md`) and the Teach pre-check treats it as not known.
 
 ## XP, goals, and streaks
@@ -168,8 +192,8 @@ Teach section reached, and 50 per finished unit. Runs of right answers less
 than 30 minutes apart earn a combo bonus (`scoreAnswers`): +2 for the third in
 a row, +4 for the fourth, up to +10. The run is scored across every answer,
 not per screen, so `progress.today` returns the run still going and Drills and
-Review start their run counter from it. Review floats the XP each answer
-earned, and session summaries take each answer's XP from the same scoring, so
+Review start their run counter from it. Results and session summaries take each
+answer's XP from the same scoring, so
 their total matches the day's. Sections and units are
 logged once each in `learningActivity` by `units.recordTeachProgress`, so
 restarting a unit cannot earn them again.
@@ -183,18 +207,16 @@ snowflake. An unfinished today never breaks the streak. `progress.today` also
 returns the last seven days, the Teach session to continue, and the review
 session size and time estimate.
 
-Session summaries add the best run and name up to two concepts that one to
-three more right answers in a row would make strong (`answersToStrong` in
-`lib/drill.ts`).
-
-**Exam readiness** on the Practice screen (`progress.readiness`) is the share
+**Exam readiness** on the Practice tab (`progress.readiness`) is the share
 of the module's concepts the learner would likely recall today: the mean FSRS
 recall probability with never-answered concepts counted as zero, shown with
 how many concepts are practised and the recall on those.
 
-The Today panel (`components/progress/today-panel.tsx`) sits above the Library
-on the start page (`/`). It links to the Teach session to continue and to a
-Review session, and stays hidden until the learner has studied.
+The Today panel (`components/progress/today-panel.tsx`) sits above the projects
+in the Library (`/`). It links to the Teach session to continue and to a
+Review session, and stays hidden until the learner has studied. Before the
+first project, the Library shows the steps to get started instead
+(`components/library/get-started.tsx`).
 
 ## Daily reminder
 

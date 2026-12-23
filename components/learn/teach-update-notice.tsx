@@ -3,7 +3,7 @@
 /**
  * Tells the learner, at the top of a lesson, that files have arrived since it
  * was planned, and offers to update it. Also shows the update running and why
- * one failed, with Dismiss to clear that error. It sits in the header, not the
+ * one failed, with Dismiss to clear that error. It sits under the header, not in the
  * lesson's bottom bar, which stays a single action that moves the lesson along.
  */
 
