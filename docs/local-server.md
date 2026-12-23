@@ -141,8 +141,8 @@ the new one keeps running and is recorded as the release being served. A crash
 during these steps needs no recovery: the next launch serves `current`, still
 the previous release, and Convex pushes its functions as it starts.
 
-A commit that fails is not retried every 15 minutes; a newer commit, `rebuild`,
-or `Rebuild Blitz now` tries again. The desktop app shows a notification with
+An update that fails is tried again once a day, not every 15 minutes; a newer
+one, `rebuild`, or `Rebuild Blitz now` tries sooner. The desktop app shows a notification with
 the build log. When an update changes the server code itself
 (`RUNNER_FILES` in `electron/auto-update.mjs`), the server exits after
 switching and launchd or systemd starts it again from the new release.

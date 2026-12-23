@@ -27,8 +27,8 @@
  * it: the next launch serves `current`, still the previous release, and
  * starting its Convex service pushes that release's functions again.
  *
- * A failed commit is not retried every 15 minutes; a newer commit or
- * "Rebuild now" tries again. The outcome is written to `run/state.json`, which
+ * A failed commit is retried once a day, not every 15 minutes; a newer one or
+ * "Rebuild now" tries again sooner. The outcome is written to `run/state.json`, which
  * the desktop app and `npm run server` read. `requestUpdate` asks the process
  * hosting the updater to check now: it writes a request file and sends `SIGUSR2`.
  */
@@ -41,6 +41,12 @@ import { currentRelease, followsVersions, homePaths, readServerConfig } from "./
 
 /** How often the tracked branch is fetched. */
 export const CHECK_INTERVAL_MS = 15 * 60_000
+
+/**
+ * How long a release that failed is left alone. The next version can be weeks
+ * away, so one lost to a dropped connection or a full disk is tried again.
+ */
+export const RETRY_FAILED_MS = 24 * 60 * 60_000
 
 /**
  * The files that make up the updater and supervisor. When an update changes
@@ -584,7 +590,7 @@ export class AutoUpdater {
     const target = wanted.commit
     const name = releaseName(wanted)
     const failure = this.state.failure
-    if (!rebuild && failure?.commit === target)
+    if (!rebuild && failure?.commit === target && Date.now() - Date.parse(failure.at) < RETRY_FAILED_MS)
       return {
         status: "failed",
         target,

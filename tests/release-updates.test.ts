@@ -13,7 +13,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { AutoUpdater, requestUpdate, waitForCheck } from "../electron/auto-update.mjs"
+import { AutoUpdater, requestUpdate, RETRY_FAILED_MS, waitForCheck } from "../electron/auto-update.mjs"
 import {
   currentRelease,
   newestVersion,
@@ -618,7 +618,7 @@ test("an update builds, tries, waits for replies, pushes, then switches", async 
   }
 })
 
-test("a failed switch restores the old functions and is not retried until asked", async () => {
+test("a failed switch restores the old functions and is retried once a day, or when asked", async () => {
   const home = await mkdtemp(join(tmpdir(), "blitz-update-"))
   try {
     const { updater, steps } = updaterFixture(home, {
@@ -643,6 +643,16 @@ test("a failed switch restores the old functions and is not retried until asked"
 
     await updater.check({ rebuild: true, reason: "manual" })
     assert.equal(steps[0], "build")
+
+    // The next version can be weeks away, so this one is tried again a day later.
+    steps.length = 0
+    assert.ok(updater.state.failure)
+    updater.state.failure.at = new Date(Date.now() - RETRY_FAILED_MS).toISOString()
+    await updater.check({ reason: "scheduled" })
+    assert.equal(steps[0], "build")
+    steps.length = 0
+    await updater.check({ reason: "scheduled" })
+    assert.deepEqual(steps, [], "and then left alone for another day")
   } finally {
     await rm(home, { recursive: true, force: true })
   }
