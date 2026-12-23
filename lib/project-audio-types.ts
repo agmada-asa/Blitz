@@ -2,9 +2,12 @@
 
 /** Kind of generated recording stored for a project. */
 export type ProjectAudioKind = "audiobook" | "podcast"
-/** Persisted job state shown while audio is created. */
+/**
+ * Persisted job state shown while audio is created. `script` is a recording that
+ * came in a `.blitz` file, whose audio hasn't been made on this computer yet.
+ */
 export type ProjectAudioStatus =
-  "queued" | "generating" | "completed" | "failed"
+  "script" | "queued" | "generating" | "completed" | "failed"
 /** Stage reported during a long local generation job. */
 export type ProjectAudioStage =
   "preparing" | "adapting" | "writing" | "recording" | "finishing"
