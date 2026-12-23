@@ -21,7 +21,7 @@ import type { AudioVoices, KokoroVoiceId } from "@/lib/kokoro-voices"
 import { spokenAudioText } from "@/lib/spoken-audio"
 import { loadSavedAiModelSettings } from "./ai-model-settings"
 import { createAudiobookScript } from "./audiobook-script"
-import { synthesizeKokoroToFile } from "./kokoro"
+import { pythonExecutable, synthesizeKokoroToFile } from "./kokoro"
 import { createPodcastScript, type PodcastSource } from "./podcast-script"
 import { resolveProjectFile, storeProjectFile } from "./project-files"
 import { extractStoredSource } from "./source-ingestion/extract"
@@ -394,11 +394,11 @@ async function joinParts(
   outputPath: string,
   parts: AudioPart[]
 ): Promise<void> {
-  const python = process.env.BLITZ_KOKORO_PYTHON?.trim() || "python3"
   const script = join(process.cwd(), "scripts", "join-wav.py")
   await new Promise<void>((resolve, reject) => {
     const child = spawn(
-      /* turbopackIgnore: true */ python,
+      // The voice's own Python: the computer may have no other.
+      /* turbopackIgnore: true */ pythonExecutable,
       [script, outputPath],
       {
         stdio: ["pipe", "ignore", "pipe"],
