@@ -75,6 +75,10 @@ function extractToolDetail(item: Record<string, unknown>): string | undefined {
   if (typeof item.command === "string" && item.command.trim()) {
     return item.command.trim()
   }
+  // Antigravity's name for it.
+  if (typeof item.CommandLine === "string" && item.CommandLine.trim()) {
+    return item.CommandLine.trim()
+  }
   if (typeof item.query === "string" && item.query.trim()) {
     return item.query.trim()
   }

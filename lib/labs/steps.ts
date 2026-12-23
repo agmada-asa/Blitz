@@ -31,8 +31,8 @@ const GUIDE = /(?:^|[\s"'/])(?:AGENTS|CLAUDE)\.md\b/
 const MATERIAL = [inPath("material"), inPath("Sources")]
 const LOOK = inPath("look")
 
-/** What a command is for, most telling first, because agents join several into one. */
-const COMMANDS: readonly [RegExp, string][] = [
+/** Commands that do something with the lab, most telling first, because agents join several into one. */
+const RUNNING: readonly [RegExp, string][] = [
   [/\bcheck-lab\.ts\b/, "Trying it in a browser"],
   [/\bsetup-lab-node\.ts\b/, "Getting Node.js ready"],
   [/\bnode\b[^;&|]*\s--test\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\b(?:vitest|jest|pytest)\b/, "Running the tests"],
@@ -41,6 +41,10 @@ const COMMANDS: readonly [RegExp, string][] = [
     /\b(?:npm|pnpm)\s+(?:i|ci|install|add)\b|\byarn\s+(?:add|install)\b|\bpip3?\s+install\b|\bnpm\s+(?:create|init)\b/,
     "Installing what it needs",
   ],
+]
+
+/** What else a command can be for. Saving a file comes before these, since `cat` and the rest are used for that too. */
+const LOOKING: readonly [RegExp, string][] = [
   [GUIDE, "Reading how labs work"],
   [MATERIAL[0], "Reading your notes"],
   [MATERIAL[1], "Reading your notes"],
@@ -68,12 +72,9 @@ function fileRole(path: string): string {
   return name.length > MAX_FILE_NAME ? `${name.slice(0, MAX_FILE_NAME - 1)}…` : name
 }
 
-/** Says what writing a file is. `written` holds the parts already written, so a second go reads as a change. */
-function editText(path: string, written: Set<string>): string {
+/** Says what writing or changing a file is. */
+function editText(path: string): string {
   const role = fileRole(path)
-  const again = written.has(role)
-  written.add(role)
-  if (again) return `Changing ${role}`
   return role === "the cover" ? "Drawing the cover" : `Writing ${role}`
 }
 
@@ -91,23 +92,45 @@ function readText(path: string): string {
   return "Looking through the files"
 }
 
-/** Says what a shell command is for, or which file it writes. */
-function commandText(command: string, written: Set<string>): string {
-  // What goes into a file isn't part of the command. A long one is saved cut short, so its end may be missing.
-  const script = command.replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n\s*\2(?=\s|$)|$)/g, "$3")
+/** Takes a command out of the shell it's handed to, as in `/bin/zsh -lc 'npm test'`, which is how Codex reports one. */
+function unwrapped(command: string): string {
+  const inner = /^\s*(?:\S*\/)?(?:ba|z|da)?sh\s+-\w*c\s+([\s\S]+)$/.exec(command)?.[1]
+  if (!inner) return command
+  // A long one is saved cut short, so the closing quote may be missing.
+  if (inner.startsWith("'")) return inner.slice(1).replace(/'"'"'|'\\''/g, "\0").replace(/'\s*$/, "").replaceAll("\0", "'")
+  if (inner.startsWith('"')) return inner.slice(1).replace(/(^|[^\\])"\s*$/, "$1").replace(/\\(["\\$`])/g, "$1")
+  return inner
+}
+
+/** Returns the file a script saves something in, if it does. Logs and temporary files aren't part of the lab. */
+function savedFile(script: string): string | undefined {
+  // Quoted text can hold a `>` of its own, in HTML, SQL or code, so only a quoted file name after one is kept.
+  const bare = script.replace(/(>\s*)?(["'])(?:\\.|(?!\2)[^\\])*(?:\2|$)/g, (quoted, arrow?: string) => (arrow ? quoted : '""'))
   // `2>` and `=>` don't write a file, and nor does comparing with `a.length`.
-  const target = /(?:^|[^>&\d=-])>{1,2}\s*(["']?)([^\s"'&;|<>()]+\.[a-z]{1,5})\1(?=[\s;&|]|$)/i.exec(script)?.[2]
-  if (target) return editText(target, written)
-  return COMMANDS.find(([pattern]) => pattern.test(script))?.[1] ?? "Running a command"
+  const targets = bare.matchAll(/(?:^|[^>&\d=-])>{1,2}\s*(?:"([^"]+)"|'([^']+)'|([^\s"'&;|<>()]+))(?=[\s;&|]|$)/g)
+  return [...targets]
+    .map((match) => match[1] ?? match[2] ?? match[3])
+    .find((path) => /\.[a-z]{1,5}$/i.test(path) && !/\.(?:log|txt|out|pid)$|^\/(?:private\/)?tmp\//i.test(path))
+}
+
+/** Says what a shell command is for, or which file it writes. */
+function commandText(command: string): string {
+  // What goes into a file isn't part of the command. A long one is saved cut short, so its end may be missing.
+  const script = unwrapped(command).replace(/<<-?\s*(["']?)(\w+)\1([^\n]*)\n[\s\S]*?(?:\n\s*\2(?=\s|$)|$)/g, "$3")
+  const running = RUNNING.find(([pattern]) => pattern.test(script))?.[1]
+  if (running) return running
+  const file = savedFile(script)
+  if (file) return editText(file)
+  return LOOKING.find(([pattern]) => pattern.test(script))?.[1] ?? "Running a command"
 }
 
 /** Puts one tool into words, or returns null when nothing useful can be said about it. */
-function stepText(event: ProviderActivityEvent, written: Set<string>): string | null {
+function stepText(event: ProviderActivityEvent): string | null {
   const { title, detail } = event
-  if (/command|bash|shell|terminal/i.test(title)) return detail ? commandText(detail, written) : "Running a command"
+  if (/command|bash|shell|terminal/i.test(title)) return detail ? commandText(detail) : "Running a command"
   if (/web/i.test(title)) return /search/i.test(title) ? "Searching the web" : "Reading a web page"
   // To-do lists are reported as edits too, with no file.
-  if (/edit|write|patch/i.test(title)) return detail ? editText(detail.split(", ")[0], written) : null
+  if (/edit|write|patch/i.test(title)) return detail ? editText(detail.split(", ")[0]) : null
   if (/read|view/i.test(title)) return detail ? readText(detail) : "Looking through the files"
   if (/search|glob|grep|find/i.test(title)) return "Looking through the files"
   return null
@@ -118,10 +141,9 @@ function stepText(event: ProviderActivityEvent, written: Set<string>): string | 
  * Tools in a row that come to the same thing are one step.
  */
 export function labTrail(events: readonly ProviderActivityEvent[]): LabStep[] {
-  const written = new Set<string>()
   const steps: LabStep[] = []
   for (const event of events) {
-    const text = stepText(event, written)
+    const text = stepText(event)
     if (!text) continue
     const done = event.status === "completed"
     const last = steps.at(-1)

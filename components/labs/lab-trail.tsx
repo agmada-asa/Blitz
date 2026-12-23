@@ -6,8 +6,8 @@ import { CheckIcon, LoadingIcon } from "@/components/ui/icon"
 import type { LabStep } from "@/lib/labs/steps"
 import { cn } from "@/lib/utils"
 
-/** How faint each of the `LAB_TRAIL_STEPS` is, counting back from the newest. */
-const FADE = ["", "", "opacity-65", "opacity-35"]
+/** How faint each of the `LAB_TRAIL_STEPS` is, counting back from the newest. The oldest still has 5.6:1 contrast. */
+const FADE = ["", "opacity-85", "opacity-75", "opacity-65"]
 
 /** Shown until the agent has done anything. */
 const STARTING: LabStep = { id: "starting", text: "Getting started", done: false }
@@ -29,10 +29,8 @@ export function LabTrail({ steps }: { steps: readonly LabStep[] }) {
           <li
             key={step.id}
             className={cn(
-              "flex min-w-0 shrink-0 items-start gap-2 transition-opacity duration-300 motion-reduce:transition-none",
-              age === 0
-                ? "animate-in text-foreground duration-300 fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none"
-                : "text-muted-foreground",
+              "flex min-w-0 shrink-0 items-start gap-2 text-foreground transition-opacity duration-300 motion-reduce:transition-none",
+              age === 0 && "animate-in duration-300 fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none",
               FADE[age]
             )}
           >

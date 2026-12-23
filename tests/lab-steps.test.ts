@@ -34,11 +34,28 @@ test("a command is shown as what it is for", () => {
     ["node -e 'console.log([1].map(n => n.toFixed(2)), 3 > a.length)'", "Running a command"],
     ["cat > calc.js <<'EOF'\nimport './cover.svg'\nnpm test\nEOF", "Writing calc.js"],
     ["cat > index.html <<EOF\n<p>cut off before its en", "Writing the page"],
+    [`cat > "${LAB}/my page.html" <<EOF\n<p>`, "Writing the page"],
+    // A log isn't the lab's own work, and what a command does says more than where its output goes.
+    ["npm test > /tmp/test.log 2>&1", "Running the tests"],
+    ["npm run build > build.json", "Building the app"],
+    ["node server.js > /tmp/server.js 2>&1 &", "Running a command"],
+    ["node server.js > server.log & curl -s localhost:4100", "Trying it out"],
+    // A `>` in quotes writes nothing.
+    [`sqlite3 lab.db "select name from people where age > secret.name"`, "Running a command"],
+    [`node -e "if (a > private.key) console.log('<b>hi</b> > notes.md')"`, "Running a command"],
+    [`echo '<p>one</p> > two.html' > three.html`, "Writing the page"],
+    ["node -e 'cut off > before.its", "Running a command"],
+    // Codex hands every command to a shell.
+    ["/bin/zsh -lc 'npm test'", "Running the tests"],
+    ["/bin/zsh -lc ls", "Looking through the files"],
+    [`/bin/zsh -lc "cat 'a file.js' && sed -n 1,20p calc.js"`, "Looking through the files"],
+    [`bash -lc 'cat > calc.js <<'"'"'EOF'"'"'\nnpm test\nEOF'`, "Writing calc.js"],
+    [`/bin/zsh -lc "cat > index.html <<\\"EOF\\"\n<p>cut off`, "Writing the page"],
   ]
   for (const [command, expected] of commands) assert.equal(shown("Run command", command), expected, command)
 })
 
-test("a file is shown as what it is in the lab, and a second go as a change", () => {
+test("a file is shown as what it is in the lab", () => {
   assert.equal(shown("Edit file", `${LAB}/cover.svg`), "Drawing the cover")
   assert.equal(shown("Edit file", `${LAB}/calc.test.js`), "Writing the tests")
   assert.equal(shown("Edit file", `${LAB}/lab.json`), "Writing the title")
@@ -51,8 +68,13 @@ test("a file is shown as what it is in the lab, and a second go as a change", ()
       tool("Edit file", `${LAB}/calc.js`),
       tool("Edit file", `${LAB}/index.html, ${LAB}/calc.js`),
     ]).map((step) => step.text),
-    ["Writing the page", "Writing calc.js", "Changing the page"]
+    ["Writing the page", "Writing calc.js", "Writing the page"]
   )
+})
+
+test("a line stays as it is when older work is dropped from the record", () => {
+  const events = ["index.html", "calc.js", "index.html"].map((name, index) => ({ ...tool("Edit file", name), id: `${index}` }))
+  assert.deepEqual(labTrail(events.slice(1)), labTrail(events).slice(1))
 })
 
 test("a tool that can't be put plainly is left out", () => {
