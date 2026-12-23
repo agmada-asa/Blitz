@@ -9,7 +9,7 @@ import {
 } from "./_generated/server"
 import type { Doc, Id, TableNames } from "./_generated/dataModel"
 import { ConvexError, v } from "convex/values"
-import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
+import { AI_PROVIDER_IDS, AUTO_AI_MODEL } from "../lib/ai-model-settings"
 import { isChatFolderId } from "../lib/chat-folder"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
 import {
@@ -2309,8 +2309,11 @@ export const endCompaction = mutation({
  * project, Plan first) stay, and apply wherever the new provider supports them. The stopped reply records the provider that
  * takes it over, so the chat can say so.
  *
- * @throws When the chat is not stopped at a usage limit on its latest reply,
- *   or the provider is unsupported or already the chat's own.
+ * A chat whose model its account can't use moves the same way. It can also
+ * stay on its provider, which keeps the session and goes back to Auto.
+ *
+ * @throws When the chat's latest reply did not stop for one of those reasons,
+ *   or the provider is unsupported, or is the chat's own at its usage limit.
  */
 export const handOff = mutation({
   args: {
@@ -2330,18 +2333,28 @@ export const handOff = mutation({
       .first()
     if (
       chat.status !== "failed" ||
-      chat.lastErrorReason !== "usage-limit" ||
+      !isHandoffReason(chat.lastErrorReason) ||
       message.role !== "assistant" ||
       message.status !== "failed" ||
       latest?._id !== message._id
     )
-      throw new Error("Only a reply stopped at a usage limit can move provider")
+      throw new Error(
+        "Only a reply stopped by a usage limit or an unavailable model can move provider"
+      )
     const providerId = providerSelection(args.providerId)!
     const fromProviderId = persistedChatProvider(chat) ?? "codex"
-    if (providerId === fromProviderId)
-      throw new Error("This chat already uses that provider")
-    const fromSessionId = chat.providerSessionId ?? chat.codexThreadId
     const now = Date.now()
+    if (providerId === fromProviderId) {
+      if (chat.lastErrorReason !== "model-unavailable")
+        throw new Error("This chat already uses that provider")
+      await ctx.db.patch(chat._id, {
+        providerModel: AUTO_AI_MODEL,
+        providerEffort: undefined,
+        updatedAt: now,
+      })
+      return
+    }
+    const fromSessionId = chat.providerSessionId ?? chat.codexThreadId
     await ctx.db.patch(chat._id, {
       providerId,
       providerInstanceId: undefined,

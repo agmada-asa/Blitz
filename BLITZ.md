@@ -142,7 +142,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - While a reply is being written you can pause it, or write another message to send next.
 - Chats can be shown by date or by project. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
-- If your agent hits a usage limit, Blitz offers to carry the chat over to another agent you're signed in to.
+- If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
 
 ### Listen
 

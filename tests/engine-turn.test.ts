@@ -137,7 +137,7 @@ test("maps usage limits, capacity, rate limits, and unknown failures to recovery
       "provider-overloaded",
     ],
     [{ kind: "rate-limit", message: "Too many requests" }, "rate-limit"],
-    [{ kind: "model", message: "Rerouted" }, "invalid-input"],
+    [{ kind: "model", message: "Rerouted" }, "model-unavailable"],
     [{ kind: "connection", message: "Codex exited" }, "transport"],
     [{ kind: "other", message: "Something odd" }, "turn-failed"],
     // A cap the thread set is a spending stop with its own recovery copy.

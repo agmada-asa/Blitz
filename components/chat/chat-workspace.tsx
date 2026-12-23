@@ -133,6 +133,7 @@ import { resolveAiProvider } from "@/lib/ai-model-settings"
 import { providerThreadFeatures } from "@/lib/provider-thread-features"
 import type { TurnNotice } from "@/lib/turn-notices"
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
+import { isHandoffReason } from "@/lib/provider-handoff"
 import {
   clipboardImageFiles,
   droppedFiles,
@@ -2592,6 +2593,8 @@ export function ChatWorkspace({
                             )
                       )}
                     >
+                                reason={activeChat.lastErrorReason}
+                                problem={activeChat.lastError}
                       {message.role === "user" && messageAttachments.length > 0 ? (
                         <ul
                           aria-label="Attached files and context"
@@ -2721,7 +2724,8 @@ export function ChatWorkspace({
                             ) : null}
                             {latest &&
                             message.status === "failed" &&
-                            activeChat?.lastErrorReason === "usage-limit" &&
+                            activeChat &&
+                            isHandoffReason(activeChat.lastErrorReason) &&
                             activeChatId ? (
                               <ProviderHandoffOffer
                                 chatId={activeChatId}
@@ -3269,7 +3273,9 @@ export function ChatWorkspace({
                     Sending your question…
                   </p>
                 ) : null}
-                {error ? (
+                {/* An unavailable model is said once, by the offer to change it. */}
+                {error &&
+                !(activeChat?.status === "failed" && activeChat.lastErrorReason === "model-unavailable") ? (
                   <p role="alert" className="text-sm text-destructive">
                     {error}
                   </p>

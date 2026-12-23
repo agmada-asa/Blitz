@@ -140,6 +140,8 @@ export interface CardChatCompletionEvent {
 /** Reasons a text turn can fail before producing a completion. */
 export type CardChatFailureReason =
   | "invalid-input"
+  /** The account can't use the chosen model, for example after a plan ended. */
+  | "model-unavailable"
   | "aborted"
   | "timeout"
   | "transport"

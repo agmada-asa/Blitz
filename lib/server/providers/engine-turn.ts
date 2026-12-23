@@ -212,8 +212,8 @@ export function turnFailure(
           )
     case "model":
       return new CardChatError(
-        "invalid-input",
-        "The selected model is not available. Choose another model in Settings.",
+        "model-unavailable",
+        "The selected model isn't available on your account.",
         error
       )
     case "connection":

@@ -13,7 +13,10 @@ export function workspaceChatFailure(
 } {
   if (error instanceof SavedModelSettingsError)
     return { reason: "invalid-input", message: error.message }
-  if (error instanceof CardChatError && error.reason === "invalid-input")
+  if (
+    error instanceof CardChatError &&
+    (error.reason === "invalid-input" || error.reason === "model-unavailable")
+  )
     return { reason: error.reason, message: error.message }
   if (
     error instanceof CardChatError &&

@@ -91,6 +91,7 @@ import {
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { ArrowDownIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
+import { isHandoffReason } from "@/lib/provider-handoff"
 import { cn } from "@/lib/utils"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -960,6 +961,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             : complete
               ? { kind: "none" }
               : { kind: "ready", next: nextTitle }
+  /** The lesson's model is no longer on the learner's account, so they choose what carries on. */
+  const modelGone = dockState.kind === "paused" && chat?.lastErrorReason === "model-unavailable"
 
   const sideOpen = sideChatOpen || Boolean(source)
   // Nothing has been started while the lesson is still being planned or checked.
@@ -1181,13 +1184,21 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               </div>
             ) : null}
             {dockState.kind === "paused" &&
-            chat?.lastErrorReason === "usage-limit" &&
+            chat &&
+            isHandoffReason(chat.lastErrorReason) &&
             lastMessage?.role === "assistant" ? (
-              <div className="mx-auto w-full max-w-[760px] px-5">
+              <div
+                className={cn(
+                  "mx-auto w-full max-w-[760px] px-5",
+                  modelGone && "pb-[max(1.125rem,env(safe-area-inset-bottom))] md:pb-6"
+                )}
+              >
                 <ProviderHandoffOffer
                   chatId={chat.id}
                   messageId={lastMessage.id}
                   providerId={chat.providerId}
+                  reason={chat.lastErrorReason}
+                  problem={chat.lastError}
                   disabled={sending}
                   onContinue={async () => { await send("", lastMessage.id) }}
                 />
@@ -1200,7 +1211,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                 {voiceOn && !voiceBarInChat ? voiceBar : null}
               </div>
             ) : null}
-            {voiceOn ? null : (
+            {/* Trying again on a model the account can't use only fails, so the offer takes the button's place. */}
+            {voiceOn || modelGone ? null : (
               <TeachDock
                 state={dockState}
                 error={error}

@@ -426,8 +426,8 @@ async function checkCodexSelection(
       : models.find((model) => model.id === selection.model)
   if (selection.model !== "default" && !selectedModel)
     throw new CardChatError(
-      "invalid-input",
-      `Codex model is not available: ${selection.model}`
+      "model-unavailable",
+      `${selection.model} isn't available on your Codex account.`
     )
   if (!selectedModel) {
     if (selection.effort || hasImages)

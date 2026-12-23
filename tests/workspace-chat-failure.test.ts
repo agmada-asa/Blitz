@@ -65,6 +65,9 @@ test("timeout, cancellation and invalid settings retain their recovery instructi
   assert.equal(workspaceChatFailure(invalid, true).message, invalid.message)
   const input = new CardChatError("invalid-input", "Choose a supported model")
   assert.equal(workspaceChatFailure(input, false).message, input.message)
+  // The chat offers another model for this reason, so it has to reach the saved chat.
+  const gone = new CardChatError("model-unavailable", "gpt-6 isn't available on your Codex account.")
+  assert.deepEqual(workspaceChatFailure(gone, true), { reason: "model-unavailable", message: gone.message })
 })
 
 /** Keeps the provider's own reason, which the recovery copy deliberately hides. */
