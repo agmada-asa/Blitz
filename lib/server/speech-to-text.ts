@@ -19,6 +19,9 @@ export { MAX_SPEECH_RECORDING_BYTES, SpeechRecordingError } from "../speech-wav"
 /** Longest transcript returned; a two-minute question is far shorter. */
 const MAX_TRANSCRIPT_LENGTH = 4_000
 
+/** Longest setup waits for Whisper: two hours, enough for its 1.6 GB on a very slow connection. */
+const SETUP_LOAD_MS = 2 * 60 * 60 * 1_000
+
 /** Length of the canonical WAV header `validateSpeechWav` checks for; the samples follow it. */
 const WAV_HEADER_BYTES = 44
 
@@ -29,7 +32,11 @@ type SpeechRecognizer = Pick<
 >
 
 /** One process-wide recogniser survives development reloads, like Kokoro. */
-type SpeechToTextState = { recognizer?: SpeechRecognizer }
+type SpeechToTextState = {
+  recognizer?: SpeechRecognizer
+  /** The recogniser's own Whisper, which setup waits for by itself. */
+  whisper?: Pick<Whisper, "warm">
+}
 const processState = globalThis as typeof globalThis & {
   __blitzSpeechToText?: SpeechToTextState
 }
@@ -40,16 +47,14 @@ function sharedRecognizer(): SpeechRecognizer {
   if (state.recognizer) return state.recognizer
   /** Reports model problems, never anyone's words. */
   const log = (message: string) => console.info(`Speech to text: ${message}`)
-  const recognizer = new Recognizer({
+  const whisper = new Whisper({
     python: pythonExecutable,
+    model: process.env.BLITZ_WHISPER_MODEL?.trim() || undefined,
     log,
-    whisper: new Whisper({
-      python: pythonExecutable,
-      model: process.env.BLITZ_WHISPER_MODEL?.trim() || undefined,
-      log,
-    }),
   })
+  const recognizer = new Recognizer({ python: pythonExecutable, log, whisper })
   process.once("exit", () => recognizer.killNow())
+  state.whisper = whisper
   return (state.recognizer = recognizer)
 }
 
@@ -100,6 +105,31 @@ export async function warmSpeechToText(): Promise<void> {
     await sharedRecognizer().warm(true)
   } catch (error) {
     throw speechError(error)
+  }
+}
+
+/**
+ * Loads the recogniser for setup, waiting for Whisper's download however long that takes. Warming doesn't:
+ * once Parakeet Ultra is there it carries on without Whisper, which is still needed for what Ultra is unsure of.
+ *
+ * @param retryMs - How often to look again at a download that outlasts one wait.
+ * @throws KokoroUnavailableError when Whisper can't be downloaded or loaded.
+ */
+export async function loadSpeechToText(retryMs = 5_000): Promise<void> {
+  const recognizer = sharedRecognizer()
+  // Starts Parakeet Ultra's download too, which carries on in the background.
+  void recognizer.warm(true).catch(() => undefined)
+  const giveUpAt = Date.now() + SETUP_LOAD_MS
+  for (;;) {
+    try {
+      await state.whisper?.warm()
+      return
+    } catch (error) {
+      // "loading" says only that this wait was too short; the download goes on.
+      const loading = error instanceof WorkerError && error.kind === "loading"
+      if (!loading || Date.now() > giveUpAt) throw speechError(error)
+      await new Promise((resolve) => setTimeout(resolve, retryMs))
+    }
   }
 }
 

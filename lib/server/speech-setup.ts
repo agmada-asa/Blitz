@@ -17,7 +17,7 @@ import { join } from "node:path"
 import { hasSpeechPackages, type SpeechSetupStage, type SpeechStatus } from "@/lib/speech-status"
 import { dataDirectory, loadKokoro, stopKokoro } from "./kokoro"
 import { canListen, canSpeak } from "./speech-support"
-import { warmSpeechToText } from "./speech-to-text"
+import { loadSpeechToText } from "./speech-to-text"
 
 /** The version of uv that was tested. */
 const UV_VERSION = "0.14.0"
@@ -136,7 +136,7 @@ function setupFailure(error: unknown): string {
 async function setUp(): Promise<void> {
   // A test host shares the learner's own speech, so it must never replace it.
   if (process.env.BLITZ_SPEECH_SETUP === "0")
-    throw new SetupError("A test host can't set speech up. Start it with BLITZ_KOKORO_DIR set to an empty folder to try this.")
+    throw new SetupError("A test host can't set speech up. Start it with BLITZ_TEST_SPEECH_DIR set to an empty folder to try this.")
   await mkdir(dataDirectory, { recursive: true })
   await writeFile(UNFINISHED, "")
   if (!(await packagesReady())) await installPackages()
@@ -144,7 +144,7 @@ async function setUp(): Promise<void> {
   await loadKokoro()
   if (canListen) {
     state.stage = "recognition"
-    await warmSpeechToText()
+    await loadSpeechToText()
   }
   await rm(UNFINISHED, { force: true })
 }

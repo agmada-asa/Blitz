@@ -8,7 +8,7 @@ import { encodePcm16Wav } from "../lib/speech-wav.ts"
 
 /** The shared state the module keeps its recogniser in, so a test can put its own there first. */
 const shared = globalThis as typeof globalThis & {
-  __blitzSpeechToText?: { recognizer: object }
+  __blitzSpeechToText?: { recognizer: object; whisper: object }
 }
 
 /** The recogniser as the module uses it. */
@@ -25,7 +25,9 @@ const fake: FakeRecognizer = {
   caption: async () => undefined,
   killNow: () => undefined,
 }
-shared.__blitzSpeechToText = { recognizer: fake }
+/** Setup's own wait for Whisper; a test replaces it. */
+const whisper = { warm: async () => undefined as void }
+shared.__blitzSpeechToText = { recognizer: fake, whisper }
 
 /** Loads the real module, resolving the app's extensionless and aliased imports as the bundler does. */
 async function load() {
@@ -95,6 +97,18 @@ test("a caption is live from the quick recogniser, and a full transcript without
   assert.deepEqual(await captionSpeech(wav), { text: "", live: true })
   fake.caption = async () => undefined
   assert.deepEqual(await captionSpeech(wav), { text: "slower words", live: false })
+})
+
+test("setup waits for Whisper even when the quick recogniser is ready, and fails if it can't load", async () => {
+  const { loadSpeechToText } = await load()
+  let looks = 0
+  whisper.warm = async () => {
+    if (++looks < 3) throw new WorkerError("loading", "Whisper is still loading.")
+  }
+  await loadSpeechToText(1)
+  assert.equal(looks, 3)
+  whisper.warm = async () => { throw new WorkerError("stopped", "Whisper stopped.") }
+  await assert.rejects(loadSpeechToText(1), { name: "KokoroUnavailableError" })
 })
 
 test("failures say what to do, and a bad recording is refused before any model sees it", async () => {
