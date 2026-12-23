@@ -23,4 +23,4 @@ You connect it once the app is open.
 
 Blitz updates itself. It checks for a new version when it opens and every few hours, then asks you to restart when one is ready. Your projects and progress stay in place.
 
-Looking for an older version? See [all releases](https://github.com/agmada-asa/Blitz/releases).
+See [what's new in each version](/releases), with links to older downloads.

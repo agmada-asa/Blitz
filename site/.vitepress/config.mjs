@@ -37,6 +37,7 @@ export default defineConfig({
     logo: { src: logo, alt: "" },
     nav: [
       { text: "Download", link: "/download" },
+      { text: "Releases", link: "/releases" },
       { text: "Guide", link: `${repository}/blob/main/BLITZ.md` },
     ],
     socialLinks: [{ icon: "github", link: repository }],

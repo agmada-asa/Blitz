@@ -1,0 +1,73 @@
+---
+title: Releases
+description: What's new in each version of Blitz.
+---
+
+# Releases
+
+What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
+
+## 1.0.0 {#v1-0-0}
+
+23 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.0.0)
+
+- **Share what you've made.** Send a whole project, a unit, an exam, a lab or a recording to anyone who uses Blitz. Open its **⋯** menu, choose **Share** and tick what to include. You get one `.blitz` file to send however you like. In the Mac app, **Share** opens AirDrop, Messages and Mail. Your answers, progress and chats are never included.
+- **Add a file someone sent you.** Choose **Import** in the Library, or double-click the file on a Mac with the Blitz app. A shared lesson starts with a quick check, skips what you already know, and has your own AI agent write any parts you need that weren't in the file.
+- **Play a podcast while it's being made.** Start listening a minute or two after creating it, instead of waiting for the whole thing.
+- **See what an update is doing.** If you installed Blitz from GitHub, **Settings › General › Updates** shows your version, when Blitz last checked and each step of an update, and you can check from your phone.
+
+Shared labs run code from whoever made them, so Blitz asks before it opens one for the first time. Only run a lab from someone you trust.
+
+To open a `.blitz` file, the other person needs version 1.0.0 or newer. Once you've added a shared file, older versions of Blitz can't open your data.
+
+## 0.3.0 {#v0-3-0}
+
+23 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v0.3.0)
+
+- **Two more lifelike voices.** Choose **Young** (English and upbeat) or **American** (deep and unhurried) in **Settings › Audio**, to read lessons aloud, narrate audiobooks or host podcasts. Choosing one downloads about 0.7 GB, once. They need an Apple silicon Mac.
+- **See a lab being made.** While your AI agent builds a lab, its tile shows the latest steps, such as "Drawing the cover" and "Running the tests".
+- **More to work with in Labs.** Add files, images and other projects when you ask for a lab, and choose which model makes it.
+- **A new audio player.** Recordings have 15-second skips, a seek bar and a speed that's remembered.
+- **When a model is no longer on your plan,** lessons and chats offer another provider or model instead of failing each time.
+- **Beta updates.** Blitz installed from GitHub now updates when a new version comes out instead of with every change. Turn on **Beta updates** in **Settings › General** to get changes as soon as they're added.
+
+Once you've chosen one of the new voices, or used the new Labs options, older versions of Blitz can't open your data.
+
+## 0.2.0 {#v0-2-0}
+
+23 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v0.2.0)
+
+- **A new look.** Every page now shares one design. Units, Practice, Labs, Sources and Listen are tabs on a project, and Lesson, Test, Cards and Listen are tabs on a unit. Drills, tests, reviews and exams all use the same question screen, and **Ask Blitz** answers beside whatever you're doing.
+- **Labs.** Ask for an app to study with, such as an SQL editor, a simulator or a game, and your AI agent builds it from your material. Labs need Node.js, and Blitz downloads its own copy if your Mac doesn't have it (about 53 MB). To build a lab, the agent has full access to your computer. Blitz explains this before the first one.
+- **Better voice.** Speech is written down faster and more accurately, replies start sooner, and Blitz is better at telling its own voice from yours. Audiobooks can have their own narrator voice. Dictation and voice lessons need an Apple silicon Mac with macOS 14 or later. Reading aloud works on Intel too.
+
+Once you've made a lab or chosen a narrator voice, older versions of Blitz can't open your data.
+
+## 0.1.2 {#v0-1-2}
+
+19 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v0.1.2)
+
+- **Refresh** replays a unit you've already been taught as flashcards, in the order you learned it, ready for exam revision. Tap a card to flip it, and use **Remind me** to see the part of your lesson it came from. If the lesson has changed since, **Write new cards** brings the deck up to date. At the end, a drill focuses on the ideas you asked to be reminded of.
+- Citations written with the page before the file name now show as a link chip, not as text.
+- Failed items offer **Try again**, **Delete** and **Dismiss**.
+- Fixed a crash in **Add material**.
+
+## 0.1.1 {#v0-1-1}
+
+17 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v0.1.1)
+
+- Timed tests have a clearer question layout. If a test finds too few questions, **Keep looking** can find more before the timer starts. Practice rounds offer **Keep going** when more questions are available.
+- New uploads stay visible while they're being prepared. Teach waits for pending material before suggesting a lesson.
+- Project chats have a simpler layout. Deleting a chat or project now cleans up more of its associated data.
+- Review and practice handle long decks more reliably. Retrying a saved answer no longer records it twice.
+
+## 0.1.0 {#v0-1-0}
+
+9 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v0.1.0)
+
+The first Mac app, for Apple silicon and Intel. It doesn't need Node.js or a terminal, and it updates itself.
+
+- **Lessons** taught section by section from your own slides, notes and transcripts, with a quick check that skips what you already know.
+- **Practice** that keeps returning to the topics you miss, timed tests, and a daily **Review**.
+- **Mock exams** from your units or a past paper, marked against the mark scheme.
+- **Audiobooks and podcasts** made from your material. On Apple silicon, you can also ask questions by voice.
