@@ -2885,7 +2885,7 @@ export function ChatWorkspace({
               ) : null}
               <div
                 className={cn(
-                  "rounded-3xl bg-muted/65 p-2 backdrop-blur-xs has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ring",
+                  "rounded-3xl bg-muted/65 p-2 backdrop-blur-xs",
                   draggingFiles && "ring-2 ring-brand",
                   (voiceOn || lessonVoice?.bar) && "hidden"
                 )}
