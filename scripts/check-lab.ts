@@ -2,8 +2,9 @@
  * Tries a lab out the way Blitz opens it, for the agent making it.
  *
  * Starts the lab, loads its page at phone and computer size, saves a picture of
- * each for the agent to look at, and lists what is wrong. The page checks need
- * a browser: the one Playwright installs, or Chrome or Edge.
+ * each and of its cover for the agent to look at, and lists what is wrong. The
+ * pictures need a browser: the one Playwright installs, or Chrome or Edge. The
+ * one at computer size is also the lab's cover when it has no other.
  *
  * Usage: node --experimental-strip-types scripts/check-lab.ts "<lab folder>"
  */
@@ -14,6 +15,7 @@ import { fileURLToPath } from "node:url"
 import type { Browser } from "playwright-core"
 
 import { LAB_MANIFEST, parseLabManifest } from "../lib/labs/app.ts"
+import { LAB_COVER_FILE, LAB_PICTURES, labCoverType, MAX_LAB_COVER_BYTES, parseLabCover } from "../lib/labs/cover.ts"
 import { LabStartError, pageStatus, startLabProcess } from "../lib/server/labs/app-process.ts"
 
 /** The sizes a lab has to work at. */
@@ -23,6 +25,7 @@ const SIZES = [
 ] as const
 
 const folder = resolve(process.argv[2] ?? ".")
+const pictures = join(folder, LAB_PICTURES)
 const problems: string[] = []
 const notes: string[] = []
 
@@ -37,12 +40,55 @@ async function openBrowser(): Promise<Browser | undefined> {
   return undefined
 }
 
-/** Loads the lab at each size, saving pictures and noting errors. */
+/** Finds what is wrong with the cover `lab.json` chose, and returns its art, if that is what it chose. */
+async function checkCover(): Promise<{ bytes: Buffer; type: string } | undefined> {
+  const value = manifest ? (JSON.parse(await readFile(join(folder, LAB_MANIFEST), "utf8")) as { cover?: unknown }).cover : LAB_COVER_FILE
+  const choice = parseLabCover(value)
+  if (!choice) return void notes.push(`${LAB_MANIFEST} has no "cover". Choose one, so the lab can be told apart on the Labs page.`)
+  if ("problem" in choice) return void problems.push(`cover: ${choice.problem}`)
+  if (choice.kind !== "art") return undefined
+  const bytes = await readFile(join(folder, choice.file)).catch(() => undefined)
+  // Before lab.json is written there may be no cover yet either.
+  if (!bytes) return manifest ? void problems.push(`cover: there is no ${choice.file} beside ${LAB_MANIFEST}`) : undefined
+  if (bytes.length > MAX_LAB_COVER_BYTES) problems.push(`cover: ${choice.file} is over ${MAX_LAB_COVER_BYTES / 1024 / 1024} MB`)
+  const type = labCoverType(choice.file)!
+  if (type === "image/svg+xml") {
+    const svg = bytes.toString("utf8")
+    if (/<text[\s>]/i.test(svg)) problems.push("cover: it has words in it. The title is already underneath, so leave them out.")
+    if (/(?:href|src)\s*=\s*["']\s*(?:https?:)?\/\/|url\(\s*["']?\s*(?:https?:)?\/\/|@import/i.test(svg))
+      problems.push("cover: it links to something outside the file, which won't be shown")
+  }
+  return { bytes, type }
+}
+
+/** Saves a picture of the cover as the Labs page shows it, on a computer and on a phone. */
+async function lookAtCover(browser: Browser, art: { bytes: Buffer; type: string }): Promise<void> {
+  const page = await browser.newPage({ viewport: { width: 704, height: 272 }, deviceScaleFactor: 2 })
+  const source = `data:${art.type};base64,${art.bytes.toString("base64")}`
+  const tile = (width: number, height: number) =>
+    `<img src="${source}" style="width:${width}px;height:${height}px;object-fit:cover;border-radius:16px">`
+  await page.setContent(`<body style="margin:24px;background:#101010;display:flex;gap:32px">${tile(358, 224)}${tile(224, 224)}</body>`)
+  const shown = await page.evaluate(() => {
+    const image = document.querySelector("img")!
+    return image.decode().then(() => image.naturalWidth / image.naturalHeight, () => 0)
+  })
+  if (!shown) problems.push('cover: a browser can\'t show it. An SVG needs xmlns="http://www.w3.org/2000/svg" and has to be valid XML.')
+  else {
+    if (shown < 1.4 || shown > 1.8) problems.push("cover: it should be 640 wide and 400 tall, or the same shape")
+    const picture = join(pictures, "cover.png")
+    await page.screenshot({ path: picture })
+    notes.push(`Look at ${picture}: the cover on a computer, then cropped on a phone`)
+  }
+  await page.close()
+}
+
+/** Loads the lab at each size, saving pictures and noting errors, and looks at its cover. */
 async function look(port: number): Promise<void> {
+  const art = await checkCover()
   const browser = await openBrowser()
   if (!browser) return void notes.push("No browser was found, so the page wasn't looked at. Check it another way.")
-  const pictures = join(folder, ".check")
   await mkdir(pictures, { recursive: true })
+  if (art) await lookAtCover(browser, art)
   for (const size of SIZES) {
     const context = await browser.newContext({
       viewport: { width: size.width, height: size.height },
@@ -87,7 +133,7 @@ function networkAddress(): string | undefined {
 
 const manifest = await readFile(join(folder, LAB_MANIFEST), "utf8").then(parseLabManifest, () => undefined)
 if (manifest === null) problems.push(`${LAB_MANIFEST} isn't valid JSON with a title`)
-if (manifest === undefined) notes.push(`There is no ${LAB_MANIFEST} yet, so this used "npm start". Write it once the lab works.`)
+if (manifest === undefined) notes.push(`There is no ${LAB_MANIFEST} yet, so this used "npm start". Write it once the lab works, then run this again.`)
 
 const lab = await startLabProcess(
   folder,

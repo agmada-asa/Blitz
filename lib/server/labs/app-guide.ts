@@ -10,6 +10,7 @@
 import { join } from "node:path"
 
 import { LAB_MANIFEST, LABS_DIRECTORY } from "../../labs/app.ts"
+import { LAB_COLOR_NAMES, LAB_COLORS, LAB_COVER_FILE, LAB_ICON_NAMES, LAB_PICTURES } from "../../labs/cover.ts"
 
 /**
  * Writes the guide for one project.
@@ -45,7 +46,7 @@ Each folder in \`${LABS_DIRECTORY}/\` with a \`${LAB_MANIFEST}\` is a lab. Blitz
 - It has to work by touch at 390px wide and by mouse and keyboard at 1440px, designed for each, with nothing cut off and no sideways scrolling of the page.
 
 ## How it has to run
-- \`${LAB_MANIFEST}\` at the top of the folder: \`{ "title": "Two to five words", "summary": "One sentence on what you do in it", "start": "npm start" }\`. **Write it last.** It is what puts the lab in front of the student, so only write it when the lab works.
+- \`${LAB_MANIFEST}\` at the top of the folder: \`{ "title": "Two to five words", "summary": "One sentence on what you do in it", "start": "npm start", "cover": "${LAB_COVER_FILE}" }\`. **Write it last.** It is what puts the lab in front of the student, so only write it when the lab works.
 - \`start\` runs in the lab's folder and serves the app over HTTP at \`/\` on port \`$PORT\` of \`$HOST\` (127.0.0.1). Use both variables: another address would open it to other people on the Wi-Fi. It should answer within 30 seconds, so install and build beforehand, not in \`start\`.
 - One command starts everything, and stopping it stops everything, including a database it started.
 - Keep what the student does in \`data/\` in the lab's folder, saved as they go, so they can close it and carry on later on another device. Don't rely on the browser's storage. Offer Start over inside the lab.
@@ -54,8 +55,19 @@ Each folder in \`${LABS_DIRECTORY}/\` with a \`${LAB_MANIFEST}\` is a lab. Blitz
 - Code the student writes runs with a time limit, so an endless loop can't hang the lab.
 - Optional: \`window.blitz?.ask("a full question")\` opens Ask Blitz beside the lab with that question ready to send. Use it for a "why?" the lab can't answer. Never put chat answers in the lab.
 
+## Its cover
+The Labs page shows each lab as a picture with its title underneath. Choose the one of these that will look best, in \`cover\`:
+
+1. **Art you draw**, \`"${LAB_COVER_FILE}"\`. The first choice for most labs. Draw one bold thing from what the student does in it that they would know at a glance: two overlapping circles for SQL joins, a flask under a dripping tap for a titration. An SVG 640 wide and 400 tall (\`viewBox="0 0 640 400"\`, with \`xmlns\`), beside \`${LAB_MANIFEST}\`. Flat shapes, few and large, filling the picture. Phones show only the middle 400 by 400, so keep what matters there and let the background reach every edge. No words, letters, borders, rounded corners, gradients, shadows or thin lines. Everything is inside the file: no links, fonts or scripts.
+2. **An icon on a colour**, \`{ "icon": "database", "color": "yellow", "background": "violet" }\`. For a small lab, or when your drawing doesn't come out well. Without \`color\` the icon is a light shade of the background.
+3. **A picture of the lab**, \`"preview"\`. Only for one that is already a picture when it opens, such as a game or a scene. Text, code, tables and forms turn into small grey marks, so never for those.
+
+Colours, for the icon and for art: ${LAB_COLOR_NAMES.map((name) => `${name} (background ${LAB_COLORS[name].deep}, on top ${LAB_COLORS[name].light})`).join(", ")}. Art uses one of the backgrounds, then its light colour, white, shades of it and one or two of the others. Pick a different background from the other labs in \`${LABS_DIRECTORY}/\`.
+
+Icons: ${LAB_ICON_NAMES.join(", ")}.
+
 ## Checking it
-Run this until it passes, and look at the pictures it saves:
+Run this until it passes, and look at the pictures it saves in \`${LAB_PICTURES}/\`, the cover's included. Leave that folder there when you finish: Blitz uses it when a cover is missing.
 
 \`\`\`
 ${checkCommand} "<the lab's folder>"
@@ -66,7 +78,7 @@ It starts the lab the way Blitz does and says what is wrong. Then use the lab as
 Stop anything you started before you finish. Don't leave servers running.
 
 ## Changing one
-Keep the student's work in \`data/\`: if its shape changes, read the old one too. Rebuild, check it again, and update \`${LAB_MANIFEST}\` if the title or summary no longer fits.
+Keep the student's work in \`data/\`: if its shape changes, read the old one too. Rebuild, check it again, and update \`${LAB_MANIFEST}\` if the title, summary or cover no longer fits. When only the cover, title or summary is to change, change just that and leave the app alone.
 
 ## When it is done
 Tell the student in a sentence or two what it does and that it is in Labs. Don't describe the code.
