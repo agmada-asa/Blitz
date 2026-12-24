@@ -165,7 +165,7 @@ const bridgeScript = `(function (start) {
   });
   ["back", "forward", "go"].forEach(function (name) { takeAway(History.prototype, name); });
   // The page can replace what these call, such as \`RegExp.prototype.test\`, so they use kept functions.
-  var exec = RegExp.prototype.exec, linkTag = /<(!entity|([^\\s<>/]+:)?link)/i, linkName = /(^|:)link$/i;
+  var exec = RegExp.prototype.exec, linkTag = /<(!entity|([^\\s<>/]+:)?link(?=[\\s/>]|$))/i, linkName = /(^|:)link$/i;
   function withoutLink(pattern, text) {
     text = "" + text;
     if (apply(exec, pattern, [text])) throw new Error("link doesn't work in a page here");
@@ -476,8 +476,9 @@ export function buildVizDocument(
     // Declares a shadow root as the page is read, which the bridge couldn't watch. Last, since taking
     // something out can join what was on either side of it.
     .replace(/shadowrootmode/gi, "data-shadowroot")
-    // The bridge refuses links a page adds as it runs; these would be there as it is read.
-    .replace(/<link/gi, "<x-link")
+    // The bridge refuses links a page adds as it runs; these would be there as it is read. Only whole
+    // names, since code may say `i<links.length`, and at the end too, where what follows finishes it.
+    .replace(/<link(?=[\s/>]|$)/gi, "<x-link")
   const declarations = vizThemeDeclarations(theme)
   // Named as the app names it, so the theme's --font-sans resolves to it.
   const fontFace =

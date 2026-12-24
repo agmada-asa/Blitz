@@ -72,6 +72,16 @@ test("both frames also refuse scripts from an address, which the mark alone woul
   }
 })
 
+test("link tags are taken out of a page, and code that only looks like one is left alone", () => {
+  /** Builds a page and returns what Blitz made of its HTML. */
+  const made = (html: string) => innerDocument(buildVizDocument(html, { theme })).split('<div id="blitz-viz-root">\n')[1]!
+  for (const html of ['<link rel="x">', "<LINK\nrel=x>", "<link/rel=x>", "<link>", "<p>end</p><link"])
+    assert.doesNotMatch(made(html), /<link(?=[\s/>])/i, html)
+  // Graph pages loop over their links.
+  for (const code of ["for (let i = 0; i<links.length; i++) draw(i)", "n<linkCount", "a<link.length"])
+    assert.ok(made(`<script>${code}</script>`).includes(code), code)
+})
+
 test("a page can't declare a shadow root, where a frame would go unseen", () => {
   for (const html of [
     '<template shadowrootmode="open"><p>Hi</p></template>',

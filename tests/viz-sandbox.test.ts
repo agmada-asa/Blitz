@@ -217,7 +217,11 @@ testInBrowsers("a page can't have a link element", async (browser) => {
             ${attempt}
           </script>`
       // The rest of the page still works, with what the bridge guards.
-      await load(`${html}<p id="after"></p><script>after.innerHTML = "<b>ran</b>"</script>`)
+      await load(`${html}<p id="after"></p><script>
+        const links = [1, 2, 3]; let seen = 0;
+        for (let i = 0; i<links.length; i++) seen++;
+        if (seen === 3) after.innerHTML = "<b>ran</b><i title='<linked-list>'></i>"
+      </script>`)
       for (let wait = 0; wait < 50 && tab.frames().length < 3; wait += 1) await tab.waitForTimeout(100)
       const page = tab.frames()[2]!
       await page.waitForSelector("#after b", { state: "attached" })

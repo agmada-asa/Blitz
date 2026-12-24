@@ -43,7 +43,7 @@ The HTML was written by a model that has read the learner's files and web pages,
 
 The policy doesn't cover every `link` either: Chrome requests a `prerender` one, and Safari connects to a `preconnect` one, as soon as it is added. So `<link` in the page's HTML is renamed, and everything that can make the element as the page runs refuses to. If you find another way to make one, add it to `LINKS` in the same test. Playwright's Chromium doesn't act on `prerender`, so try that in Chrome itself.
 
-This part works by taking things away, so treat it as weaker than the policy. One gap is left: when a page tries to go to another address, Chrome connects to its server before the outer frame refuses. No request is sent, but the page chooses the server's name.
+This part works by taking things away, so treat it as weaker than the policy. One gap is left: when a page tries to open another address, Chrome, and Safari for a link, can connect to its server before the frames refuse. No request is sent, but the page chooses the server's name.
 
 A page knows only what Blitz gives it: the theme, its own state and, if it asks, the learner's progress as names and counts (`vizStudy`). It can't act either. It can suggest buttons, which Blitz draws and the learner presses.
 
