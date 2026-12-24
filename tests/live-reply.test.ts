@@ -424,3 +424,36 @@ test("a turn is stale two minutes after its last write, not after the chat's tim
   await startTurn(api, db, chatId, "late")
   assert.equal((await db.get(turn.assistantMessageId))!.status, "failed")
 })
+
+test("the notification list reads only unread chats' messages, and lists the same", async () => {
+  const api = await handlers("activity")
+  const db = new MemoryDb()
+  /** Seeds a chat and the reply that ends it. */
+  const chat = (fields: Record<string, unknown>) => {
+    const { chatId, ids } = seedChat(db, fields)
+    return { chatId, reply: ids[1]! }
+  }
+  const unread = chat({ title: "Unread", isUnread: true, updatedAt: 5 })
+  const writing = chat({ title: "Unread, replying", isUnread: true, status: "running", updatedAt: 4 })
+  await db.patch(writing.chatId, { activeMessageId: writing.reply })
+  await db.patch(writing.reply, { status: "running" })
+  const lesson = chat({ title: "Lesson", isUnread: true, purpose: "teach", updatedAt: 3 })
+  const read = chat({ title: "Read", isUnread: false, updatedAt: 2 })
+  const open = chat({ title: "Open, replying", status: "running", updatedAt: 1 })
+  await db.patch(open.chatId, { activeMessageId: open.reply })
+
+  db.forget()
+  const listed = (await api.list!({ db }, {})) as {
+    chatNotifications: { id: string; title: string; status: string }[]
+  }
+  assert.deepEqual(
+    listed.chatNotifications.map(({ id, title, status }) => [id, title, status]),
+    [
+      [`workspace-reply:${unread.reply}`, "Blitz replied", "completed"],
+      [`workspace-reply:${writing.reply}`, "Blitz is replying", "running"],
+    ]
+  )
+  assert.ok(!db.read(lesson.reply))
+  assert.ok(!db.read(read.reply))
+  assert.ok(!db.read(open.reply))
+})
