@@ -97,32 +97,6 @@ export interface SessionQuestionPage {
   readonly continueCursor: string
 }
 
-/** Counts useful progress and deliberately ignores unanswered questions. */
-export interface SessionProgress {
-  /** Total questions in the session deck. */
-  readonly total: number
-  /** Questions with a locally selected answer. */
-  readonly answered: number
-  /** Questions intentionally left unanswered. */
-  readonly unanswered: number
-}
-
-/** Counts server-scored results shown on a completed test. */
-export interface SessionResultSummary {
-  /** Number of questions in the session deck. */
-  readonly total: number
-  /** Number of valid answers received from the server. */
-  readonly scored: number
-  /** Number of correct server results. */
-  readonly correct: number
-  /** Number of incorrect server results. */
-  readonly incorrect: number
-  /** Number of submitted answers the server rejected as invalid. */
-  readonly invalid: number
-  /** Number of unanswered questions, which do not count as wrong. */
-  readonly unanswered: number
-}
-
 /**
  * Creates an idempotency key stable for one session, item, and answer.
  *
@@ -140,23 +114,6 @@ export function createAttemptId(
   const attemptId = `attempt_${session}_${item}_${answerFingerprint(answer)}`
   if (attemptId.length > 400) throw new Error("Attempt ID is too long")
   return attemptId
-}
-
-/** Returns a progress count without treating skipped questions as failures. */
-export function getSessionProgress(
-  questions: readonly SessionQuestion[],
-  answers: Readonly<Record<string, SessionAnswer | undefined>>
-): SessionProgress {
-  const answered = questions.reduce(
-    (count, question) =>
-      answers[question.itemId] === undefined ? count : count + 1,
-    0
-  )
-  return {
-    total: questions.length,
-    answered,
-    unanswered: questions.length - answered,
-  }
 }
 
 /** Builds a submission while preserving a caller-owned attempt timestamp. */
@@ -223,31 +180,6 @@ export async function collectSessionDeck(
     if (isDone || !cursor || items.length >= options.limit) break
   }
   return { items, isDone, continueCursor: cursor ?? "" }
-}
-
-/** Summarizes scored results while keeping unanswered items separate. */
-export function summarizeSessionResults(
-  total: number,
-  results: readonly SessionAnswerResult[],
-  unanswered: number
-): SessionResultSummary {
-  if (!Number.isSafeInteger(total) || total < 0)
-    throw new Error("Session total must be a non-negative integer")
-  if (!Number.isSafeInteger(unanswered) || unanswered < 0 || unanswered > total)
-    throw new Error("Unanswered count is outside the session bounds")
-  const correct = results.filter((result) => result.status === "correct").length
-  const incorrect = results.filter(
-    (result) => result.status === "incorrect"
-  ).length
-  const invalid = results.filter((result) => result.status === "invalid").length
-  return {
-    total,
-    scored: correct + incorrect,
-    correct,
-    incorrect,
-    invalid,
-    unanswered,
-  }
 }
 
 /** Requires one compact identifier for a portable request contract. */

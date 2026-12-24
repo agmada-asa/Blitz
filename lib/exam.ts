@@ -38,13 +38,7 @@ import {
   type ExamQuestionType,
 } from "./exam-scoring.ts"
 
-export {
-  DEFAULT_EXAM_MINUTES,
-  EXAM_LIMITS,
-  MAX_PAPER_QUESTIONS,
-  MOCK_EXAM_MINUTES,
-  type MockExamMinutes,
-} from "./exam-scoring.ts"
+export { EXAM_LIMITS, MAX_PAPER_QUESTIONS } from "./exam-scoring.ts"
 
 /** Characters of past paper and solutions text placed in an extraction prompt, shared fairly. */
 export const PAST_PAPER_TEXT_BUDGET = 160_000

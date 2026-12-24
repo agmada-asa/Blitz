@@ -8,7 +8,6 @@ import {
   gradeQuizAnswer,
   INTERACTIVE_BLOCK_LANGUAGES,
   INTERACTIVE_BLOCKS_PROMPT,
-  interactiveBlockSpeechText,
   isClosedCodeFence,
   isInteractiveBlockLanguage,
   parseInteractiveBlock,
@@ -374,58 +373,6 @@ test("grades exact selections only", () => {
   assert.equal(gradeQuizAnswer(multiple, ["a", "a", "c"]), true)
   assert.equal(gradeQuizAnswer(multiple, ["a"]), false)
   assert.equal(gradeQuizAnswer(multiple, ["a", "b", "c"]), false)
-})
-
-test("speech text summarizes blocks without revealing quiz answers", () => {
-  const choice = valid("quiz", quiz()) as QuizBlock
-  const choiceSpeech = interactiveBlockSpeechText(choice)
-  assert.equal(
-    choiceSpeech,
-    "Question: How many recursive multiplications does Karatsuba use? Options: A. 2; B. 3; C. 4."
-  )
-  assert.doesNotMatch(choiceSpeech, /products|correct|answer/i)
-
-  const multiple = valid(
-    "quiz",
-    quiz({ type: "multiple-answer", options: ["A", "B", "C"], answer: [0, 1] })
-  )
-  assert.match(interactiveBlockSpeechText(multiple), /Choose all that apply/)
-
-  const trueFalse = valid(
-    "quiz",
-    quiz({ type: "true-false", answer: true, explanation: "Secret reason." })
-  )
-  const trueFalseSpeech = interactiveBlockSpeechText(trueFalse)
-  assert.match(trueFalseSpeech, /True or false\.$/)
-  assert.doesNotMatch(trueFalseSpeech, /Secret reason/)
-
-  assert.equal(
-    interactiveBlockSpeechText(
-      valid(
-        "steps Long division",
-        '{"steps":[{"title":"Divide","body":"7 into 22"},{"body":"Bring down"}]}'
-      )
-    ),
-    "Long division\n\nStep 1: Divide.\n7 into 22\n\nStep 2.\nBring down"
-  )
-  assert.equal(
-    interactiveBlockSpeechText(valid("viz Recursion tree", "<p></p>")),
-    "[Interactive visualisation: Recursion tree]"
-  )
-  assert.equal(
-    interactiveBlockSpeechText(valid("viz", "<p></p>")),
-    "[Interactive visualisation]"
-  )
-  assert.equal(
-    interactiveBlockSpeechText(
-      valid(
-        "graph Growth",
-        '{"x":{"min":0,"max":1},"functions":[{"label":"n squared","expr":"x^2"}],"points":[{"label":"Measured","data":[[0,0]]}]}'
-      )
-    ),
-    "[Graph: Growth. Plots n squared; Measured.]"
-  )
-  assert.equal(interactiveBlockSpeechText(valid("followups", '["Why?"]')), "")
 })
 
 test("detects closed fences so streaming renderers wait for complete blocks", () => {

@@ -1206,60 +1206,6 @@ export function gradeQuizAnswer(
   )
 }
 
-/**
- * Summarizes a block as plain text for read-aloud and copying. Quiz answers and explanations are never
- * included so listening does not give away the answer.
- * @param block A validated interactive block.
- * @returns Plain text, or an empty string for follow-up suggestions.
- */
-export function interactiveBlockSpeechText(block: InteractiveBlock): string {
-  switch (block.kind) {
-    case "quiz": {
-      if (block.type === "ordering")
-        return `Question: ${block.question} Put these in order: ${block.options.map((option) => option.text).join("; ")}.`
-      if (block.type === "matching")
-        return `Question: ${block.question} Match each of: ${(block.prompts ?? []).join("; ")}. With one of: ${block.options.map((option) => option.text).join("; ")}.`
-      if (block.type === "cloze")
-        return `Question: ${block.question.replace(/\{\{\s*(\d+)\s*\}\}/g, "blank $1")}`
-      if (block.type === "code-output")
-        return `Question: ${block.question} Type the output.`
-      const options =
-        block.type === "true-false"
-          ? "True or false."
-          : block.options
-              .map(
-                (option, index) =>
-                  `${String.fromCharCode(65 + index)}. ${option.text}`
-              )
-              .join("; ") + "."
-      const prompt =
-        block.type === "multiple-answer" ? " Choose all that apply." : ""
-      return `Question: ${block.question}${prompt} Options: ${options}`
-    }
-    case "steps": {
-      const steps = block.steps.map(
-        (step, index) =>
-          `Step ${index + 1}${step.title ? `: ${step.title}` : ""}.\n${step.body}`
-      )
-      return [block.title, ...steps].filter(Boolean).join("\n\n")
-    }
-    case "graph": {
-      const plotted = [...block.functions, ...block.points]
-        .map((series) => series.label)
-        .join("; ")
-      return `[Graph${block.title ? `: ${block.title}` : ""}. Plots ${plotted}.]`
-    }
-    case "viz":
-      return block.title
-        ? `[Interactive visualisation: ${block.title}]`
-        : "[Interactive visualisation]"
-    case "followups":
-      return ""
-    case "lab":
-      return `[Lab to make: ${block.title}. ${block.request}]`
-  }
-}
-
 /** Theme values injected into a visualisation document so it matches the surrounding app. */
 export type VizTheme = {
   dark: boolean

@@ -6,11 +6,10 @@ import {
   activeChatRunCount,
   hasChatRun,
   pauseAndAwaitChatRun,
-  pauseChatRun,
   registerChatRun,
 } from "../lib/server/chat-run-registry.ts"
 
-test("pauses only the exact registered chat run", () => {
+test("pauses only the exact registered chat run", async () => {
   const first = new AbortController()
   const second = new AbortController()
   const cleanupFirst = registerChatRun(
@@ -26,9 +25,9 @@ test("pauses only the exact registered chat run", () => {
     Date.now() + 10_000
   )
 
-  assert.equal(pauseChatRun("chat-a", "message-b"), false)
+  assert.equal(await pauseAndAwaitChatRun("chat-a", "message-b", 0), false)
   assert.equal(first.signal.aborted, false)
-  assert.equal(pauseChatRun("chat-a", "message-a"), true)
+  assert.equal(await pauseAndAwaitChatRun("chat-a", "message-a", 0), true)
   assert.equal(first.signal.aborted, true)
   assert.equal(hasChatRun("chat-a", "message-a"), false)
   assert.equal(second.signal.aborted, false)
@@ -114,7 +113,7 @@ test("expires a run and aborts its controller", () => {
   registerChatRun("chat-expiry", "message", controller, Date.now() + 1)
   return new Promise<void>((resolve) => {
     setTimeout(() => {
-      assert.equal(pauseChatRun("chat-expiry", "message"), false)
+      assert.equal(hasChatRun("chat-expiry", "message"), false)
       assert.equal(controller.signal.aborted, true)
       resolve()
     }, 5)

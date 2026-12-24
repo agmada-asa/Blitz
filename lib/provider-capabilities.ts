@@ -1,7 +1,6 @@
 /** Describes adapter support for both the chat UI and server routing, independently of account access. */
 import {
   AI_PROVIDER_APPROVAL_POLICIES,
-  getSupportedAiReasoningEffortsForProvider,
   type AiApprovalPolicy,
   type AiProviderId,
 } from "./ai-model-settings.ts"
@@ -100,22 +99,6 @@ export const CHAT_PROVIDER_CAPABILITIES: Readonly<
     structuredInput: "unsupported",
     interactiveTypes: ["approval"],
   },
-}
-
-/** Returns current adapter support plus valid reasoning values for a specific model; unknown models use existing conservative defaults. */
-export function getChatModelCapabilities(
-  provider: AiProviderId,
-  model: string
-) {
-  const reasoningEfforts = getSupportedAiReasoningEffortsForProvider(
-    provider,
-    model
-  )
-  return {
-    ...CHAT_PROVIDER_CAPABILITIES[provider],
-    reasoningEfforts,
-    reasoningEffort: reasoningEfforts.some((effort) => effort !== "default"),
-  }
 }
 
 /** Visible access descriptions match enforced adapter behavior, without implying automatic review or an OS sandbox. */

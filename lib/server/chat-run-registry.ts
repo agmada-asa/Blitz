@@ -85,17 +85,6 @@ function removeIfCurrent(runKey: ChatRunKey, run: ActiveRun): void {
   if (registry().get(runKey) === run) registry().delete(runKey)
 }
 
-/** Aborts exactly one active run, returning false for an unknown or expired identity. */
-export function pauseChatRun(chatId: string, messageId: string): boolean {
-  removeExpired()
-  const runKey = key(chatId, messageId)
-  const run = registry().get(runKey)
-  if (!run) return false
-  run.controller.abort()
-  removeIfCurrent(runKey, run)
-  return true
-}
-
 /**
  * Aborts one active run and awaits its background cleanup or a maximum
  * timeout. Only the run that was paused is unregistered afterwards, never a

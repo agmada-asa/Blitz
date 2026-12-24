@@ -12,8 +12,6 @@ import { join } from "node:path"
 import {
   ensureProjectDirectory,
   getProjectDirectory,
-  storeProjectFile,
-  type StoredProjectFile,
 } from "./project-files.ts"
 
 /** Maximum derived text size accepted for one cached item. */
@@ -172,15 +170,6 @@ export async function approveDerivedSource(
   return updated
 }
 
-/** Returns only approved items for an indexer, keeping pending text out of retrieval. */
-export async function listApprovedDerivedSources(
-  projectId: string
-): Promise<DerivedSource[]> {
-  return (await listDerivedSources(projectId)).filter(
-    (entry) => entry.status === "approved"
-  )
-}
-
 /** Reads one approved or pending derived item through its manifest-selected safe path. */
 export async function readDerivedText(
   projectId: string,
@@ -225,24 +214,4 @@ export async function markDerivedUploaded(
   entries[index] = { ...entries[index], uploadedAt: Date.now() }
   await writeManifest(projectId, entries)
   return entries[index]
-}
-
-/** Exports legacy derived text into Sources with a label that identifies its provenance. */
-export async function exportLegacyText(
-  projectId: string,
-  label: string,
-  text: string
-): Promise<StoredProjectFile> {
-  const safeLabel =
-    label
-      .trim()
-      .replace(/[^a-zA-Z0-9._ -]+/g, "_")
-      .slice(0, 100) || "source"
-  const contents = `Legacy derived text\nSource: ${safeLabel}\n\n${text}`
-  const hash = createHash("sha256").update(contents).digest("hex").slice(0, 16)
-  return storeProjectFile(
-    projectId,
-    `Sources/Legacy derived - ${safeLabel}-${hash}.txt`,
-    contents
-  )
 }

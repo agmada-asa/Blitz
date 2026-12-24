@@ -15,7 +15,6 @@ import {
   DEFAULT_AI_MODELS,
   getDefaultAiModelOption,
   getAiProviderOptionsForTask,
-  getSupportedAiReasoningEfforts,
   isLegacyAiModelOption,
   matchesModelSearch,
   resolveAiTaskSelection,
@@ -216,24 +215,6 @@ test("rejects malformed reasoning effort values", () => {
       }),
     /not supported/
   )
-})
-
-/** Confirms the picker narrows reasoning levels when a selected model has fewer valid choices. */
-test("returns compatible reasoning levels for each picker model", () => {
-  assert.deepEqual(getSupportedAiReasoningEfforts("gpt-5.6-luna"), [
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-  ])
-  assert.deepEqual(getSupportedAiReasoningEfforts("gpt-6-luna"), [
-    "low",
-    "medium",
-    "high",
-    "xhigh",
-    "max",
-  ])
 })
 
 /** Confirms saved reasoning takes precedence over legacy environment configuration. */

@@ -225,9 +225,6 @@ const deck = z.object({
 /** Checks a refresher deck. */
 export const shareDeckSchema = deck
 
-/** A parsed refresher deck. */
-export type ShareDeck = z.infer<typeof deck>
-
 /** `units/<key>.json`: what is taught and practised in one unit. */
 export const shareUnitSchema = z.object({
   lesson: shareLessonSchema.optional(),

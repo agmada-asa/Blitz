@@ -65,16 +65,6 @@ export async function prepareProjectAgentWorkspace(
 /** User-selected execution policies. Folder exclusions remain instructions in every mode. */
 export type ProjectAgentAutonomy = "approval" | "project" | "full"
 
-/** Validates a saved or submitted autonomy value; omitted settings default to approval. */
-export function parseProjectAgentAutonomy(
-  value: unknown
-): ProjectAgentAutonomy {
-  if (value === undefined) return "approval"
-  if (value === "approval" || value === "project" || value === "full")
-    return value
-  throw new Error("Choose a valid agent autonomy level.")
-}
-
 /**
  * Builds application instructions separately from task text, keeping sources primary without making them the only evidence.
  * @param labs Set for a chat: `build` when it has the access to make a lab in this directory, `offer` when it can only

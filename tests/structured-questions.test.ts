@@ -12,7 +12,6 @@ import {
   findQuizBlocks,
   gradeQuizAnswer,
   initialStructuredAnswer,
-  interactiveBlockSpeechText,
   parseInteractiveBlock,
   quizPayload,
   stableShuffle,
@@ -287,11 +286,8 @@ test("blank normalization ignores case, spacing, quotes, and a trailing full sto
   assert.equal(normalizeBlankAnswer('"O(n)".'), normalizeBlankAnswer("O(n)"))
 })
 
-test("speech text and payloads never include the answer key", () => {
+test("payloads keep the accepted answers without the block kind", () => {
   const block = quiz({ type: "cloze", question: "Root holds the {{1}} key.", answer: ["smallest"] })
-  const speech = interactiveBlockSpeechText(block)
-  assert.match(speech, /blank 1/)
-  assert.equal(speech.includes("smallest"), false)
   const payload = quizPayload(block)
   assert.deepEqual(payload.acceptedAnswers, [["smallest"]])
   assert.equal("kind" in payload, false)

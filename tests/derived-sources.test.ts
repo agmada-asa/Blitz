@@ -1,4 +1,4 @@
-/** Verifies review gating, bounded cache writes, and clearly labelled legacy exports. */
+/** Verifies review gating and bounded cache writes. */
 import assert from "node:assert/strict"
 import { promises as fs } from "node:fs"
 import { join } from "node:path"
@@ -6,12 +6,9 @@ import test from "node:test"
 import {
   approveDerivedSource,
   cacheDerivedText,
-  exportLegacyText,
-  listApprovedDerivedSources,
   listDerivedSources,
   MAX_DERIVED_TEXT_BYTES,
 } from "../lib/server/derived-sources.ts"
-import { getProjectDirectory } from "../lib/server/project-files.ts"
 
 /** Runs a test with an isolated data root and removes it afterward. */
 async function withDataRoot(run: () => Promise<void>): Promise<void> {
@@ -37,13 +34,12 @@ test("derived text remains pending until explicit approval", async () => {
       "agent extraction"
     )
     assert.equal(pending.status, "pending")
-    assert.deepEqual(await listApprovedDerivedSources("project"), [])
+    assert.equal((await listDerivedSources("project"))[0]?.status, "pending")
     const approved = await approveDerivedSource("project", pending.id)
     assert.equal(approved.status, "approved")
-    assert.equal(
-      (await listApprovedDerivedSources("project"))[0]?.id,
-      pending.id
-    )
+    const [saved] = await listDerivedSources("project")
+    assert.equal(saved?.id, pending.id)
+    assert.equal(saved?.status, "approved")
   })
 })
 
@@ -64,33 +60,6 @@ test("retries are idempotent and oversized derived text is rejected", async () =
         "x".repeat(MAX_DERIVED_TEXT_BYTES + 1)
       ),
       /size limit/
-    )
-  })
-})
-
-test("legacy exports are clearly labelled under Sources", async () => {
-  await withDataRoot(async () => {
-    const result = await exportLegacyText("project", "Old notes", "legacy body")
-    const second = await exportLegacyText(
-      "project",
-      "Old notes",
-      "Different legacy text"
-    )
-    assert.notEqual(second.key, result.key)
-    assert.match(
-      result.key,
-      /^Sources\/Legacy derived - Old notes-[a-f0-9]{16}\.txt$/
-    )
-    assert.match(
-      await fs.readFile(result.path, "utf8"),
-      /^Legacy derived text\nSource: Old notes\n\nlegacy body$/
-    )
-    assert.equal(
-      await fs.readFile(
-        join(getProjectDirectory("project"), result.key),
-        "utf8"
-      ),
-      await fs.readFile(result.path, "utf8")
     )
   })
 })
