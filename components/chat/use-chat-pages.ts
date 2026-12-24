@@ -19,8 +19,10 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import type { VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import {
+  branchedVizVersions,
   VIZ_ATTACHMENT_PREFIX,
   vizPageAttachment,
+  vizPages,
   vizPageState,
   vizStudy,
   vizUsesStudy,
@@ -134,9 +136,19 @@ export function useChatPages({
     const earlier = messages.slice(0, Math.max(0, end))
     // The last message told the tutor about every page used before it.
     const lastSentAt = earlier.findLast(({ role }) => role === "user")?.createdAt ?? 0
-    return [...pages.values()].flatMap((page) => {
-      if (before && !earlier.some(({ id }) => id === page.messageId)) return []
-      const { known, usedAt, mark } = standing(now, page.key)
+    // Replies the edit does away with may have changed a page, which goes back to how it was before.
+    const pagesThen = before ? vizPages(earlier) : pages
+    const versionThen = branchedVizVersions(pages, pagesThen)
+    return [...pagesThen.values()].flatMap((page) => {
+      const { known: latest, usedAt, mark } = standing(now, page.key)
+      let known = latest
+      if (before) {
+        // What a page has only drawn has those changes in it; what is saved doesn't.
+        known = now.get(page.key)?.used ? latest : saved.get(page.key)
+        const version = known && versionThen(page.key, known.version)
+        if (!known || !version) return []
+        known = { ...known, version }
+      }
       const isAsking = asking?.key === page.key
       if (!isAsking && (usedAt <= lastSentAt || dismissed.get(page.key) === mark)) return []
       return [

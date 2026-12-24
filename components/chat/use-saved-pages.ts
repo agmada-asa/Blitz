@@ -206,7 +206,12 @@ export function useSavedPages(
         note: known && known.version === page.version ? known.note : undefined,
         onSave: ({ state: next, note, used }: { state: VizState; note?: string; used: boolean }) => {
           const before = store.now().get(page.key)
-          const inUse = used || (before?.version === page.version && before.used)
+          // A reply can change the page before the last thing done in it is saved. The page then opens
+          // with that in it, so it is saved from here.
+          const carriesOn =
+            before?.version === page.version ||
+            (before !== undefined && before.updatedAt === undefined && before.version >= page.writtenAt)
+          const inUse = used || (carriesOn && before.used)
           store.set(page.key, {
             key: page.key,
             version: page.version,
