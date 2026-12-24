@@ -72,7 +72,7 @@ export function PdfReader({
   const pageRefs = useRef(new Map<number, HTMLDivElement>())
   const renderTasksRef = useRef(new Map<number, RenderTask>())
   const renderSettingsRef = useRef("")
-  /** Where the top visible page sat before a page above it changed height. */
+  /** Where the page being read sat before another page changed height. */
   const anchorRef = useRef<{ number: number; offset: number } | null>(null)
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
