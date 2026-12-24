@@ -1,0 +1,385 @@
+/**
+ * Builds the sandboxed document a visualisation runs in.
+ *
+ * A visualisation is HTML written by a model that has read the learner's files and web pages, so it is
+ * treated as untrusted. It runs in a frame inside a frame. The outer one is Blitz's: its policy stops
+ * the inner one going to another address, which the inner frame's own policy can't, and it passes
+ * messages between them. The inner one holds the model's HTML with no access to the app or the network.
+ *
+ * Blitz adds its colours, font and control styles, the libraries the page asks for, and a small `blitz`
+ * object the page uses to keep its state and suggest what to do next. `lib/viz-pages.ts` defines what
+ * may pass through it. This module has no React or browser dependencies, so Node tests can use it.
+ */
+
+/** Libraries a page can ask for with `<script src="blitz:name"></script>`, served from `public/viz/`. */
+export const VIZ_LIBRARIES = ["chart", "three", "katex"] as const
+
+/** One of the names in `VIZ_LIBRARIES`. */
+export type VizLibrary = (typeof VIZ_LIBRARIES)[number]
+
+/** App colours a page can use as CSS variables, with the value used when one is missing or unsafe. */
+export const VIZ_TOKENS = {
+  "--background": "#fafafa",
+  "--foreground": "#111111",
+  "--card": "#ffffff",
+  "--card-foreground": "#111111",
+  "--muted": "#f1f1f1",
+  "--muted-foreground": "#666666",
+  "--secondary": "#f1f1f1",
+  "--secondary-foreground": "#111111",
+  "--border": "#dedede",
+  "--input": "#dedede",
+  "--ring": "#3b82f6",
+  "--brand": "#2563eb",
+  "--brand-foreground": "#ffffff",
+  "--primary": "#111111",
+  "--primary-foreground": "#ffffff",
+  "--accent": "#e9f1ff",
+  "--accent-foreground": "#174ea6",
+  "--destructive": "#d92d20",
+  "--success": "#047857",
+  "--warning": "#b45309",
+  "--chart-1": "#2a78d6",
+  "--chart-2": "#eb6834",
+  "--chart-3": "#1baf7a",
+  "--chart-4": "#eda100",
+  "--chart-5": "#e87ba4",
+  "--chart-6": "#008300",
+  "--radius": "0.75rem",
+} as const
+
+/** Theme values put into a page so it matches the app around it. */
+export type VizTheme = {
+  dark: boolean
+  /** Values for `VIZ_TOKENS`; a missing one uses its fallback. */
+  tokens: Partial<Record<keyof typeof VIZ_TOKENS, string>>
+  fontFamily: string
+}
+
+/** What a page starts with. */
+export type VizStart = {
+  /** Where the learner left it, or nothing the first time. */
+  state?: Record<string, unknown>
+  /** The learner's progress, when the page asks for it. */
+  study?: unknown
+}
+
+/** Prefix of every message between the app and a page. */
+export const VIZ_MESSAGE = "blitz-viz-"
+
+/** Content Security Policy of both frames: inline code only, no network access and nowhere to go. */
+export const VIZ_CONTENT_SECURITY_POLICY =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+
+/**
+ * Restricts a theme value to characters that cannot close the style element or a CSS declaration.
+ * @param value Computed style value from the parent page.
+ * @param fallback Value used when the input is empty or contains other characters.
+ * @returns A value safe to embed in a CSS custom property.
+ */
+function safeCssValue(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim()
+  return trimmed && /^[#\w\s(),.%/"'+-]+$/.test(trimmed) ? trimmed : fallback
+}
+
+/**
+ * Normalizes a theme to safe CSS custom property declarations.
+ * @param theme Theme values read from the parent page.
+ * @returns CSS declarations for `:root`, including `color-scheme`.
+ */
+export function vizThemeDeclarations(theme: VizTheme): string {
+  const tokens = Object.entries(VIZ_TOKENS) as [keyof typeof VIZ_TOKENS, string][]
+  return [
+    `color-scheme: ${theme.dark ? "dark" : "light"};`,
+    ...tokens.map(([name, fallback]) => `${name}: ${safeCssValue(theme.tokens[name], fallback)};`),
+    `--font-sans: ${safeCssValue(theme.fontFamily, "system-ui, sans-serif")};`,
+  ].join(" ")
+}
+
+/**
+ * Script that runs before the model's HTML and defines `blitz`.
+ *
+ * `blitz.start(defaults, render)` gives the page its state, saved or new, and draws it. `render` runs
+ * again when the learner's progress or the theme changes. `blitz.save(state, note)` keeps the state and
+ * draws the page from it, which is what models expect of it, and `blitz.offer(...)` asks Blitz to show
+ * buttons under the page. Everything is checked again by the app, since the page could post any message
+ * itself.
+ *
+ * Nothing is saved until the learner has used the page, so a page that saves as it draws isn't mistaken
+ * for one they have worked in.
+ */
+const bridgeScript = `(function (start) {
+  "use strict";
+  var host = parent, post = host.postMessage.bind(host), prefix = "${VIZ_MESSAGE}";
+  var state, render, study = start.study, used = false, drawing = false, full = false, lastHeight = -1, reported = [];
+  // The policy doesn't cover these, which reach the network on their own.
+  ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "WebTransport"].forEach(function (name) {
+    try { Object.defineProperty(window, name, { value: undefined }); } catch (error) {}
+  });
+  // A frame inside the page would have them back. Nothing can load in one, so none is wanted; this
+  // runs before a new frame's own code can.
+  function keepOutFrames(root) {
+    new MutationObserver(function () {
+      root.querySelectorAll("iframe, frame, object, embed").forEach(function (frame) { frame.remove(); });
+    }).observe(root, { childList: true, subtree: true });
+    return root;
+  }
+  keepOutFrames(document);
+  var attachShadow = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function (options) {
+    return keepOutFrames(attachShadow.call(this, options));
+  };
+  function send(type, data) {
+    post(Object.assign({}, data, { type: prefix + type }), "*");
+  }
+  function report(message) {
+    message = String(message || "");
+    if (!message || /ResizeObserver loop/.test(message) || reported.length >= 3) return;
+    if (reported.indexOf(message) >= 0) return;
+    reported.push(message);
+    send("error", { message: message.slice(0, 300) });
+  }
+  function draw() {
+    // A page may save as it draws, which is no reason to draw it again.
+    if (!render || drawing) return;
+    drawing = true;
+    try { render(state, study); } finally { drawing = false; }
+  }
+  Object.defineProperty(window, "blitz", { value: Object.freeze({
+    start: function (defaults, draws) {
+      state = Object.assign({}, defaults, start.state);
+      render = draws;
+      draw();
+    },
+    save: function (next, note) {
+      // The page's own object is kept, so handlers it added earlier still change what is drawn.
+      if (next && typeof next === "object") state = next;
+      var json = JSON.stringify(state);
+      send("save", { state: json, note: note == null ? "" : String(note), used: used });
+      draw();
+    },
+    offer: function () {
+      send("offer", { items: JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments))) });
+    },
+    color: function (name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+  }) });
+  ["pointerdown", "keydown", "input", "change"].forEach(function (type) {
+    addEventListener(type, function (event) { if (event.isTrusted) used = true; }, true);
+  });
+  addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && full && !event.defaultPrevented) send("escape", {});
+  });
+  addEventListener("error", function (event) { report(event.message); });
+  addEventListener("unhandledrejection", function (event) {
+    report(event.reason && event.reason.message || event.reason);
+  });
+  document.addEventListener("securitypolicyviolation", function (event) {
+    // Text falls back to the app's font, so a blocked font does no harm.
+    if (event.effectiveDirective !== "font-src") report("Blocked " + (event.blockedURI || event.violatedDirective) + ". A page can't load anything from the network.");
+  });
+  function measure() {
+    var body = document.body;
+    if (!body) return;
+    var root = document.getElementById("blitz-viz-root") || body;
+    var style = getComputedStyle(body);
+    var height = Math.ceil(
+      root.getBoundingClientRect().bottom + window.scrollY +
+      parseFloat(style.paddingBottom || "0") + parseFloat(style.marginBottom || "0")
+    );
+    if (height !== lastHeight && !full) {
+      lastHeight = height;
+      send("height", { height: height });
+    }
+  }
+  function watch() {
+    measure();
+    var observer = new ResizeObserver(measure);
+    observer.observe(document.body);
+    var root = document.getElementById("blitz-viz-root");
+    if (root) observer.observe(root);
+    addEventListener("load", measure);
+    addEventListener("resize", measure);
+  }
+  addEventListener("message", function (event) {
+    var data = event.data;
+    if (event.source !== host || !data) return;
+    if (data.type === prefix + "theme" && typeof data.css === "string") {
+      // The app sends these again once the page has loaded; only a change is worth drawing again for.
+      var style = document.getElementById("blitz-viz-theme"), css = ":root { " + data.css + " }";
+      if (!style || style.textContent === css) return;
+      style.textContent = css;
+      dispatchEvent(new Event("blitz-theme"));
+      draw();
+    } else if (data.type === prefix + "study") {
+      if (JSON.stringify(study) === JSON.stringify(data.study)) return;
+      study = data.study;
+      draw();
+    } else if (data.type === prefix + "full") {
+      full = data.full === true;
+      document.documentElement.classList.toggle("full", full);
+      lastHeight = -1;
+      measure();
+    }
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch);
+  else watch();
+})`
+
+/**
+ * Passes messages between the app and the page, and says when the page tried to go to another address,
+ * which leaves nothing in the frame. Runs in the outer frame, which the page can't reach.
+ */
+const relayScript = `addEventListener("securitypolicyviolation", function () {
+  parent.postMessage({ type: "${VIZ_MESSAGE}left" }, "*");
+});
+addEventListener("message", function (event) {
+  var page = frames[0];
+  if (event.source === parent) { if (page) page.postMessage(event.data, "*"); }
+  else if (event.source === page) parent.postMessage(event.data, "*");
+});`
+
+/**
+ * Base styles so pages match the app: its font, colours and control styles (pill buttons, inputs,
+ * sliders, focus rings), plus a few classes the prompt names (`row`, `cell`, `on`, `off`, `note`) so
+ * models lay out values and controls without styling them themselves. Everything sits in `:where()` so
+ * a page's own rules still win.
+ */
+const baseStyles = `
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; background: var(--card); color: var(--card-foreground); }
+body { padding: 4px; font-family: var(--font-sans); font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
+#blitz-viz-root { display: flow-root; }
+html.full #blitz-viz-root { min-height: calc(100vh - 8px); }
+:where(p, ul, ol) { margin: 0 0 8px; }
+:where(h1, h2, h3, h4) { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+:where(#blitz-viz-root > p:last-of-type:last-child) { margin-bottom: 0; }
+:where(canvas, img, video) { max-width: 100%; }
+:where(img, video) { height: auto; }
+:where(svg) { max-width: 100%; font-family: var(--font-sans); }
+:where(svg text:not([fill])) { fill: currentColor; }
+:where(code, kbd, pre, .mono) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; }
+:where(button, input, select, textarea) { font: inherit; color: inherit; }
+:where(button) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; max-width: 100%; min-height: 40px; padding: 6px 16px; border: 1px solid transparent; border-radius: 999px; background: var(--secondary); color: var(--secondary-foreground); font-size: 15px; font-weight: 500; white-space: normal; cursor: pointer; transition: background-color 150ms, color 150ms; }
+:where(button:hover) { background: color-mix(in oklch, var(--secondary), var(--foreground) 5%); }
+:where(button:active) { transform: translateY(1px); }
+:where(button:disabled) { opacity: 0.5; cursor: default; pointer-events: none; }
+:where(button.primary) { background: var(--brand); color: var(--brand-foreground); }
+:where(button.primary:hover) { background: color-mix(in oklab, var(--brand) 85%, transparent); }
+:where(button[aria-pressed="true"], button.on) { background: var(--accent); color: var(--accent-foreground); }
+:where(input:not([type]), input[type="text"], input[type="number"], input[type="search"], select, textarea) { max-width: 100%; min-height: 40px; padding: 6px 12px; border: 1px solid var(--input); border-radius: var(--radius); background: var(--background); font-size: 16px; }
+:where(input[type="range"], input[type="checkbox"], input[type="radio"], progress) { accent-color: var(--brand); }
+:where(input[type="range"]) { max-width: 100%; min-height: 32px; vertical-align: middle; cursor: pointer; }
+:where(label) { font-size: 15px; }
+:where(table) { border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+:where(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+:where(th) { color: var(--muted-foreground); font-weight: 500; }
+:where(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+:where(.row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+:where(.row + .row, .row + p, p + .row, .row + .note, .note + .row, svg + .row, canvas + .row, svg + p, canvas + p) { margin-top: 12px; }
+:where(.cell) { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); font-size: 15px; font-variant-numeric: tabular-nums; transition: background-color 200ms, border-color 200ms, color 200ms, opacity 200ms; }
+:where(.cell.on) { border-color: var(--brand); background: var(--accent); color: var(--accent-foreground); }
+:where(.cell.off) { border-style: dashed; background: transparent; color: var(--muted-foreground); }
+:where(.note) { color: var(--muted-foreground); font-size: 15px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}`
+
+/** Matches a request for a library, such as `<script src="blitz:chart"></script>`. */
+const LIBRARY_TAG = /<script\b[^>]*\bsrc\s*=\s*["']?blitz:([a-z]+)["']?[^>]*>\s*<\/script\s*>/gi
+
+/**
+ * Lists the libraries a page asks for, so they can be loaded before it is built.
+ * @param html Model-authored HTML.
+ * @returns Each known library once, in the order asked for.
+ */
+export function vizLibraries(html: string): VizLibrary[] {
+  const asked = [...html.matchAll(LIBRARY_TAG)].map((match) => match[1].toLowerCase())
+  return VIZ_LIBRARIES.filter((name) => asked.includes(name))
+}
+
+/** Writes a value as JSON that can sit inside a script element. */
+function scriptJson(value: unknown): string {
+  return JSON.stringify(value ?? {})
+    .replaceAll("<", "\\u003c")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029")
+}
+
+/** Escapes text for a double-quoted HTML attribute. */
+function attribute(value: string): string {
+  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+}
+
+/** Opening tags both frames share. The policy comes first so it governs everything after it. */
+const HEAD = [
+  "<!doctype html>",
+  '<html lang="en"><head>',
+  `<meta http-equiv="Content-Security-Policy" content="${VIZ_CONTENT_SECURITY_POLICY}">`,
+  '<meta http-equiv="x-dns-prefetch-control" content="off">',
+  '<meta name="referrer" content="no-referrer">',
+  '<meta charset="utf-8">',
+  '<meta name="viewport" content="width=device-width, initial-scale=1">',
+].join("\n")
+
+/**
+ * Builds the `srcdoc` for a visualisation. Links target a blocked popup context, and meta refresh tags
+ * are removed so the page can't redirect itself on load. The document must only be used with
+ * `sandbox="allow-scripts"`.
+ * @param html Model-authored HTML.
+ * @param options.theme Current app theme used for the initial styles.
+ * @param options.fontDataUrl The app font as a woff2 data URL. The frame may load fonts only from
+ *   data: URLs, so without it the frame falls back to a system font.
+ * @param options.libraries Code of the libraries the page asks for. One that is missing is left out,
+ *   and the page reports what it couldn't find.
+ * @param options.start State and study progress the page opens with.
+ * @returns A complete HTML document string.
+ */
+export function buildVizDocument(
+  html: string,
+  {
+    theme,
+    fontDataUrl,
+    libraries = {},
+    start = {},
+  }: {
+    theme: VizTheme
+    fontDataUrl?: string
+    libraries?: Partial<Record<VizLibrary, string>>
+    start?: VizStart
+  }
+): string {
+  const content = html
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh[^>]*>/gi, "")
+    .replace(LIBRARY_TAG, (_tag, name: string) => {
+      const code = libraries[name.toLowerCase() as VizLibrary]
+      return code ? `<script>${code}</script>` : ""
+    })
+  const declarations = vizThemeDeclarations(theme)
+  // Named as the app names it, so the theme's --font-sans resolves to it.
+  const fontFace =
+    fontDataUrl && /^data:font\/woff2;base64,[A-Za-z0-9+/=]+$/.test(fontDataUrl)
+      ? `<style>@font-face { font-family: "Instrument Sans Variable"; font-style: normal; font-weight: 400 700; font-display: block; src: url(${fontDataUrl}) format("woff2"); }</style>`
+      : ""
+  const page = [
+    HEAD,
+    '<base target="_blank">',
+    `<style id="blitz-viz-theme">:root { ${declarations} }</style>`,
+    fontFace,
+    `<style>${baseStyles}</style>`,
+    `<script>${bridgeScript}(${scriptJson(start)});</script>`,
+    '</head><body><div id="blitz-viz-root">',
+    content,
+    "</div></body></html>",
+  ].join("\n")
+  return [
+    HEAD,
+    // Both frames take the theme's scheme, or the browser paints a white backdrop between them.
+    `<style>:root { color-scheme: ${theme.dark ? "dark" : "light"}; } html, body, iframe { display: block; width: 100%; height: 100%; margin: 0; border: 0; } body { overflow: hidden; }</style>`,
+    `<script>${relayScript}</script>`,
+    "</head><body>",
+    `<iframe title="Page" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(page)}"></iframe>`,
+    "</body></html>",
+  ].join("\n")
+}

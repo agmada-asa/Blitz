@@ -4,12 +4,19 @@
  * Shares chat-level handlers and state with interactive Markdown blocks.
  *
  * The chat or Teach page wraps each assistant message in `InteractiveBlocksProvider` so quizzes can be
- * scored and recorded by the server, previously answered quizzes reload in their answered state, and
- * follow-up suggestions can send a new message. Blocks rendered without a provider still work: quizzes
- * grade locally and follow-up suggestions stay hidden.
+ * scored and recorded by the server, previously answered quizzes reload in their answered state,
+ * interactive pages open where the learner left them, and follow-up suggestions can send a new message.
+ * Blocks rendered without a provider still work: quizzes grade locally, pages start afresh each time and
+ * follow-up suggestions stay hidden.
  */
 import { createContext, useContext, type ReactNode } from "react"
-import type { LabBlock, QuizBlock } from "@/lib/interactive-blocks"
+import type {
+  LabBlock,
+  QuizBlock,
+  VizBlock,
+  VizUpdateBlock,
+} from "@/lib/interactive-blocks"
+import type { VizOffer, VizPage, VizState, VizStudy } from "@/lib/viz-pages"
 
 /** Handlers and state for the interactive blocks inside one message. */
 export type InteractiveBlocksContextValue = {
@@ -38,6 +45,32 @@ export type InteractiveBlocksContextValue = {
   labMaking?: LabMaking
   /** Lets quizzes be saved to a unit's question bank; the action is hidden without it. */
   quizSaving?: QuizSaving
+  /**
+   * Finds the page an interactive block draws or changes, with where the learner got to in it. Returns
+   * nothing for a block that has no page. Without it, each page stands alone and nothing is saved.
+   */
+  findPage?: (block: VizBlock | VizUpdateBlock) => VizPageUse | undefined
+}
+
+/** An interactive page as a chat or lesson keeps it. */
+export type VizPageUse = {
+  page: VizPage
+  /** Whether the page lives in this block, rather than in a later reply that changed it. */
+  current: boolean
+  /** Whether what it opens with has loaded. */
+  ready: boolean
+  /** The state it opens with, or nothing the first time. */
+  state?: VizState
+  /** The status saved with that state. */
+  note?: string
+  /** The learner's progress, for a page that asks for it. */
+  study?: VizStudy
+  /** Keeps the page's state. `used` is whether the learner has done anything in it yet. */
+  onSave: (change: { state: VizState; note?: string; used: boolean }) => void
+  /** Sends a question from the page, with what went wrong in it when that's what it's about. */
+  onAsk?: (text: string, error?: string) => void
+  /** Finds the address an offer opens, or nothing when it can't be opened from here. */
+  hrefFor?: (offer: VizOffer) => string | undefined
 }
 
 /** Where a lab offered in a chat can be made. */

@@ -97,6 +97,8 @@ test("an agent with access is sent to the guide, and one without offers a button
   const example = /```lab\n([\s\S]+?)\n```/.exec(offer)?.[1] ?? ""
   // The example has to be one Blitz accepts, or agents would copy a block that doesn't render.
   assert.ok(parseInteractiveBlock("lab", example).ok)
+  // What runs in the browser alone goes in the reply, not in a lab.
+  for (const instructions of [builds, offer]) assert.match(instructions, /viz block in your reply unless they ask for a lab/)
   // Lessons share these instructions and can't make labs, so they aren't told about them.
   assert.doesNotMatch(projectAgentInstructions("/projects/one"), /Labs:/)
   assert.match(projectAgentInstructions("/projects/one", "", false, "offer"), /```lab/)

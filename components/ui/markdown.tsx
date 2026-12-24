@@ -464,10 +464,19 @@ function interactiveBlock(
       </div>
     )
   if (options.streaming)
-    return <InteractiveBlockPlaceholder key={key} language={language} />
+    return (
+      <InteractiveBlockPlaceholder key={key} language={language} info={token.lang ?? ""} />
+    )
   // A broken question or follow-up list is only answer keys and JSON to a learner, so it is
   // dropped. Other blocks carry teaching content, so their source still shows as code.
   if (language === "quiz" || language === "followups") return null
+  // Likewise a broken change to a page, which would show as JSON; the page itself is as it was.
+  if (language === "viz" && token.text.trimStart().startsWith("{"))
+    return (
+      <p key={key} className="text-muted-foreground">
+        The page couldn’t be changed. Ask Blitz to try again.
+      </p>
+    )
   return undefined
 }
 

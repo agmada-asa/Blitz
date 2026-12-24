@@ -1,0 +1,93 @@
+/** Checks the sandboxed document a visualisation runs in: its policy, theme, libraries and starting state. */
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import {
+  buildVizDocument,
+  VIZ_CONTENT_SECURITY_POLICY,
+  VIZ_LIBRARIES,
+  vizLibraries,
+  type VizTheme,
+} from "../lib/viz-document.ts"
+import { VIZ_FONT_DATA_URL } from "../lib/viz-font.ts"
+
+const theme: VizTheme = {
+  dark: true,
+  tokens: { "--accent": "#152746", "--radius": "0.5rem", "--chart-1": "#3987e5" },
+  fontFamily: '"Instrument Sans Variable", sans-serif',
+}
+
+/** Reads the page's own document out of the frame Blitz wraps it in. */
+function innerDocument(document: string): string {
+  const srcdoc = /<iframe [^>]*srcdoc="([^"]*)"/.exec(document)?.[1]
+  assert.ok(srcdoc, "the page is in a frame of its own")
+  return srcdoc.replaceAll("&quot;", '"').replaceAll("&amp;", "&")
+}
+
+test("a page is locked in two frames, each under the policy", () => {
+  const document = buildVizDocument('<meta http-equiv="refresh" content="0;url=https://example.com"><p>Hi</p>', { theme })
+  const page = innerDocument(document)
+  for (const html of [document, page])
+    assert.ok(html.indexOf(VIZ_CONTENT_SECURITY_POLICY) < html.indexOf("<style"))
+  assert.match(document, /<iframe [^>]*sandbox="allow-scripts"/)
+  assert.doesNotMatch(document, /allow-same-origin/)
+  // Nothing of the page can end the attribute that holds it.
+  assert.doesNotMatch(document.replace(/srcdoc="[^"]*"/, ""), /<p>Hi/)
+  assert.match(page, /<p>Hi<\/p>/)
+  assert.doesNotMatch(page, /refresh/)
+  for (const blocked of ["connect-src 'none'", "frame-src 'none'", "form-action 'none'", "base-uri 'none'"])
+    assert.ok(VIZ_CONTENT_SECURITY_POLICY.includes(blocked))
+})
+
+test("only safe theme values reach a page, and the rest fall back", () => {
+  const page = innerDocument(
+    buildVizDocument("<p>Hi</p>", {
+      theme: { ...theme, tokens: { ...theme.tokens, "--foreground": "</style><script>alert(1)</script>" } },
+    })
+  )
+  assert.match(page, /color-scheme: dark;/)
+  assert.match(page, /--foreground: #111111;/)
+  assert.match(page, /--accent: #152746;/)
+  assert.match(page, /--chart-1: #3987e5;/)
+  assert.match(page, /--chart-6: #008300;/)
+  assert.match(page, /--radius: 0\.5rem;/)
+  assert.match(page, /--font-sans: "Instrument Sans Variable", sans-serif;/)
+  assert.doesNotMatch(page, /@font-face/)
+  assert.doesNotMatch(page, /alert\(1\)/)
+})
+
+test("the app font is embedded only from a woff2 data URL", () => {
+  const embedded = innerDocument(buildVizDocument("<p>Hi</p>", { theme, fontDataUrl: VIZ_FONT_DATA_URL }))
+  assert.match(embedded, /@font-face \{ font-family: "Instrument Sans Variable";/)
+  assert.ok(embedded.indexOf("@font-face") < embedded.indexOf("<p>Hi</p>"))
+  for (const fontDataUrl of [
+    "https://example.com/font.woff2",
+    'data:font/woff2;base64,AAAA") } </style><script>alert(1)</script>',
+  ])
+    assert.doesNotMatch(buildVizDocument("<p>Hi</p>", { theme, fontDataUrl }), /@font-face/)
+})
+
+test("a page's libraries are put inside it, and unknown ones are left out", () => {
+  const html = `<script src="blitz:chart"></script><script src='blitz:nope'></script><script src=blitz:katex></script>`
+  assert.deepEqual(vizLibraries(html), ["chart", "katex"])
+  // A replacement string would treat `$&` in the code as the matched tag.
+  const page = innerDocument(buildVizDocument(html, { theme, libraries: { chart: "window.Chart='$&'" } }))
+  assert.match(page, /<script>window\.Chart='\$&'<\/script>/)
+  assert.doesNotMatch(page, /blitz:/)
+})
+
+test("each library is one script that can sit inside a page", () => {
+  for (const name of VIZ_LIBRARIES) {
+    const code = readFileSync(new URL(`../public/viz/${name}.js`, import.meta.url), "utf8")
+    assert.doesNotMatch(code, /<\/script/i)
+    assert.doesNotMatch(code, /<!--/)
+  }
+})
+
+test("a page's starting state can't end the script that carries it", () => {
+  const page = innerDocument(
+    buildVizDocument("<p>Hi</p>", { theme, start: { state: { text: "</script><img src=x>\u2028" } } })
+  )
+  assert.doesNotMatch(page, /<img/)
+  assert.match(page, /\\u003c\/script>\\u003cimg src=x>\\u2028/)
+})

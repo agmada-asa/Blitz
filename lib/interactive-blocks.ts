@@ -5,9 +5,10 @@
  * sandboxed visualisations, and follow-up suggestions as fenced code blocks (```quiz, ```steps, ```graph,
  * ```viz, ```followups). This module
  * parses and validates those fences into normalized blocks, finds quizzes in stored messages for
- * server-side scoring, summarizes blocks for read-aloud, builds the sandboxed visualisation document,
- * and documents the protocol for model instructions. It has no React or browser dependencies so it can
- * run in route handlers and Node tests.
+ * server-side scoring, summarizes blocks for read-aloud, and documents the protocol for model
+ * instructions. It has no React or browser dependencies so it can run in route handlers and Node
+ * tests. `lib/viz-document.ts` builds the document a visualisation runs in, and `lib/viz-pages.ts`
+ * works out which of a chat's pages are current.
  */
 import { lexer, type Token, type Tokens } from "marked"
 import {
@@ -84,7 +85,21 @@ export type StepsBlock = {
 }
 
 /** Model-authored HTML that must only ever render inside a sandboxed iframe. */
-export type VizBlock = { kind: "viz"; title?: string; html: string }
+export type VizBlock = {
+  kind: "viz"
+  /** Names the page, so a later reply can change or replace it. */
+  id?: string
+  title?: string
+  html: string
+}
+
+/** Changes to a page drawn earlier in the chat, written as the parts of its state that change. */
+export type VizUpdateBlock = {
+  kind: "viz-update"
+  id: string
+  title?: string
+  changes: Record<string, unknown>
+}
 
 /** A slider the learner drags to change a named constant used by a graph's functions. */
 export type GraphParam = {
@@ -128,14 +143,20 @@ export type LabBlock = { kind: "lab"; title: string; request: string }
 
 /** Any validated interactive block. */
 export type InteractiveBlock =
-  QuizBlock | StepsBlock | GraphBlock | VizBlock | FollowupsBlock | LabBlock
+  | QuizBlock
+  | StepsBlock
+  | GraphBlock
+  | VizBlock
+  | VizUpdateBlock
+  | FollowupsBlock
+  | LabBlock
 
 /** Parse result; `error` explains the first validation failure for logs and debugging. */
 export type ParsedInteractiveBlock =
   { ok: true; block: InteractiveBlock } | { ok: false; error: string }
 
 /** Upper bound on raw `viz` HTML so a runaway reply cannot create an unbounded iframe document. */
-export const VIZ_HTML_MAX_CHARS = 60_000
+export const VIZ_HTML_MAX_CHARS = 150_000
 
 /** Limits that keep blocks readable and bounded; exported so prompts and tests agree with parsing. */
 export const INTERACTIVE_BLOCK_LIMITS = {
@@ -724,20 +745,44 @@ function parseSteps(source: string, title: string | undefined): StepsBlock {
 }
 
 /**
- * Validates a visualisation body. The HTML itself is not sanitized; renderers must sandbox it.
- * @param source Raw HTML fence body.
- * @param title Optional title from the fence info string.
- * @returns The visualisation block with the HTML unchanged apart from surrounding whitespace.
- * @throws BlockValidationError when the HTML is empty or too long.
+ * Splits a visualisation's title into the id that names the page and the title shown for it.
+ * @param text Everything after `viz` in the fence info string, such as "#paths Shortest paths".
+ * @returns The id and title, each only when there is one.
  */
-function parseViz(source: string, title: string | undefined): VizBlock {
+export function splitVizTitle(text: string | undefined): { id?: string; title?: string } {
+  const named = /^#([A-Za-z0-9_-]{1,64})(?:\s+(.*))?$/.exec(text ?? "")
+  if (!named) return text ? { title: text } : {}
+  return { id: named[1], ...(named[2] ? { title: named[2] } : {}) }
+}
+
+/**
+ * Validates a visualisation body. The HTML itself is not sanitized; renderers must sandbox it. A JSON
+ * object under a page's id changes that page instead of drawing a new one.
+ * @param source Raw fence body.
+ * @param info Optional id and title from the fence info string.
+ * @returns The page with its HTML unchanged apart from surrounding whitespace, or the changes to one.
+ * @throws BlockValidationError when the body is empty or too long, or the changes aren't a JSON object.
+ */
+function parseViz(source: string, info: string | undefined): VizBlock | VizUpdateBlock {
   const html = source.trim()
+  const { id, title } = splitVizTitle(info)
   if (!html) throw new BlockValidationError("viz HTML must not be empty")
   if (html.length > VIZ_HTML_MAX_CHARS)
     throw new BlockValidationError(
       `viz HTML must be at most ${VIZ_HTML_MAX_CHARS} characters`
     )
-  return title ? { kind: "viz", title, html } : { kind: "viz", html }
+  if (id && html.startsWith("{")) {
+    const changes = parseJson(html)
+    if (!changes || typeof changes !== "object" || Array.isArray(changes))
+      throw new BlockValidationError("viz changes must be a JSON object")
+    return {
+      kind: "viz-update",
+      id,
+      ...(title ? { title } : {}),
+      changes: changes as Record<string, unknown>,
+    }
+  }
+  return { kind: "viz", ...(id ? { id } : {}), ...(title ? { title } : {}), html }
 }
 
 /**
@@ -1051,7 +1096,7 @@ export function isClosedCodeFence(raw: string): boolean {
  * @param tokens Marked block tokens.
  * @returns Every code token in reading order.
  */
-function codeTokens(tokens: Token[]): Tokens.Code[] {
+export function codeTokens(tokens: Token[]): Tokens.Code[] {
   return tokens.flatMap((token): Tokens.Code[] => {
     if (token.type === "code") return [token as Tokens.Code]
     if (token.type === "list")
@@ -1206,236 +1251,6 @@ export function gradeQuizAnswer(
   )
 }
 
-/** Theme values injected into a visualisation document so it matches the surrounding app. */
-export type VizTheme = {
-  dark: boolean
-  background: string
-  foreground: string
-  card: string
-  muted: string
-  mutedForeground: string
-  border: string
-  input: string
-  ring: string
-  brand: string
-  brandForeground: string
-  primary: string
-  primaryForeground: string
-  accent: string
-  accentForeground: string
-  radius: string
-  fontFamily: string
-}
-
-/** Message type posted by the visualisation document with its content height in CSS pixels. */
-export const VIZ_HEIGHT_MESSAGE = "blitz-viz-height"
-/** Message type posted by the parent with an updated `VizTheme` after a theme change. */
-export const VIZ_THEME_MESSAGE = "blitz-viz-theme"
-
-/** Content Security Policy applied to every visualisation: inline code only, no network access. */
-export const VIZ_CONTENT_SECURITY_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:"
-
-/** Fallback palette used when a computed theme value is missing or unsafe to embed in CSS. */
-const fallbackVizTheme: Omit<VizTheme, "dark"> = {
-  background: "#fafafa",
-  foreground: "#111111",
-  card: "#ffffff",
-  muted: "#f1f1f1",
-  mutedForeground: "#666666",
-  border: "#dedede",
-  input: "#dedede",
-  ring: "#3b82f6",
-  brand: "#2563eb",
-  brandForeground: "#ffffff",
-  primary: "#111111",
-  primaryForeground: "#ffffff",
-  accent: "#e9f1ff",
-  accentForeground: "#174ea6",
-  radius: "0.75rem",
-  fontFamily: "system-ui, sans-serif",
-}
-
-/**
- * Restricts a theme value to characters that cannot close the style element or a CSS declaration.
- * @param value Computed style value from the parent page.
- * @param fallback Value used when the input is empty or contains other characters.
- * @returns A value safe to embed in a CSS custom property.
- */
-function safeCssValue(value: string, fallback: string): string {
-  const trimmed = value.trim()
-  return trimmed && /^[#\w\s(),.%/"'+-]+$/.test(trimmed) ? trimmed : fallback
-}
-
-/**
- * Normalizes a theme to safe CSS custom property declarations.
- * @param theme Theme values read from the parent page.
- * @returns CSS declarations for `:root`, including `color-scheme`.
- */
-export function vizThemeDeclarations(theme: VizTheme): string {
-  const values: Array<[string, keyof typeof fallbackVizTheme]> = [
-    ["--background", "background"],
-    ["--foreground", "foreground"],
-    ["--card", "card"],
-    ["--muted", "muted"],
-    ["--muted-foreground", "mutedForeground"],
-    ["--border", "border"],
-    ["--input", "input"],
-    ["--ring", "ring"],
-    ["--brand", "brand"],
-    ["--brand-foreground", "brandForeground"],
-    ["--primary", "primary"],
-    ["--primary-foreground", "primaryForeground"],
-    ["--accent", "accent"],
-    ["--accent-foreground", "accentForeground"],
-    ["--radius", "radius"],
-    ["--font-sans", "fontFamily"],
-  ]
-  return [
-    `color-scheme: ${theme.dark ? "dark" : "light"};`,
-    ...values.map(
-      ([property, key]) =>
-        `${property}: ${safeCssValue(theme[key] ?? "", fallbackVizTheme[key])};`
-    ),
-    // Outline controls sit on the page in light mode and on a faint input tint
-    // in dark mode, as the app's outline buttons and inputs do.
-    `--control: ${
-      theme.dark
-        ? "color-mix(in oklab, var(--input) 30%, transparent)"
-        : "var(--background)"
-    };`,
-    `--control-hover: ${
-      theme.dark
-        ? "color-mix(in oklab, var(--input) 50%, transparent)"
-        : "var(--muted)"
-    };`,
-  ].join(" ")
-}
-
-/**
- * Script injected before the model HTML. It reports content height to the parent whenever layout
- * changes and applies theme updates posted by the parent, so theme switches keep interactive state.
- */
-const vizBridgeScript = `(function () {
-  var last = -1;
-  function measure() {
-    var body = document.body;
-    if (!body) return;
-    var root = document.getElementById("blitz-viz-root") || body;
-    var style = getComputedStyle(body);
-    var height = Math.ceil(
-      root.getBoundingClientRect().bottom + window.scrollY +
-      parseFloat(style.paddingBottom || "0") + parseFloat(style.marginBottom || "0")
-    );
-    if (height !== last) {
-      last = height;
-      parent.postMessage({ type: "${VIZ_HEIGHT_MESSAGE}", height: height }, "*");
-    }
-  }
-  function start() {
-    measure();
-    if (typeof ResizeObserver === "function") {
-      var observer = new ResizeObserver(measure);
-      observer.observe(document.body);
-      var root = document.getElementById("blitz-viz-root");
-      if (root) observer.observe(root);
-    }
-    window.addEventListener("load", measure);
-    window.addEventListener("resize", measure);
-  }
-  window.addEventListener("message", function (event) {
-    var data = event.data;
-    if (event.source !== parent || !data || data.type !== "${VIZ_THEME_MESSAGE}" || typeof data.css !== "string") return;
-    var style = document.getElementById("blitz-viz-theme");
-    if (style) style.textContent = ":root { " + data.css + " }";
-  });
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
-  else start();
-})();`
-
-/**
- * Base styles so visualisations match the app: its font, colours and control
- * styles (outline and primary buttons, inputs, focus rings), plus a few classes
- * the prompt names (`row`, `cell`, `on`, `off`, `note`) so models lay out values
- * and controls without styling them themselves. Everything sits in `:where()`
- * so a visualisation's own rules still win.
- */
-const vizBaseStyles = `
-*, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; background: var(--background); color: var(--foreground); }
-body { padding: 16px; font-family: var(--font-sans); font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
-#blitz-viz-root { display: flow-root; }
-:where(p, ul, ol) { margin: 0 0 8px; }
-:where(h1, h2, h3, h4) { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
-:where(canvas, img, video) { max-width: 100%; height: auto; }
-:where(svg) { max-width: 100%; font-family: var(--font-sans); }
-:where(code, kbd, pre, .mono) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
-:where(button, input, select, textarea) { font: inherit; color: inherit; }
-:where(button) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 4px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--control); font-size: 14px; font-weight: 500; white-space: normal; cursor: pointer; transition: background-color 150ms, border-color 150ms, color 150ms; }
-:where(button:hover) { background: var(--control-hover); }
-:where(button:active) { transform: translateY(1px); }
-:where(button:disabled) { opacity: 0.5; cursor: default; pointer-events: none; }
-:where(button.primary) { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
-:where(button.primary:hover) { background: color-mix(in oklab, var(--primary) 80%, transparent); }
-:where(button[aria-pressed="true"], button.on) { border-color: var(--brand); background: var(--accent); color: var(--accent-foreground); }
-:where(input:not([type]), input[type="text"], input[type="number"], select, textarea) { min-height: 32px; padding: 4px 10px; border: 1px solid var(--input); border-radius: var(--radius); background: var(--control); font-size: 14px; }
-:where(input[type="range"], input[type="checkbox"], input[type="radio"]) { accent-color: var(--brand); }
-:where(label) { font-size: 14px; }
-:where(table) { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-:where(th, td) { padding: 6px 10px; border-bottom: 1px solid var(--border); text-align: left; }
-:where(th) { color: var(--muted-foreground); font-weight: 500; }
-:where(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
-:where(.row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-:where(.row + .row, .row + p, p + .row, .row + .note, .note + .row) { margin-top: 12px; }
-:where(.cell) { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; padding: 6px 10px; border: 1px solid var(--border); border-radius: calc(var(--radius) * 0.8); background: var(--card); font-size: 14px; font-variant-numeric: tabular-nums; transition: background-color 200ms, border-color 200ms, color 200ms, opacity 200ms; }
-:where(.cell.on) { border-color: var(--brand); background: var(--accent); color: var(--accent-foreground); }
-:where(.cell.off) { border-style: dashed; background: transparent; color: var(--muted-foreground); }
-:where(.note) { color: var(--muted-foreground); font-size: 14px; }
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
-}`
-
-/**
- * Builds the `srcdoc` for a visualisation iframe. The CSP meta tag comes first so it governs all model
- * content; links target a blocked popup context; meta refresh tags are removed so the frame cannot
- * redirect itself on load. The returned document must only be used with `sandbox="allow-scripts"`.
- * @param html Model-authored visualisation HTML.
- * @param theme Current app theme used for the initial styles.
- * @param fontDataUrl The app font as a woff2 data URL. The frame may load fonts
- *   only from data: URLs, so without it the frame falls back to a system font.
- * @returns A complete HTML document string.
- */
-export function buildVizDocument(
-  html: string,
-  theme: VizTheme,
-  fontDataUrl?: string
-): string {
-  const content = html.replace(
-    /<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh[^>]*>/gi,
-    ""
-  )
-  // Named as the app names it, so the theme's --font-sans resolves to it.
-  const fontFace =
-    fontDataUrl && /^data:font\/woff2;base64,[A-Za-z0-9+/=]+$/.test(fontDataUrl)
-      ? `<style>@font-face { font-family: "Instrument Sans Variable"; font-style: normal; font-weight: 400 700; font-display: block; src: url(${fontDataUrl}) format("woff2"); }</style>`
-      : ""
-  return [
-    "<!doctype html>",
-    '<html lang="en"><head>',
-    `<meta http-equiv="Content-Security-Policy" content="${VIZ_CONTENT_SECURITY_POLICY}">`,
-    '<meta charset="utf-8">',
-    '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    '<base target="_blank">',
-    `<style id="blitz-viz-theme">:root { ${vizThemeDeclarations(theme)} }</style>`,
-    fontFace,
-    `<style>${vizBaseStyles}</style>`,
-    `<script>${vizBridgeScript}</script>`,
-    '</head><body><div id="blitz-viz-root">',
-    content,
-    "</div></body></html>",
-  ].join("\n")
-}
-
 /**
  * Model instructions documenting this protocol. Kept concise because it is sent with every tutoring
  * request; examples are short and valid so the model copies the exact shapes.
@@ -1474,7 +1289,7 @@ Use for derivations, proofs, and traces of code, queries or algorithms over real
 Pick the simplest form that shows the idea, and use one whenever the idea has a shape: a structure with branches (a tree, an index pointing at documents), a flow through stages (a pipeline), a comparison, or a quantity that changes. A mermaid diagram should show branching or several stages; a chain of two or three boxes adds nothing, and data records are clearer as a code block. At most one visual per section.
 - graph: any function, rate of growth, curve, or set of measurements. Add a slider when a constant's effect is the point.
 - mermaid diagram (a mermaid fenced block): structure and flow (flowcharts, trees, graphs of nodes, state machines, sequence diagrams, ER diagrams). Quote labels that contain punctuation.
-- viz: a process the learner steps through or controls, or a picture neither of the above can draw (an algorithm running on an array, a circuit with switchable inputs, a pipeline filling up, a geometric construction).
+- viz: an interactive page, for a process the learner steps through or controls, or a picture neither of the above can draw (an algorithm running on an array, a circuit with switchable inputs, a pipeline filling up, a geometric construction).
 
 ### graph: plot functions and data
 The body is JSON. Write expressions in x with + - * / ^ and brackets, always writing multiplication as * (2*x, not 2x). Available: pi, e, sin, cos, tan, asin, acos, atan, sinh, cosh, tanh, exp, log (natural), ln, log2, log10, sqrt, abs, floor, ceil, round, sign, min, max, pow.
@@ -1486,12 +1301,25 @@ The body is JSON. Write expressions in x with + - * / ^ and brackets, always wri
 - points: series of {"label", "data": [[x, y], …] (max 500), "line": true to join them}. Functions and point series total at most 6.
 - params: up to 4 sliders {"name", "label", "min", "max", "step", "value"}; use the name in expressions. Names are letters, digits or _, not x or a function name.
 
-### viz: interactive visualisation
-Use for a process the learner steps through or controls, or a picture a graph or mermaid diagram cannot draw. Give it controls (sliders, step and reset buttons, toggles) and show what changes. The body is raw, self-contained HTML with inline <style> and <script> (SVG or canvas welcome), under about 200 lines. No external resources: no CDN scripts, fonts, images, or network requests; they are blocked. It runs in an isolated frame that sizes to its content. The frame already has the app's font, colours and control styles, so write plain <button>, <input> and <select> without styling them, with class="primary" on the one main action. For layout, use class="row" for a wrapping line of items or controls, "cell" for a box holding one value (add "on" to highlight it, "off" for one removed or inactive) and "note" for a muted caption. Don't set fonts, font sizes, borders, radii or colours on these. Colour anything you draw yourself (SVG, bars, canvas) with the CSS variables --foreground, --muted, --muted-foreground, --border, --brand and --accent, never fixed colours, so it works in light and dark themes.
+### viz: interactive page
+Any HTML page that runs in the reply: a picture, diagram, simulation, small tool, game or practice exercise. Use one for a process the learner steps through or controls, or a picture a graph or mermaid diagram cannot draw. Make it something to work with: controls (sliders, step and reset buttons, toggles, things to click) that show what changes. Draw anything with a shape, such as a network, a tree or a machine, as a picture whose parts can be pressed, not as a sentence and a row of buttons. The body is raw, self-contained HTML with inline <style> and <script> (SVG or canvas welcome), as long as it needs to be, at most 150,000 characters. Nothing loads from outside: no CDN scripts, fonts, images or requests; no browser storage, no new windows, and alert, confirm and prompt don't work. The frame grows to fit its content, about 330px wide on a phone and 640px on a computer, and the learner can open it full screen, where <html> has the class "full". Fit both widths: give an SVG a viewBox and width="100%", make things to press at least 40px, and use pointer events so touch works.
+- Look: the frame has the app's font, colours and control styles, so write plain <button>, <input> and <select> without styling them, with class="primary" on the one main action. For layout, use class="row" for a wrapping line of items or controls, "cell" for a box holding one value (add "on" to highlight it, "off" for one removed or inactive) and "note" for a muted caption. Don't set fonts (in SVG text either), font sizes, borders, radii or colours on these. The page already sits in a card under its title, so don't repeat the title or add another box.
+- Colours: colour what you draw yourself with the app's CSS variables, never fixed colours, so it works in light and dark themes: --foreground, --muted, --muted-foreground, --border, --card (the page's background), --brand and --brand-foreground, --accent and --accent-foreground, --success, --warning, --destructive, and --chart-1 to --chart-6 for series. On a canvas, read one with blitz.color("--chart-1").
+- Libraries: <script src="blitz:chart"></script> gives Chart (Chart.js), "blitz:three" gives THREE with THREE.OrbitControls, and "blitz:katex" gives katex and renderMathInElement(element). No others exist. Use one only when plain SVG or HTML won't do.
+- Progress: when the learner can get somewhere in the page, keep where they are, so it is there when they come back. Put it in one plain object and draw the whole page from it: blitz.start(defaults, state => draw(state)) draws it now, with what was kept. After each change, blitz.save(state, "2 of 6 done") keeps it and draws the page again; the second part is an optional short status shown beside the title. Drawing happens many times, so it must not start timers or add listeners twice, and sliders and text boxes belong in the HTML, not in what it rebuilds, or they lose their grip mid-drag. The state must fit in 8,000 characters of JSON.
+- Code: one syntax error leaves the page blank, and nobody can fix it before the learner sees it. Write plain JavaScript, one statement to a line, with short functions, and join strings with + rather than nesting \${} in templates. Before closing the fence, read the script through for unclosed brackets and quotes, names that don't exist, and what happens at the first step, the last step and a wrong choice.
 \`\`\`viz Growth of n squared
-<label>n = <input id="n" type="range" min="1" max="20" value="5"></label>
+<label>n = <input id="n" type="range" min="1" max="20"></label>
 <p id="out" class="note"></p>
-<script>const n=document.getElementById("n"),o=document.getElementById("out");const u=()=>o.textContent="n² = "+n.value*n.value;n.oninput=u;u();</script>
+<script>
+const n = document.getElementById("n");
+const out = document.getElementById("out");
+blitz.start({n: 5}, state => {
+  n.value = state.n;
+  out.textContent = "n² = " + state.n * state.n;
+});
+n.oninput = () => blitz.save({n: Number(n.value)});
+</script>
 \`\`\`
 
 ### followups: suggested next questions
@@ -1501,8 +1329,21 @@ Optionally end a reply with up to 3 short follow-up questions the learner might 
 \`\`\``
 
 /**
+ * What an interactive page can do in a chat beyond a lesson: be changed by a later reply, suggest what
+ * to do next, and use the learner's progress. A lesson's pages only keep their place, so Teach isn't
+ * told about these.
+ */
+const CHAT_PAGES_GUIDANCE = `### Interactive pages in this chat
+A viz block can be anything the user wants to use here: a diagram, a simulation, a practice tool, a game, a plan. When the user has used a page, their next message carries its state in the attached context, so answer from where they are in it. Say in a sentence or two what the page is for before it.
+- Give it an id and then a title when you make one: \`\`\`viz #paths Shortest paths from A. The id is letters, digits, _ or -, and the learner never sees it; they only see the title.
+- To change what a page shows, reply with the same id and a JSON object as the whole body, holding only the parts of its state that change; for example, a \`\`\`viz #paths block whose body is {"current":"C","note":"C is the closest one left"}. The page moves to your reply and keeps the rest of the learner's progress. So keep everything you might want to change in its state, and draw all of it from there.
+- To change how a page works, or to fix it, write it again in full with the same id. That starts it afresh.
+- blitz.offer({ask:"Why not B yet?"}) shows a button under the page that sends that exact message to you. A page the learner can get wrong should offer one after a wrong pick, asking about that pick in their words, and a finished page or a plan should offer what to do next. Call it once each time you draw, from the state, so it goes when it no longer fits and is there again when the page reopens: blitz.offer(state.wrong && {ask:"Why not " + state.wrong + " yet?"}). blitz.offer({open:"drill"}) offers a drill; "review", "practice" and {open:"lesson",unit:"the unit's exact title"} work too. Pass up to 3. A page can't send a message or open anything itself.
+- The draw function gets a second argument, study: {module, weakTopics:[{topic, unit, right, answered}], due, units:[{title, lesson}]}, the learner's real progress in this chat's module, or undefined when the chat has none: blitz.start(defaults, (state, study) => draw(state, study)). You can't see it yourself, only the page can. A plan, a progress view or anything that picks what to study must be built from it, weakest topics first, never from topics or numbers you chose. When it is undefined or a list is empty, say so in the page and use the module's units instead.`
+
+/**
  * When a typed chat reply should use interactive blocks: only when the learner asks for one, asks to
- * be taught a topic, or the answer needs it. Teach's protocol requires them in every section, so
+ * be taught a topic, or the answer is better seen or tried than read. Teach's protocol requires them in every section, so
  * this follows {@link INTERACTIVE_BLOCKS_PROMPT} in chat and overrides its "use whenever" advice.
  * Spoken chat sends neither.
  */
@@ -1511,11 +1352,12 @@ export const CHAT_INTERACTIVE_BLOCKS_GUIDANCE = [
   "This is a conversation, not a lesson, so the rules here override the advice above on when to use blocks. Most replies need none: answer in ordinary Markdown, at the length the question needs, then stop. Asking what something is, how it works, or to explain it is an ordinary question, not a request for a lesson.",
   "- quiz: only when the user asks to be tested or quizzed, or asks to be taught a whole topic. Never add one to check they understood an answer.",
   "- steps: only when they ask for a worked example or for help with a problem, derivation, or trace that has several dependent steps.",
-  "- Visuals: when they ask for one, or when the answer would be hard to follow without it. At most one.",
+  "- Visuals: whenever seeing it or trying it out would teach more than reading about it, not only when they ask. A quick or factual answer stays text. At most one, unless they ask for more.",
   "- followups: only when they ask what to do or study next.",
+  CHAT_PAGES_GUIDANCE,
   "When they ask to be taught a section, chapter, or topic, teach it: the intuition, precise definitions, a worked example, then one or two quizzes. When they ask for a quiz, worked example, graph, diagram, or visualisation by name, use the matching block.",
 ].join("\n")
 
 /** The block rule restated beside the message, because attached sources and earlier replies outweigh the full guidance. */
 export const CHAT_INTERACTIVE_BLOCKS_REMINDER =
-  "Answer the message below directly, in ordinary Markdown, and stop when it is answered. Add an interactive block only if the message asks for one, asks to be taught a topic, or can't be answered clearly without it, even if earlier replies in this chat used them."
+  "Answer the message below directly, in ordinary Markdown, and stop when it is answered. Add an interactive block only if the message asks for one, asks to be taught a topic, or is better seen or tried out than read, even if earlier replies in this chat used them. An interactive plan, or one that shows progress, takes its topics from the study argument of its draw function, which holds the user's real results, not from the attached sources. If it is about an interactive page already in this chat, change that page rather than making another."

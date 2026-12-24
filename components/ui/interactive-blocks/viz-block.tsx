@@ -1,298 +1,287 @@
 "use client"
 
 /**
- * Renders a model-authored interactive visualisation from a ```viz Markdown block.
+ * Renders an interactive page from a ```viz Markdown block: its title and status, the page itself in
+ * `VizFrame`, and the buttons it suggests, which Blitz draws and the learner presses.
  *
- * The HTML runs only inside an iframe with `sandbox="allow-scripts"` (never `allow-same-origin`), so it
- * gets an opaque origin with no access to the app, its cookies, or storage. `buildVizDocument` adds a
- * Content Security Policy that blocks all network access, the app's theme colours, font and control
- * styles, and a bridge script
- * that reports content height. Height messages are trusted only when they come from this iframe's own
- * window. Theme changes are posted into the running frame so interactive state survives a theme switch.
+ * A page changed by a later reply is drawn there, and its earlier places point to it. "Open larger"
+ * fills the screen with the same running frame, so nothing the learner did in it is lost.
  */
+import { useRef, useState, type ReactNode } from "react"
+import Link from "next/link"
+import { Button } from "@/components/ui/button"
+import { ArrowDownIcon, CancelIcon, ExpandIcon } from "@/components/ui/icon"
 import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react"
-import { useTheme } from "next-themes"
+  useInteractiveBlocks,
+  type VizPageUse,
+} from "@/components/ui/interactive-blocks/context"
 import {
-  buildVizDocument,
-  VIZ_HEIGHT_MESSAGE,
-  VIZ_THEME_MESSAGE,
-  vizThemeDeclarations,
-  type VizBlock,
-  type VizTheme,
-} from "@/lib/interactive-blocks"
-import { Skeleton } from "@/components/ui/skeleton"
-import { ExpandFigureButton } from "@/components/ui/interactive-blocks/expand-figure"
-import { subscribeToThemeAttributes } from "@/lib/client/theme-attributes"
+  VizFrame,
+  type VizFrameMessage,
+} from "@/components/ui/interactive-blocks/viz-frame"
+import type { VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
+import { cn } from "@/lib/utils"
+import {
+  readVizNote,
+  readVizOffers,
+  readVizState,
+  type VizOffer,
+} from "@/lib/viz-pages"
 
-/** Iframe height bounds in CSS pixels; taller content scrolls inside the frame. */
-const MIN_HEIGHT = 120
-const MAX_HEIGHT = 900
-/** Taller limit for the "Open larger" view, which scrolls inside the dialog beyond it. */
-const EXPANDED_MAX_HEIGHT = 2400
-/** Height used if the frame never reports one, for example when its HTML breaks the bridge script. */
-const FALLBACK_HEIGHT = 320
-/** How long to wait for the first height report before showing the frame at the fallback height. */
-const HEIGHT_TIMEOUT_MS = 4000
+/** Name for a page that wasn't given one. */
+const UNTITLED = "Interactive page"
 
 /**
- * The app font as a data URL, loaded once on first use so its 40 KB stay out
- * of the main bundle. Undefined while loading; empty if the load failed, in
- * which case frames use a system font.
- */
-let vizFont: string | undefined
-let vizFontLoad: Promise<string> | undefined
-
-/**
- * Loads the embedded app font for visualisation frames.
- * @returns The font's data URL, or an empty string if it could not load.
- */
-function loadVizFont(): Promise<string> {
-  vizFontLoad ??= import("@/lib/viz-font").then(
-    (module) => (vizFont = module.VIZ_FONT_DATA_URL),
-    () => (vizFont = "")
-  )
-  return vizFontLoad
-}
-
-/**
- * Tracks the embedded app font, so a frame is built once the font is ready.
- * @returns The font's data URL, empty if it failed, or undefined while loading.
- */
-function useVizFont(): string | undefined {
-  const [font, setFont] = useState(vizFont)
-  useEffect(() => {
-    if (font !== undefined) return
-    let active = true
-    void loadVizFont().then((loaded) => {
-      if (active) setFont(loaded)
-    })
-    return () => {
-      active = false
-    }
-  }, [font])
-  return font
-}
-
-
-/**
- * Reads the resolved app palette and font as a string snapshot so React can compare it cheaply.
- * @returns JSON of the theme values other than `dark`.
- */
-function readThemeSnapshot(): string {
-  const root = getComputedStyle(document.documentElement)
-  const value = (name: string) => root.getPropertyValue(name).trim()
-  return JSON.stringify({
-    background: value("--background"),
-    foreground: value("--foreground"),
-    card: value("--card"),
-    muted: value("--muted"),
-    mutedForeground: value("--muted-foreground"),
-    border: value("--border"),
-    input: value("--input"),
-    ring: value("--ring"),
-    brand: value("--brand"),
-    brandForeground: value("--brand-foreground"),
-    primary: value("--primary"),
-    primaryForeground: value("--primary-foreground"),
-    accent: value("--accent"),
-    accentForeground: value("--accent-foreground"),
-    radius: value("--radius"),
-    fontFamily: getComputedStyle(document.body).fontFamily,
-  } satisfies Omit<VizTheme, "dark">)
-}
-
-/**
- * Returns an empty snapshot on the server and during hydration, so the frame is created only on the client.
- * @returns An empty string.
- */
-function readServerThemeSnapshot(): string {
-  return ""
-}
-
-/**
- * Tracks the current app theme for visualisation frames.
- * @returns The resolved theme, or undefined before the client has mounted.
- */
-function useVizTheme(): VizTheme | undefined {
-  const { resolvedTheme } = useTheme()
-  const snapshot = useSyncExternalStore(
-    subscribeToThemeAttributes,
-    readThemeSnapshot,
-    readServerThemeSnapshot
-  )
-  return useMemo(
-    () =>
-      snapshot
-        ? {
-            dark: resolvedTheme === "dark",
-            ...(JSON.parse(snapshot) as Omit<VizTheme, "dark">),
-          }
-        : undefined,
-    [resolvedTheme, snapshot]
-  )
-}
-
-/**
- * Renders one sandboxed visualisation with its title, an "Open larger" view, and an inspectable source
- * view.
- * @param block Validated visualisation block.
+ * Renders one page block, in whichever of its places in the chat this is.
+ * @param block Validated page, or changes to one.
  * @param children Source view, normally the highlighted HTML code block.
- * @returns The titled, auto-sized visualisation frame.
  */
 export function VizBlockView({
   block,
   children,
 }: {
-  block: VizBlock
+  block: VizBlock | VizUpdateBlock
   children: ReactNode
 }) {
-  const title = block.title ?? "Interactive visualisation"
+  const { findPage } = useInteractiveBlocks()
+  const use = findPage?.(block)
+  if (use && !use.current) return <MovedPage use={use} />
+  const html = use ? use.page.html : block.kind === "viz" ? block.html : undefined
+  // A change to a page needs that page, and a reply that stopped partway has only some of one.
+  if (html === undefined || (findPage && !use))
+    return (
+      <p className="interactive-block text-muted-foreground">
+        {block.kind === "viz"
+          ? "This page wasn’t finished."
+          : "The page this changes is no longer in the chat."}
+      </p>
+    )
   return (
-    <figure className="interactive-block min-w-0">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        {block.title ? (
-          <figcaption className="font-medium">{block.title}</figcaption>
-        ) : (
-          <span />
+    <PageCard html={html} title={use?.page.title ?? block.title} use={use}>
+      {children}
+    </PageCard>
+  )
+}
+
+/** Stands in for a page that a later reply changed, and goes to it. */
+function MovedPage({ use: { page } }: { use: VizPageUse }) {
+  return (
+    <button
+      type="button"
+      className="interactive-block flex min-h-12 w-full cursor-pointer items-center gap-2 rounded-[18px] border border-border px-4.5 py-2 text-left text-[15px] text-muted-foreground transition-colors outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring md:rounded-[22px] md:px-6"
+      onClick={(event) => {
+        const chat = event.currentTarget.closest("section, main") ?? document
+        chat
+          .querySelector(`[data-viz-page="${CSS.escape(page.key)}"]`)
+          ?.scrollIntoView({ behavior: scrollBehavior(), block: "start" })
+      }}
+    >
+      <span className="min-w-0 flex-1 font-medium text-foreground">{page.title ?? UNTITLED}</span>
+      In a later reply
+      <ArrowDownIcon aria-hidden="true" className="size-4 shrink-0" />
+    </button>
+  )
+}
+
+/** A button under a page: a question it sends, or a link to somewhere in Blitz. */
+type PageButton = { label: string; href?: string; onClick?: () => void }
+
+/** Smooth scrolling, unless the learner asked for less motion. */
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"
+}
+
+/**
+ * Renders a page where it lives now.
+ * @param use How the chat keeps the page, or nothing when it stands alone.
+ * @param children The source view.
+ */
+function PageCard({
+  html,
+  title: givenTitle,
+  use,
+  children,
+}: {
+  html: string
+  title: string | undefined
+  use: VizPageUse | undefined
+  children: ReactNode
+}) {
+  const title = givenTitle ?? UNTITLED
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
+  /** Whether the learner has used the page since it opened, when its new buttons should be in view. */
+  const usedRef = useRef(false)
+  /** The buttons shown, as JSON, and the wait for what the page offers next to settle. */
+  const offeredRef = useRef("[]")
+  const offerTimerRef = useRef<number | undefined>(undefined)
+  const [full, setFull] = useState(false)
+  const [note, setNote] = useState(use?.note)
+  const [offers, setOffers] = useState<VizOffer[]>([])
+  const [error, setError] = useState("")
+
+  /** Fills the screen with the frame that is already running. */
+  function openFull(): void {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    // The dialog is shown in place as part of the reply; only a closed one can open over the screen.
+    dialog.close()
+    dialog.showModal()
+    setFull(true)
+  }
+
+  /** Puts the frame back in the reply. */
+  function closeFull(): void {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (dialog.open) dialog.close()
+    // Unlike `show`, this doesn't move focus, which the browser has just put back where it was.
+    dialog.setAttribute("open", "")
+    setFull(false)
+  }
+
+  /** Acts on what the page asked for, after checking it. */
+  function receive({ type, data }: VizFrameMessage): void {
+    if (type === "escape") {
+      if (full) closeFull()
+    } else if (type === "error") {
+      if (typeof data.message === "string") setError(data.message)
+    } else if (type === "offer") {
+      const next = readVizOffers(data.items)
+      // A page offers again each time it draws, often clearing first and usually the same things, so
+      // act on where it ends up, and only when that is new.
+      window.clearTimeout(offerTimerRef.current)
+      offerTimerRef.current = window.setTimeout(() => {
+        const offered = JSON.stringify(next)
+        if (offered === offeredRef.current) return
+        offeredRef.current = offered
+        setOffers(next)
+        // The buttons can land behind the composer, so bring them out once they are drawn. By then a
+        // page that saves after offering has said whether the learner is using it.
+        if (next.length && !full)
+          window.setTimeout(() => {
+            if (usedRef.current)
+              footerRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" })
+          }, 100)
+      }, 30)
+    } else {
+      const state = readVizState(data.state)
+      if (!state) return setError("The page's state isn't an object under 8,000 characters, so it wasn't kept.")
+      usedRef.current ||= data.used === true
+      setNote(readVizNote(data.note))
+      use?.onSave({ state, note: readVizNote(data.note), used: data.used === true })
+    }
+  }
+
+  const buttons = offers.flatMap((offer): PageButton[] => {
+    if (offer.kind === "ask")
+      return use?.onAsk ? [{ label: offer.label, onClick: () => ask(offer.label) }] : []
+    const href = use?.hrefFor?.(offer)
+    return href ? [{ label: offer.label, href }] : []
+  })
+
+  const firstLink = buttons.findIndex(({ href }) => href)
+
+  /** Sends a question to the chat, leaving full screen so the reply can be seen. */
+  function ask(text: string, problem?: string): void {
+    if (full) closeFull()
+    use?.onAsk?.(text, problem)
+  }
+
+  return (
+    <figure className="interactive-block min-w-0" data-viz-page={use?.page.key}>
+      {/* Always open: in the reply it is an ordinary box, and full screen is the same box shown modally. */}
+      <dialog
+        ref={(dialog) => {
+          dialogRef.current = dialog
+          // Set here because React would not put it back after `close` takes it off.
+          if (dialog && !dialog.open) dialog.setAttribute("open", "")
+        }}
+        role={full ? undefined : "group"}
+        aria-label={title}
+        onCancel={(event) => {
+          event.preventDefault()
+          closeFull()
+        }}
+        onClose={() => {
+          // The browser can close it without asking first, on a second Escape.
+          if (!dialogRef.current?.open) closeFull()
+        }}
+        className={cn(
+          "m-0 flex flex-col bg-card text-card-foreground",
+          full
+            ? "fixed inset-0 h-dvh max-h-none w-screen max-w-none border-0 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] md:px-8 md:py-6"
+            : "static w-full max-w-full rounded-[18px] border border-border p-4 md:rounded-[22px] md:px-6 md:py-5"
         )}
-        {/* The larger view is a fresh frame, so it starts from the visualisation's initial state. */}
-        <ExpandFigureButton title={title}>
-          <VizFrame block={block} maxHeight={EXPANDED_MAX_HEIGHT} />
-        </ExpandFigureButton>
-      </div>
-      <VizFrame block={block} maxHeight={MAX_HEIGHT} />
+      >
+        <div className="mb-2 flex min-h-10 items-center gap-2.5">
+          <div className="min-w-0 flex-1 text-lg leading-snug font-semibold tracking-[-0.01em] md:text-xl">
+            {givenTitle}
+          </div>
+          {note ? (
+            <span className="max-w-[45%] text-right text-[15px] leading-snug text-muted-foreground tabular-nums">{note}</span>
+          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-pill"
+            className="-mr-2 shrink-0 text-muted-foreground"
+            aria-label={full ? `Close ${title}` : `Open ${title} larger`}
+            title={full ? "Close" : "Open larger"}
+            onClick={full ? closeFull : openFull}
+          >
+            {full ? <CancelIcon /> : <ExpandIcon />}
+          </Button>
+        </div>
+        <VizFrame
+          html={html}
+          title={title}
+          start={use && !use.ready ? undefined : { state: use?.state, study: use?.study }}
+          full={full}
+          onMessage={receive}
+        />
+        {buttons.length ? (
+          <div ref={footerRef} className="mt-3 flex scroll-mb-52 flex-wrap gap-2">
+            {buttons.map(({ label, href, onClick }, index) => (
+              <Button
+                key={`${index}-${label}`}
+                type="button"
+                // One main action at most: the first place it offers to go.
+                variant={index === firstLink ? "brand" : "secondary"}
+                size="pill"
+                className={cn(
+                  "h-auto min-h-11 max-w-full py-2 text-left whitespace-normal no-underline!",
+                  // Links in a reply are coloured as links, which these are not.
+                  index === firstLink ? "text-brand-foreground!" : "text-secondary-foreground!"
+                )}
+                asChild={Boolean(href)}
+                onClick={onClick}
+              >
+                {href ? <Link href={href}>{label}</Link> : label}
+              </Button>
+            ))}
+          </div>
+        ) : null}
+        {error ? (
+          <div role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <p className="text-[15px] text-muted-foreground">Something in this page isn’t working.</p>
+            {use?.onAsk ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="pill-sm"
+                onClick={() => ask(`Something in “${title}” isn’t working. Can you fix it?`, error)}
+              >
+                Ask Blitz to fix it
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </dialog>
       <details className="markdown-diagram-source">
         <summary>View source</summary>
         {children}
       </details>
     </figure>
-  )
-}
-
-/**
- * Runs one visualisation in its sandboxed, auto-sized frame with a loading state.
- * @param block Validated visualisation block.
- * @param maxHeight Tallest the frame grows before its content scrolls inside it.
- * @returns The bordered frame.
- */
-function VizFrame({ block, maxHeight }: { block: VizBlock; maxHeight: number }) {
-  const iframeRef = useRef<HTMLIFrameElement>(null)
-  const theme = useVizTheme()
-  const font = useVizFont()
-  const themeCss = theme ? vizThemeDeclarations(theme) : ""
-  const latestThemeCss = useRef(themeCss)
-  const [frame, setFrame] = useState<{ html: string; srcdoc: string }>()
-  const [measured, setMeasured] = useState<{
-    srcdoc: string
-    height: number
-  }>()
-
-  // Build the document once per HTML change; later theme changes are posted into the running frame.
-  if (theme && font !== undefined && frame?.html !== block.html)
-    setFrame({
-      html: block.html,
-      srcdoc: buildVizDocument(block.html, theme, font),
-    })
-
-  const srcdoc = frame?.html === block.html ? frame.srcdoc : undefined
-  const height = measured?.srcdoc === srcdoc ? measured?.height : undefined
-  const title = block.title ?? "Interactive visualisation"
-
-  useEffect(() => {
-    latestThemeCss.current = themeCss
-    if (themeCss)
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: VIZ_THEME_MESSAGE, css: themeCss },
-        "*"
-      )
-  }, [themeCss])
-
-  useEffect(() => {
-    if (!srcdoc) return
-    const frameDocument = srcdoc
-    /** Accepts height reports only from this frame's window, clamped to the allowed range. */
-    function receiveHeight(event: MessageEvent) {
-      const iframe = iframeRef.current
-      if (!iframe || event.source !== iframe.contentWindow) return
-      const data: unknown = event.data
-      if (
-        !data ||
-        typeof data !== "object" ||
-        (data as { type?: unknown }).type !== VIZ_HEIGHT_MESSAGE
-      )
-        return
-      const reported = (data as { height?: unknown }).height
-      if (typeof reported !== "number" || !Number.isFinite(reported)) return
-      const next = Math.min(
-        maxHeight,
-        Math.max(MIN_HEIGHT, Math.ceil(reported))
-      )
-      setMeasured((current) =>
-        current?.srcdoc === frameDocument && current.height === next
-          ? current
-          : { srcdoc: frameDocument, height: next }
-      )
-    }
-    window.addEventListener("message", receiveHeight)
-    const timeout = window.setTimeout(
-      () =>
-        setMeasured((current) =>
-          current?.srcdoc === frameDocument
-            ? current
-            : { srcdoc: frameDocument, height: FALLBACK_HEIGHT }
-        ),
-      HEIGHT_TIMEOUT_MS
-    )
-    return () => {
-      window.removeEventListener("message", receiveHeight)
-      window.clearTimeout(timeout)
-    }
-  }, [srcdoc, maxHeight])
-
-  /** Re-sends the current theme after load, in case it changed while the frame was loading. */
-  function syncThemeOnLoad() {
-    if (latestThemeCss.current)
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: VIZ_THEME_MESSAGE, css: latestThemeCss.current },
-        "*"
-      )
-  }
-
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-border bg-background">
-        {srcdoc ? (
-          <iframe
-            ref={iframeRef}
-            title={title}
-            srcDoc={srcdoc}
-            sandbox="allow-scripts"
-            referrerPolicy="no-referrer"
-            onLoad={syncThemeOnLoad}
-            className="block w-full border-0"
-            style={{ height: height ?? MIN_HEIGHT + 40 }}
-          />
-        ) : (
-          <div style={{ height: MIN_HEIGHT + 40 }} />
-        )}
-        {height === undefined ? (
-          <div
-            className="absolute inset-0 space-y-3 bg-background p-4"
-            role="status"
-          >
-            <p className="text-sm text-muted-foreground">
-              Loading visualisation…
-            </p>
-            <Skeleton className="h-4 w-3/4" />
-            <Skeleton className="h-20 w-full" />
-          </div>
-        ) : null}
-    </div>
   )
 }
