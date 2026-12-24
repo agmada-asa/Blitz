@@ -132,7 +132,7 @@ test("a question offered just before saving outlives the redraw, until the next 
           const all: unknown[] = []
           addEventListener("message", ({ data }) => {
             if (data.type !== "blitz-viz-offer") return
-            if (data.items[0]?.ask === "The end") resolve(all)
+            if (data.items[0]?.ask === "The end") return resolve(all)
             all.push(data.items)
           })
           setTimeout(() => resolve(all), 10_000)
