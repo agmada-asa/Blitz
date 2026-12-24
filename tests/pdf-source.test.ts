@@ -11,8 +11,8 @@ import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs"
 
 import { openPdfSource } from "../lib/client/pdf-source.ts"
 
-/** A PDF of `pages` incompressible pages under a page tree of fanout eight. */
-function syntheticPdf(pages: number, imageSide: number): Buffer {
+/** A PDF of `pages` incompressible pages under a page tree of the given fanout. */
+function syntheticPdf(pages: number, imageSide: number, fanout = 8): Buffer {
   const objects: Buffer[] = []
   /** Reserves an object number. */
   const reserve = () => objects.push(Buffer.alloc(0))
@@ -37,8 +37,8 @@ function syntheticPdf(pages: number, imageSide: number): Buffer {
   const tree: Node[] = []
   do {
     const next: Node[] = []
-    for (let index = 0; index < level.length; index += 8) {
-      const kids = level.slice(index, index + 8)
+    for (let index = 0; index < level.length; index += fanout) {
+      const kids = level.slice(index, index + fanout)
       const node = {
         number: reserve(),
         count: kids.reduce((sum, kid) => sum + kid.count, 0),
@@ -154,6 +154,15 @@ test("opening page 200 of a large document fetches a small part of it", async ()
     server.sent < file.length / 4,
     `${server.sent} of ${file.length} bytes in ${server.requests} requests`
   )
+})
+
+test("a flat page tree does not cost a round trip for every range", async () => {
+  // All pages under one node: PDF.js reads each of them, so blocks must take over.
+  const file = syntheticPdf(300, 300, 300)
+  serve(file)
+  const task = await openPage(200, () => assert.fail("nothing was dropped"))
+  await task.destroy()
+  assert.ok(server.requests < 50, `${server.requests} requests`)
 })
 
 test("a small document arrives whole", async () => {
