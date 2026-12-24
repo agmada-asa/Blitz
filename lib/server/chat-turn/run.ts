@@ -1,0 +1,238 @@
+/**
+ * Runs a turn on its provider and gets a whole reply out of it: falling back
+ * to a rebuilt prompt when the saved session can't be used, and finishing a
+ * reply that ran out of context once the session has compacted.
+ */
+
+import type { PortableTranscript } from "agent-engines"
+
+import type { AiApprovalPolicy } from "../../ai-model-settings.ts"
+import type { ProviderThreadFeatures } from "../../provider-thread-features.ts"
+import { CardChatError, type CardChatResult } from "../card-chat.ts"
+import type { createChatAgentSession } from "../chat-agent.ts"
+import { getCodexModelCatalog } from "../providers/codex-models.ts"
+import { runProviderTextTurn } from "../providers/run-text-turn.ts"
+import type { ProviderImageAttachment } from "../providers/types.ts"
+import { teachTurnSettings, type savedChatReplySelection } from "../teach-turn-settings.ts"
+import {
+  overflowContinuationMessage,
+  type WorkspaceChatRequest,
+} from "../workspace-chat.ts"
+import type { NativeImages } from "./attachments.ts"
+import type { createTurnEvents } from "./events.ts"
+import type { StartedTurn } from "./functions.ts"
+import type { SessionPlan, TurnPrompts } from "./session.ts"
+import { chatThreadSettings, spokenPrompt } from "./settings.ts"
+import type { TurnWorkspace } from "./workspace.ts"
+
+/** How one attempt meets the provider's session; a new session when empty. */
+type AttemptOptions = {
+  /** Session to carry on. */
+  threadId?: string
+  /** Images to send; the turn's own when absent. */
+  images?: readonly ProviderImageAttachment[]
+  /** Session to copy, through one of its turns. */
+  fork?: { sessionId: string; throughTurnId: string }
+  compactFirst?: boolean
+  /** Sent in place of the prompt when the session compacted. */
+  compactedPrompt?: string
+  rewindBeforeTurnId?: string
+  /** Carries on with work already agreed, so a Plan first chat doesn't plan again. */
+  carryOn?: boolean
+  /** Another provider's conversation, carried into a new session after a handoff. */
+  seed?: PortableTranscript
+}
+
+/** Runs one attempt of a turn. */
+export type RunAttempt = (
+  prompt: string,
+  options?: AttemptOptions
+) => Promise<CardChatResult>
+
+/**
+ * Builds the function that runs a turn's attempts, all with the same model,
+ * access and folder.
+ *
+ * @param options.native - The turn's images, read when each attempt starts.
+ * @param options.events - Told as each attempt starts, before anything streams.
+ */
+export function createAttemptRunner(options: {
+  input: WorkspaceChatRequest
+  selection: ReturnType<typeof savedChatReplySelection>
+  features: ProviderThreadFeatures
+  workspace: TurnWorkspace
+  approvalPolicy: AiApprovalPolicy
+  teach: boolean
+  native: NativeImages
+  agentSession: ReturnType<typeof createChatAgentSession>
+  events: ReturnType<typeof createTurnEvents>
+  signal: AbortSignal
+  timeoutMs: number
+}): RunAttempt {
+  const { input, selection, features, workspace, teach, agentSession, events } = options
+  const { workspaceDirectory } = workspace
+  const { providerId } = selection
+  return async (prompt, attempt = {}) => {
+    events.startAttempt()
+    const images = attempt.images ?? options.native.images
+    const codexModelCatalog =
+      providerId === "codex"
+        ? await getCodexModelCatalog({ requestTimeoutMs: 5_000 }).catch(
+            // The turn can retry the lookup on the engine it will use.
+            () => undefined
+          )
+        : undefined
+    return runProviderTextTurn(
+      {
+        providerId,
+        workspaceDirectory,
+        prompt: input.spoken ? spokenPrompt(prompt, teach, input.voiceNote) : prompt,
+        ...(images.length ? { attachments: images } : {}),
+        ...(attempt.threadId ? { threadId: attempt.threadId } : {}),
+        ...(attempt.seed ? { seed: attempt.seed } : {}),
+        model: selection.model,
+        effort: selection.effort,
+        ...(teach
+          ? teachTurnSettings(providerId, workspaceDirectory)
+          : chatThreadSettings({
+              providerId,
+              workspaceDirectory,
+              approvalPolicy: options.approvalPolicy,
+              autonomy: workspace.autonomy,
+              additionalInstructions: workspace.additionalInstructions,
+              workingProjectId: workspace.workingProjectId,
+            })),
+        // The chat keeps its Plan first choice when it moves to a
+        // provider without plan mode, so it applies again on return.
+        ...(workspace.planFirst && features.planMode && !attempt.carryOn
+          ? { mode: "plan" as const }
+          : {}),
+        signal: options.signal,
+        timeoutMs: options.timeoutMs,
+        ...(attempt.fork
+          ? {
+              fork: {
+                threadId: attempt.fork.sessionId,
+                throughTurnId: attempt.fork.throughTurnId,
+              },
+            }
+          : {}),
+        ...(attempt.compactFirst ? { compactFirst: true } : {}),
+        ...(attempt.compactedPrompt ? { compactedPrompt: attempt.compactedPrompt } : {}),
+        ...(attempt.rewindBeforeTurnId
+          ? { rewindBeforeTurnId: attempt.rewindBeforeTurnId }
+          : {}),
+        ...(teach && features.contextUsage ? { readContextUsage: true } : {}),
+      },
+      {
+        ...(providerId === "codex" ? { codex: agentSession.codex } : {}),
+        ...(codexModelCatalog ? { codexModelCatalog } : {}),
+        // A chat's thread stays open for its next message. Teach
+        // sessions compact and update theirs outside a turn, so not theirs.
+        ...(teach ? {} : { openThreadKey: workspace.chatFolderId }),
+        onRequest: agentSession.handleRequest,
+        onEvent: events.onEvent,
+      }
+    )
+  }
+}
+
+/** What running a reply needs, beyond the attempts themselves. */
+type ReplyOptions = {
+  run: RunAttempt
+  turn: StartedTurn
+  plan: SessionPlan
+  prompts: TurnPrompts
+  /** The part of every prompt that lists what the reply can cite. */
+  citations: string
+  native: NativeImages
+  /** The attempt so far, as the turn's events record it. */
+  attempt: ReturnType<typeof createTurnEvents>["state"]
+  teach: boolean
+  features: ProviderThreadFeatures
+  signal: AbortSignal
+}
+
+/** Runs the reply's first attempt, falling back to replay when the saved session is gone. */
+async function firstAttempt(options: ReplyOptions): Promise<CardChatResult> {
+  const { run, turn, plan, prompts, citations, native, attempt } = options
+  /** Starts a new session from the chat's transcript. */
+  const replay = async (): Promise<CardChatResult> =>
+    run(`${await prompts.withReplay()}\n\n${citations}`)
+  const prompt = `${plan.prompt}\n\n${citations}`
+  try {
+    return await run(prompt, {
+      ...(plan.threadId ? { threadId: plan.threadId } : {}),
+      images: plan.images,
+      ...(plan.fork ? { fork: plan.fork } : {}),
+      ...(plan.compactFirst
+        ? {
+            compactFirst: true,
+            compactedPrompt: `${prompts.teachPrompt(true, { afterCompaction: true })}\n\n${citations}`,
+          }
+        : {}),
+      ...(plan.rewindBeforeTurnId ? { rewindBeforeTurnId: plan.rewindBeforeTurnId } : {}),
+      ...(plan.seed ? { seed: plan.seed } : {}),
+    })
+  } catch (error) {
+    const reason = error instanceof CardChatError ? error.reason : "unknown"
+    // A copy that failed, such as one cut at a turn ID saved by an
+    // older runtime, replays the transcript instead without saying so.
+    if (plan.fork && !attempt.accepted) {
+      console.warn("Workspace chat could not copy the branched session", { reason })
+      return replay()
+    }
+    if (
+      plan.seed &&
+      plan.images.length > native.images.length &&
+      !attempt.accepted &&
+      !options.signal.aborted &&
+      reason !== "usage-limit"
+    ) {
+      console.warn("Workspace chat is moving provider without its earlier images")
+      return run(prompt, { seed: plan.seed })
+    }
+    if (!turn.providerSessionId || attempt.accepted || reason !== "transport") throw error
+    console.warn("Workspace chat could not resume its saved provider session", { reason })
+    return replay()
+  }
+}
+
+/**
+ * Runs the turn until it has a whole reply.
+ *
+ * @returns The finished attempt, and any text kept from one that ran out of
+ *   room, which goes before it.
+ * @throws The provider's error when no fallback applies.
+ */
+export async function runReply(
+  options: ReplyOptions
+): Promise<{ result: CardChatResult; carriedText: string }> {
+  const { prompts, attempt } = options
+  try {
+    return { result: await firstAttempt(options), carriedText: "" }
+  } catch (error) {
+    // A reply that ran out of room is finished after compacting, once.
+    const threadId = attempt.threadId
+    if (
+      !(error instanceof CardChatError) ||
+      error.reason !== "context-window" ||
+      !options.features.compact ||
+      !threadId
+    )
+      throw error
+    console.warn("Workspace chat ran out of context; compacting to finish the reply")
+    const carriedText = attempt.text
+    attempt.compactionOrigin = "overflow"
+    const continuation = overflowContinuationMessage(prompts.message, carriedText)
+    const result = await options.run(continuation, {
+      threadId,
+      images: [],
+      compactFirst: true,
+      compactedPrompt: options.teach
+        ? `${prompts.teachPrompt(true, { afterCompaction: true, message: continuation })}\n\n${options.citations}`
+        : continuation,
+    })
+    return { result, carriedText }
+  }
+}

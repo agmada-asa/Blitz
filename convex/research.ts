@@ -972,38 +972,3 @@ export const failImport = mutation({
     return { status: "failed" as const }
   },
 })
-
-/** Requeues one failed selected-source import after an explicit retry action. */
-export const retryImport = mutation({
-  args: {
-    projectId: v.id("projects"),
-    requestId: v.string(),
-    sourceIndex: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const proposal = await requireReadyProposal(
-      ctx,
-      args.projectId,
-      boundedText(args.requestId, "Request id", 200)
-    )
-    if (!Number.isSafeInteger(args.sourceIndex) || args.sourceIndex < 0)
-      throw new Error("Source index is invalid")
-    const rows = await ctx.db
-      .query("researchProposalImports")
-      .withIndex("by_proposal_sourceIndex", (q) =>
-        q.eq("proposalId", proposal._id).eq("sourceIndex", args.sourceIndex)
-      )
-      .take(1)
-    const row = rows[0]
-    if (!row) throw new Error("Source import was not found")
-    if (row.status !== "failed")
-      throw new Error("Only failed source imports can be retried")
-    await ctx.db.patch(row._id, {
-      status: "queued",
-      failureCategory: undefined,
-      lastError: undefined,
-      updatedAt: Date.now(),
-    })
-    return { status: "queued" as const }
-  },
-})

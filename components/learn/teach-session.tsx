@@ -33,34 +33,23 @@
 
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { useVoiceSession, VoiceBar, VoiceError, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
+import { VoiceBar, VoiceError } from "@/components/voice/voice-conversation"
 import { useSpeech } from "@/components/voice/speech-setup"
-import type { LessonVoice } from "@/components/chat/chat-workspace"
-import { spokenReplyText } from "@/components/learn/teach-voice"
 import { useMutation, useQuery } from "convex/react"
 import { EmptyPage } from "@/components/page-container"
 import { ProviderHandoffOffer } from "@/components/chat/provider-handoff-offer"
 import { TeachAskOverlay } from "@/components/learn/teach-ask-overlay"
 import {
-  LearningSidePane,
-  type LearningSidePaneTab,
-} from "@/components/projects/learning-side-pane"
-import {
   ReadRepliesToggle,
   useReadRepliesSetting,
   useReplyReader,
 } from "@/components/learn/teach-voice"
-import type { FunctionReturnType } from "convex/server"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
-import { usePaneWidth } from "@/hooks/use-pane-width"
 
-import type {
-  LearningSourceSelection,
-  SourceSelection,
-} from "@/components/chat/source-pane"
+import { LessonSidePanel, useLessonSidePanel } from "@/components/learn/lesson-side-panel"
 import {
   TeachContextDetails,
   TeachContextMeter,
@@ -69,6 +58,8 @@ import { TeachDock, type TeachDockState } from "@/components/learn/teach-dock"
 import { TeachLesson } from "@/components/learn/teach-lesson"
 import { TeachUpdateNotice } from "@/components/learn/teach-update-notice"
 import { sectionSegments, TeachOutlineList } from "@/components/learn/teach-outline"
+import { useLessonProgress, type LoadedUnit } from "@/components/learn/use-lesson-progress"
+import { useLessonVoice } from "@/components/learn/use-lesson-voice"
 import { UnitCards } from "@/components/learn/unit-cards"
 import { UnitComplete } from "@/components/learn/unit-complete"
 import { EndSessionDialog, RestartLessonDialog, UnitSourcesDialog } from "@/components/learn/unit-dialogs"
@@ -89,7 +80,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ResizeHandle } from "@/components/ui/resize-handle"
 import { ArrowDownIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isHandoffReason } from "@/lib/provider-handoff"
@@ -97,10 +87,9 @@ import { cn } from "@/lib/utils"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { ChatCitation } from "@/lib/citations"
-import { findInLesson, setLessonHighlight, type LessonPassage } from "@/lib/client/lesson-passage-dom"
+import { findInLesson, setLessonHighlight } from "@/lib/client/lesson-passage-dom"
 import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
-import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
 import { inlineMathToText } from "@/lib/math-text"
 import {
   compactTeachSession,
@@ -114,40 +103,15 @@ import { receivedLessonIntro } from "@/lib/share/words"
 import type { QuizBlock } from "@/lib/interactive-blocks"
 import {
   isTeachPrecheck,
-  parseTeachOutline,
-  parseTeachPlan,
   parseTeachSectionMarker,
-  stripTeachMarkers,
   TEACH_QUICK_REPLIES,
   teachJumpMessage,
-  type TeachOutline,
   type TeachRedoStyle,
-  type TeachSectionPlan,
 } from "@/lib/teach"
-import {
-  arrangeTeachReplacements,
-  followTeachReplies,
-  isTeachUpdateRunning,
-  nextTeachTarget,
-  receivedTeachTarget,
-  replacesCountedReply,
-  type TeachReplyMarker,
-} from "@/lib/teach-updates"
+import { arrangeTeachReplacements, isTeachUpdateRunning } from "@/lib/teach-updates"
 
 /** How long a Compact now request holds a session, matching the server's lease. */
 const COMPACTION_LEASE_MS = 5 * 60 * 1_000
-
-/** Where the side panel's dragged width is saved in this browser. */
-const SIDE_PANE_WIDTH_KEY = "blitz.teach.sidePaneWidth"
-
-/** The side panel's narrowest width, matching its `min-w-96` class. */
-const SIDE_PANE_MIN_WIDTH = 384
-
-/**
- * Room the lesson keeps beside a dragged side panel, matching the panel's
- * `max-w-[calc(100%-30rem)]` class.
- */
-const LESSON_MIN_WIDTH = 480
 
 /** How long a topic found in the lesson stays highlighted. */
 const FOUND_HIGHLIGHT_MS = 4_000
@@ -195,15 +159,6 @@ export function TeachSession({ unitId }: { unitId: string }) {
   return <LoadedTeachSession key={unit.id} unit={unit} />
 }
 
-/** Unit data returned by `units.get`. */
-type LoadedUnit = NonNullable<FunctionReturnType<typeof api.units.get>>
-
-/**
- * A spoken question for the side chat. `before` is set once it is sent: the messages already in the
- * chat then, so the first reply not among them is its answer.
- */
-type VoiceAsk = NonNullable<LessonVoice["ask"]> & { before?: string[] }
-
 /** Runs the page for a loaded unit. */
 function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const params = useSearchParams()
@@ -229,18 +184,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
-  const [source, setSource] = useState<
-    SourceSelection | LearningSourceSelection
-  >()
-  const [sideChatOpen, setSideChatOpen] = useState(false)
-  const [sideTab, setSideTab] = useState<LearningSidePaneTab>("chat")
-  /** The side panel's width once the user drags it, remembered between visits. */
-  const sideWidth = usePaneWidth(SIDE_PANE_WIDTH_KEY)
   /** The lesson and its side panel, measured so a wide panel never squeezes the lesson. */
   const rowRef = useRef<HTMLDivElement>(null)
-  /** Passage waiting in the side chat's composer. */
-  const [quote, setQuote] = useState<LessonPassage & { id: string }>()
-  const setTeachSideChat = useMutation(api.workspaceChats.setTeachSideChat)
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -345,12 +290,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     prewarmTeachSession(activeChatId)
   }, [activeChatId, hasReadableMaterial, lessonOpened])
 
-  // The saved outline wins; until the first reply finishes, read it live.
-  const outline: TeachOutline | null = useMemo(() => {
-    if (unit.outline) return unit.outline
-    const first = messages.find((message) => message.role === "assistant")
-    return first ? (parseTeachOutline(first.content) ?? null) : null
-  }, [unit.outline, messages])
   // Hands-free: new replies are read aloud while the learner has it on.
   const speech = useSpeech()
   const [wantsReplies, setReadReplies] = useReadRepliesSetting()
@@ -358,110 +297,23 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
 
   const lessonUpdates = useMemo(() => chat?.teachUpdates ?? [], [chat?.teachUpdates])
   const lastUpdateAt = lessonUpdates.at(-1)?.at ?? 0
-  // Each reply's section marker, read once for everything below.
-  const replyMarkers: TeachReplyMarker[] = useMemo(() => {
-    const counted = messages.map((message) => ({
-      id: message.id,
-      status: message.status,
-      createdAt: message.createdAt,
-      content: message.content,
-      replacesMessageId: message.replacesMessageId,
-      redoSectionId: message.redoSectionId,
-    }))
-    return messages.flatMap((message, index) => {
-      if (message.role !== "assistant") return []
-      const marker = parseTeachSectionMarker(message.content)
-      if (!marker) return []
-      // A redo that taught another section than the one asked for counts for
-      // nothing, as the server records it.
-      if (
-        message.redoSectionId &&
-        !(marker.kind === "section" && marker.id === message.redoSectionId)
-      )
-        return []
-      // A section taught again in place counts as taught without moving the
-      // learner, as the server records it, when its slot already moved them
-      // (see `replacesCountedReply`). A redo that stopped isn't recorded on
-      // the server until it is resumed and finishes, so it doesn't move the
-      // learner here either.
-      const stoppedRedo =
-        Boolean(message.replacesMessageId) &&
-        message.status !== "completed" &&
-        message.status !== "running"
-      const inPlace =
-        stoppedRedo || replacesCountedReply(counted[index], counted) ? { inPlace: true } : {}
-      return [
-        marker.kind === "done"
-          ? { id: message.id, createdAt: message.createdAt, done: true, ...inPlace }
-          : { id: message.id, createdAt: message.createdAt, sectionId: marker.id, ...inPlace },
-      ]
-    })
-  }, [messages])
-  // The latest section marker is the current section; every marker seen is a
-  // taught section. Reading them from messages keeps progress live while a
-  // reply streams; the saved values cover anything not loaded. Markers older
-  // than the latest lesson update no longer move the learner.
-  const savedPending = unit.teach?.update?.pendingSections
-  const { sectionIndex, taughtSectionIds, pendingSections } = useMemo(() => {
-    if (!outline)
-      return {
-        sectionIndex: 0,
-        taughtSectionIds: new Set(unit.teach?.taughtSectionIds ?? []),
-        pendingSections: [],
-      }
-    const followed = followTeachReplies(
-      {
-        sectionIndex: Math.max(0, unit.teach?.sectionIndex ?? 0),
-        taughtSectionIds: unit.teach?.taughtSectionIds ?? [],
-        pending: savedPending ?? [],
-        lastUpdateAt,
-        sections: outline.sections,
-      },
-      replyMarkers
-    )
-    return {
-      sectionIndex: followed.sectionIndex,
-      taughtSectionIds: followed.taughtSectionIds,
-      pendingSections: followed.pending,
-    }
-  }, [outline, replyMarkers, lastUpdateAt, savedPending, unit.teach?.sectionIndex, unit.teach?.taughtSectionIds])
-  const complete =
-    Boolean(outline) && sectionIndex >= (outline?.sections.length ?? 0)
-
-  // The saved plan wins; until the planning reply finishes, read it live.
-  const plan: TeachSectionPlan | null = useMemo(() => {
-    if (unit.plan) return unit.plan
-    if (!outline) return null
-    for (const message of messages) {
-      if (message.role !== "assistant") continue
-      const found = parseTeachPlan(message.content, outline)
-      if (found) return found
-    }
-    return null
-  }, [unit.plan, outline, messages])
-  // The section the Next button teaches, decided as the server decides it.
-  const target = outline
-    ? nextTeachTarget({ outline, plan, taughtSectionIds, pending: pendingSections, sectionIndex })
-    : null
-  const nextTitle = target?.kind === "section" ? target.section.title : null
-  // A section that came in a `.blitz` file needs no agent, so a failed reply
-  // doesn't hold it up. Judged from the saved progress alone, as the server
-  // does: a reply that stopped part way has shown its section but not taught it.
-  const receivedNextId =
-    outline &&
-    receivedTeachTarget(
-      TEACH_QUICK_REPLIES.next,
-      {
-        outline,
-        plan,
-        taughtSectionIds: new Set(unit.teach?.taughtSectionIds),
-        pending: savedPending ?? [],
-        sectionIndex: Math.max(0, unit.teach?.sectionIndex ?? 0),
-      },
-      new Set(unit.teach?.received?.sectionIds),
-      false
-    )
-  const receivedNext = outline?.sections.find(({ id }) => id === receivedNextId)?.title
+  const {
+    outline,
+    plan,
+    replyMarkers,
+    sectionIndex,
+    taughtSectionIds,
+    pendingSections,
+    complete,
+    nextTitle,
+    receivedNext,
+  } = useLessonProgress(unit, messages, lastUpdateAt)
+  const panel = useLessonSidePanel({
+    lessonChatId: activeChatId,
+    messages,
+    outline,
+    unitTitle: unit.title,
+  })
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -673,15 +525,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     [activeChatId]
   )
 
-  /** Shows a source in the side panel, leaving an open side chat one tab away. */
-  const showSource = useCallback(
-    (selection: SourceSelection | LearningSourceSelection) => {
-      setSource(selection)
-      setSideTab("source")
-    },
-    []
-  )
-
+  const { showSource } = panel
+  /** Shows the source a reply cites beside the lesson. */
   const openCitation = useCallback(
     (messageId: string, citation: ChatCitation) => {
       if (!activeChatId) return
@@ -694,215 +539,27 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     [activeChatId, showSource]
   )
 
-  /** Opens the side chat, quoting a passage from the lesson when one was picked. */
-  const openSideChat = useCallback((passage?: LessonPassage) => {
-    if (passage) setQuote({ ...passage, id: createClientMessageId() })
-    setSideChatOpen(true)
-    setSideTab("chat")
-  }, [])
-
-  /** Closes the side chat, leaving an open source showing. */
-  const closeSideChat = useCallback(() => {
-    setSideChatOpen(false)
-    setQuote(undefined)
-    setSideTab("source")
-  }, [])
-
-  /** Closes whichever side panel tab is showing, revealing the other if there is one. */
-  const closeSideTab = useCallback(() => {
-    if (source && sideTab === "source") {
-      setSource(undefined)
-      setSideTab("chat")
-    } else closeSideChat()
-  }, [closeSideChat, sideTab, source])
-
-  /** Closes the whole side panel, as dismissing it on a phone does. */
-  const closeSidePanel = useCallback(() => {
-    setSource(undefined)
-    setSideChatOpen(false)
-    setQuote(undefined)
-  }, [])
-
-  const clearQuote = useCallback(() => setQuote(undefined), [])
-
-  // A suggested question picked under a section, waiting for the side chat to send it.
-  const [followUp, setFollowUp] = useState<{ id: number; text: string; messageId: string } | null>(null)
-  const followUpCount = useRef(0)
-
-  /** Asks a section's suggested question in the side chat, keeping the lesson to lesson content. */
-  const askFollowUp = useCallback(
-    (messageId: string, text: string) => {
-      setFollowUp({ id: ++followUpCount.current, text, messageId })
-      openSideChat()
-    },
-    [openSideChat]
-  )
-
-  /** The side chat sent the suggestion, or left it in its composer; either way it is settled. */
-  const onFollowUpAsked = useCallback((id: number) => {
-    setFollowUp((current) => (current?.id === id ? null : current))
-  }, [])
-
-  /** A side chat started before the lesson had a session to remember it on. */
-  const earlySideChat = useRef<Id<"workspaceChats"> | undefined>(undefined)
-
-  /** Remembers a new side chat on this session, so it reopens with the lesson. */
-  const rememberSideChat = useCallback(
-    (sideChatId: Id<"workspaceChats">) => {
-      if (!activeChatId) {
-        earlySideChat.current = sideChatId
-        return
-      }
-      void setTeachSideChat({ chatId: activeChatId, sideChatId }).catch(
-        (failure: unknown) =>
-          console.warn("Could not save the side chat", {
-            message: failure instanceof Error ? failure.message : "Unknown error",
-          })
-      )
-    },
-    [activeChatId, setTeachSideChat]
-  )
-
-  useEffect(() => {
-    if (!activeChatId || !earlySideChat.current) return
-    rememberSideChat(earlySideChat.current)
-    earlySideChat.current = undefined
-  }, [activeChatId, rememberSideChat])
-
-  // Answers draw on the section the question is about: a picked suggestion's
-  // section, then the quoted passage's, otherwise the latest one.
-  const askedFrom = followUp?.messageId ?? quote?.messageId
-  const askedReply = askedFrom
-    ? messages.find((message) => message.id === askedFrom)
-    : messages.findLast((message) => message.role === "assistant")
-  const askedSection = useMemo(() => {
-    if (!askedReply) return undefined
-    const marker = parseTeachSectionMarker(askedReply.content)
-    const title =
-      marker?.kind === "section"
-        ? outline?.sections.find((section) => section.id === marker.id)?.title
-        : undefined
-    const text = stripTeachMarkers(askedReply.content)
-      .trim()
-      .slice(0, MAX_LESSON_SECTION_CHARACTERS)
-    return text ? { title: title ?? unit.title, text } : undefined
-  }, [askedReply, outline, unit.title])
-
-  // A voice lesson. The tutor reads the lesson aloud as it writes it, and "next" moves on. Anything
-  // else the learner says goes to the side chat, so the lesson holds only lesson content; its answer
-  // is read, then the lesson carries on from the sentence it was stopped at.
-  const [voiceAsk, setVoiceAsk] = useState<VoiceAsk | null>(null)
-  /** The learner said "next" while this message was the latest; nothing is read until a newer one. */
-  const [nextFrom, setNextFrom] = useState<string | null>(null)
-  const nextHeld = nextFrom !== null && lastMessage?.id === nextFrom
-  /** The "next" already sent, so it goes once. */
-  const nextSent = useRef<string | null>(null)
-  const askCount = useRef(0)
-  /** The side chat had been open before voice asked something, so it stays open afterwards. */
-  const keepSideChat = useRef(false)
-  // The answer is read from the saved side chat, so it carries on if the panel is closed meanwhile.
-  const sideChat = useQuery(
-    api.workspaceChats.get,
-    voiceAsk?.before && chat?.teachSideChatId ? { chatId: chat.teachSideChatId } : "skip"
-  )
-  const sideAnswer = voiceAsk?.before
-    ? sideChat?.messages.find((message) => message.role === "assistant" && !voiceAsk.before?.includes(message.id))
-    : undefined
-  const lessonReply: VoiceReply =
-    lastMessage?.role === "assistant"
-      ? { id: lastMessage.id, text: spokenReplyText(lastMessage.content, outline), complete: lastMessage.status !== "running" }
-      : null
-  const voice = useVoiceSession({
-    busy: false,
-    readOnStart: true,
-    onTurn: async (text, cut) => {
-      if (text === TEACH_QUICK_REPLIES.next || /^(next|next section|go on|continue|carry on)[.!?]?$/i.test(text.trim())) {
-        setVoiceAsk(null); setNextFrom(lastMessage?.id ?? "")
-        return
-      }
-      if (!voiceAsk) keepSideChat.current = sideChatOpen
-      const note = !cut?.heard ? "" : voiceAsk
-        ? voiceCutNote(cut)
-        : `The learner paused the lesson being read aloud to ask this, just after hearing: "${cut.heard.slice(-1500)}".`
-      setVoiceAsk({ id: ++askCount.current, text, note })
-      openSideChat()
-    },
-    // After "next", nothing is read until the next section starts.
-    reply: nextHeld
-      ? null
-      : voiceAsk
-        ? sideAnswer ? { id: sideAnswer.id, text: sideAnswer.content, complete: sideAnswer.status !== "running" } : null
-        : lessonReply,
-    onReplyDone: (id) => {
-      if (!voiceAsk || id !== sideAnswer?.id) return
-      // The answer has been read: back to the lesson. A phone's full-screen side chat closes so the
-      // lesson shows again, unless the learner had it open already.
-      setVoiceAsk(null)
-      if (!keepSideChat.current && !window.matchMedia("(min-width: 1024px)").matches) closeSidePanel()
-    },
+  const voice = useLessonVoice({
+    chat,
+    outline,
+    receivedNext,
+    running,
+    showing: inLesson,
+    panel,
+    send,
   })
-  /** The side chat sent the question, or couldn't, in which case the lesson carries on. */
-  const report = voice.report
-  const currentAsk = useRef(voiceAsk)
-  // A layout effect, so it is current before the side chat's own effect sends the ask and reports back.
-  useLayoutEffect(() => { currentAsk.current = voiceAsk })
-  const onAsked = useCallback((id: number, sent: boolean, before?: string[]) => {
-    // A send settles only when its reply stream ends, by which time the answer may have been read.
-    if (currentAsk.current?.id !== id) return
-    setVoiceAsk((ask) => (ask?.id !== id ? ask : sent ? { ...ask, before: before ?? [] } : null))
-    if (!sent) report("Your question didn't reach the side chat. Ask it again.")
-  }, [report])
-  const voiceOn = voice.phase !== "off"
   // Only the Lesson tab has the control that stops it.
-  const replyReader = useReplyReader(readReplies && !voiceOn && inLesson, messages, outline)
-  const say = voice.say
-  const nextByVoice = useCallback(() => say(TEACH_QUICK_REPLIES.next), [say])
+  const replyReader = useReplyReader(readReplies && !voice.on && inLesson, messages, outline)
   const voiceBar = (
     <VoiceBar
-      session={voice}
+      session={voice.session}
       hint={'Questions go to the side chat. Say "next" for the next section.'}
-      onNext={activeChatId ? nextByVoice : undefined}
+      onNext={activeChatId ? voice.next : undefined}
     />
   )
   // While the side chat shows, the bar sits under it, beside the conversation it is having.
-  const voiceBarInChat = voiceOn && sideChatOpen && (!source || sideTab === "chat")
-  // "Next" goes to the tutor once the section being written has finished.
-  useEffect(() => {
-    if (!nextHeld || !voiceOn || running || sending || nextSent.current === nextFrom) return
-    nextSent.current = nextFrom
-    // A failed reply is resumed, as the dock does; moving on from it could
-    // repeat its section if its progress wasn't saved. A section that needs no
-    // reply is shown instead, as the dock offers.
-    const failed =
-      lastMessage?.role === "assistant" && lastMessage.status === "failed" && !receivedNext
-    void send(
-      failed ? "" : TEACH_QUICK_REPLIES.next,
-      failed ? nextFrom : undefined,
-      true,
-      failed ? undefined : nextFrom
-    )
-      .then((sent) => {
-        // A resumed reply keeps its id, so the next "next" must be free to go.
-        if (sent && failed) nextSent.current = null
-        if (sent) return
-        // Saying "next" again retries it; the dock that shows send errors is hidden during voice.
-        nextSent.current = null
-        report("The next section didn't start. Say next again.")
-      })
-      .finally(() => setNextFrom(null))
-  }, [nextHeld, nextFrom, voiceOn, running, sending, send, report, lastMessage, receivedNext])
-  /** Starts voice afresh, without a question or "next" left from an earlier session. */
-  const startVoice = voice.start
-  const voiceStarter = useMemo(
-    () => ({ ...voice, start: () => { setVoiceAsk(null); setNextFrom(null); startVoice() } }),
-    [voice, startVoice]
-  )
-  // Leaving the lesson ends a voice lesson, whose controls are on it.
-  const stopVoice = voice.stop
-  useEffect(() => {
-    if (!inLesson) stopVoice()
-  }, [inLesson, stopVoice])
-  useCloseWhenHidden(inLesson, closeSidePanel)
+  const voiceBarInChat = voice.on && panel.chatShowing
+  useCloseWhenHidden(inLesson, panel.close)
 
   /** Scrolls to a section already taught. */
   const openSection = useCallback(
@@ -1016,7 +673,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   /** The lesson's model is no longer on the learner's account, so they choose what carries on. */
   const modelGone = dockState.kind === "paused" && chat?.lastErrorReason === "model-unavailable"
 
-  const sideOpen = sideChatOpen || Boolean(source)
   // Nothing has been started while the lesson is still being planned or checked.
   const shownIndex = outline && (taughtSectionIds.size || sectionIndex) ? sectionIndex : -1
   // The lesson's own title, when it says more than the unit's.
@@ -1047,8 +703,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             Pause writing
           </DropdownMenuItem>
         ) : null}
-        {inLesson && chat && !voiceOn && speech.listen ? (
-          <DropdownMenuItem onSelect={() => speech.whenReady(voiceStarter.start)} disabled={!activeChatId || noMaterial} className="min-h-11">
+        {inLesson && chat && !voice.on && speech.listen ? (
+          <DropdownMenuItem onSelect={() => speech.whenReady(voice.start)} disabled={!activeChatId || noMaterial} className="min-h-11">
             Voice lesson
           </DropdownMenuItem>
         ) : null}
@@ -1099,7 +755,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         unit={context}
         tab="lesson"
         menu={inLesson ? menu : null}
-        live={voiceOn}
+        live={voice.on}
         progress={
           outline
             ? sectionSegments({ outline, sectionIndex: shownIndex, taughtSectionIds, plan })
@@ -1107,8 +763,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         }
         onSegment={(key) => reveal(document.getElementById(`teach-section-${key}`))}
         ask={{
-          open: sideChatOpen,
-          onClick: () => (sideChatOpen ? closeSideChat() : openSideChat()),
+          open: panel.chatOpen,
+          onClick: () => (panel.chatOpen ? panel.closeChat() : panel.openChat()),
         }}
       />
       {lessonUpdate ? (
@@ -1137,7 +793,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             className={cn(
               "relative h-full overflow-y-auto transition-opacity duration-300",
               // While the learner talks, the lesson steps back so the caption is the focus.
-              (voice.phase === "hearing" || voice.phase === "thinking") && "opacity-55"
+              (voice.session.phase === "hearing" || voice.session.phase === "thinking") && "opacity-55"
             )}
           >
             {/* The bottom padding lets the last lines scroll clear of the button
@@ -1194,7 +850,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                     answered={answered}
                     onCitation={openCitation}
                     onQuizAnswer={answerQuiz}
-                    onFollowUp={askFollowUp}
+                    onFollowUp={panel.askFollowUp}
                     compactions={chat.contextCompactions}
                     updates={lessonUpdates}
                     replyMarkers={replyMarkers}
@@ -1216,8 +872,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             <TeachAskOverlay
               scrollRef={scrollRef}
               columnRef={columnRef}
-              heldRange={quote?.range}
-              onAsk={openSideChat}
+              heldRange={panel.quote?.range}
+              onAsk={panel.openChat}
             />
           ) : null}
 
@@ -1267,15 +923,15 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                 />
               </div>
             ) : null}
-            {(voiceOn && !voiceBarInChat) || voice.error ? (
+            {(voice.on && !voiceBarInChat) || voice.session.error ? (
               // It takes the dock's place, at the width of the lesson.
               <div className="mx-auto w-full max-w-[760px] px-5 pt-2 pb-[max(1.125rem,env(safe-area-inset-bottom))]">
-                <VoiceError session={voice} />
-                {voiceOn && !voiceBarInChat ? voiceBar : null}
+                <VoiceError session={voice.session} />
+                {voice.on && !voiceBarInChat ? voiceBar : null}
               </div>
             ) : null}
             {/* Trying again on a model the account can't use only fails, so the offer takes the button's place. */}
-            {voiceOn || modelGone ? null : holding && !error && !updating && !compacting ? (
+            {voice.on || modelGone ? null : holding && !error && !updating && !compacting ? (
               <div className="mx-auto flex w-full max-w-[508px] gap-2.5 px-5 pb-[max(1.125rem,env(safe-area-inset-bottom))] md:pb-6">
                 {awaitingPlan ? (
                   <>
@@ -1321,60 +977,17 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           </div>
         </main>
 
-      {sideOpen ? (
-        <div
-          // The max width keeps a saved width from crowding the lesson after the window shrinks.
-          className="contents lg:relative lg:block lg:h-full lg:w-[min(36vw,480px)] lg:max-w-[calc(100%-30rem)] lg:min-w-96 lg:shrink-0"
-          style={sideWidth.width === null ? undefined : { width: sideWidth.width }}
-        >
-          {/* Only the desktop panel resizes; on smaller screens it is a full-screen dialog. */}
-          <ResizeHandle
-            label="Resize side panel"
-            min={SIDE_PANE_MIN_WIDTH}
-            max={() => (rowRef.current?.clientWidth ?? window.innerWidth) - LESSON_MIN_WIDTH}
-            onResize={sideWidth.resize}
-            onResizeEnd={sideWidth.save}
-            onReset={sideWidth.reset}
-            className="hidden lg:block"
-          />
-          <LearningSidePane
-            sourceSelection={source}
-            chatOpen={sideChatOpen}
-            chatLesson={{
-              projectId: unit.projectId,
-              ...(quote
-                ? {
-                    quote: {
-                      id: quote.id,
-                      messageId: quote.messageId,
-                      text: quote.text,
-                    },
-                  }
-                : {}),
-              ...(askedSection ? { section: askedSection } : {}),
-              ask: followUp ? { id: followUp.id, text: followUp.text } : null,
-              onAsked: onFollowUpAsked,
-              onQuoteCleared: clearQuote,
-              onChatStarted: rememberSideChat,
-              ...(voiceOn
-                ? {
-                    voice: {
-                      ask: voiceAsk && !voiceAsk.before ? { id: voiceAsk.id, text: voiceAsk.text, note: voiceAsk.note } : null,
-                      onAsked,
-                      bar: voiceBarInChat ? voiceBar : null,
-                    },
-                  }
-                : {}),
-            }}
-            lessonChatId={chat?.teachSideChatId ?? undefined}
-            activeTab={source ? sideTab : "chat"}
-            onTabChange={setSideTab}
-            onCloseTab={closeSideTab}
-            onClose={closeSidePanel}
-            onOpenSource={showSource}
-          />
-        </div>
-      ) : null}
+      <LessonSidePanel
+        panel={panel}
+        projectId={unit.projectId}
+        sideChatId={chat?.teachSideChatId ?? undefined}
+        voice={
+          voice.on
+            ? { ask: voice.ask, onAsked: voice.onAsked, bar: voiceBarInChat ? voiceBar : null }
+            : undefined
+        }
+        rowRef={rowRef}
+      />
       </div>
     </div>
 
@@ -1409,7 +1022,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         onOpen={
           inLesson
             ? (item) =>
-                showSource({
+                panel.showSource({
                   kind: "learning",
                   projectId: unit.projectId,
                   sourceId: item.id,

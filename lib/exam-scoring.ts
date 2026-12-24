@@ -35,9 +35,6 @@ export function validateMockExamGuidance(value: unknown): string | undefined {
   return guidance || undefined
 }
 
-/** One of the allowed mock exam lengths. */
-export type MockExamMinutes = (typeof MOCK_EXAM_MINUTES)[number]
-
 /** Paper length offered when a past paper does not state one, in minutes. */
 export const DEFAULT_EXAM_MINUTES = 60
 

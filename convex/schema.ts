@@ -155,7 +155,6 @@ export default defineSchema({
     unsupported: v.optional(v.boolean()),
   })
     .index("by_project", ["projectId"])
-    .index("by_project_status", ["projectId", "status"])
     .index("by_project_fingerprint", ["projectId", "importFingerprint"])
     .index("by_project_contentHash", ["projectId", "contentHash"])
     .index("by_unit", ["unitId"])
@@ -184,9 +183,7 @@ export default defineSchema({
     excludedFromFeed: v.optional(v.boolean()),
     createdAt: v.number(),
   })
-    .index("by_project", ["projectId"])
-    .index("by_project_title", ["projectId", "title"])
-    .index("by_project_parent", ["projectId", "parentTopicId"]),
+    .index("by_project", ["projectId"]),
 
   concepts: defineTable({
     projectId: v.id("projects"),
@@ -200,8 +197,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_project", ["projectId"])
-    .index("by_project_title", ["projectId", "title"])
-    .index("by_project_topic", ["projectId", "topicId"]),
+    .index("by_project_title", ["projectId", "title"]),
 
 
   learningItems: defineTable({
@@ -266,8 +262,6 @@ export default defineSchema({
   })
     .index("by_project", ["projectId"])
     .index("by_project_order", ["projectId", "order"])
-    .index("by_project_concept_order", ["projectId", "conceptId", "order"])
-    .index("by_concept_order", ["conceptId", "order"])
     .index("by_project_teachKey", ["projectId", "teachKey"])
     .index("by_unit", ["unitId"]),
 
@@ -469,7 +463,6 @@ export default defineSchema({
       "occurredAt",
     ])
     .index("by_item_occurredAt", ["itemId", "occurredAt"])
-    .index("by_occurredAt", ["occurredAt"])
     .index("by_eventType_occurredAt", ["eventType", "occurredAt"]),
 
   /**
@@ -564,9 +557,7 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_project_source", ["projectId", "sourceId"])
-    .index("by_status_createdAt", ["status", "createdAt"])
-    .index("by_leaseToken", ["leaseToken"]),
+    .index("by_project_source", ["projectId", "sourceId"]),
 
   /** Durable ingestion lifecycle for original files and derived chunks. */
   ingestionJobs: defineTable({
@@ -619,7 +610,6 @@ export default defineSchema({
     .index("by_project_source_ordinal", ["projectId", "sourceId", "ordinal"])
     .index("by_source_ordinal", ["sourceId", "ordinal"])
     .index("by_project", ["projectId"])
-    .index("by_textHash", ["textHash"])
     .searchIndex("search_text", {
       searchField: "text",
       filterFields: ["projectId", "sourceId"],
@@ -1073,7 +1063,6 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_project", ["projectId"])
-    .index("by_ownerToken", ["ownerToken"])
     .index("by_chat", ["chatId"]),
 
   researchProposals: defineTable({
@@ -1128,8 +1117,7 @@ export default defineSchema({
   })
     .index("by_project_requestId", ["projectId", "requestId"])
     .index("by_project_createdAt", ["projectId", "createdAt"])
-    .index("by_status_createdAt", ["status", "createdAt"])
-    .index("by_leaseToken", ["leaseToken"]),
+    .index("by_status_createdAt", ["status", "createdAt"]),
 
   researchProposalImports: defineTable({
     proposalId: v.id("researchProposals"),
@@ -1174,6 +1162,5 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_proposal_sourceIndex", ["proposalId", "sourceIndex"])
-    .index("by_status_createdAt", ["status", "createdAt"])
-    .index("by_leaseToken", ["leaseToken"]),
+    .index("by_status_createdAt", ["status", "createdAt"]),
 })

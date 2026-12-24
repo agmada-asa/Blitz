@@ -7,7 +7,6 @@
  * be tried again or deleted from here.
  */
 
-import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState } from "react"
@@ -32,6 +31,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
 import { PdfReader } from "@/components/ui/pdf-reader"
 import { Markdown } from "@/components/ui/markdown"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -40,28 +40,6 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type {} from "@/lib/client/desktop"
 import { sourceDisplayName, sourceTypeLabel } from "@/lib/source-display"
 import { originalViewer } from "@/lib/source-viewers"
-
-/** Loading copy shared by the readers that load on demand. */
-function ReaderLoading() {
-  return (
-    <p role="status" className="p-5 text-sm text-muted-foreground">
-      Loading original…
-    </p>
-  )
-}
-
-/** Slide reader, loaded only when a PowerPoint source is opened. */
-const SlidesReader = dynamic(
-  () => import("@/components/ui/slides-reader").then((mod) => mod.SlidesReader),
-  { ssr: false, loading: ReaderLoading }
-)
-
-/** Word reader, loaded only when a Word source is opened. */
-const DocumentReader = dynamic(
-  () =>
-    import("@/components/ui/document-reader").then((mod) => mod.DocumentReader),
-  { ssr: false, loading: ReaderLoading }
-)
 
 /** Props identifying one source within its owning project. */
 type ProjectSourceDetailProps = { projectId: string; sourceId: string }

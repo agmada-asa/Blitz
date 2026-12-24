@@ -222,44 +222,6 @@ export function agentRequestTitle(method: string): string {
   }
 }
 
-/** Creates a displayable approval request for native provider permission callbacks. */
-export function genericApprovalRequest(
-  method: string,
-  details: string
-): AgentRequestSpec {
-  let displayDetails = details
-  let approvalOptions: AgentRequestOption[] | undefined
-  try {
-    const parsed = JSON.parse(details) as unknown
-    displayDetails = requestDetails(parsed)
-    const params = record(parsed)
-    if (Array.isArray(params?.options)) {
-      const options = params.options.flatMap((value): AgentRequestOption[] => {
-        const option = record(value)
-        const id = stringField(option, "optionId")
-        const label =
-          stringField(option, "name") ?? stringField(option, "title") ?? id
-        return id && label ? [{ value: id, label }] : []
-      })
-      if (options.length && options.length <= MAX_OPTIONS)
-        approvalOptions = options
-    }
-  } catch {
-    if (details.length > MAX_REQUEST_DETAILS)
-      throw new Error(
-        "This request is too large to review. Ask the agent to split it into smaller steps."
-      )
-  }
-  return {
-    method,
-    kind: "approval",
-    title: agentRequestTitle(method),
-    details: displayDetails,
-    prompt: "Review this request before Blitz continues.",
-    ...(approvalOptions ? { input: { approvalOptions } } : {}),
-  }
-}
-
 /** Runtime a request came from, which decides the grants Blitz may offer. */
 export type AgentRequestProvider = "codex" | "claude" | "opencode" | "antigravity"
 

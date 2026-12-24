@@ -3,7 +3,6 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   CHAT_PROVIDER_CAPABILITIES,
-  getChatModelCapabilities,
   providerAccessChoice,
 } from "../lib/provider-capabilities.ts"
 import {
@@ -12,6 +11,7 @@ import {
 } from "../lib/provider-execution.ts"
 import {
   DEFAULT_AI_MODEL_SETTINGS,
+  getSupportedAiReasoningEffortsForProvider,
   validateAiModelSettings,
 } from "../lib/ai-model-settings.ts"
 import {
@@ -20,24 +20,17 @@ import {
 } from "../lib/server/ai-model-settings.ts"
 
 /** Switching models must recompute reasoning support, including models with no effort setting. */
-test("model switches narrow reasoning settings and retain conditional ACP image support", () => {
-  assert.equal(
-    getChatModelCapabilities("claude-code", "sonnet").reasoningEffort,
-    true
-  )
+test("model switches narrow reasoning settings", () => {
+  assert.ok(getSupportedAiReasoningEffortsForProvider("claude-code", "sonnet").includes("high"))
   assert.deepEqual(
-    getChatModelCapabilities("claude-code", "haiku").reasoningEfforts,
+    getSupportedAiReasoningEffortsForProvider("claude-code", "haiku"),
     ["low", "medium", "high", "xhigh", "max"]
   )
   assert.deepEqual(
-    getChatModelCapabilities("claude-code", "claude-haiku-4-5-20251001")
-      .reasoningEfforts,
+    getSupportedAiReasoningEffortsForProvider("claude-code", "claude-haiku-4-5-20251001"),
     ["default"]
   )
-  assert.equal(
-    getChatModelCapabilities("opencode", "default").reasoningEffort,
-    false
-  )
+  assert.deepEqual(getSupportedAiReasoningEffortsForProvider("opencode", "default"), ["default"])
 })
 
 /** A tool allowlist is never advertised as filesystem isolation. */

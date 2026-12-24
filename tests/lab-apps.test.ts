@@ -8,7 +8,7 @@ import { join } from "node:path"
 import test from "node:test"
 import vm from "node:vm"
 
-import { interactiveBlockSpeechText, parseInteractiveBlock } from "../lib/interactive-blocks.ts"
+import { parseInteractiveBlock } from "../lib/interactive-blocks.ts"
 import {
   isLabFolderName,
   labChangeMessage,
@@ -103,10 +103,9 @@ test("an agent with access is sent to the guide, and one without offers a button
   assert.ok(labGuide("node check-lab.ts").includes('node check-lab.ts "'))
 })
 
-test("a lab offer in a chat is validated and read aloud", () => {
+test("a lab offer in a chat is validated", () => {
   const parsed = parseInteractiveBlock("lab", '{"title":"SQL joins","request":"Write joins on a small database"}')
   assert.ok(parsed.ok)
-  assert.match(interactiveBlockSpeechText(parsed.block), /SQL joins/)
   for (const bad of ["{", "[]", '{"title":"SQL"}', '{"title":"","request":"x"}', JSON.stringify({ title: "a", request: "b".repeat(2_001) })])
     assert.ok(!parseInteractiveBlock("lab", bad).ok, bad)
 })

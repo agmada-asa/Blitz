@@ -2,33 +2,26 @@
 
 import {
   Add01Icon,
-  AiSparklesIcon,
   ArrowDown01Icon,
-  ArrowUpDownIcon,
   Search01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   ArrowUp01Icon,
-  ArrowUpRight01Icon,
   ArrowExpand01Icon,
   Cancel01Icon,
   DragDropVerticalIcon,
-  Chat01Icon,
   CheckmarkCircle02Icon,
   CheckIcon as CheckmarkIcon,
-  ComputerIcon,
   File01Icon,
   Folder01Icon,
   HeadphonesIcon as HeadphonesGlyph,
   Layers01Icon,
   Link02Icon,
   Loading03Icon,
-  Moon02Icon,
   PlayIcon as PlayGlyph,
   PlusIcon as PlusGlyph,
   Refresh04Icon as Refresh04Glyph,
   RotateLeft01Icon,
-  Sun03Icon,
   SnowflakeIcon as SnowflakeGlyph,
   ZapIcon as ZapGlyph,
 } from "@hugeicons/core-free-icons"
@@ -56,18 +49,12 @@ export const DragHandleIcon = makeIcon(DragDropVerticalIcon)
 export const ArrowRightIcon = makeIcon(ArrowRight01Icon)
 /** Back navigation glyph. */
 export const ArrowLeftIcon = makeIcon(ArrowLeft01Icon)
-/** External or forward navigation glyph. */
-export const ArrowUpRightIcon = makeIcon(ArrowUpRight01Icon)
 /** Cancel and close glyph. */
 export const CancelIcon = makeIcon(Cancel01Icon)
-/** Chat conversation glyph. */
-export const ChatIcon = makeIcon(Chat01Icon)
 /** Completed item glyph. */
 export const CheckCircleIcon = makeIcon(CheckmarkCircle02Icon)
 /** Confirmation glyph. */
 export const CheckIcon = makeIcon(CheckmarkIcon)
-/** System theme glyph. */
-export const ComputerIconComponent = makeIcon(ComputerIcon)
 /** Source file glyph. */
 export const FileIcon = makeIcon(File01Icon)
 /** Open a figure at a larger size. */
@@ -82,8 +69,6 @@ export const LayersIcon = makeIcon(Layers01Icon)
 export const LinkIcon = makeIcon(Link02Icon)
 /** Indeterminate progress glyph. */
 export const LoadingIcon = makeIcon(Loading03Icon)
-/** Dark theme glyph. */
-export const MoonIcon = makeIcon(Moon02Icon)
 /** Context attachment and plus glyph. */
 export const PlusIcon = makeIcon(PlusGlyph)
 /** Card flip and circular refresh glyph. */
@@ -92,18 +77,11 @@ export const Refresh04Icon = makeIcon(Refresh04Glyph)
 export const RefreshIcon = Refresh04Icon
 /** Retry glyph. */
 export const RotateLeftIcon = makeIcon(RotateLeft01Icon)
-/** Generation glyph. */
-export const SparklesIcon = makeIcon(AiSparklesIcon)
-/** Light theme glyph. */
-export const SunIcon = makeIcon(Sun03Icon)
 /** Snowflake for streak freezes. */
 export const SnowflakeIcon = makeIcon(SnowflakeGlyph)
 /** Play a recording. */
 export const PlayIcon = makeIcon(PlayGlyph)
 /** Search field glyph. */
 export const SearchIcon = makeIcon(Search01Icon)
-/** Sort order glyph. */
-export const SortIcon = makeIcon(ArrowUpDownIcon)
-
 /** Blitz brand and energy glyph. */
 export const ZapIcon = makeIcon(ZapGlyph)

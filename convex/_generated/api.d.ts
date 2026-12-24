@@ -14,6 +14,8 @@ import type * as audioSettings from "../audioSettings.js";
 import type * as chatAgents from "../chatAgents.js";
 import type * as chatCitations from "../chatCitations.js";
 import type * as chatContext from "../chatContext.js";
+import type * as chatFields from "../chatFields.js";
+import type * as chatTurns from "../chatTurns.js";
 import type * as citationFields from "../citationFields.js";
 import type * as conversations from "../conversations.js";
 import type * as exam from "../exam.js";
@@ -61,6 +63,8 @@ declare const fullApi: ApiFromModules<{
   chatAgents: typeof chatAgents;
   chatCitations: typeof chatCitations;
   chatContext: typeof chatContext;
+  chatFields: typeof chatFields;
+  chatTurns: typeof chatTurns;
   citationFields: typeof citationFields;
   conversations: typeof conversations;
   exam: typeof exam;

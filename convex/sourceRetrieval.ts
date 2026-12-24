@@ -2,7 +2,6 @@
 
 import {
   mutation,
-  query,
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server"
@@ -240,88 +239,6 @@ async function resultForChunk(
     },
   }
 }
-
-/** Returns exact, case-insensitive matches in deterministic source and chunk order. */
-export const exactSearch = query({
-  args: {
-    projectId: v.id("projects"),
-    query: v.string(),
-    maxResults: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    return exactSearchFor(ctx, args.projectId, args.query, args.maxResults)
-  },
-})
-
-/** Reads one chunk by id after confirming it belongs to the requested project. */
-export const readChunk = query({
-  args: { projectId: v.id("projects"), chunkId: v.id("sourceChunks") },
-  handler: async (ctx, args) => {
-    const chunk = await ctx.db.get(args.chunkId)
-    if (!chunk || chunk.projectId !== args.projectId) return null
-    return resultForChunk(ctx, chunk)
-  },
-})
-
-/** Reads a bounded neighborhood around one chunk, including the anchor. */
-export const readNeighbors = query({
-  args: {
-    projectId: v.id("projects"),
-    sourceId: v.id("sources"),
-    ordinal: v.number(),
-    radius: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    return neighborsFor(
-      ctx,
-      args.projectId,
-      args.sourceId,
-      args.ordinal,
-      args.radius
-    )
-  },
-})
-
-/** Searches exact matches and assembles deduplicated, size bounded cited context. */
-export const retrieveContext = query({
-  args: {
-    projectId: v.id("projects"),
-    query: v.string(),
-    maxResults: v.optional(v.number()),
-    neighborRadius: v.optional(v.number()),
-    maxChars: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const maxChars = Math.min(
-      MAX_CONTEXT_CHARS,
-      Math.max(500, Math.floor(args.maxChars ?? 8_000))
-    )
-    const sourceNameCache: SourceNameCache = new Map()
-    const matches = await exactSearchFor(
-      ctx,
-      args.projectId,
-      args.query,
-      args.maxResults,
-      sourceNameCache
-    )
-    const byId = new Map<string, RetrievalResult>(
-      matches.map((match) => [String(match.citation.chunkId), match])
-    )
-    for (const match of matches) {
-      const neighbors = await neighborsFor(
-        ctx,
-        args.projectId,
-        match.citation.sourceId,
-        match.citation.ordinal,
-        args.neighborRadius,
-        sourceNameCache
-      )
-      for (const result of neighbors)
-        byId.set(String(result.citation.chunkId), result)
-    }
-    return assembleRetrievedContext([...byId.values()], maxChars)
-  },
-})
 
 /** Validator for one persisted chunk row, shared with research imports. */
 export const sourceChunkRow = v.object({

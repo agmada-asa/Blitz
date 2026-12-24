@@ -4,11 +4,8 @@
 
 import { useSyncExternalStore } from "react"
 
-import {
-  ChatWorkspace,
-  type ChatLessonContext,
-  type ChatPassage,
-} from "@/components/chat/chat-workspace"
+import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
+import { ChatWorkspace } from "@/components/chat/chat-workspace"
 import {
   SourceReader,
   type LearningSourceSelection,

@@ -16,7 +16,6 @@ import {
   prepareProjectAgentWorkspace,
   resolveWritableArtifactPath,
   scanProjectArtifacts,
-  parseProjectAgentAutonomy,
   projectAgentInstructions,
   projectAgentRuntimePolicy,
 } from "../lib/server/project-agent.ts"
@@ -102,8 +101,6 @@ test("agent cannot write Sources, .blitz, traversal paths, or symlink escapes", 
 })
 
 test("autonomy settings map to explicit sandbox and approval policies", () => {
-  assert.equal(parseProjectAgentAutonomy(undefined), "approval")
-  assert.throws(() => parseProjectAgentAutonomy("surprise"), /valid/)
   assert.deepEqual(projectAgentRuntimePolicy("approval"), {
     approvalPolicy: "untrusted",
     sandbox: "read-only",

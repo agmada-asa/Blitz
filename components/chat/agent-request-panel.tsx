@@ -2,7 +2,7 @@
 
 /** Renders provider approvals, questions, forms, and URL handoffs above the chat composer. */
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -23,6 +23,7 @@ import {
 } from "@/lib/agent-request"
 import { cn } from "@/lib/utils"
 
+import { AgentRequestHeading, remainingTime } from "./agent-request-heading"
 import { PlanRequestCard } from "./plan-request-card"
 
 /** Props needed to resolve one provider request from the composer. */
@@ -39,13 +40,6 @@ type AgentRequestPanelProps = {
   onSubmit: (submission: AgentRequestSubmission) => void
 }
 
-/** Returns a compact remaining-time label for a request's five-minute lease. */
-function remainingLabel(expiresAt: number, now: number): string {
-  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1_000))
-  const minutes = Math.floor(seconds / 60)
-  return `${minutes}:${String(seconds % 60).padStart(2, "0")} left`
-}
-
 /** Returns whether a form value contains a useful answer for a required field. */
 function hasValue(value: unknown): boolean {
   return Boolean(
@@ -53,6 +47,68 @@ function hasValue(value: unknown): boolean {
     (Array.isArray(value) && value.length) ||
     typeof value === "number" ||
     typeof value === "boolean"
+  )
+}
+
+/** One choice of a question: its checkbox or radio button, then what choosing it means. */
+function ChoiceRow({
+  htmlFor,
+  checked,
+  disabled,
+  label,
+  description,
+  children,
+}: {
+  htmlFor: string
+  checked: boolean
+  disabled: boolean
+  label: string
+  description?: string
+  children: ReactNode
+}) {
+  return (
+    <label
+      htmlFor={htmlFor}
+      className={cn(
+        "flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 px-3 py-2 transition-colors hover:bg-muted/50",
+        checked && "border-brand/50 bg-brand/5",
+        disabled && "cursor-not-allowed opacity-60"
+      )}
+    >
+      {children}
+      <span className="min-w-0 text-sm">
+        <span className="block text-foreground">{label}</span>
+        {description ? (
+          <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+            {description}
+          </span>
+        ) : null}
+      </span>
+    </label>
+  )
+}
+
+/** What an approval would let the agent do, folded away: the command it wants to run, or its details. */
+function ApprovalDetails({ details }: { details: string }) {
+  const command = extractApprovalCommand(details)
+  return (
+    <details className="group mt-2">
+      <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
+        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform duration-200 group-open:rotate-90" />
+        <span>{command ? "View command" : "View details"}</span>
+      </summary>
+      <div className="mt-2">
+        {command ? (
+          <pre className="overflow-x-auto rounded-lg border border-border/70 bg-background/80 px-3 py-2 font-mono text-xs text-foreground select-all">
+            <code>{command}</code>
+          </pre>
+        ) : (
+          <pre className="max-h-48 overflow-auto rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-[11px] leading-5 whitespace-pre-wrap text-muted-foreground">
+            {details}
+          </pre>
+        )}
+      </div>
+    </details>
   )
 }
 
@@ -90,14 +146,13 @@ function QuestionControl({
               const isChecked = Array.isArray(answer) && answer.includes(value)
               const inputId = `agent-request-${question.id}-${value}`
               return (
-                <label
+                <ChoiceRow
                   key={value}
                   htmlFor={inputId}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 px-3 py-2 transition-colors hover:bg-muted/50",
-                    isChecked && "border-brand/50 bg-brand/5",
-                    disabled && "cursor-not-allowed opacity-60"
-                  )}
+                  checked={isChecked}
+                  disabled={disabled}
+                  label={option.label}
+                  description={option.description}
                 >
                   <Checkbox
                     id={inputId}
@@ -113,15 +168,7 @@ function QuestionControl({
                       )
                     }}
                   />
-                  <span className="min-w-0 text-sm">
-                    <span className="block text-foreground">{option.label}</span>
-                    {option.description ? (
-                      <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                        {option.description}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
+                </ChoiceRow>
               )
             })}
           </div>
@@ -137,29 +184,20 @@ function QuestionControl({
               const isChecked = answer === value
               const inputId = `agent-request-${question.id}-${value}`
               return (
-                <label
+                <ChoiceRow
                   key={value}
                   htmlFor={inputId}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 px-3 py-2 transition-colors hover:bg-muted/50",
-                    isChecked && "border-brand/50 bg-brand/5",
-                    disabled && "cursor-not-allowed opacity-60"
-                  )}
+                  checked={isChecked}
+                  disabled={disabled}
+                  label={option.label}
+                  description={option.description}
                 >
                   <RadioGroupItem
                     value={value}
                     id={inputId}
                     className="mt-0.5"
                   />
-                  <span className="min-w-0 text-sm">
-                    <span className="block text-foreground">{option.label}</span>
-                    {option.description ? (
-                      <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                        {option.description}
-                      </span>
-                    ) : null}
-                  </span>
-                </label>
+                </ChoiceRow>
               )
             })}
             {question.isOther ? (
@@ -444,28 +482,7 @@ export function AgentRequestPanel({
         {request.kind === "approval" &&
         request.details &&
         request.details !== request.prompt ? (
-          (() => {
-            const command = extractApprovalCommand(request.details)
-            return (
-              <details className="group mt-2">
-                <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-                  <ChevronRightIcon className="size-3.5 shrink-0 transition-transform duration-200 group-open:rotate-90" />
-                  <span>{command ? "View command" : "View details"}</span>
-                </summary>
-                <div className="mt-2">
-                  {command ? (
-                    <pre className="overflow-x-auto rounded-lg border border-border/70 bg-background/80 px-3 py-2 font-mono text-xs text-foreground select-all">
-                      <code>{command}</code>
-                    </pre>
-                  ) : (
-                    <pre className="max-h-48 overflow-auto rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-[11px] leading-5 whitespace-pre-wrap text-muted-foreground">
-                      {request.details}
-                    </pre>
-                  )}
-                </div>
-              </details>
-            )
-          })()
+          <ApprovalDetails details={request.details} />
         ) : null}
         {input.validationError ? (
           <p className="mt-2 text-xs text-destructive">{input.validationError}</p>
@@ -552,50 +569,14 @@ export function AgentRequestPanel({
       aria-label={`Blitz request: ${request.title}`}
       className="mb-2 rounded-3xl bg-muted p-4 sm:p-5"
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">
-            {request.title}
-          </h2>
-          {request.prompt ? (
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              {request.prompt}
-            </p>
-          ) : null}
-        </div>
-        <span
-          className={cn(
-            "shrink-0 text-xs text-muted-foreground tabular-nums",
-            expired && "text-destructive"
-          )}
-        >
-          {expired ? "Expired" : remainingLabel(request.expiresAt, now)}
-        </span>
-      </div>
+      <AgentRequestHeading
+        request={request}
+        expired={expired}
+        remaining={`${remainingTime(request.expiresAt, now)} left`}
+      />
 
       {request.kind === "approval" && request.details !== request.prompt ? (
-        (() => {
-          const command = extractApprovalCommand(request.details)
-          return (
-            <details className="group mt-2">
-              <summary className="flex cursor-pointer select-none items-center gap-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
-                <ChevronRightIcon className="size-3.5 shrink-0 transition-transform duration-200 group-open:rotate-90" />
-                <span>{command ? "View command" : "View details"}</span>
-              </summary>
-              <div className="mt-2">
-                {command ? (
-                  <pre className="overflow-x-auto rounded-lg border border-border/70 bg-background/80 px-3 py-2 font-mono text-xs text-foreground select-all">
-                    <code>{command}</code>
-                  </pre>
-                ) : (
-                  <pre className="max-h-48 overflow-auto rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-[11px] leading-5 whitespace-pre-wrap text-muted-foreground">
-                    {request.details}
-                  </pre>
-                )}
-              </div>
-            </details>
-          )
-        })()
+        <ApprovalDetails details={request.details} />
       ) : null}
 
       {request.kind === "approval" && approvalOptions.length ? (

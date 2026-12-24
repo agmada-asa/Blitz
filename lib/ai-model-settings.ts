@@ -632,13 +632,6 @@ export function getCodexModelPickerOptions(
   ]
 }
 
-/** Returns the reasoning levels supported by a selected model or the generic picker set for legacy models. */
-export function getSupportedAiReasoningEfforts(
-  model: string
-): readonly AiReasoningEffort[] {
-  return MODEL_OPTION_BY_ID.get(model)?.reasoningEfforts ?? ["default"]
-}
-
 /** Returns reasoning levels supported by a selected provider and model. */
 export function getSupportedAiReasoningEffortsForProvider(
   provider: AiProviderId,

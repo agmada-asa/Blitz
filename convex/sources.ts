@@ -1,12 +1,10 @@
 /** Persists extracted sources and tracks their generation lifecycle. */
 
-import { paginationOptsValidator } from "convex/server"
 import { internal } from "./_generated/api"
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
 import { sourceImportFingerprint } from "../lib/source-fingerprint"
-import { resolveQueuedAiSelection } from "./ai_provider_settings"
 import { sourceState } from "./preparation"
 import { addSourceToUnit, deleteSourceLinks } from "./sourceUnits"
 
@@ -103,33 +101,6 @@ async function findMatchingSource(
   return { source, importFingerprint }
 }
 
-/** Lists a bounded page of source metadata attached to a project, newest first. */
-export const listSources = query({
-  args: {
-    projectId: v.id("projects"),
-    paginationOpts: paginationOptsValidator,
-  },
-  handler: async (ctx, args) => {
-    if (args.paginationOpts.numItems > 20)
-      throw new Error("Source pages may contain at most 20 items")
-    const page = await ctx.db
-      .query("sources")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId))
-      .order("desc")
-      .paginate(args.paginationOpts)
-
-    return {
-      ...page,
-      page: page.page.map((source) => {
-        // The project view needs status and summaries, not the original upload.
-        return Object.fromEntries(
-          Object.entries(source).filter(([key]) => key !== "extractedText")
-        ) as Omit<typeof source, "extractedText">
-      }),
-    }
-  },
-})
-
 /** Creates a processing source after validating its parent and bounded content. */
 export const createSource = mutation({
   args: {
@@ -156,94 +127,6 @@ export const createSource = mutation({
       status: "processing",
       createdAt: Date.now(),
     })
-  },
-})
-
-/** Atomically creates one source part and its preparation job for new uploads. */
-export const createAndEnqueue = mutation({
-  args: {
-    projectId: v.id("projects"),
-    filename: v.string(),
-    kind: sourceKind,
-    extractedText: v.string(),
-    originalUrl: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const input = await validateSourceInput(ctx, args)
-    const { source: existing, importFingerprint } = await findMatchingSource(
-      ctx,
-      input
-    )
-    let sourceId = existing?._id
-    if (!sourceId) {
-      sourceId = await ctx.db.insert("sources", {
-        projectId: args.projectId,
-        filename: input.filename,
-        kind: args.kind,
-        extractedText: input.extractedText,
-        ...(input.originalUrl ? { originalUrl: input.originalUrl } : {}),
-        importFingerprint,
-        status: "processing",
-        createdAt: Date.now(),
-      })
-    }
-    const existingJob = await ctx.db
-      .query("preparationJobs")
-      .withIndex("by_project_source", (q) =>
-        q.eq("projectId", args.projectId).eq("sourceId", sourceId!)
-      )
-      .first()
-    if (existingJob?.status === "failed") {
-      // Re-uploading the same part is an explicit retry, preserving saved sections.
-      await ctx.db.patch(existingJob._id, {
-        status: "queued",
-        lastError: undefined,
-        workerId: undefined,
-        leaseToken: undefined,
-        leaseExpiresAt: undefined,
-        updatedAt: Date.now(),
-      })
-      await ctx.db.patch(sourceId, { status: "processing", error: undefined })
-      return {
-        sourceId,
-        jobId: existingJob._id,
-        status: "queued" as const,
-        alreadyQueued: true,
-      }
-    }
-    if (existingJob)
-      return {
-        sourceId,
-        jobId: existingJob._id,
-        status: existingJob.status,
-        alreadyQueued: true,
-      }
-    const selection = await resolveQueuedAiSelection(ctx, "cardGeneration")
-    const now = Date.now()
-    const jobId = await ctx.db.insert("preparationJobs", {
-      projectId: args.projectId,
-      sourceId,
-      sourceTextSnapshot: input.extractedText,
-      sourceFilename: input.filename,
-      sourceKind: args.kind,
-      status: "queued",
-      nextChunkOrdinal: 0,
-      providerId: selection.providerId,
-      generationModel: selection.model,
-      generationEffort: selection.effort,
-      generatedItemCount: 0,
-      attemptCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    })
-    if (existing)
-      await ctx.db.patch(sourceId, { status: "processing", error: undefined })
-    return {
-      sourceId,
-      jobId,
-      status: "queued" as const,
-      alreadyQueued: false,
-    }
   },
 })
 
@@ -553,9 +436,6 @@ export const updateSource = mutation({
     return args.sourceId
   },
 })
-
-/** Backward-compatible name used by older generated clients. */
-export const updateSourceGenerationResult = updateSource
 
 /** Longest file name accepted when the learner renames a source. */
 const MAX_SOURCE_FILENAME = 200

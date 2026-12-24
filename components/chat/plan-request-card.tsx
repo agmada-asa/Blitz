@@ -18,6 +18,8 @@ import { ChevronRightIcon } from "@/components/ai/provider-icons"
 import type { AgentRequest, AgentRequestSubmission } from "@/lib/agent-request"
 import { cn } from "@/lib/utils"
 
+import { AgentRequestHeading, remainingTime } from "./agent-request-heading"
+
 /** Longest note sent back with a plan. */
 const MAX_FEEDBACK_CHARS = 4_000
 
@@ -46,12 +48,6 @@ function sentBackNote(response?: string): string | undefined {
   } catch {
     return undefined
   }
-}
-
-/** Returns a compact remaining-time label for the request's lease, such as "4:51". */
-function remaining(expiresAt: number, now: number): string {
-  const seconds = Math.max(0, Math.ceil((expiresAt - now) / 1_000))
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
 }
 
 /**
@@ -130,26 +126,11 @@ export function PlanRequestCard({
       aria-label={request.title}
       className="mb-2 rounded-2xl border border-brand/30 bg-brand/5 p-3 shadow-sm sm:p-4"
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">
-            {request.title}
-          </h2>
-          {request.prompt ? (
-            <p className="mt-1 text-sm leading-5 text-muted-foreground">
-              {request.prompt}
-            </p>
-          ) : null}
-        </div>
-        <span
-          className={cn(
-            "shrink-0 text-xs text-muted-foreground tabular-nums",
-            expired && "text-destructive"
-          )}
-        >
-          {expired ? "Expired" : remaining(request.expiresAt, now)}
-        </span>
-      </div>
+      <AgentRequestHeading
+        request={request}
+        expired={expired}
+        remaining={remainingTime(request.expiresAt, now)}
+      />
 
       <div className="mt-3 max-h-80 overflow-y-auto rounded-xl border border-border/70 bg-background/70 px-3 py-2 text-sm">
         <Markdown text={request.details} />
