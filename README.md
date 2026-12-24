@@ -103,6 +103,7 @@ This runs Blitz from your checkout and reloads as you edit. [Development](docs/d
 - Speech: [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) and [Chatterbox Turbo](https://huggingface.co/ResembleAI/chatterbox-turbo) (MIT). The previews in `public/audio/voices/` were made with them.
 - Speech recognition: [Parakeet Ultra](https://huggingface.co/FluidInference/parakeet-ultra-coreml) by FluidInference and Moondream (CC BY 4.0) and [Whisper large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT).
 - Font: Instrument Sans ([license](public/licenses/instrument-sans.txt)).
+- Interactive pages: Chart.js ([license](public/licenses/chart.js.txt)), three.js ([license](public/licenses/three.txt)) and KaTeX ([license](public/licenses/katex.txt)).
 
 The speech models aren't shipped with Blitz. They're downloaded when you first set speech up, or, for Chatterbox Turbo, when you choose one of its voices.
 

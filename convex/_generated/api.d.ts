@@ -45,6 +45,7 @@ import type * as teach from "../teach.js";
 import type * as teachFields from "../teachFields.js";
 import type * as teachUpdates from "../teachUpdates.js";
 import type * as units from "../units.js";
+import type * as vizStates from "../vizStates.js";
 import type * as voiceFields from "../voiceFields.js";
 import type * as walkthrough from "../walkthrough.js";
 import type * as workspaceChats from "../workspaceChats.js";
@@ -94,6 +95,7 @@ declare const fullApi: ApiFromModules<{
   teachFields: typeof teachFields;
   teachUpdates: typeof teachUpdates;
   units: typeof units;
+  vizStates: typeof vizStates;
   voiceFields: typeof voiceFields;
   walkthrough: typeof walkthrough;
   workspaceChats: typeof workspaceChats;

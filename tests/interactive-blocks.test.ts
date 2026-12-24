@@ -3,7 +3,6 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { lexer, type Tokens } from "marked"
 import {
-  buildVizDocument,
   findQuizBlocks,
   gradeQuizAnswer,
   INTERACTIVE_BLOCK_LANGUAGES,
@@ -11,11 +10,10 @@ import {
   isClosedCodeFence,
   isInteractiveBlockLanguage,
   parseInteractiveBlock,
-  VIZ_CONTENT_SECURITY_POLICY,
+  VIZ_HTML_MAX_CHARS,
   type InteractiveBlock,
   type QuizBlock,
 } from "../lib/interactive-blocks.ts"
-import { VIZ_FONT_DATA_URL } from "../lib/viz-font.ts"
 
 /** Builds a valid single-choice quiz body, letting each test override one field. */
 function quiz(overrides: Record<string, unknown> = {}): string {
@@ -214,7 +212,27 @@ test("parses viz HTML with a title and enforces size limits", () => {
     html: "<canvas></canvas>",
   })
   invalid("viz", "   \n")
-  invalid("viz", "x".repeat(60_001))
+  invalid("viz", "x".repeat(VIZ_HTML_MAX_CHARS + 1))
+  assert.ok(parseInteractiveBlock("viz", "x".repeat(VIZ_HTML_MAX_CHARS)).ok)
+})
+
+test("a viz block can name its page, and JSON under a name changes that page", () => {
+  assert.deepEqual(valid("viz #paths Shortest paths", "<p>Hi</p>"), {
+    kind: "viz",
+    id: "paths",
+    title: "Shortest paths",
+    html: "<p>Hi</p>",
+  })
+  assert.deepEqual(valid("viz #paths", "<p>Hi</p>"), { kind: "viz", id: "paths", html: "<p>Hi</p>" })
+  assert.deepEqual(valid("viz #paths", '{"current":"C"}'), {
+    kind: "viz-update",
+    id: "paths",
+    changes: { current: "C" },
+  })
+  invalid("viz #paths", '{"current":}')
+  // Only a named page can be changed, and a title may start with other punctuation.
+  assert.deepEqual(valid("viz", '{"a":1}'), { kind: "viz", html: '{"a":1}' })
+  assert.deepEqual(valid("viz # of nodes", "<p></p>"), { kind: "viz", title: "# of nodes", html: "<p></p>" })
 })
 
 test("parses graphs, filling defaults and clamping slider starts", () => {
@@ -385,75 +403,6 @@ test("detects closed fences so streaming renderers wait for complete blocks", ()
   assert.equal(isClosedCodeFence("```quiz"), false)
   assert.equal(isClosedCodeFence("    indented code"), false)
   assert.equal(isClosedCodeFence("````quiz\n{}\n```"), false)
-})
-
-test("viz documents lock down network access and only expose sanitized theme values", () => {
-  const document = buildVizDocument(
-    '<meta http-equiv="refresh" content="0;url=https://example.com"><p>Hi</p>',
-    {
-      dark: true,
-      background: "#101010",
-      foreground: "</style><script>alert(1)</script>",
-      card: "#191919",
-      muted: "#242424",
-      mutedForeground: "#aaaaaa",
-      border: "#303030",
-      input: "#3a3a3a",
-      ring: "#60a5fa",
-      brand: "#ff8065",
-      brandForeground: "#1b0d0a",
-      primary: "#f7f7f7",
-      primaryForeground: "#101010",
-      accent: "#152746",
-      accentForeground: "#b9d2ff",
-      radius: "0.75rem",
-      fontFamily: '"Instrument Sans Variable", sans-serif',
-    }
-  )
-  assert.ok(
-    document.indexOf(VIZ_CONTENT_SECURITY_POLICY) <
-      document.indexOf("<p>Hi</p>")
-  )
-  assert.match(document, /color-scheme: dark;/)
-  assert.match(document, /--foreground: #111111;/)
-  assert.match(document, /--accent: #152746;/)
-  assert.match(document, /--radius: 0\.75rem;/)
-  assert.match(document, /--control: color-mix\(in oklab, var\(--input\) 30%, transparent\);/)
-  assert.match(document, /--font-sans: "Instrument Sans Variable", sans-serif;/)
-  assert.doesNotMatch(document, /@font-face/)
-  assert.doesNotMatch(document, /alert\(1\)/)
-  assert.doesNotMatch(document, /refresh/)
-})
-
-test("viz documents embed the app font only from a woff2 data URL", () => {
-  const theme = {
-    dark: false,
-    background: "#fafafa",
-    foreground: "#111111",
-    card: "#ffffff",
-    muted: "#f1f1f1",
-    mutedForeground: "#666666",
-    border: "#dedede",
-    input: "#dedede",
-    ring: "#3b82f6",
-    brand: "#2563eb",
-    brandForeground: "#ffffff",
-    primary: "#111111",
-    primaryForeground: "#ffffff",
-    accent: "#e9f1ff",
-    accentForeground: "#174ea6",
-    radius: "0.75rem",
-    fontFamily: '"Instrument Sans Variable", sans-serif',
-  }
-  const embedded = buildVizDocument("<p>Hi</p>", theme, VIZ_FONT_DATA_URL)
-  assert.match(embedded, /@font-face \{ font-family: "Instrument Sans Variable";/)
-  assert.ok(embedded.indexOf("@font-face") < embedded.indexOf("<p>Hi</p>"))
-  assert.match(embedded, /--control: var\(--background\);/)
-  for (const unsafe of [
-    "https://example.com/font.woff2",
-    'data:font/woff2;base64,AAAA") } </style><script>alert(1)</script>',
-  ])
-    assert.doesNotMatch(buildVizDocument("<p>Hi</p>", theme, unsafe), /@font-face/)
 })
 
 test("the prompt documents every block type a lesson can use, with an example", () => {

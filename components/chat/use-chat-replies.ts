@@ -18,6 +18,7 @@ import type { DraftAttachment } from "@/components/chat/composer-attachments"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import type { ChatDraft } from "@/components/chat/use-chat-composer"
+import type { AskingPage, ChatPages } from "@/components/chat/use-chat-pages"
 import { queuedMessages, type ChatView } from "@/components/chat/use-chat-view"
 import type { LiveReply } from "@/components/chat/use-live-reply"
 import { api } from "@/convex/_generated/api"
@@ -32,6 +33,7 @@ import {
   LESSON_SECTION_LABEL_PREFIX,
 } from "@/lib/lesson-passage"
 import { messageForError } from "@/lib/utils"
+import { VIZ_ATTACHMENT_PREFIX } from "@/lib/viz-pages"
 
 /** Optional overrides for standard, edited, and continued chat submissions. */
 export type SendMessageOptions = {
@@ -48,6 +50,8 @@ export type SendMessageOptions = {
   fromQueue?: boolean
   /** Project this chat gets full access to from this message on, to build a lab in. */
   buildIn?: Id<"projects">
+  /** Interactive page the message comes from, which goes with it even if the learner hasn't used it. */
+  page?: AskingPage
 }
 
 /** One reply this workspace is streaming. */
@@ -147,6 +151,7 @@ async function stopReply(
  * @param options.passageId - Passage the panel was opened about, to spot the message that carries it.
  * @param options.cardChatStarting - Whether another view is already starting the subject's chat.
  * @param options.savingSettings - Whether the chat's model is being saved, when nothing may be sent.
+ * @param options.pages - The chat's interactive pages; the ones used since the last message go with the next.
  * @param options.unreadRef - Chat the learner marked unread, which sending anything clears.
  * @param options.onOpenChat - Shows a saved chat; `keepQueue` carries a new chat's follow-up into it.
  * @param options.onError - Shows a failure, or clears the last one with "".
@@ -158,6 +163,7 @@ export function useChatReplies({
   composer,
   agent,
   lesson,
+  pages,
   initialChatId,
   passageId,
   cardChatStarting,
@@ -174,6 +180,7 @@ export function useChatReplies({
   composer: ChatDraft
   agent: ChatAgentSettings
   lesson: ChatLessonContext | undefined
+  pages: ChatPages
   initialChatId: Id<"workspaceChats"> | undefined
   passageId: string | undefined
   cardChatStarting: boolean
@@ -290,7 +297,7 @@ export function useChatReplies({
     })
   }
 
-  /** Works out what a send carries from the composer, the lesson and its options. */
+  /** Works out what a send carries from the composer, the lesson, the chat's pages and its options. */
   const gather = (options: SendMessageOptions) => {
     // Only what's in the composer carries the quote, not a follow-up chip or a resend.
     const fromComposer = options.message === undefined && !options.continuationOf
@@ -316,6 +323,11 @@ export function useChatReplies({
           ? []
           : lessonSectionAttachment(lesson?.section, chat)),
       ],
+      /** Whether the message goes to the chat on screen, whose pages it can tell the tutor about. */
+      carriesPages:
+        !options.continuationOf &&
+        !options.buildIn &&
+        (options.chatId ?? chatId) === chatId,
     }
   }
 
@@ -326,7 +338,7 @@ export function useChatReplies({
     startsCardChat: boolean
   ): void => {
     // Sent from a card in the chat, so what is being written stays as it is.
-    if (options.buildIn) return
+    if (options.buildIn || options.page) return
     if (options.continuationOf) {
       if (options.steeringPrompt) composer.write("")
       return
@@ -348,7 +360,7 @@ export function useChatReplies({
    */
   const send = async (options: SendMessageOptions = {}): Promise<boolean> => {
     unreadRef.current = undefined
-    const { fromComposer, typed, message, annotations, attachments } =
+    const { fromComposer, typed, message, annotations, carriesPages, ...gathered } =
       gather(options)
     const targetChatId = options.chatId ?? chatId
     if (
@@ -370,10 +382,13 @@ export function useChatReplies({
     if (folderId) agentFolderRef.current = undefined
     /** Whether the message carries what the panel was opened about; one from the pane's own New chat doesn't. */
     const aboutSubject =
-      Boolean(attachedCard(attachments)) ||
-      Boolean(passageId && attachments.some(({ id }) => id === passageId))
+      Boolean(attachedCard(gathered.attachments)) ||
+      Boolean(passageId && gathered.attachments.some(({ id }) => id === passageId))
     /** This message creates the card's or passage's chat, which no other view may do meanwhile. */
     const startsCardChat = aboutSubject && !targetChatId
+    const attachments = carriesPages
+      ? [...gathered.attachments, ...pages.takeAttachments({ asking: options.page })]
+      : gathered.attachments
     emptyComposer(options, fromComposer, startsCardChat)
     onError("")
     live.clearEvents()
@@ -432,9 +447,12 @@ export function useChatReplies({
         if (options.steeringPrompt) composer.write(options.steeringPrompt)
         return
       }
-      if (options.buildIn) return
+      if (options.buildIn || options.page) return
       // A rejected first turn has not saved its context for a retry.
-      composer.files.setAttachments(attachments)
+      // Pages go with the next message by themselves.
+      composer.files.setAttachments(
+        attachments.filter(({ id }) => !id.startsWith(VIZ_ATTACHMENT_PREFIX))
+      )
       composer.setText((current) =>
         options.fromQueue && current.trim() ? `${typed}\n\n${current}` : typed
       )
@@ -647,6 +665,8 @@ export function useChatReplies({
     setActionId(messageId)
     onError("")
     try {
+      // Sent first, and the server takes them in order, so the copy has the latest.
+      pages.flush()
       const branched = await branchChat({ chatId, messageId, ...copy })
       onOpenChat(branched.chatId)
       await after?.(branched.chatId)
@@ -679,11 +699,12 @@ export function useChatReplies({
     ): Promise<void> => {
       const message = text.trim()
       if (!message) return
+      const attachments = pages.takeAttachments({ before: messageId })
       await branch(
         messageId,
         { includeMessage: false, editedMessage: message },
         "That message could not be edited.",
-        (branched) => send({ message, chatId: branched })
+        (branched) => send({ message, chatId: branched, attachments })
       )
     },
 

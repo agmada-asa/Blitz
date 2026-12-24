@@ -1042,6 +1042,20 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_chat_createdAt", ["chatId", "createdAt"]),
 
+  /** Where the learner has got to in one interactive page of a chat or lesson. */
+  vizStates: defineTable({
+    chatId: v.id("workspaceChats"),
+    /** The page's id, or a mark made from its HTML; see `lib/viz-pages.ts`. */
+    key: v.string(),
+    /** How many times replies had written or changed the page when this was saved. */
+    version: v.number(),
+    /** The page's own values, as JSON. */
+    state: v.string(),
+    /** The page's status, such as "2 of 6 done". */
+    note: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_chat_key", ["chatId", "key"]),
+
   /** Ad hoc chat uploads retain originals without entering study generation. */
   chatDocuments: defineTable({
     /** Project owner for legacy/project-scoped uploads; absent for drafts. */

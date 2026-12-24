@@ -8,7 +8,12 @@ import {
   passageScore,
   type ChatCitation,
 } from "../lib/citations"
+import { vizAttachmentPage } from "../lib/viz-pages"
+import { recentAttachments } from "./chatFields"
 import { retrieveProjectContext } from "./sourceRetrieval"
+
+/** Most of a chat's files and links a reply can cite, latest first. */
+const MAX_CITED_ATTACHMENTS = 32
 
 /** Registers an extracted upload in its project without enqueueing study generation. */
 export const createDocument = mutation({
@@ -103,11 +108,10 @@ export const prepare = mutation({
     )
       throw new Error("Chat turn is no longer active")
     if (args.chunkIds.length > 60) throw new Error("Too many source passages")
-    const attachments = await ctx.db
-      .query("workspaceChatAttachments")
-      .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
-      .order("desc")
-      .take(32)
+    // Where the learner is in an interactive page is no source to cite.
+    const attachments = (await recentAttachments(ctx, chat._id, MAX_CITED_ATTACHMENTS))
+      .filter(({ text }) => !vizAttachmentPage(text))
+      .slice(0, MAX_CITED_ATTACHMENTS)
     const projects = new Set(
       [chat.projectId, ...attachments.map((item) => item.projectId)].filter(
         Boolean

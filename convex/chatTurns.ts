@@ -22,11 +22,13 @@ import {
   teachRedoRequest,
   teachSectionAgainRequest,
 } from "../lib/teach-updates"
+import { recalledAttachments } from "../lib/viz-pages"
 import {
   boundedText,
   COMPACTION_LEASE_MS,
   persistedChatProvider,
   providerSelection,
+  recentAttachments,
   STALE_TURN_MS,
   startTurnFields,
   titleForMessage,
@@ -343,11 +345,10 @@ async function openTurn(
   if (args.after && priorMessages[0]?.status === "failed")
     throw new Error("Resume the last reply before moving on.")
   const priorAttachments = chatId
-    ? await ctx.db
-        .query("workspaceChatAttachments")
-        .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-        .order("desc")
-        .take(MAX_REPLAY_ATTACHMENTS)
+    ? recalledAttachments(
+        await recentAttachments(ctx, chatId, MAX_REPLAY_ATTACHMENTS),
+        MAX_REPLAY_ATTACHMENTS
+      )
     : []
   const providerInstanceId = chat?.providerInstanceId ?? requestedInstance
   const providerModel = chat?.providerModel ?? requestedModel

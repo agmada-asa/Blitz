@@ -1,6 +1,7 @@
 /** Exercises citation persistence and ownership with real Convex handlers and isolated in-memory records. */
 import assert from "node:assert/strict"
 import test from "node:test"
+import { vizPageAttachment, vizPages } from "../lib/viz-pages.ts"
 
 /** Minimal document representation used by the handler test double. */
 type Row = { _id: string; table: string; [key: string]: unknown }
@@ -269,11 +270,21 @@ test("ad hoc passages survive completion, follow-up, and branching; cross-chat r
     createdAt: 2,
   })
   await db.patch(chatId, { status: "running", activeMessageId: followup })
+  // Where the learner is in an interactive page goes with a message, but is no source.
+  const page = vizPages([
+    { id: "m", role: "assistant", content: "```viz #paths Paths\n<p>One</p>\n```", status: "completed" },
+  ]).get("paths")!
+  const { kind, label, text } = vizPageAttachment(page, { state: { done: 2 } })
+  // However many have gone since, the file is still found behind them.
+  for (let createdAt = 2; createdAt < 102; createdAt += 1)
+    db.seed("workspaceChatAttachments", { chatId, kind, label, text, clientMessageId: "request2", createdAt })
   const next = (await api.prepare(
     { db },
     { chatId, messageId: followup, question: "Expand on that", chunkIds: [] }
-  )) as Array<{ id: string }>
+  )) as Array<{ id: string; filename: string }>
   assert.ok(next.some((item) => item.id === citation.id))
+  assert.ok(next.every((item) => item.filename !== "Paths"))
+  assert.ok(next.some((item) => item.id !== citation.id && item.filename === "notes.pdf"))
 })
 
 test("project chunk references keep their page, reject other projects, and retain deleted-source snapshots", async () => {

@@ -18,6 +18,7 @@ const NEAR_END = 96
 export function useFollowLatest(count: number, latest: string | undefined) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [scrolledUp, setScrolledUp] = useState(false)
+  const followNextRef = useRef(false)
 
   /** Tracks whether the reader is near the latest message without moving their scroll position. */
   const onScroll = useCallback((): void => {
@@ -33,8 +34,9 @@ export function useFollowLatest(count: number, latest: string | undefined) {
     if (!scroller) return
     const fromEnd =
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-    if (fromEnd <= NEAR_END)
+    if (followNextRef.current || fromEnd <= NEAR_END)
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" })
+    followNextRef.current = false
     onScroll()
   }, [count, latest, onScroll])
 
@@ -42,6 +44,10 @@ export function useFollowLatest(count: number, latest: string | undefined) {
     scrollerRef,
     scrolledUp,
     onScroll,
+    /** Goes to the next message when it arrives, for one the reader sends from further up. */
+    followNext: (): void => {
+      followNextRef.current = true
+    },
     /** Moves the conversation to its latest content and restores automatic following. */
     scrollToLatest: (): void => {
       const scroller = scrollerRef.current

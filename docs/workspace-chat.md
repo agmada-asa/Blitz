@@ -10,6 +10,7 @@ The composer attaches context as chips above the message field:
 - **A passage**, from the listening room, or from **Ask Blitz** on a page, a weak topic, a written exam answer or a unit's card, where the page, topic, answer or card is attached as text along with its module.
 - **Modules**: up to three, sharing 48,000 characters of material (`convex/chatContext.ts`).
 - **Public links**, fetched through the same pinned route as `Add material`.
+- **An interactive page** in this chat, when the learner has used it since their last message, with its state as text (see [interactive pages](interactive-blocks.md#in-a-chat)).
 - **Files**: text and code are read into the message, images (up to 5 MB) go to the provider as images, and every file is saved as a chat document and copied into the turn's `attachments/` folder (see [chat citations](chat-citations.md#source-storage)).
 
 Only new attachments are sent with each message. Once an attachment is in the provider's thread its chip stays, because removing it can't remove it from the thread. Every attachment is wrapped as untrusted context. The server caps the message (4,000 characters), attachment text (96,000 characters) and the whole request (140,000 bytes).
@@ -36,7 +37,7 @@ Pressing Enter while a reply streams queues the message, and it is sent once tha
 
 ## Branching and editing
 
-Editing a user message branches the chat just before it and sends the edit there; the original stays as it was. Branching from a reply copies the transcript and attachments up to that reply into a new chat. On Codex and Claude Code the branch forks the original thread at that reply (`forkSource`), so it keeps everything the original had read; branches share the original's folder because Claude Code keeps sessions per folder. A Claude Code chat with a working project, every OpenCode and Antigravity chat, and any fork that fails replay the saved transcript into a new session instead.
+Editing a user message branches the chat just before it and sends the edit there; the original stays as it was. Branching from a reply copies the transcript, attachments and the learner's place in its interactive pages up to that reply into a new chat. On Codex and Claude Code the branch forks the original thread at that reply (`forkSource`), so it keeps everything the original had read; branches share the original's folder because Claude Code keeps sessions per folder. A Claude Code chat with a working project, every OpenCode and Antigravity chat, and any fork that fails replay the saved transcript into a new session instead.
 
 ## Providers and limits
 
@@ -60,7 +61,7 @@ The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently acti
 
 ### Deleting a chat
 
-`workspaceChats.remove` deletes the chat with its messages and attachments in one transaction. Its upload records, which can hold a lot of text, go afterwards in scheduled steps (`workspaceChats.purgeChatUploads`), and the worker's `threads` loop deletes its provider thread. Project deletion uses the same plan.
+`workspaceChats.remove` deletes the chat with its messages, attachments and page states in one transaction. Its upload records, which can hold a lot of text, go afterwards in scheduled steps (`workspaceChats.purgeChatUploads`), and the worker's `threads` loop deletes its provider thread. Project deletion uses the same plan.
 
 It refuses, with nothing deleted, when:
 

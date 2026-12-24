@@ -20,6 +20,7 @@ import {
 import type { SourceSelection } from "@/components/chat/source-pane"
 import { ThoughtTrace } from "@/components/chat/thought-trace"
 import { TurnNotices } from "@/components/chat/turn-notices"
+import type { ChatPages } from "@/components/chat/use-chat-pages"
 import type { ChatQuizzes } from "@/components/chat/use-chat-quizzes"
 import type { ChatReplies } from "@/components/chat/use-chat-replies"
 import type { DraftAnnotations } from "@/components/chat/use-draft-annotations"
@@ -173,6 +174,9 @@ type MessageContext = {
   actionId: string | undefined
   annotations: DraftAnnotations
   quizzes: ChatQuizzes
+  pages: ChatPages
+  /** Called as a page sends a question, whose answer lands below the page. */
+  onPageAsk: () => void
   /** Tool activity of the reply being written, before it is saved. */
   liveEvents: ProviderActivityEvent[]
   editing: MessageEditing
@@ -206,7 +210,7 @@ function ReplyBody({
   latest: boolean
   allAnnotations: ChatAnnotation[]
 }) {
-  const { chat, replies, annotations, quizzes, liveEvents } = context
+  const { chat, replies, annotations, quizzes, pages, liveEvents } = context
   const requests = message.agentRequests
     .map((value) => agentRequestFromValue(value))
     .filter(
@@ -253,6 +257,18 @@ function ReplyBody({
             answeredQuizzes: quizzes.answersFor(message.id),
             onQuizAnswer: (block, selected) =>
               quizzes.answer(message.id, block, selected),
+            // A page asks from wherever it is, since the learner may still be working in it.
+            findPage: (block) =>
+              pages.find(
+                message.id,
+                block,
+                replies.running
+                  ? undefined
+                  : (text, page) => {
+                      context.onPageAsk()
+                      void replies.send({ message: text, page })
+                    }
+              ),
             // Suggested follow-ups send a new message from the latest reply only.
             ...(latest && !replies.running
               ? {
