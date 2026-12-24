@@ -113,10 +113,10 @@ export function vizThemeDeclarations(theme: VizTheme): string {
  *
  * WebRTC reaches the network without asking the policy, so it is taken away, and so is every frame the
  * page adds, since a new frame would have it back. The page can replace any browser function, so the
- * ones this relies on are kept from before its code runs. A shadow root has to be watched on its own,
- * so the page can only make one through `attachShadow` here: the other ways, all of which read HTML
- * that declares one, are taken away too, and `buildVizDocument` takes the declarations out of the page
- * itself.
+ * ones this relies on are kept from before its code runs. Frames in a shadow root would go unseen, so a
+ * page can't have one: `attachShadow` is taken away, and so is every function that reads HTML other
+ * than those known not to make one, since browsers keep adding ones that do. `buildVizDocument` takes
+ * the declarations out of the page itself.
  */
 const bridgeScript = `(function (start) {
   "use strict";
@@ -125,34 +125,22 @@ const bridgeScript = `(function (start) {
   var host = parent, post = host.postMessage.bind(host), prefix = "${VIZ_MESSAGE}";
   var state, render, study = start.study, used = false, drawing = false, full = false, reported = [];
   var apply = Reflect.apply, define = Object.defineProperty, stringify = JSON.stringify;
-  var Observer = MutationObserver, observe = Observer.prototype.observe;
-  var removeElement = Element.prototype.remove, attachShadow = Element.prototype.attachShadow;
-  var findInDocument = Document.prototype.querySelectorAll;
-  var findInFragment = DocumentFragment.prototype.querySelectorAll;
+  var removeElement = Element.prototype.remove, find = Document.prototype.querySelectorAll;
   Object.getOwnPropertyNames(window).forEach(function (name) {
     if (/^(webkit|moz)?RTC|^WebTransport/.test(name))
       try { define(window, name, { value: undefined }); } catch (error) {}
   });
-  [Document, Document.prototype, Element.prototype, ShadowRoot.prototype].forEach(function (owner) {
+  [Document, Document.prototype, Element.prototype].forEach(function (owner) {
     Object.getOwnPropertyNames(owner).forEach(function (name) {
-      if (/HTMLUnsafe$|^(write|writeln|open)$/.test(name))
+      if (/^(attachShadow|write|writeln|open)$/.test(name) || (/HTML/.test(name) && !/^(innerHTML|outerHTML|insertAdjacentHTML|getHTML)$/.test(name)))
         define(owner, name, { value: function () { throw new Error(name + " doesn't work in a page here"); } });
     });
   });
   // Runs before a new frame's own code can.
-  function keepOutFrames(root, find) {
-    apply(observe, new Observer(function () {
-      var frames = apply(find, root, ["iframe, frame, object, embed"]);
-      for (var index = 0; frames[index]; index++) apply(removeElement, frames[index], []);
-    }), [root, { childList: true, subtree: true }]);
-    return root;
-  }
-  keepOutFrames(document, findInDocument);
-  define(Element.prototype, "attachShadow", { value: function (options) {
-    // Not \`clonable\`, since a copy wouldn't be watched.
-    var allowed = { mode: options.mode, delegatesFocus: !!options.delegatesFocus, slotAssignment: options.slotAssignment || "named" };
-    return keepOutFrames(apply(attachShadow, this, [allowed]), findInFragment);
-  } });
+  new MutationObserver(function () {
+    var frames = apply(find, document, ["iframe, frame, object, embed"]);
+    for (var index = 0; frames[index]; index++) apply(removeElement, frames[index], []);
+  }).observe(document, { childList: true, subtree: true });
   // JSON has no infinity, which is where searches for a shortest path start.
   function toJson(value) {
     return stringify(value, function (name, item) {

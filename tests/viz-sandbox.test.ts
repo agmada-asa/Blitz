@@ -23,7 +23,9 @@ const DECLARED = '<div><template shadowrootmode="open"><iframe srcdoc="<p>in</p>
 /** Builds a page that runs `code`, with `frame()` making a frame and `host` an element to attach to. */
 const script = (code: string): string =>
   `<div id="host"></div><script>
-    const declared = ${JSON.stringify(DECLARED).replaceAll("</", "<\\/")};
+    // Split, as the word is taken out of the page's own source.
+    const declared = ${JSON.stringify(DECLARED).replaceAll("</", "<\\/").replace("shadowroot", 'shadow" + "root')};
+    const empty = declared.replace(/<iframe.*iframe>/, "");
     const frame = () => { const made = document.createElement("iframe"); made.srcdoc = "<p>in</p>"; return made };
     ${code}
   </script>`
@@ -44,6 +46,22 @@ const ATTEMPTS: Record<string, string> = {
   ),
   "in a copied shadow root": script(
     "host.attachShadow({ mode: 'open', clonable: true }).append(frame()); document.body.append(host.cloneNode(true))"
+  ),
+  "in one made clonable for every caller": script(
+    "Object.prototype.clonable = true; host.attachShadow({ mode: 'open' }).append(frame()); document.body.append(host.cloneNode(true))"
+  ),
+  "in one whose watching fails": script(
+    "Object.prototype.attributes = false; Object.prototype.attributeOldValue = true; try { host.attachShadow({ mode: 'open' }) } catch {} host.shadowRoot.append(frame())"
+  ),
+  "in one made by setHTML": script(
+    "host.setHTML(empty, { sanitizer: {} }); host.firstChild.shadowRoot.append(frame())"
+  ),
+  "in one made by parseHTML": script(
+    "const made = document.adoptNode(Document.parseHTML(empty, { sanitizer: {} }).body.firstChild); document.body.append(made); made.shadowRoot.append(frame())"
+  ),
+  "through innerHTML": script("host.innerHTML = declared"),
+  "through DOMParser": script(
+    "document.body.append(document.adoptNode(new DOMParser().parseFromString(declared, 'text/html').body.firstChild))"
   ),
   "in a declared shadow root": DECLARED,
   "in one split around a library": DECLARED.replace(
