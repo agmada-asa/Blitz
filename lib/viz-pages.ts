@@ -60,6 +60,8 @@ export type VizPage = {
   version: number
   /** The `version` that last wrote its whole HTML, before which saved state no longer applies. */
   writtenAt: number
+  /** Every `version` that wrote its whole HTML, oldest first and ending with `writtenAt`. */
+  writes: number[]
   /** Changes replies made to its state since then, each with the version it made. */
   changes: Array<{ version: number; changes: VizState }>
   /** Reply it lives in. */
@@ -148,6 +150,7 @@ export function vizPages(
         html: block.html,
         version,
         writtenAt: version,
+        writes: [...(earlier?.writes ?? []), version],
         changes: [],
         messageId: message.id,
         block,
@@ -198,8 +201,8 @@ export function vizPageState(
 
 /**
  * Works out which saved states go along when a chat is branched. Leaving replies out takes a page back
- * to an earlier version, so its state is saved as that version. State is left behind when the page was
- * written afresh by a reply the branch doesn't have.
+ * to an earlier version, so its state is saved as that version. State is left behind when it was saved
+ * after a reply the branch doesn't have wrote the page afresh, since it belongs to that page.
  * @param pages The chat's pages.
  * @param branched The pages in the branch.
  * @returns A function giving the version to save a state as, or nothing to leave it behind.
@@ -210,8 +213,9 @@ export function branchedVizVersions(
 ): (key: string, savedVersion: number) => number | undefined {
   return (key, savedVersion) => {
     const page = branched.get(key)
-    if (!page || pages.get(key)?.writtenAt !== page.writtenAt || savedVersion < page.writtenAt)
-      return undefined
+    if (!page || savedVersion < page.writtenAt) return undefined
+    const rewrittenAt = pages.get(key)?.writes.find((version) => version > page.version)
+    if (rewrittenAt !== undefined && savedVersion >= rewrittenAt) return undefined
     return Math.min(savedVersion, page.version)
   }
 }

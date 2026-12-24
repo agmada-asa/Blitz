@@ -94,7 +94,15 @@ test("a branch takes the progress of the pages it has", () => {
   assert.equal(versions([made, changed, rewritten])("paths", 3), 3)
   // The page was written afresh after the branch's last reply, so that progress isn't this page's.
   assert.equal(versions([made])("paths", 3), undefined)
+  // Progress from before that is, even though the chat's own page has moved on.
+  assert.equal(versions([made])("paths", 1), 1)
+  assert.equal(versions([made])("paths", 2), 1)
+  assert.equal(versions([made, changed])("paths", 2), 2)
   assert.equal(versions([])("paths", 1), undefined)
+  // Written afresh twice, only the first of which the branch has.
+  const twice = vizPages([made, rewritten, rewritten])
+  const once = branchedVizVersions(twice, vizPages([made, rewritten]))
+  assert.deepEqual([1, 2, 3].map((version) => once("paths", version)), [undefined, 2, undefined])
   // Without the reply that changed it, the page is back a version, and can still be saved.
   assert.equal(branchedVizVersions(vizPages([made, changed]), vizPages([made]))("paths", 2), 1)
 })
