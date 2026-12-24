@@ -13,7 +13,7 @@
 
 import { useCallback, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
 
-import type { ChatPassage } from "@/components/chat/chat-workspace"
+import type { ChatPassage } from "@/components/chat/chat-context"
 import type { SourceSelection } from "@/components/chat/source-pane"
 import {
   LearningSidePane,

@@ -1,6 +1,6 @@
 # Workspace chat
 
-The Chat tab (`components/chat/chat-workspace.tsx`) is a general conversation with the provider picked in its model picker: Codex, Claude Code, OpenCode or Antigravity. A chat can stand alone or belong to a module, and can work in a module's project folder. Teach sessions and Teach side chats are workspace chats too (see [Teach](teach.md)).
+The Chat tab (`components/chat/chat-workspace.tsx`) is a general conversation with the provider picked in its model picker: Codex, Claude Code, OpenCode or Antigravity. A chat can stand alone or belong to a module, and can work in a module's project folder. The screen's parts sit beside it: sending in `use-chat-replies.ts`, the draft in `use-chat-composer.ts` and the agent's access in `use-chat-agent-settings.ts`. Teach sessions and Teach side chats are workspace chats too (see [Teach](teach.md)).
 
 ## Context
 
@@ -48,7 +48,7 @@ A chat turn has ten minutes, or an hour when it has full access to a project's f
 
 Typing the first letter of a message, or pressing Talk, opens the chat's agent through `POST /api/chat/open`, so the reply doesn't wait for it to load (see [providers](providers.md#lifetime)). A new chat has no ID yet, so the browser names its folder (`lib/chat-folder.ts`) and sends the name again with the first message.
 
-`app/api/chat/route.ts` saves the user's message before the provider starts, and the thread and turn IDs as soon as the provider accepts the turn. Streamed text is saved as it arrives, so the reply survives a reload. If the saved thread can't be resumed, the next message carries a bounded copy of the transcript (the latest 24 messages and 8 attachments) into a new session.
+`app/api/chat/route.ts` runs a turn in the steps under `lib/server/chat-turn/`. It saves the user's message before the provider starts, and the thread and turn IDs as soon as the provider accepts the turn. Streamed text is saved as it arrives, so the reply survives a reload. If the saved thread can't be resumed, the next message carries a bounded copy of the transcript (the latest 24 messages and 8 attachments) into a new session.
 
 A failed turn shows recovery copy from `lastError`. The chat also keeps `lastErrorReason` (such as `turn-failed`, `transport`, `interrupted` or `usage-limit`) and `lastErrorDetail` with the provider's own message. Neither is shown; read them with `npx convex run workspaceChats:get '{"chatId":"..."}'`. A new turn clears all three.
 

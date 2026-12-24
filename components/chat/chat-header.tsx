@@ -1,0 +1,237 @@
+"use client"
+
+/** The row above a conversation: its title, what it is about, and what can be done with it. */
+
+import {
+  Archive02Icon,
+  CheckUnread01Icon,
+  Delete02Icon,
+  Download01Icon,
+  Menu01Icon,
+  MoreHorizontalIcon,
+  PencilEdit02Icon,
+  Pin02Icon,
+  PlusIcon,
+} from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
+import Link from "next/link"
+
+import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-context"
+import type { ChatHistoryItem } from "@/components/chat/chat-history"
+import type { ChatManagement } from "@/components/chat/chat-management"
+import { AttachmentChip } from "@/components/chat/chat-message-chips"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { ArrowLeftIcon, CancelIcon } from "@/components/ui/icon"
+import type { Id } from "@/convex/_generated/dataModel"
+import { cn } from "@/lib/utils"
+
+/** The ⋯ menu of a saved chat. */
+function ChatActionsMenu({
+  chat,
+  listed,
+  management,
+  onExport,
+}: {
+  chat: SavedChat
+  /** The chat's row in the list, whose pin and unread state are the most current. */
+  listed: ChatHistoryItem | undefined
+  management: ChatManagement
+  onExport: () => void
+}) {
+  const unread = listed?.isUnread ?? chat.isUnread
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-pill"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label={`Actions for ${chat.title}`}
+        >
+          <HugeiconsIcon icon={MoreHorizontalIcon} />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => management.openRename(chat.id)}>
+          <HugeiconsIcon icon={PencilEdit02Icon} size={15} aria-hidden="true" />
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onExport}>
+          <HugeiconsIcon icon={Download01Icon} size={15} aria-hidden="true" />
+          Export
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => management.toggleUnread(chat.id, !unread)}>
+          <HugeiconsIcon icon={CheckUnread01Icon} size={15} aria-hidden="true" />
+          {unread ? "Mark as read" : "Mark as unread"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => management.togglePinned(chat.id, !listed?.isPinned)}
+        >
+          <HugeiconsIcon icon={Pin02Icon} size={15} aria-hidden="true" />
+          {listed?.isPinned ? "Unpin" : "Pin"}
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => management.toggleArchived(chat.id, !chat.isArchived)}
+        >
+          <HugeiconsIcon icon={Archive02Icon} size={15} aria-hidden="true" />
+          {chat.isArchived ? "Restore" : "Archive"}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          className="text-destructive focus:text-destructive"
+          onSelect={() => management.requestDelete(chat.id)}
+        >
+          <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true" />
+          Delete chat
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/**
+ * Titles the conversation on screen.
+ *
+ * @param props.context - Cards and projects the chat holds, named under its title.
+ * @param props.lessonProjectId - Project whose lesson the chat's card came from, to go back to.
+ * @param props.newChatPage - Whether the Chat page shows a chat that hasn't been started.
+ * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
+ */
+export function ChatHeader({
+  chat,
+  listed,
+  management,
+  embedded,
+  newChatPage,
+  context,
+  lessonProjectId,
+  newChatDisabled,
+  onOpenHistory,
+  onNewChat,
+  onExport,
+  onClose,
+}: {
+  chat: SavedChat | null | undefined
+  listed: ChatHistoryItem | undefined
+  management: ChatManagement
+  embedded: boolean
+  newChatPage: boolean
+  context: SavedChatAttachment[]
+  lessonProjectId: Id<"projects"> | undefined
+  newChatDisabled: boolean
+  onOpenHistory: () => void
+  onNewChat: () => void
+  onExport: () => void
+  onClose?: () => void
+}) {
+  return (
+    <header
+      className={cn(
+        "shrink-0",
+        // A new chat has nothing to title on a computer, where the list is beside it.
+        newChatPage ? "md:hidden" : "border-b border-border"
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-center gap-1 pr-2 pl-1",
+          embedded ? "h-14" : "h-14 md:h-16 md:pr-3.5 md:pl-8"
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-pill"
+            className={cn(!embedded && "md:hidden")}
+            aria-label={embedded ? "Open chat history" : "Back to chats"}
+            onClick={onOpenHistory}
+          >
+            {embedded ? (
+              <HugeiconsIcon icon={Menu01Icon} strokeWidth={1.8} />
+            ) : (
+              <ArrowLeftIcon aria-hidden="true" />
+            )}
+          </Button>
+          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-base">
+            {chat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
+          </h1>
+          {newChatPage ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-pill"
+              className={cn(
+                "text-muted-foreground hover:text-foreground",
+                embedded ? !chat && "hidden" : "md:hidden"
+              )}
+              aria-label="New chat"
+              title="New chat"
+              disabled={newChatDisabled}
+              onClick={onNewChat}
+            >
+              <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
+            </Button>
+          )}
+          {chat ? (
+            <ChatActionsMenu
+              chat={chat}
+              listed={listed}
+              management={management}
+              onExport={onExport}
+            />
+          ) : null}
+        </div>
+        {onClose ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-pill"
+            className="text-muted-foreground hover:text-foreground"
+            aria-label="Close Ask Blitz"
+            onClick={onClose}
+          >
+            <CancelIcon aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      {/* The row only appears when there is something in it; the chat's own project adds nothing. */}
+      {context.length || lessonProjectId ? (
+        <div
+          className={cn(
+            "flex min-h-9 items-center justify-between gap-2 px-4 pb-2.5",
+            !embedded && "md:px-8"
+          )}
+        >
+          {lessonProjectId ? (
+            <Button asChild variant="ghost" size="pill-sm" className="-ml-3 px-3">
+              <Link href={`/projects/${encodeURIComponent(lessonProjectId)}/learn?resume=1`}>
+                <ArrowLeftIcon aria-hidden="true" />
+                Lesson
+              </Link>
+            </Button>
+          ) : null}
+          {context.length ? (
+            <ul aria-label="Chat context" className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {context.map((attachment) => (
+                <AttachmentChip
+                  key={`${attachment.kind}:${attachment.itemId ?? attachment.projectId}`}
+                  kind={attachment.kind}
+                  label={attachment.label}
+                />
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </header>
+  )
+}

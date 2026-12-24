@@ -1,0 +1,175 @@
+"use client"
+
+/** Holds the message being written in a chat: its text, attachments, annotations and dictation. */
+
+import { useEffect, useRef, useState, type RefObject } from "react"
+
+import type { ChatCard, ChatPassage } from "@/components/chat/chat-context"
+import type { ChatAgentProject } from "@/components/chat/chat-agent-controls"
+import {
+  useComposerAttachments,
+  type DraftAttachment,
+} from "@/components/chat/composer-attachments"
+import { useDraftAnnotations } from "@/components/chat/use-draft-annotations"
+import { useDictation } from "@/components/learn/teach-voice"
+import type { Id } from "@/convex/_generated/dataModel"
+
+/** Longest message the composer holds. */
+export const MAX_MESSAGE_LENGTH = 4_000
+
+/** Maximum extracted characters retained for one browser-owned attachment. */
+const MAX_ATTACHMENT_TEXT = 48_000
+
+/** The message being written and the ways to change it. */
+export type ChatDraft = ReturnType<typeof useChatComposer>
+
+/** What a chat can be opened about, each attached to its first message. */
+type ChatSubject = {
+  card?: ChatCard
+  passage?: ChatPassage
+  project?: ChatAgentProject
+}
+
+/** Attaches a project, so the message's question searches its material. */
+export function projectAttachment(project: ChatAgentProject): DraftAttachment {
+  return {
+    id: `project:${project._id}`,
+    kind: "project",
+    label: project.title,
+    projectId: project._id,
+  }
+}
+
+/** Attaches what a new chat was opened about. */
+function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttachment[] {
+  if (card)
+    return [
+      {
+        id: `card:${card.projectId}:${card.id}`,
+        kind: "card",
+        label: card.title,
+        projectId: card.projectId,
+        itemId: card.id,
+      },
+    ]
+  if (passage)
+    return [
+      {
+        id: passage.id,
+        kind: "file",
+        label: passage.title.slice(0, 255),
+        text: passage.text.slice(0, MAX_ATTACHMENT_TEXT),
+      },
+      ...(passage.projectTitle
+        ? [projectAttachment({ _id: passage.projectId, title: passage.projectTitle })]
+        : []),
+    ]
+  return project ? [projectAttachment(project)] : []
+}
+
+/**
+ * Keeps the unsent message of the chat on screen.
+ *
+ * @param options.inputRef - The text field.
+ * @param options.subject - What the chat was opened about.
+ * @param options.initialPrompt - Unsent text the owning panel offers, which can change while open.
+ * @param options.initialChatId - The chat the owning panel's text belongs to.
+ * @param options.uploadProjectId - Project that uploads are saved into, when the chat has one.
+ * @param options.lessonQuoteId - Passage quoted from a lesson, which is ready to be asked about.
+ * @param options.onDraftEdited - Tells the owning panel what was typed.
+ */
+export function useChatComposer({
+  inputRef,
+  subject,
+  initialPrompt,
+  initialChatId,
+  chatId,
+  chatIdRef,
+  uploadProjectId,
+  lessonQuoteId,
+  onDraftEdited,
+  onError,
+}: {
+  inputRef: RefObject<HTMLTextAreaElement | null>
+  subject: ChatSubject
+  initialPrompt: string | undefined
+  initialChatId: Id<"workspaceChats"> | undefined
+  chatId: Id<"workspaceChats"> | undefined
+  chatIdRef: RefObject<Id<"workspaceChats"> | undefined>
+  uploadProjectId: Id<"projects"> | undefined
+  lessonQuoteId: string | undefined
+  onDraftEdited: ((text: string) => void) | undefined
+  onError: (message: string) => void
+}) {
+  const [text, setText] = useState(
+    () => initialPrompt?.slice(0, MAX_MESSAGE_LENGTH) ?? ""
+  )
+  // A new prompt about the card, after another wrong answer, takes the place of the last one. It never
+  // replaces what the learner typed or lands in a different chat opened here.
+  const [offeredPrompt, setOfferedPrompt] = useState(initialPrompt)
+  /** Whether the composer is empty or still holds the prompt it was given. */
+  const untouched =
+    !text.trim() || text === offeredPrompt?.slice(0, MAX_MESSAGE_LENGTH)
+  if (initialPrompt !== offeredPrompt) {
+    setOfferedPrompt(initialPrompt)
+    if (untouched && chatId === initialChatId)
+      setText(initialPrompt?.slice(0, MAX_MESSAGE_LENGTH) ?? "")
+  }
+  /** Tells the owning panel what is typed about its card or passage, unless another chat is showing. */
+  const keep = (value: string): void => {
+    if (chatIdRef.current === initialChatId) onDraftEdited?.(value)
+  }
+  /** Changes the text, telling the owning panel. */
+  const write = (value: string): void => {
+    setText(value)
+    keep(value)
+  }
+
+  const files = useComposerAttachments({
+    initial: () => subjectAttachments(subject),
+    uploadProject: (attached) =>
+      uploadProjectId ??
+      attached.find((attachment) => attachment.kind === "project")?.projectId,
+    onError,
+  })
+  const annotations = useDraftAnnotations()
+
+  // A spoken question joins whatever was typed before it, filling in live as it is spoken,
+  // ready to edit or send. Each update is the whole dictation so far, so it replaces the last.
+  const dictationBase = useRef<string | null>(null)
+  const dictation = useDictation((spoken, final) => {
+    dictationBase.current ??= text.trim()
+    const base = dictationBase.current
+    write(base ? `${base} ${spoken}` : spoken)
+    if (final) dictationBase.current = null
+  })
+  useEffect(() => {
+    if (dictation.state === "idle") dictationBase.current = null
+  }, [dictation.state])
+  // A newly quoted passage is ready for its question straight away.
+  useEffect(() => {
+    if (lessonQuoteId) inputRef.current?.focus()
+  }, [inputRef, lessonQuoteId])
+
+  return {
+    text,
+    /** Reads the field itself, for callbacks that outlive the render that started them. */
+    readText: (): string => inputRef.current?.value ?? "",
+    /** Changes the text without telling the owning panel, for text that isn't about its subject. */
+    setText,
+    keep,
+    write,
+    untouched,
+    files,
+    annotations,
+    dictation,
+    /** Moves the cursor into the text. */
+    focus: (): void => inputRef.current?.focus(),
+    /** Drops what the message carries, letting go of image previews. */
+    clearContext: (): void => {
+      files.revokePreviews()
+      files.setAttachments([])
+      annotations.clear()
+    },
+  }
+}
