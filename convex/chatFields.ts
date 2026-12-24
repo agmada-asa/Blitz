@@ -1,9 +1,14 @@
 /** Validators, limits and small rules shared by the functions that read and write workspace chats. */
 
 import { v } from "convex/values"
-import type { Doc } from "./_generated/dataModel"
+import type { Doc, Id } from "./_generated/dataModel"
+import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
+import { vizAttachmentPage } from "../lib/viz-pages"
 import { teachRedoStyleField } from "./teachFields"
+
+/** Most attachments read to find a chat's files among its pages, well inside what one call may read. */
+const MAX_READ_ATTACHMENTS = 400
 
 /** Maximum idle time before a stranded running turn can be replaced. */
 export const STALE_TURN_MS = 2 * 60 * 1_000
@@ -105,6 +110,35 @@ export function persistedChatProvider(
     providerSelection(chat.providerId) ??
     (chat.codexThreadId ? "codex" : undefined)
   )
+}
+
+/**
+ * Reads a chat's latest attachments, newest first, going back far enough to find its files and links.
+ * Each message can carry where the learner is in an interactive page, so a long chat's latest may all
+ * be those.
+ *
+ * @param files - How many that aren't pages to find.
+ * @returns At least that many when the chat has them, unless pages fill the last
+ *   `MAX_READ_ATTACHMENTS`.
+ */
+export async function recentAttachments(
+  ctx: Pick<QueryCtx, "db">,
+  chatId: Id<"workspaceChats">,
+  files: number
+): Promise<Doc<"workspaceChatAttachments">[]> {
+  for (let limit = files * 2; ; limit = Math.min(limit * 4, MAX_READ_ATTACHMENTS)) {
+    const read = await ctx.db
+      .query("workspaceChatAttachments")
+      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
+      .order("desc")
+      .take(limit)
+    if (
+      read.length < limit ||
+      limit >= MAX_READ_ATTACHMENTS ||
+      read.filter(({ text }) => !vizAttachmentPage(text)).length >= files
+    )
+      return read
+  }
 }
 
 /** Derives a compact stable title from the first user message. */

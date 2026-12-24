@@ -28,6 +28,7 @@ import {
   COMPACTION_LEASE_MS,
   persistedChatProvider,
   providerSelection,
+  recentAttachments,
   STALE_TURN_MS,
   startTurnFields,
   titleForMessage,
@@ -39,8 +40,6 @@ const MAX_REPLAY_MESSAGE_CHARACTERS = 32_000
 const MAX_REPLAY_MESSAGES = 24
 /** Maximum earlier context items returned when a Codex thread needs recovery. */
 const MAX_REPLAY_ATTACHMENTS = 8
-/** Attachments read to find those, since most in a chat may be one page's earlier states. */
-const MAX_READ_ATTACHMENTS = 40
 /** Maximum inline context text returned when a Codex thread needs recovery. */
 const MAX_REPLAY_ATTACHMENT_CHARACTERS = 96_000
 /** Maximum text saved for one attachment. */
@@ -347,11 +346,7 @@ async function openTurn(
     throw new Error("Resume the last reply before moving on.")
   const priorAttachments = chatId
     ? recalledAttachments(
-        await ctx.db
-          .query("workspaceChatAttachments")
-          .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-          .order("desc")
-          .take(MAX_READ_ATTACHMENTS),
+        await recentAttachments(ctx, chatId, MAX_REPLAY_ATTACHMENTS),
         MAX_REPLAY_ATTACHMENTS
       )
     : []
