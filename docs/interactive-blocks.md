@@ -59,7 +59,7 @@ Theme colours are passed in as CSS variables (`VIZ_TOKENS`) and updated by messa
 
 `blitz.start(defaults, draw)` draws a page from its state, and `blitz.save(state, note)` keeps it and draws the page again. `components/chat/use-saved-pages.ts` saves it in `vizStates` (up to 8,000 characters for each page and 100 pages for each chat), in chats and lessons alike. Nothing is saved until the learner uses the page, which the browser vouches for and the bridge proves with a key the page can't read.
 
-A page with an id, as in <code>```viz #paths Shortest paths</code>, can be changed by a later reply. Without a title, it is named from its id. A JSON object under the same id changes those parts of its state and keeps the rest. HTML under the same id replaces the page and starts it afresh. Either way the page moves to that reply and its earlier place links to it. `lib/viz-pages.ts` works this out from the messages. Each write or change is a version, and saved state notes the version it was made on, so a change a reply made is applied once.
+A page with an id, as in <code>```viz #paths Shortest paths</code>, can be changed by a later reply. Without a title, it is named from its id. A JSON object under the same id changes those parts of its state and keeps the rest. HTML under the same id replaces the page and starts it afresh, unless its closing fence is missing: a reply stopped with **Send now** counts as finished, wherever it had got to, so the whole page and its progress are kept. Either way the page moves to that reply and its earlier place links to it. `lib/viz-pages.ts` works this out from the messages. Each write or change is a version, and saved state notes the version it was made on, so a change a reply made is applied once.
 
 ### In a chat
 
