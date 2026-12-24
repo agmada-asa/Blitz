@@ -38,6 +38,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { useMutation, useQuery } from "convex/react"
 import { EmptyPage } from "@/components/page-container"
 import { ProviderHandoffOffer } from "@/components/chat/provider-handoff-offer"
+import { useSavedChat } from "@/components/chat/use-saved-chat"
 import { TeachAskOverlay } from "@/components/learn/teach-ask-overlay"
 import {
   ReadRepliesToggle,
@@ -230,10 +231,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   }, [sessionChatId, lessonOpened, startTeach, unit.id])
   const activeChatId = sessionChatId ?? chatId
 
-  const chat = useQuery(
-    api.workspaceChats.get,
-    activeChatId ? { chatId: activeChatId } : "skip"
-  )
+  const chat = useSavedChat(activeChatId)
   const answered = useQuery(
     api.teach.answeredQuizzes,
     activeChatId ? { chatId: activeChatId } : "skip"

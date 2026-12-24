@@ -209,6 +209,7 @@ async function recoverStaleTurn(
   await ctx.db.patch(chat._id, {
     status: "failed",
     activeMessageId: undefined,
+    activeMessageCreatedAt: undefined,
     lastError: "The previous reply was interrupted.",
     lastErrorReason: "interrupted",
     lastErrorDetail: undefined,
@@ -430,9 +431,12 @@ async function startReply(
   }
 ) {
   const { chatId, assistantMessageId, resumes } = reply
+  // A continued reply keeps the time it was first saved.
+  const assistantMessage = await ctx.db.get(assistantMessageId)
   await ctx.db.patch(chatId, {
     status: "running",
     activeMessageId: assistantMessageId,
+    activeMessageCreatedAt: assistantMessage?.createdAt,
     // The chat's own choices, or the first ones it is given.
     ...selection,
     lastError: undefined,
