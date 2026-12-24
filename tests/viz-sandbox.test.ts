@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { Browser } from "playwright-core"
+import type { Browser, Page } from "playwright-core"
 import { buildVizDocument } from "../lib/viz-document.ts"
 
 /** Opens Playwright's own browser, or Chrome, or nothing when neither is installed. */
@@ -16,6 +16,27 @@ async function openBrowser(): Promise<Browser | undefined> {
     .launch()
     .catch(() => chromium.launch({ channel: "chrome" }))
     .catch(() => undefined)
+}
+
+/**
+ * Opens a tab to run a page in, and gives a function that loads the page into its frame. The tab has
+ * an address, as Blitz does, since Chrome crashes when one without loads these frames.
+ */
+async function openTab(browser: Browser): Promise<{ tab: Page; load: (html: string) => Promise<void> }> {
+  const tab = await browser.newPage()
+  await tab.route("http://blitz.test/", (route) =>
+    route.fulfill({ contentType: "text/html", body: '<iframe id="outer" sandbox="allow-scripts"></iframe>' })
+  )
+  await tab.goto("http://blitz.test/")
+  return {
+    tab,
+    load: (html) =>
+      tab.$eval(
+        "#outer",
+        (frame, srcdoc) => void ((frame as HTMLIFrameElement).srcdoc = srcdoc),
+        buildVizDocument(html, { theme: { dark: false, tokens: {}, fontFamily: "sans-serif" } })
+      ),
+  }
 }
 
 /** Declares a shadow root holding a frame, as HTML. */
@@ -83,19 +104,14 @@ test("a page can't keep a frame of its own, where WebRTC would be back", async (
   const browser = await openBrowser()
   if (!browser) return t.skip("no browser to run pages in")
   try {
-    const theme = { dark: false, tokens: {}, fontFamily: "sans-serif" }
     await Promise.all(
       Object.entries(ATTEMPTS).map(async ([name, html]) => {
-        const page = await browser.newPage()
-        await page.setContent('<iframe id="outer" sandbox="allow-scripts"></iframe>')
-        await page.$eval(
-          "#outer",
-          (frame, srcdoc) => void ((frame as HTMLIFrameElement).srcdoc = srcdoc),
-          buildVizDocument(html, { theme })
-        )
-        await page.waitForTimeout(700)
-        // The tab, Blitz's outer frame and the page itself.
-        const frames = page.frames()
+        const { tab, load } = await openTab(browser)
+        await load(html)
+        // The tab, Blitz's outer frame and the page itself, once a busy machine has loaded them.
+        for (let wait = 0; wait < 50 && tab.frames().length < 3; wait += 1) await tab.waitForTimeout(100)
+        await tab.waitForTimeout(700)
+        const frames = tab.frames()
         assert.equal(frames.length, 3, name)
         assert.equal(await frames[2]!.evaluate("typeof RTCPeerConnection"), "undefined", name)
       })
@@ -109,28 +125,25 @@ test("a question offered just before saving outlives the redraw, until the next 
   const browser = await openBrowser()
   if (!browser) return t.skip("no browser to run pages in")
   try {
-    const page = await browser.newPage()
-    await page.setContent('<iframe id="outer" sandbox="allow-scripts"></iframe>')
-    const offered = page.evaluate(
+    const { tab, load } = await openTab(browser)
+    const offered = tab.evaluate(
       () =>
         new Promise<unknown[]>((resolve) => {
           const all: unknown[] = []
           addEventListener("message", ({ data }) => {
-            if (data.type === "blitz-viz-offer") all.push(data.items)
+            if (data.type !== "blitz-viz-offer") return
+            if (data.items[0]?.ask === "The end") resolve(all)
+            all.push(data.items)
           })
-          setTimeout(() => resolve(all), 700)
+          setTimeout(() => resolve(all), 10_000)
         })
     )
-    const html = `<script>
+    await load(`<script>
       blitz.start({ picks: 0 }, () => blitz.offer(false));
       setTimeout(() => { blitz.offer({ ask: "Why not B?" }); blitz.save({ picks: 1 }) }, 100);
-      setTimeout(() => blitz.save({ picks: 2 }), 200);
-    </script>`
-    await page.$eval(
-      "#outer",
-      (frame, srcdoc) => void ((frame as HTMLIFrameElement).srcdoc = srcdoc),
-      buildVizDocument(html, { theme: { dark: false, tokens: {}, fontFamily: "sans-serif" } })
-    )
+      setTimeout(() => blitz.save({ picks: 2 }), 300);
+      setTimeout(() => blitz.offer({ ask: "The end" }), 500);
+    </script>`)
     assert.deepEqual(await offered, [[false], [{ ask: "Why not B?" }], [false]])
   } finally {
     await browser.close()
