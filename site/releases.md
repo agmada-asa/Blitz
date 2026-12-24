@@ -7,6 +7,20 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.2.0 {#v1-2-0}
+
+24 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.2.0)
+
+- **Interactive pages in chat.** A reply can now hold a page you can use: a diagram to work through, a simulation, a practice tool, a game or a revision plan. Blitz adds one when trying something beats reading about it, or when you ask.
+  - **Your place is saved.** It's still there after a reload, in another tab, or when you continue the chat in a new one.
+  - **The tutor knows where you are.** After you've used a page, ask "why was that wrong?" and it can answer from where you got to, or change the page and keep your progress.
+  - **Fill the screen** with the button at the top right. The page carries on where it was.
+  - **If a page breaks,** it says so and offers **Ask Blitz to fix it**.
+- **New chats follow your access setting.** A browser that had saved full access from an older version could start every new chat with it. **Settings › Access in chat** now decides.
+- **Chats stay with their own project.** After you opened a project's chat, the next general chat could be sent to that project. Continuing a project's chat in a new chat now keeps its folder too.
+
+If you wrote a script that posts to `/api/projects/<id>/derived`, it will stop working: that address is gone, and nothing in Blitz used it.
+
 ## 1.1.0 {#v1-1-0}
 
 23 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.1.0)
