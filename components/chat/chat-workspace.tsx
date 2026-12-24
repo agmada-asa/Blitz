@@ -298,7 +298,7 @@ export function ChatWorkspace({
     )
     composer.setText("")
     if (project) composer.files.setAttachments([projectAttachment(project)])
-    agent.startNew(project?._id)
+    agent.startOver(project?._id)
   }
 
   /** Starts a new standalone chat. */
@@ -322,7 +322,7 @@ export function ChatWorkspace({
     const suggested = NEW_CHAT_SUGGESTIONS.some((suggestion) => suggestion === composer.text)
     if (composer.untouched || suggested) composer.setText("")
     openChat(picked)
-    agent.openSaved(embedded ? subjectProjectId : undefined)
+    agent.startOver()
   }
 
   /**
@@ -368,6 +368,8 @@ export function ChatWorkspace({
     onError: setError,
     onActiveChatDeleted: () => {
       view.show(undefined)
+      // A new chat takes its place, which in a side pane is still about what the pane was opened for.
+      agent.startOver(embedded ? subjectProjectId : undefined)
       if (!embedded) setHistoryOpen(true)
       // Clearing the view can beat the deleted chat's query, so say it here as well.
       if (chatId) onChatDeleted?.(chatId)
