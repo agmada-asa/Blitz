@@ -137,6 +137,10 @@ export function vizThemeDeclarations(theme: VizTheme): string {
  *
  * Going back or forward is taken away too: in Safari and Firefox it moves the whole tab, so a page
  * could throw the learner out of the chat each time they opened it.
+ *
+ * So are `link` elements, which can reach an address without asking the policy: Chrome requests one
+ * marked `prerender`, and Safari connects to one marked `preconnect`. Either happens the moment the
+ * element is added, before it could be removed, so everything that can make one refuses to.
  */
 const bridgeScript = `(function (start) {
   "use strict";
@@ -160,6 +164,31 @@ const bridgeScript = `(function (start) {
     });
   });
   ["back", "forward", "go"].forEach(function (name) { takeAway(History.prototype, name); });
+  // The page can replace what these call, such as \`RegExp.prototype.test\`, so they use kept functions.
+  var exec = RegExp.prototype.exec, linkTag = /<(!entity|([^\\s<>/]+:)?link)/i, linkName = /(^|:)link$/i;
+  function withoutLink(pattern, text) {
+    text = "" + text;
+    if (apply(exec, pattern, [text])) throw new Error("link doesn't work in a page here");
+    return text;
+  }
+  // Passes a function's arguments through \`check\`, which returns them or throws.
+  function guard(owner, name, check) {
+    var own = owner[name];
+    define(owner, name, { value: function (a, b, c) { return apply(own, this, check(a, b, c)); } });
+  }
+  guard(Document.prototype, "createElement", function (name, options) { return [withoutLink(linkName, name), options]; });
+  guard(Document.prototype, "createElementNS", function (space, name, options) { return [space, withoutLink(linkName, name), options]; });
+  guard(Element.prototype, "insertAdjacentHTML", function (where, html) { return [where, withoutLink(linkTag, html)]; });
+  guard(Range.prototype, "createContextualFragment", function (html) { return [withoutLink(linkTag, html)]; });
+  guard(DOMParser.prototype, "parseFromString", function (html, type) { return [withoutLink(linkTag, html), type]; });
+  guard(Document.prototype, "execCommand", function (name, ui, value) { return [name, ui, value === undefined ? "" : withoutLink(linkTag, value)]; });
+  ["innerHTML", "outerHTML"].forEach(function (name) {
+    var own = Object.getOwnPropertyDescriptor(Element.prototype, name);
+    define(Element.prototype, name, { set: function (html) { apply(own.set, this, [html === null ? "" : withoutLink(linkTag, html)]); } });
+  });
+  takeAway(DOMImplementation.prototype, "createDocument");
+  // Each makes elements without the functions above: a class can extend the first.
+  ["HTMLLinkElement", "XSLTProcessor"].forEach(function (name) { define(window, name, { value: undefined }); });
   // Runs before a new frame's own code can.
   new MutationObserver(function () {
     var frames = apply(find, document, ["iframe, frame, object, embed"]);
@@ -447,6 +476,8 @@ export function buildVizDocument(
     // Declares a shadow root as the page is read, which the bridge couldn't watch. Last, since taking
     // something out can join what was on either side of it.
     .replace(/shadowrootmode/gi, "data-shadowroot")
+    // The bridge refuses links a page adds as it runs; these would be there as it is read.
+    .replace(/<link/gi, "<x-link")
   const declarations = vizThemeDeclarations(theme)
   // Named as the app names it, so the theme's --font-sans resolves to it.
   const fontFace =

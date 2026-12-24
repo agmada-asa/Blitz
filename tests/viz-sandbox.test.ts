@@ -172,6 +172,60 @@ testInBrowsers("a page can't load a script from an address", async (browser) => 
   assert.deepEqual(asked, [])
 })
 
+/**
+ * Ways to get a `link` element, which can reach an address without asking the page's policy. Chrome
+ * requests a `prerender` one, but Playwright's Chromium doesn't, so the test looks for the element.
+ */
+const LINKS: Record<string, string> = {
+  "written in the page": '<LINK rel="x">',
+  "written in the page, split around a library": '<li<script src="blitz:none"></script>nk rel="x">',
+  "by createElement": 'host.append(document.createElement("LINK"))',
+  "by a name that changes": 'let asked = 0; host.append(document.createElement({ toString: () => (asked++ ? "link" : "p") }))',
+  "by createElementNS": 'host.append(document.createElementNS(XHTML, "link"))',
+  "by createElementNS with a prefix": 'host.append(document.createElementNS(XHTML, "h:link"))',
+  "by innerHTML": "host.innerHTML = tag",
+  "by outerHTML": "host.outerHTML = tag",
+  "by innerHTML, with the check's own functions replaced":
+    "RegExp.prototype.exec = RegExp.prototype.test = () => null; Reflect.apply = () => {}; String.prototype.toString = () => ''; host.innerHTML = tag",
+  "by innerHTML in an XML document":
+    'const xml = new Document(), root = xml.createElementNS(XHTML, "p"); xml.append(root); root.innerHTML = `<h:link xmlns:h="${XHTML}"/>`; host.append(root)',
+  "by insertAdjacentHTML": 'host.insertAdjacentHTML("beforeend", tag)',
+  "in a template": 'const made = document.createElement("template"); made.innerHTML = tag; host.append(made.content.cloneNode(true))',
+  "by createContextualFragment": "host.append(document.createRange().createContextualFragment(tag))",
+  "by DOMParser": 'host.append(new DOMParser().parseFromString(tag, "text/html").querySelector("link"))',
+  "by DOMParser, as XML":
+    'host.append(new DOMParser().parseFromString(`<h:link xmlns:h="${XHTML}"/>`, "text/xml").documentElement)',
+  "by DOMParser, spelled in an entity":
+    'host.append(new DOMParser().parseFromString(`<!DOCTYPE p [<!ENTITY e "<h:l&#105;nk/>">]><p xmlns:h="${XHTML}">&e;</p>`, "text/xml").documentElement)',
+  "by createDocument": 'host.append(document.implementation.createDocument(XHTML, "link").documentElement)',
+  "by another document": 'host.append(document.implementation.createHTMLDocument("").createElement("link"))',
+  "by a class":
+    'class Made extends HTMLLinkElement {} customElements.define("x-made", Made, { extends: "link" }); host.append(new Made())',
+  "by editing": 'host.contentEditable = "true"; host.focus(); document.execCommand("insertHTML", false, tag + "x")',
+  "by a stylesheet for XML":
+    'const sheet = new DOMParser().parseFromString(`<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><xsl:element name="link" namespace="${XHTML}"/></xsl:template></xsl:stylesheet>`, "text/xml"); const made = new XSLTProcessor(); made.importStylesheet(sheet); host.append(made.transformToFragment(sheet, document))',
+}
+
+testInBrowsers("a page can't have a link element", async (browser) => {
+  await Promise.all(
+    Object.entries(LINKS).map(async ([name, attempt]) => {
+      const { tab, load } = await openTab(browser)
+      const html = attempt.startsWith("<")
+        ? attempt
+        : `<div id="host"></div><script>
+            const XHTML = "http://www.w3.org/1999/xhtml", tag = "<" + "link rel=x>";
+            ${attempt}
+          </script>`
+      // The rest of the page still works, with what the bridge guards.
+      await load(`${html}<p id="after"></p><script>after.innerHTML = "<b>ran</b>"</script>`)
+      for (let wait = 0; wait < 50 && tab.frames().length < 3; wait += 1) await tab.waitForTimeout(100)
+      const page = tab.frames()[2]!
+      await page.waitForSelector("#after b", { state: "attached" })
+      assert.equal(await page.evaluate("document.getElementsByTagNameNS('*', 'link').length"), 0, name)
+    })
+  )
+})
+
 testInBrowsers("a page can't move the tab", async (browser) => {
   await Promise.all(
     ["history.back()", "history.go(-1)", "history.pushState(1, ''); history.go(-2)", "navigation.back()"].map(
