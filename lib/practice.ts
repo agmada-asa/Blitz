@@ -91,7 +91,7 @@ export function buildQuestionBankPrompt(input: BankPromptInput): string {
           .map((question) => `- ${question.replace(/\s+/g, " ").slice(0, 200)}`)
           .join("\n")}`
       : "",
-    'Reply with only one JSON object and nothing else: {"recaps":[RECAP, ...],"questions":[QUESTION, ...]}.',
+    'Reply with only one JSON object and nothing else, questions first: {"questions":[QUESTION, ...],"recaps":[RECAP, ...]}.',
     'Write one RECAP for each concept you use: {"concept":"same name as in the questions","title":"short noun phrase","body":"…"}. A recap is a self-contained reminder for someone who was taught the idea and is starting to forget it: 50 to 120 words of Markdown, the core idea first, then one concrete example or formula. LaTeX and inline code are allowed.',
     "Each QUESTION has this exact shape:",
     '{"id":"b1","concept":"short concept name","type":"single-choice","question":"…","options":["…","…","…","…"],"answer":2,"explanation":"…"}',
@@ -155,8 +155,9 @@ const QUESTION_SCHEMA: JsonSchema = strictObject({
 })
 
 /**
- * Reply shape a question bank turn asks Codex and Claude Code for: the RECAP
- * and QUESTION lists from the prompt.
+ * Reply shape a question bank turn asks Codex and Claude Code for: the QUESTION
+ * and RECAP lists from the prompt. Questions come first so each can be saved
+ * while the reply is still being written (`lib/server/question-bank.ts`).
  *
  * With a plain `questions` array, Codex sometimes closed the reply early,
  * after a few questions or with `"questions":[]`. That still matched the
@@ -175,8 +176,8 @@ export function questionBankSchema(
   options: { fullBatch: boolean }
 ): JsonSchema {
   return strictObject({
-    recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
     questions: arrayOfAtLeast(options.fullBatch ? bankBatchSize(count) : 1, QUESTION_SCHEMA),
+    recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
   })
 }
 
@@ -323,6 +324,68 @@ export function replyObject(reply: ModelReply): unknown {
 }
 
 /**
+ * What makes two questions in one batch the same: the question text, ignoring
+ * case and spacing. Matching questions may share the default prompt, so their
+ * item-to-match pairs tell them apart. The pairs are sorted text, so neither
+ * row order nor the option shuffle matters, and keep their case: "True" and
+ * "true" are different answers in a programming question.
+ */
+export function questionKey(block: QuizBlock): string {
+  const pairs =
+    block.type === "matching"
+      ? JSON.stringify(
+          (block.prompts ?? [])
+            .map((prompt, at) => [
+              prompt,
+              block.options.find((option) => option.id === block.correctOptionIds[at])?.text ?? "",
+            ])
+            .sort()
+        )
+      : ""
+  return `${block.question.toLowerCase().replace(/\s+/g, " ").trim()}${pairs}`
+}
+
+/**
+ * Validates one batch's questions one at a time, in reply order. The finished
+ * reply and the streaming one both go through this, so a question saved early
+ * is the one the finished reply would have given.
+ * @param idPrefix Start of each question's id, followed by its position.
+ * @returns `add`, which takes the next element of the `questions` array and
+ * returns the question, or null when it is invalid, a repeat or past
+ * `MAX_BANK_BATCH`; and `rejected`, the number dropped so far.
+ */
+export function createQuestionCollector(idPrefix = "b") {
+  const seen = new Set<string>()
+  let position = 0
+  let rejected = 0
+  return {
+    add(raw: unknown): QuizBlock | null {
+      if (position >= MAX_BANK_BATCH) return null
+      position += 1
+      const parsed =
+        raw && typeof raw === "object"
+          ? parseInteractiveBlock(
+              "quiz",
+              JSON.stringify({ ...raw, id: `${idPrefix}${position}` })
+            )
+          : null
+      if (!parsed?.ok || parsed.block.kind !== "quiz") {
+        rejected += 1
+        return null
+      }
+      const key = questionKey(parsed.block)
+      if (seen.has(key)) {
+        rejected += 1
+        return null
+      }
+      seen.add(key)
+      return parsed.block
+    },
+    rejected: () => rejected,
+  }
+}
+
+/**
  * Validates a generated batch with the same rules as lesson quizzes.
  *
  * Invalid questions are dropped and counted rather than failing the batch, and
@@ -335,44 +398,11 @@ export function parseQuestionBank(reply: ModelReply, idPrefix = "b"): ParsedQues
   const value = replyObject(reply) as { questions?: unknown; recaps?: unknown }
   if (!value || !Array.isArray(value.questions))
     throw new Error("The reply had no questions list")
+  const collector = createQuestionCollector(idPrefix)
   const questions: QuizBlock[] = []
-  const seen = new Set<string>()
-  let rejected = 0
-  for (const [index, raw] of value.questions.slice(0, MAX_BANK_BATCH).entries()) {
-    if (!raw || typeof raw !== "object") {
-      rejected += 1
-      continue
-    }
-    const parsed = parseInteractiveBlock(
-      "quiz",
-      JSON.stringify({ ...(raw as object), id: `${idPrefix}${index + 1}` })
-    )
-    if (!parsed.ok || parsed.block.kind !== "quiz") {
-      rejected += 1
-      continue
-    }
-    // Matching questions may share the default prompt, so their item-to-match pairs tell them
-    // apart. The pairs are sorted text, so neither row order nor the option shuffle matters, and
-    // keep their case: "True" and "true" are different answers in a programming question.
-    const block = parsed.block
-    const pairs =
-      block.type === "matching"
-        ? JSON.stringify(
-            (block.prompts ?? [])
-              .map((prompt, at) => [
-                prompt,
-                block.options.find((option) => option.id === block.correctOptionIds[at])?.text ?? "",
-              ])
-              .sort()
-          )
-        : ""
-    const key = `${block.question.toLowerCase().replace(/\s+/g, " ").trim()}${pairs}`
-    if (seen.has(key)) {
-      rejected += 1
-      continue
-    }
-    seen.add(key)
-    questions.push(parsed.block)
+  for (const raw of value.questions) {
+    const question = collector.add(raw)
+    if (question) questions.push(question)
   }
-  return { questions, recaps: parseRecaps(value.recaps), rejected }
+  return { questions, recaps: parseRecaps(value.recaps), rejected: collector.rejected() }
 }

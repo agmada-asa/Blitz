@@ -1,0 +1,520 @@
+/**
+ * Verifies that a question bank is saved while its reply is still being
+ * written, and that what gets saved is what the finished reply alone would
+ * have given: the incremental reader over every way of splitting a reply, then
+ * whole runs against the real Convex handlers with an in-memory database and a
+ * fake engine. No model, runtime process or Convex backend is used.
+ */
+
+import assert from "node:assert/strict"
+import test from "node:test"
+import { getFunctionName } from "convex/server"
+
+import { quizPayload } from "../lib/interactive-blocks.ts"
+import {
+  buildQuestionBankPrompt,
+  createQuestionCollector,
+  parseQuestionBank,
+  questionBankSchema,
+} from "../lib/practice.ts"
+import { createQuestionArrayReader } from "../lib/question-stream.ts"
+import { runQuestionBank, type QuestionBankOptions } from "../lib/server/question-bank.ts"
+import { FakeEngine, type FakeTurn } from "./fixtures/fake-engine.ts"
+
+/** A valid single-choice question, distinct per number. */
+function choice(number: number) {
+  return {
+    id: `x${number}`,
+    concept: number % 2 ? "Stacks" : "Queues",
+    type: "single-choice",
+    question: `Question ${number}: which is right?`,
+    options: ["this", "that", "neither"],
+    answer: 0,
+    explanation: `Because of ${number}.`,
+  }
+}
+
+const RECAPS = [
+  { concept: "Stacks", title: "Last in, first out", body: "A stack gives back the newest item first." },
+  { concept: "Queues", title: "First in, first out", body: "A queue gives back the oldest item first." },
+]
+
+/** A reply holding the given questions and both recaps, in the order the prompt asks for. */
+function bank(questions: unknown[]): string {
+  return JSON.stringify({ questions, recaps: RECAPS })
+}
+
+/** Everything that could confuse a reader that does not track JSON properly. */
+const AWKWARD_REPLY = [
+  "Here are {some} questions about sets {",
+  'like "this one',
+  "```json",
+  '{ "note": "not \\"questions\\": [", "nested": {"questions": [1]}, "questions" : [',
+  JSON.stringify(choice(1)) + ",",
+  JSON.stringify({
+    ...choice(2),
+    question: 'Braces } ] { [ , and a \\ before a quote " in text',
+    options: ['a "}" b', "c\\", "d]"],
+  }) + " ,",
+  // LaTeX the model forgot to escape.
+  '{"id":"b","concept":"Big O","type":"true-false","question":"Is $\\theta(n)$ in $\\(O(n)\\)$?","answer":true,"explanation":"\\frac{1}{2}"}, ',
+  "null, 42, \"a string\", [1, 2],",
+  JSON.stringify(choice(1)) + ",",
+  '{"concept":"Stacks","type":"single-choice","question":"No options"},',
+  JSON.stringify({
+    ...choice(3),
+    type: "matching",
+    options: null,
+    answer: null,
+    pairs: [["a", "1"], ["b", "2"], ["c", "3"]],
+  }),
+  `], "recaps": ${JSON.stringify(RECAPS)} }`,
+  "```",
+].join("\n")
+
+/** Questions the streaming path accepts from a reply delivered in these pieces. */
+function streamed(pieces: string[]) {
+  const read = createQuestionArrayReader()
+  const collector = createQuestionCollector()
+  return pieces.flatMap((piece) => read(piece).flatMap((raw) => collector.add(raw) ?? []))
+}
+
+/** A repeatable random number source in [0, 1). */
+function random(seed: number) {
+  return () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647
+}
+
+/** Cuts text into pieces of 1 to `most` characters. */
+function chunks(text: string, next: () => number, most = 40): string[] {
+  const pieces: string[] = []
+  for (let at = 0; at < text.length; ) {
+    const size = 1 + Math.floor(next() * most)
+    pieces.push(text.slice(at, at + size))
+    at += size
+  }
+  return pieces
+}
+
+test("a reply split anywhere gives the questions the finished reply gives", () => {
+  const expected = parseQuestionBank(AWKWARD_REPLY).questions
+  assert.equal(expected.length, 4)
+  assert.deepEqual(streamed([AWKWARD_REPLY]), expected)
+  for (let at = 0; at <= AWKWARD_REPLY.length; at += 1)
+    assert.deepEqual(
+      streamed([AWKWARD_REPLY.slice(0, at), AWKWARD_REPLY.slice(at)]),
+      expected,
+      `split at ${at}`
+    )
+  assert.deepEqual(streamed([...AWKWARD_REPLY]), expected)
+  const next = random(7)
+  for (let round = 0; round < 200; round += 1)
+    assert.deepEqual(streamed(chunks(AWKWARD_REPLY, next)), expected)
+})
+
+test("each element is returned once, as soon as it closes", () => {
+  const reply = bank([choice(1), choice(2)])
+  const read = createQuestionArrayReader()
+  const seenAt: number[] = []
+  for (let at = 0; at < reply.length; at += 1)
+    for (const raw of read(reply[at]!)) {
+      assert.equal((raw as { id: string }).id, `x${seenAt.length + 1}`)
+      seenAt.push(at)
+    }
+  assert.deepEqual(seenAt, [
+    reply.indexOf(JSON.stringify(choice(1))) + JSON.stringify(choice(1)).length - 1,
+    reply.indexOf(JSON.stringify(choice(2))) + JSON.stringify(choice(2)).length - 1,
+  ])
+})
+
+test("replies with no questions list yield nothing", () => {
+  for (const reply of ["", "No JSON here.", '{"recaps":[]}', '{"questions":{}}', '{"questions":[]}'])
+    assert.deepEqual(createQuestionArrayReader()(reply), [], reply)
+})
+
+test("a batch never streams more questions than the finished reply keeps", () => {
+  const reply = bank(Array.from({ length: 34 }, (_, index) => choice(index + 1)))
+  assert.equal(streamed([reply]).length, 30)
+  assert.deepEqual(streamed([reply]), parseQuestionBank(reply).questions)
+})
+
+test("questions are asked for before recaps", () => {
+  const schema = questionBankSchema(15, { fullBatch: true }) as {
+    properties: Record<string, unknown>
+  }
+  assert.deepEqual(Object.keys(schema.properties), ["questions", "recaps"])
+  const prompt = buildQuestionBankPrompt({
+    moduleTitle: "Module",
+    unitTitle: "Unit",
+    sources: [],
+    taughtSections: [],
+    weakConcepts: [],
+    existingQuestions: [],
+    existingConcepts: [],
+    count: 15,
+  })
+  assert.match(prompt, /\{"questions":\[QUESTION, \.\.\.\],"recaps":\[RECAP, \.\.\.\]\}/)
+})
+
+/** A stored document in the in-memory tables. */
+type Row = Record<string, unknown> & { _id: string }
+
+/** The smallest Convex-like database the save and finish handlers use. */
+function memoryDb(tables: Record<string, Row[]>) {
+  let ids = 0
+  const find = (id: string) => Object.values(tables).flat().find((row) => row._id === id) ?? null
+  return {
+    get: async (id: string) => find(id),
+    insert: async (table: string, row: Record<string, unknown>) => {
+      const _id = `${table}:${(ids += 1)}`
+      ;(tables[table] ??= []).push({ ...row, _id })
+      return _id
+    },
+    patch: async (id: string, fields: Record<string, unknown>) => {
+      Object.assign(find(id)!, fields)
+    },
+    query: (table: string) => ({
+      withIndex: (_index: string, range: (q: unknown) => unknown) => {
+        const conditions: Array<[string, unknown]> = []
+        const builder = {
+          eq: (field: string, value: unknown) => {
+            conditions.push([field, value])
+            return builder
+          },
+        }
+        range(builder)
+        const rows = () =>
+          (tables[table] ?? []).filter((row) =>
+            conditions.every(([field, value]) => row[field] === value)
+          )
+        return { collect: async () => rows(), first: async () => rows()[0] ?? null }
+      },
+    }),
+  }
+}
+
+/** A Convex handler called with the in-memory database. */
+type Handler = (
+  ctx: { db: ReturnType<typeof memoryDb> },
+  args: Record<string, unknown>
+) => Promise<unknown>
+
+/** Loads the Practice mutations, resolving Convex's extensionless imports. */
+async function practiceHandlers(): Promise<Record<string, Handler>> {
+  type Resolve = (specifier: string, context: unknown) => { url: string }
+  const { registerHooks } = (await import("node:module")) as unknown as {
+    registerHooks: (hooks: {
+      resolve: (specifier: string, context: unknown, next: Resolve) => { url: string }
+    }) => { deregister: () => void }
+  }
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      try {
+        return next(specifier, context)
+      } catch (error) {
+        if (specifier.startsWith("."))
+          for (const suffix of [".js", ".ts"]) {
+            try {
+              return next(specifier + suffix, context)
+            } catch {
+              /* Try the next extension. */
+            }
+          }
+        throw error
+      }
+    },
+  })
+  try {
+    const practice = (await import("../convex/practice.ts")) as unknown as Record<
+      string,
+      { _handler: Handler }
+    >
+    return {
+      "practice:saveGeneratedQuestions": practice.saveGeneratedQuestions!._handler,
+      "practice:finishGeneration": practice.finishGeneration!._handler,
+    }
+  } finally {
+    hook.deregister()
+  }
+}
+
+/** A database holding one unit with a running question run. */
+function unitTables(): Record<string, Row[]> {
+  return {
+    questionGenerations: [
+      {
+        _id: "run",
+        projectId: "project",
+        unitId: "unit",
+        status: "running",
+        requestedCount: 15,
+        createdCount: 0,
+        startedAt: Date.now(),
+      },
+    ],
+  }
+}
+
+/** One save the run made: how many questions and recaps it carried. */
+type Save = { questions: number; recaps: number }
+
+/**
+ * Runs one bank against the in-memory database.
+ * @param script What the model's turn does.
+ * @param save Wraps each save, to fail it before or after it is applied.
+ */
+async function runBank(
+  script: (turn: FakeTurn) => void | Promise<void>,
+  save: (apply: () => Promise<unknown>, call: number, tables: Record<string, Row[]>) => Promise<unknown> = (
+    apply
+  ) => apply(),
+  options: Pick<QuestionBankOptions, "timeoutMs"> = {}
+) {
+  const handlers = await practiceHandlers()
+  const tables = unitTables()
+  const db = memoryDb(tables)
+  const saves: Save[] = []
+  const client = {
+    query: async (reference: never) =>
+      getFunctionName(reference) === "practice:generationContext"
+        ? {
+            moduleTitle: "Module",
+            unitTitle: "Unit",
+            sources: [{ filename: "notes.md", text: "Stacks and queues." }],
+            taughtSections: [],
+            weakConcepts: [],
+            existingQuestions: [],
+            existingConcepts: [],
+          }
+        : null,
+    mutation: async (reference: never, args: Record<string, unknown>) => {
+      const name = getFunctionName(reference)
+      const apply = () => handlers[name]!({ db }, args)
+      if (name !== "practice:saveGeneratedQuestions") return apply()
+      saves.push({
+        questions: (args.questions as unknown[]).length,
+        recaps: (args.recaps as unknown[] | undefined)?.length ?? 0,
+      })
+      return save(apply, saves.length, tables)
+    },
+  } as unknown as QuestionBankOptions["client"]
+  const engine = new FakeEngine("codex", (turn) => void script(turn))
+  await runQuestionBank("unit" as never, "run" as never, 15, {
+    ...options,
+    client,
+    turn: {
+      createEngine: () => engine,
+      codexModelCatalog: ["gpt-6.1-terra", "gpt-6-luna"].map((id) => ({
+        id,
+        label: id,
+        reasoningEfforts: ["low", "medium", "high"],
+        inputModalities: ["text"],
+        isDefault: id === "gpt-6.1-terra",
+      })),
+    },
+  })
+  const items = tables.learningItems ?? []
+  return {
+    run: tables.questionGenerations?.[0],
+    saves,
+    questions: items.filter((item) => item.type !== "explain"),
+    recaps: items.filter((item) => item.type === "explain"),
+  }
+}
+
+/** Lets queued events and writes run. */
+const tick = () => new Promise((resolve) => setImmediate(resolve))
+
+/** Streams reply text in pieces, giving the server a turn of the loop between them. */
+async function stream(turn: FakeTurn, pieces: string[]) {
+  turn.push({ type: "turn.started" })
+  for (const delta of pieces) {
+    turn.push({ type: "text.delta", itemId: "m1", delta })
+    await tick()
+  }
+}
+
+/** Ends the turn with the whole reply. */
+function complete(turn: FakeTurn, text: string) {
+  turn.push({ type: "text.done", itemId: "m1", text })
+  turn.finish({ status: "completed", text })
+}
+
+/** The stored text of the questions a finished reply would save, in order. */
+function expectedQuestions(reply: string) {
+  return parseQuestionBank(reply).questions.map(quizPayload).map((question) => question.question)
+}
+
+test("a streamed run saves what the finished reply would, a few at a time", async () => {
+  const next = random(11)
+  for (let round = 0; round < 5; round += 1) {
+    let savedBeforeEnd = 0
+    let calls = 0
+    const result = await runBank(
+      async (turn) => {
+        await stream(turn, chunks(AWKWARD_REPLY, next))
+        savedBeforeEnd = calls
+        complete(turn, AWKWARD_REPLY)
+      },
+      (apply, call) => {
+        calls = call
+        return apply()
+      }
+    )
+    assert.ok(savedBeforeEnd >= 1, "nothing was saved while the reply was being written")
+    assert.deepEqual(result.questions.map((item) => item.question), expectedQuestions(AWKWARD_REPLY))
+    const orders = result.questions.map((item) => item.order as number)
+    assert.deepEqual(orders, [...orders].sort((a, b) => a - b))
+    assert.equal(new Set(orders).size, orders.length)
+    assert.equal(result.recaps.length, 2)
+    assert.equal(result.run?.status, "completed")
+    assert.equal(result.run?.createdCount, 4)
+    assert.equal(result.run?.rejectedCount, parseQuestionBank(AWKWARD_REPLY).rejected)
+    // Recaps come once, with the last save.
+    assert.deepEqual(result.saves.filter((save) => save.recaps).length, 1)
+    assert.equal(result.saves.at(-1)?.recaps, 2)
+  }
+})
+
+test("questions completed while a save is in flight go together in the next one", async () => {
+  const reply = bank([1, 2, 3, 4, 5].map(choice))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const result = await runBank(
+    async (turn) => {
+      await stream(turn, chunks(reply, random(3)))
+      release()
+      await tick()
+      complete(turn, reply)
+    },
+    async (apply, call) => {
+      if (call === 1) await held
+      return apply()
+    }
+  )
+  assert.deepEqual(result.saves.map((save) => save.questions), [1, 4, 0])
+  assert.deepEqual(result.questions.map((item) => item.question), expectedQuestions(reply))
+})
+
+test("a turn that drops or is interrupted keeps the questions it finished", async () => {
+  const reply = bank(Array.from({ length: 10 }, (_, index) => choice(index + 1)))
+  const cut = reply.indexOf(JSON.stringify(choice(7))) + 20
+  for (const end of [
+    { status: "failed", error: { kind: "connection", message: "stream closed" } },
+    { status: "interrupted" },
+  ] as const) {
+    const result = await runBank(async (turn) => {
+      await stream(turn, chunks(reply.slice(0, cut), random(5)))
+      turn.finish(end)
+    })
+    assert.equal(result.questions.length, 6, end.status)
+    assert.equal(result.run?.status, "failed")
+    assert.equal(result.run?.createdCount, 6)
+    assert.equal(result.recaps.length, 0)
+  }
+})
+
+test("a turn that times out keeps the questions it finished", async () => {
+  const reply = bank(Array.from({ length: 10 }, (_, index) => choice(index + 1)))
+  const cut = reply.indexOf(JSON.stringify(choice(7))) + 20
+  // The turn never ends by itself.
+  const result = await runBank(
+    (turn) => stream(turn, chunks(reply.slice(0, cut), random(21))),
+    undefined,
+    { timeoutMs: 500 }
+  )
+  assert.equal(result.questions.length, 6)
+  assert.equal(result.run?.status, "failed")
+  assert.equal(result.run?.error, "Writing questions took too long. Try again.")
+})
+
+test("a turn that drops during a save still writes what was waiting", async () => {
+  const reply = bank([1, 2, 3, 4, 5, 6].map(choice))
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const result = await runBank(
+    async (turn) => {
+      await stream(turn, chunks(reply, random(9)))
+      turn.finish({ status: "failed", error: { kind: "connection", message: "stream closed" } })
+      setImmediate(release)
+    },
+    async (apply, call) => {
+      if (call === 1) await held
+      return apply()
+    }
+  )
+  assert.equal(result.questions.length, 6)
+  assert.equal(result.run?.status, "failed")
+})
+
+test("a provider that streams no reply text saves everything once, at the end", async () => {
+  const reply = bank([1, 2, 3].map(choice))
+  const result = await runBank((turn) => {
+    turn.push({ type: "turn.started" })
+    turn.finish({ status: "completed", text: "", output: JSON.parse(reply) })
+  })
+  assert.deepEqual(result.saves, [{ questions: 3, recaps: 2 }])
+  assert.equal(result.run?.status, "completed")
+})
+
+test("a failed early save loses and repeats nothing, whether or not it was applied", async () => {
+  const reply = bank([1, 2, 3, 4].map(choice))
+  for (const applied of [false, true]) {
+    const result = await runBank(
+      async (turn) => {
+        await stream(turn, chunks(reply, random(13)))
+        complete(turn, reply)
+      },
+      async (apply, call) => {
+        if (call > 1) return apply()
+        if (applied) await apply()
+        throw new Error("fetch failed")
+      }
+    )
+    assert.deepEqual(result.questions.map((item) => item.question), expectedQuestions(reply))
+    assert.equal(result.run?.createdCount, 4, `applied: ${applied}`)
+    assert.equal(result.run?.status, "completed")
+    // Early saving stops at the first failure.
+    assert.equal(result.saves.length, 2)
+  }
+})
+
+test("a run deleted or finished between saves gets nothing more", async () => {
+  const reply = bank([1, 2, 3, 4].map(choice))
+  for (const change of ["delete", "finish"]) {
+    const result = await runBank(
+      async (turn) => {
+        await stream(turn, chunks(reply, random(17)))
+        complete(turn, reply)
+      },
+      async (apply, call, tables) => {
+        const saved = await apply()
+        if (call === 1) {
+          if (change === "delete") tables.questionGenerations = []
+          else tables.questionGenerations![0]!.status = "failed"
+        }
+        return saved
+      }
+    )
+    assert.equal(result.questions.length, 1, change)
+  }
+})
+
+test("one run never holds more than 30 questions, however many saves", async () => {
+  const handlers = await practiceHandlers()
+  const tables = unitTables()
+  const db = memoryDb(tables)
+  const all = parseQuestionBank(bank(Array.from({ length: 30 }, (_, index) => choice(index + 1))))
+    .questions.map(quizPayload)
+  const more = parseQuestionBank(bank([choice(31)])).questions.map(quizPayload)
+  const save = (questions: typeof all) =>
+    handlers["practice:saveGeneratedQuestions"]!(
+      { db },
+      { generationId: "run", rejectedCount: 1, questions }
+    )
+  await save(all.slice(0, 20))
+  await save(all.slice(20))
+  await save(more)
+  assert.equal(tables.learningItems?.length, 30)
+  assert.equal(tables.questionGenerations?.[0]?.createdCount, 30)
+  assert.equal(tables.questionGenerations?.[0]?.rejectedCount, 3)
+})
