@@ -26,10 +26,11 @@ import { Button } from "@/components/ui/button"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { projectHref, type ProjectTab, type UnitTab } from "@/lib/project-routes"
 import { receivedLessonStatus } from "@/lib/share/words"
 
-/** The parts of a project that have a tab. */
-export type ProjectTab = "units" | "practice" | "labs" | "sources" | "listen"
+// The project's pages take their addresses from here; code outside them uses `lib/project-routes`.
+export { projectHref, unitHref, type ProjectTab, type UnitTab } from "@/lib/project-routes"
 
 /** One unit of a project, as `units.listForProject` returns it. */
 export type ProjectUnit = FunctionReturnType<typeof api.units.listForProject>["units"][number]
@@ -41,21 +42,6 @@ const TAB_LABELS: Record<ProjectTab, string> = {
   labs: "Labs",
   sources: "Sources",
   listen: "Listen",
-}
-
-/** The address of a project, or of one of its parts. */
-export function projectHref(projectId: string, tab: ProjectTab = "units"): string {
-  const base = `/projects/${encodeURIComponent(projectId)}`
-  return tab === "units" ? base : `${base}/${tab}`
-}
-
-/** The parts of a unit that have a tab. */
-export type UnitTab = "lesson" | "test" | "cards" | "listen"
-
-/** The address of a unit, or of one of its parts. */
-export function unitHref(projectId: string, unitId: string, tab: UnitTab = "lesson"): string {
-  const base = `/projects/${encodeURIComponent(projectId)}/learn/${encodeURIComponent(unitId)}`
-  return tab === "lesson" ? base : `${base}?tab=${tab}`
 }
 
 /**
