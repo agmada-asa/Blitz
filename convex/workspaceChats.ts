@@ -18,7 +18,7 @@ import {
 import { isHandoffReason } from "../lib/provider-handoff"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { addTurnNotice } from "../lib/turn-notices"
-import { branchedVizVersions, vizPages } from "../lib/viz-pages"
+import { branchedVizVersions, vizAttachmentPage, vizPages } from "../lib/viz-pages"
 import {
   boundedText,
   COMPACTION_LEASE_MS,
@@ -821,8 +821,13 @@ export const branch = mutation({
       .query("workspaceChatAttachments")
       .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
       .order("asc")
-      .take(MAX_BRANCH_ATTACHMENTS + 1)
-    if (sourceAttachments.length > MAX_BRANCH_ATTACHMENTS)
+      // A message can also carry the state of a page, which is small and isn't counted.
+      .take(MAX_BRANCH_ATTACHMENTS + MAX_BRANCH_MESSAGES)
+    if (
+      sourceAttachments.filter(({ text }) => !vizAttachmentPage(text)).length >
+        MAX_BRANCH_ATTACHMENTS ||
+      sourceAttachments.length === MAX_BRANCH_ATTACHMENTS + MAX_BRANCH_MESSAGES
+    )
       throw new Error("This chat has too much context to branch")
 
     // The branch copies the source's runtime session through the last kept
@@ -952,7 +957,9 @@ export const branch = mutation({
       pagesOf(sourceMessages),
       pagesOf(selectedMessages)
     )
-    for (const { key, version: saved, state, note } of await chatVizStates(ctx, chat._id)) {
+    const lastAskedAt =
+      selectedMessages.findLast(({ role }) => role === "user")?.createdAt ?? 0
+    for (const { key, version: saved, state, note, updatedAt } of await chatVizStates(ctx, chat._id)) {
       const version = versions(key, saved)
       if (version)
         await ctx.db.insert("vizStates", {
@@ -961,7 +968,9 @@ export const branch = mutation({
           version,
           state,
           ...(note ? { note } : {}),
-          updatedAt: now,
+          // Before or after the copied messages, as it was, so what the tutor hasn't been told about
+          // still goes with the next message.
+          updatedAt: updatedAt > lastAskedAt ? now + selectedMessages.length : now - 1,
         })
     }
     return { chatId: branchId }

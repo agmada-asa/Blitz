@@ -9,7 +9,14 @@
  */
 
 import { useMutation, useQuery } from "convex/react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 
 import type { VizPageUse } from "@/components/ui/interactive-blocks"
 import { api } from "@/convex/_generated/api"
@@ -29,24 +36,60 @@ import {
 /** Shortest time between saves, so a slider being dragged isn't saved at every step. */
 const SAVE_INTERVAL_MS = 800
 
-/** The latest a page here has reported, which may not be saved yet. */
-export type PageReport = SavedVizState & {
+/** Where the learner is in a page. It has no time until the server has saved it and said when. */
+export type PageState = Omit<SavedVizState, "updatedAt"> & { updatedAt?: number }
+
+/** The latest a page here has reported. */
+export type PageReport = PageState & {
   /** Whether the learner has done anything in it since it opened. */
   used: boolean
-  /** Whether it is waiting to be saved. */
+  /** Whether it is waiting to be sent to the server. */
   unsaved: boolean
 }
 
-/** Picks where the learner is in a page: what it last reported here, or what is saved if that is newer. */
+/** What the pages of a chat have reported, by page. */
+type Reports = ReadonlyMap<string, PageReport>
+
+/**
+ * Picks where the learner is in a page: what it last reported here, or what is saved if that is newer.
+ * Only the server's times are compared, since another device's clock can be wrong.
+ */
 export function newerState(
   report: PageReport | undefined,
   saved: SavedVizState | undefined
-): SavedVizState | undefined {
+): PageState | undefined {
   if (!report || !saved) return report ?? saved
-  if (report.unsaved) return report
   // A page that has only drawn itself reports what it opened with, which is no newer.
   if (!report.used) return saved.version >= report.version ? saved : report
-  return saved.updatedAt > report.updatedAt ? saved : report
+  return report.updatedAt !== undefined && saved.updatedAt > report.updatedAt ? saved : report
+}
+
+/**
+ * Holds what pages report. A slider reports at every step, so the screen is only told when `show` is
+ * called, while `now` is always up to date.
+ */
+function createReports() {
+  let now: Reports = new Map()
+  let shown = now
+  const listeners = new Set<() => void>()
+  return {
+    now: (): Reports => now,
+    shown: (): Reports => shown,
+    set: (key: string, report: PageReport): void => {
+      now = new Map(now).set(key, report)
+    },
+    clear: (): void => {
+      now = new Map()
+    },
+    show: (): void => {
+      shown = now
+      for (const listener of listeners) listener()
+    },
+    subscribe: (listener: () => void): (() => void) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
 }
 
 /** What `useSavedPages` returns. */
@@ -81,9 +124,8 @@ export function useSavedPages(
 
   const rows = useQuery(api.vizStates.list, chatId && pages.size ? { chatId } : "skip")
   const save = useMutation(api.vizStates.save)
-  /** What pages have reported. A slider reports as it moves, so the screen catches up as it is saved. */
-  const reportsRef = useRef<ReadonlyMap<string, PageReport>>(new Map())
-  const [reports, setReports] = useState<ReadonlyMap<string, PageReport>>(new Map())
+  const [store] = useState(createReports)
+  const reports = useSyncExternalStore(store.subscribe, store.shown, store.shown)
   const timerRef = useRef<number | undefined>(undefined)
   const savedAtRef = useRef(0)
 
@@ -92,22 +134,27 @@ export function useSavedPages(
     window.clearTimeout(timerRef.current)
     savedAtRef.current = Date.now()
     if (!chatId) return
-    const waiting = [...reportsRef.current].filter(([, report]) => report.unsaved)
+    const waiting = [...store.now()].filter(([, report]) => report.unsaved)
     if (!waiting.length) return
-    reportsRef.current = new Map(
-      [...reportsRef.current].map(([key, report]) => [key, { ...report, unsaved: false }])
-    )
-    setReports(reportsRef.current)
-    for (const [key, { version, state, note }] of waiting)
-      void save({ chatId, key, version, state: JSON.stringify(state), ...(note ? { note } : {}) }).catch(
-        () => {
-          // Kept here meanwhile, and sent again with the next change.
-          const report = reportsRef.current.get(key)
-          if (report)
-            reportsRef.current = new Map(reportsRef.current).set(key, { ...report, unsaved: true })
-        }
+    for (const [key, report] of waiting) {
+      const sent: PageReport = { ...report, unsaved: false }
+      store.set(key, sent)
+      /** Notes how the save went, unless the page has changed again since. */
+      const settle = (result: Partial<PageReport>): void => {
+        if (store.now().get(key) !== sent) return
+        store.set(key, { ...sent, ...result })
+        store.show()
+      }
+      const { version, state, note } = report
+      save({ chatId, key, version, state: JSON.stringify(state), ...(note ? { note } : {}) }).then(
+        // Nothing saved means there is a newer version somewhere, which any time is later than.
+        (updatedAt) => settle({ updatedAt: updatedAt ?? 0 }),
+        // Kept here meanwhile, and sent again with the next change.
+        () => settle({ unsaved: true })
       )
-  }, [chatId, save])
+    }
+    store.show()
+  }, [chatId, save, store])
 
   // Leaving the chat, closing the tab or putting the phone away mustn't lose the last thing done.
   useEffect(() => {
@@ -122,10 +169,10 @@ export function useSavedPages(
       document.removeEventListener("visibilitychange", onHidden)
       flush()
       // Another chat's pages can have the same ids.
-      reportsRef.current = new Map()
-      setReports(reportsRef.current)
+      store.clear()
+      store.show()
     }
-  }, [flush])
+  }, [flush, store])
 
   /** The states saved for this chat, by page. */
   const saved = useMemo(
@@ -147,7 +194,8 @@ export function useSavedPages(
       const found = findVizPage(pages, messageId, block)
       if (!found) return undefined
       const { page, current } = found
-      const known = newerState(reports.get(page.key), saved.get(page.key))
+      // A page that has just moved opens from this, so it can't be behind what the learner last did.
+      const known = newerState(store.now().get(page.key), saved.get(page.key))
       const state = vizPageState(page, known)
       return {
         page,
@@ -157,14 +205,13 @@ export function useSavedPages(
         // The status goes with the state it was saved with, which a reply may have changed since.
         note: known && known.version === page.version ? known.note : undefined,
         onSave: ({ state: next, note, used }: { state: VizState; note?: string; used: boolean }) => {
-          const before = reportsRef.current.get(page.key)
+          const before = store.now().get(page.key)
           const inUse = used || (before?.version === page.version && before.used)
-          reportsRef.current = new Map(reportsRef.current).set(page.key, {
+          store.set(page.key, {
             key: page.key,
             version: page.version,
             state: next,
             ...(note ? { note } : {}),
-            updatedAt: Date.now(),
             used: inUse,
             unsaved: inUse,
           })
@@ -178,8 +225,19 @@ export function useSavedPages(
         },
       }
     },
-    [pages, reports, saved, chatId, rows, flush]
+    // `reports` isn't read here, but a change to it is when the screen should ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pages, reports, saved, chatId, rows, flush, store]
   )
 
-  return { pages, saved, reports, reportsRef, find, flush }
+  return {
+    pages,
+    saved,
+    /** What pages have reported, as last shown. */
+    reports,
+    /** What pages have reported up to now. */
+    latestReports: store.now,
+    find,
+    flush,
+  }
 }

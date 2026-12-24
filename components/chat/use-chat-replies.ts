@@ -338,7 +338,7 @@ export function useChatReplies({
     startsCardChat: boolean
   ): void => {
     // Sent from a card in the chat, so what is being written stays as it is.
-    if (options.buildIn) return
+    if (options.buildIn || options.page) return
     if (options.continuationOf) {
       if (options.steeringPrompt) composer.write("")
       return
@@ -387,7 +387,7 @@ export function useChatReplies({
     /** This message creates the card's or passage's chat, which no other view may do meanwhile. */
     const startsCardChat = aboutSubject && !targetChatId
     const attachments = carriesPages
-      ? [...gathered.attachments, ...pages.takeAttachments(options.page)]
+      ? [...gathered.attachments, ...pages.takeAttachments({ asking: options.page })]
       : gathered.attachments
     emptyComposer(options, fromComposer, startsCardChat)
     onError("")
@@ -447,7 +447,7 @@ export function useChatReplies({
         if (options.steeringPrompt) composer.write(options.steeringPrompt)
         return
       }
-      if (options.buildIn) return
+      if (options.buildIn || options.page) return
       // A rejected first turn has not saved its context for a retry.
       // Pages go with the next message by themselves.
       composer.files.setAttachments(
@@ -665,6 +665,8 @@ export function useChatReplies({
     setActionId(messageId)
     onError("")
     try {
+      // Sent first, and the server takes them in order, so the copy has the latest.
+      pages.flush()
       const branched = await branchChat({ chatId, messageId, ...copy })
       onOpenChat(branched.chatId)
       await after?.(branched.chatId)
@@ -697,11 +699,12 @@ export function useChatReplies({
     ): Promise<void> => {
       const message = text.trim()
       if (!message) return
+      const attachments = pages.takeAttachments({ before: messageId })
       await branch(
         messageId,
         { includeMessage: false, editedMessage: message },
         "That message could not be edited.",
-        (branched) => send({ message, chatId: branched })
+        (branched) => send({ message, chatId: branched, attachments })
       )
     },
 

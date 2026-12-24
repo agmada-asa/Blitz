@@ -179,7 +179,10 @@ export function findVizPage(
  * Works out the state a page opens with: what the learner last did, then what replies changed since.
  * @returns The state, or nothing when the page starts afresh.
  */
-export function vizPageState(page: VizPage, saved: SavedVizState | undefined): VizState | undefined {
+export function vizPageState(
+  page: VizPage,
+  saved: Pick<SavedVizState, "version" | "state"> | undefined
+): VizState | undefined {
   // State saved before the page was last written whole belongs to the page it replaced.
   const kept = saved && saved.version >= page.writtenAt ? saved : undefined
   const changes = page.changes.filter(({ version }) => version > (kept?.version ?? 0))
@@ -310,8 +313,42 @@ export function vizStudy(
 /** Starts the id of the attachment that tells the tutor about a page. */
 export const VIZ_ATTACHMENT_PREFIX = "page:"
 
+/** Most pages an earlier part of a chat is recalled with. */
+const MAX_RECALLED_PAGES = 3
+
+/** Finds which page an attachment's text describes, or nothing for a file or link. */
+export function vizAttachmentPage(text: string | undefined): string | undefined {
+  const [, title] =
+    /^Where the learner is in the interactive page “(.*)” in this chat, as the page reports it\./.exec(
+      text ?? ""
+    ) ?? []
+  return title === undefined ? undefined : (/^Page id: #(\S+)$/m.exec(text ?? "")?.[1] ?? title)
+}
+
 /**
- * Describes a page the learner has used, to go with their next message.
+ * Picks the context to recall from earlier in a chat. Each message sent after using a page says where
+ * the learner was in it, so only the latest is kept for each, and they don't take the place of files.
+ * @param newestFirst The chat's attachments.
+ * @param max Most that aren't pages.
+ */
+export function recalledAttachments<Attachment extends { text?: string }>(
+  newestFirst: readonly Attachment[],
+  max: number
+): Attachment[] {
+  const pages = new Set<string>()
+  let others = 0
+  return newestFirst.filter(({ text }) => {
+    const page = vizAttachmentPage(text)
+    if (page === undefined) return (others += 1) <= max
+    if (pages.has(page) || pages.size >= MAX_RECALLED_PAGES) return false
+    pages.add(page)
+    return true
+  })
+}
+
+/**
+ * Describes a page the learner has used, to go with their next message. {@link vizAttachmentPage}
+ * recognises it by its first lines.
  * @param now.state Where the learner has got to.
  * @param now.note The page's own status, such as "2 of 6 done".
  * @param now.error What went wrong in it, if anything did.

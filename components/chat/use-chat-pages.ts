@@ -90,9 +90,9 @@ export function useChatPages({
   embedded: boolean
 }) {
   const messages = chat?.messages ?? NO_MESSAGES
-  const { pages, saved, reports, reportsRef, find, flush } = useSavedPages(chatId, messages)
-  /** When each page was taken off the next message; using it again puts it back. */
-  const [dismissed, setDismissed] = useState<ReadonlyMap<string, number>>(new Map())
+  const { pages, saved, reports, latestReports, find, flush } = useSavedPages(chatId, messages)
+  /** How each page stood when it was taken off the next message; using it again puts it back. */
+  const [dismissed, setDismissed] = useState<ReadonlyMap<string, string>>(new Map())
   const usesStudy = useMemo(
     () => [...pages.values()].some(({ html }) => vizUsesStudy(html)),
     [pages]
@@ -104,26 +104,41 @@ export function useChatPages({
   )
   const { study, units } = useStudy(usesStudy || opensLesson ? projectId : undefined)
 
-  /** When the learner last sent something, which told the tutor about every page used before it. */
-  const lastSentAt = messages.findLast(({ role }) => role === "user")?.createdAt ?? 0
+  /** Works out how each page stands, and when the learner last used it. */
+  const standing = (now: typeof reports, key: string) => {
+    const report = now.get(key)
+    const kept = saved.get(key)
+    const known = newerState(report, kept)
+    return {
+      known,
+      /** By the server's clock, like messages. What it hasn't dated yet is later than all of them. */
+      usedAt:
+        report && !report.used ? (kept?.updatedAt ?? 0) : known ? (known.updatedAt ?? Infinity) : 0,
+      mark: JSON.stringify([known?.version, known?.state]),
+    }
+  }
 
   /**
    * Describes the pages used since the last message, for the next one.
    *
    * @param now - The latest reports; the screen's own can be a moment behind.
-   * @param asking - A page whose question this message is, which goes along whether or not it was used.
+   * @param options.asking - A page whose question this message is, which goes along whether or not it
+   *   was used.
+   * @param options.before - A message being written again, which can only know of the pages before it.
    */
-  const attachments = (now: typeof reports, asking?: AskingPage): DraftAttachment[] =>
-    [...pages.values()].flatMap((page) => {
-      const report = now.get(page.key)
-      const known = newerState(report, saved.get(page.key))
-      const usedAt = report && !report.used ? saved.get(page.key)?.updatedAt : known?.updatedAt
+  const attachments = (
+    now: typeof reports,
+    { asking, before }: { asking?: AskingPage; before?: string } = {}
+  ): DraftAttachment[] => {
+    const end = before ? messages.findIndex(({ id }) => id === before) : messages.length
+    const earlier = messages.slice(0, Math.max(0, end))
+    // The last message told the tutor about every page used before it.
+    const lastSentAt = earlier.findLast(({ role }) => role === "user")?.createdAt ?? 0
+    return [...pages.values()].flatMap((page) => {
+      if (before && !earlier.some(({ id }) => id === page.messageId)) return []
+      const { known, usedAt, mark } = standing(now, page.key)
       const isAsking = asking?.key === page.key
-      const unsent =
-        usedAt !== undefined &&
-        usedAt > lastSentAt &&
-        usedAt > (dismissed.get(page.key) ?? 0)
-      if (!isAsking && !unsent) return []
+      if (!isAsking && (usedAt <= lastSentAt || dismissed.get(page.key) === mark)) return []
       return [
         vizPageAttachment(page, {
           state: vizPageState(page, known),
@@ -132,6 +147,7 @@ export function useChatPages({
         }),
       ]
     })
+  }
 
   /** Finds the address an offer opens. */
   const hrefFor = useCallback(
@@ -180,19 +196,31 @@ export function useChatPages({
     /** The pages that will go with the next message, for the composer to show. */
     attachments: attachments(reports),
 
-    /** Saves the pages and describes them for a message being sent now. */
-    takeAttachments: (asking?: AskingPage): DraftAttachment[] => {
-      const taken = attachments(reportsRef.current, asking)
+    /**
+     * Saves the pages and describes them for a message being sent now.
+     *
+     * @param options.asking - The page whose question it is.
+     * @param options.before - The message it replaces, when one is being edited.
+     */
+    takeAttachments: (
+      options: { asking?: AskingPage; before?: string } = {}
+    ): DraftAttachment[] => {
+      const taken = attachments(latestReports(), options)
       flush()
       return taken
     },
+
+    /** Saves what the learner has just done, for a copy of the chat about to be made. */
+    flush,
 
     /** Takes a page off the next message, until the learner uses it again. */
     dismiss: (attachmentId: string): void => {
       const page = [...pages.values()].find(
         ({ key }) => attachmentId === `${VIZ_ATTACHMENT_PREFIX}${key}`
       )
-      if (page) setDismissed((current) => new Map(current).set(page.key, Date.now()))
+      if (!page) return
+      const { mark } = standing(latestReports(), page.key)
+      setDismissed((current) => new Map(current).set(page.key, mark))
     },
   }
 }

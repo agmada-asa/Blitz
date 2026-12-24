@@ -8,6 +8,8 @@ import {
   readVizNote,
   readVizOffers,
   readVizState,
+  recalledAttachments,
+  vizAttachmentPage,
   VIZ_KEY_MAX_CHARS,
   VIZ_STATE_MAX_CHARS,
   vizPageAttachment,
@@ -133,6 +135,19 @@ test("a page is given names and counts, and nothing else", () => {
     due: 3,
     units: [{ title: "Week 1", lesson: "finished" }],
   })
+})
+
+test("an earlier chat is recalled with each page's latest state, besides its files", () => {
+  const page = vizPages([made]).get("paths")!
+  const at = (done: number) => vizPageAttachment(page, { state: { done } })
+  const file = { id: "f", text: "Lecture notes" }
+  const link: { id: string; text?: string } = { id: "l" }
+  const recalled = recalledAttachments([at(3), at(2), at(1), file, link], 1)
+  assert.deepEqual(recalled, [at(3), file])
+  // Two pages with the same title are told apart by their ids.
+  assert.equal(vizAttachmentPage(at(1).text), "paths")
+  assert.equal(vizAttachmentPage(vizPageAttachment({ ...page, id: undefined }, {}).text), "Shortest paths")
+  assert.equal(vizAttachmentPage("Where the learner is"), undefined)
 })
 
 test("the tutor is told where the learner is in a page", () => {

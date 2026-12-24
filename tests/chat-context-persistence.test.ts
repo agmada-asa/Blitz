@@ -270,6 +270,14 @@ test("a page's progress is saved once, checked, and goes along with a branch tha
     { key: "paths", version: 1, state: '{"done":2}', note: "2 of 6 done" },
   ])
 
+  // The branch's tutor hasn't been told about it, so it is still newer than the copied messages.
+  const latest = (id: string, table: string, at: string) =>
+    Math.max(...db.rows.filter((row) => row.table === table && row.chatId === id).map((row) => Number(row[at])))
+  assert.ok(latest(branch.chatId, "vizStates", "updatedAt") > latest(branch.chatId, "workspaceChatMessages", "createdAt"))
+  await db.patch(db.rows.find((row) => row.key === "paths" && row.chatId === chatId)!._id, { updatedAt: 1 })
+  const told = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as { chatId: string }
+  assert.ok(latest(told.chatId, "vizStates", "updatedAt") < latest(told.chatId, "workspaceChatMessages", "createdAt"))
+
   // A page still open when its chat is deleted saves nothing.
   await db.delete(chatId)
   const rows = db.rows.length
