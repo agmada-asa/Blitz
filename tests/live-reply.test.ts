@@ -240,12 +240,15 @@ test("writing the running reply touches nothing the transcript query read", asyn
   const db = new MemoryDb()
   const { chatId } = seedChat(db, {}, ["First", "Second"])
   const turn = await startTurn(api, db, chatId, "new")
+  const chat = await db.get(chatId)
   now += 250
   await api.progress!({ db }, { ...replyOf(turn), reply: "Some text", thought: "Thinking" })
   await api.saveProviderEvents!(
     { db },
     { ...replyOf(turn), events: [{ id: "tool", title: "Reading", status: "running" }] }
   )
+  // The chat row is left alone too, so no query that reads it re-runs.
+  assert.deepEqual(await db.get(chatId), chat)
   db.forget()
   await api.transcript!({ db }, { chatId })
   assert.equal(db.read(turn.assistantMessageId), false)
@@ -381,4 +384,43 @@ test("the merge waits for both reads, lists a reply once and keeps message objec
   assert.equal(merged.messages[0], first)
   assert.equal(merged.messages[1], last)
   assert.deepEqual(mergeSavedChat({ messages: [first, last] }, last)!.messages, [first, last])
+})
+
+test("a streamed write moves the chat's time only once it is 15 seconds old", async (t) => {
+  let now = 1_000_000
+  t.mock.method(Date, "now", () => now)
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId } = seedChat(db)
+  const turn = await startTurn(api, db, chatId, "one")
+  const movedAt = async (at: number, reply: string) => {
+    now = at
+    await api.progress!({ db }, { ...replyOf(turn), reply })
+    return (await db.get(chatId))!.updatedAt
+  }
+  assert.equal(await movedAt(1_000_250, "a"), 1_000_000)
+  assert.equal(await movedAt(1_015_000, "ab"), 1_000_000)
+  assert.equal(await movedAt(1_015_001, "abc"), 1_015_001)
+  assert.equal(await movedAt(1_020_000, "abcd"), 1_015_001)
+})
+
+test("a turn is stale two minutes after its last write, not after the chat's time", async (t) => {
+  let now = 1_000_000
+  t.mock.method(Date, "now", () => now)
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId } = seedChat(db, { providerId: "codex" })
+  const turn = await startTurn(api, db, chatId, "one")
+  // The last write is inside the heartbeat, so the chat still says 1,000,000.
+  now = 1_010_000
+  await api.progress!({ db }, { ...replyOf(turn), reply: "Half", thought: "Thinking" })
+
+  now = 1_010_000 + 119_000
+  await assert.rejects(startTurn(api, db, chatId, "early"), /Wait for the active reply/)
+  // Deleting still waits for a live turn's thread to be bound.
+  await assert.rejects(api.remove!({ db }, { chatId }), /still starting/)
+
+  now = 1_010_000 + 120_000
+  await startTurn(api, db, chatId, "late")
+  assert.equal((await db.get(turn.assistantMessageId))!.status, "failed")
 })

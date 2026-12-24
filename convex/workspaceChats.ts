@@ -22,14 +22,15 @@ import { addTurnNotice } from "../lib/turn-notices"
 import { branchedVizVersions, vizAttachmentPage, vizPages } from "../lib/viz-pages"
 import {
   boundedText,
+  CHAT_HEARTBEAT_MS,
   COMPACTION_LEASE_MS,
   messageView,
   persistedChatProvider,
   providerSelection,
   replyBeingWritten,
-  STALE_TURN_MS,
   startTurnFields,
   titleForMessage,
+  turnIsStale,
 } from "./chatFields"
 import { startChatTurn } from "./chatTurns"
 import {
@@ -419,7 +420,7 @@ export function deletionPlan(
  *
  * A turn counts as unbound until its reply records a provider turn ID, and
  * while the chat has no saved thread or still waits on a branch's fork or a
- * handoff, which `bindTurn` clears. A turn idle for `STALE_TURN_MS` is
+ * handoff, which `bindTurn` clears. A turn that `turnIsStale` is
  * treated as dead, so a chat stranded before its bind can still be deleted.
  */
 async function awaitingThreadBind(
@@ -430,13 +431,13 @@ async function awaitingThreadBind(
   if (
     chat.status !== "running" ||
     !chat.activeMessageId ||
-    chat.updatedAt <= now - STALE_TURN_MS ||
     // Other runtimes' threads are never tidied, so there is nothing to wait for.
     (chat.providerId !== undefined && !TIDY_PROVIDERS.has(chat.providerId))
   )
     return false
   const active = await ctx.db.get(chat.activeMessageId)
-  if (!active || active.status !== "running") return false
+  if (!active || active.status !== "running" || turnIsStale(chat, active, now))
+    return false
   const turnBound =
     active.providerTurnId !== undefined || active.codexTurnId !== undefined
   const threadSaved = Boolean(chat.providerSessionId || chat.codexThreadId)
@@ -1147,7 +1148,9 @@ export const progress = mutation({
       ...(args.thought !== undefined ? { thought: args.thought } : {}),
       updatedAt: now,
     })
-    await ctx.db.patch(chat._id, { updatedAt: now })
+    // Not every write: that would re-run the chat list and all that reads it.
+    if (now - chat.updatedAt > CHAT_HEARTBEAT_MS)
+      await ctx.db.patch(chat._id, { updatedAt: now })
   },
 })
 
