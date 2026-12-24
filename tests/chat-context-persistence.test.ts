@@ -371,10 +371,27 @@ test("saved model choices survive global changes and new chats still use the glo
   assert.deepEqual(savedChatReplySelection(configured, { providerId: "codex" }), configured)
 })
 
+test("a branch keeps working in the source's project, without its access", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    { projectId: "projects_x", workingProjectId: "projects_x", agentAutonomy: "full" },
+    [{ request: "One", reply: "First", turnId: "turn_1" }]
+  )
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as {
+    chatId: string
+  }
+  const branched = await db.get(branch.chatId)
+  assert.equal(branched?.projectId, "projects_x")
+  assert.equal(branched?.workingProjectId, "projects_x")
+  assert.equal(branched?.agentAutonomy, undefined)
+})
+
 test("branches replay instead where a copy would not resume", async () => {
   const api = await handlers()
   const db = new MemoryDb()
-  // Claude Code keeps sessions per folder, and a working project's folder is not the branch's.
+  // Claude Code keeps sessions per folder, so a chat in a working project's folder replays.
   const project = seedChat(
     db,
     { providerId: "claude-code", providerSessionId: "s", workingProjectId: "projects_x" },

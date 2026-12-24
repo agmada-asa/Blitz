@@ -841,6 +841,7 @@ export const branch = mutation({
     const now = Date.now()
     const branchId = await ctx.db.insert("workspaceChats", {
       ...(chat.projectId ? { projectId: chat.projectId } : {}),
+      ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
       title:
         !args.includeMessage && targetIndex === 0 && editedMessage
           ? titleForMessage(editedMessage)
