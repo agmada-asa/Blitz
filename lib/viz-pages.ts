@@ -56,6 +56,8 @@ export type VizPage = {
   id?: string
   title?: string
   html: string
+  /** Whether the block that wrote it had no closing fence, so some of it may be missing. */
+  unclosed?: boolean
   /** How many times replies have written or changed it. */
   version: number
   /** The `version` that last wrote its whole HTML, before which saved state no longer applies. */
@@ -148,13 +150,14 @@ export function vizPages(
       const earlier = pages.get(key)
       // A reply the learner stopped with a note counts as finished, though its page may be cut off.
       // Keep the whole one, with what they did in it, even if the reply only forgot its last fence.
-      if (earlier && block.unclosed) continue
+      if (earlier && !earlier.unclosed && block.unclosed) continue
       const version = (earlier?.version ?? 0) + 1
       pages.set(key, {
         key,
         ...(block.id ? { id: block.id } : {}),
         title: block.title ?? earlier?.title ?? titleFromId(block.id),
         html: block.html,
+        ...(block.unclosed ? { unclosed: true } : {}),
         version,
         writtenAt: version,
         writes: [...(earlier?.writes ?? []), version],

@@ -71,6 +71,10 @@ test("a page still being written, or cut off, doesn't replace the one before it"
   }
   // With no page before it, a finished reply that only forgot its last fence still shows its page.
   assert.equal(vizPages([reply("m3", partial)]).get("paths")?.html, "<p>tw")
+  // There is no whole page to keep, so a later one that forgot its fence too is still the better one.
+  const unfenced = reply("m4", "```viz #paths\n<p>two</p>")
+  assert.equal(vizPages([reply("m3", partial), unfenced]).get("paths")?.html, "<p>two</p>")
+  assert.equal(vizPages([reply("m3", partial), changed, unfenced]).get("paths")?.html, "<p>two</p>")
   // The next whole one replaces it.
   assert.equal(vizPages([made, reply("m2", partial), rewritten]).get("paths")?.html, "<p>two</p>")
 })
