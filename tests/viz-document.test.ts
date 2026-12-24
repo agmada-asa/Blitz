@@ -39,6 +39,24 @@ test("a page is locked in two frames, each under the policy", () => {
     assert.ok(VIZ_CONTENT_SECURITY_POLICY.includes(blocked))
 })
 
+test("only scripts written in a page run, so it can't go to a javascript: address", () => {
+  // Safari relies on this, and the tests that run pages may only have Chrome to do it in.
+  const scripts = /script-src ([^;]*);/.exec(VIZ_CONTENT_SECURITY_POLICY)?.[1]
+  assert.match(scripts ?? "", /^'nonce-\w+'$/)
+  assert.doesNotMatch(VIZ_CONTENT_SECURITY_POLICY, /script-src-elem/)
+  const nonce = scripts!.slice("'nonce-".length, -1)
+  const document = buildVizDocument(
+    `<script>one()</script><SCRIPT type="module">two()</SCRIPT><script src="blitz:chart"></script><script>const tag = "<script>"</script>`,
+    { theme, libraries: { chart: "const tag = '<script>'" } }
+  )
+  const page = innerDocument(document)
+  for (const code of ["one()", "two()", "const tag = '<script>'"])
+    assert.match(page.slice(0, page.indexOf(code)), new RegExp(`<script nonce=${nonce} ?[^>]*>$`))
+  // Marking a tag inside a string leaves the string whole.
+  assert.ok(page.includes(`const tag = "<script nonce=${nonce} >"`))
+  assert.match(document, new RegExp(`<script nonce=${nonce}>addEventListener`))
+})
+
 test("a page can't declare a shadow root, where a frame would go unseen", () => {
   for (const html of [
     '<template shadowrootmode="open"><p>Hi</p></template>',
@@ -85,7 +103,7 @@ test("a page's libraries are put inside it, and unknown ones are left out", () =
   assert.deepEqual(vizLibraries(html), ["chart", "katex"])
   // A replacement string would treat `$&` in the code as the matched tag.
   const page = innerDocument(buildVizDocument(html, { theme, libraries: { chart: "window.Chart='$&'" } }))
-  assert.match(page, /<script>window\.Chart='\$&'<\/script>/)
+  assert.match(page, /<script nonce=viz>window\.Chart='\$&'<\/script>/)
   assert.doesNotMatch(page, /blitz:/)
 })
 

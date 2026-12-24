@@ -69,9 +69,20 @@ export type VizStart = {
 /** Prefix of every message between the app and a page. */
 export const VIZ_MESSAGE = "blitz-viz-"
 
-/** Content Security Policy of both frames: inline code only, no network access and nowhere to go. */
+/**
+ * Marks the scripts written in a document, which are the only ones its policy runs. It is no secret: a
+ * page may run any code it likes. What it stops is a page going to a `javascript:` address, which can't
+ * carry the mark. Safari would put the HTML one returns in the same frame, without the bridge.
+ */
+const SCRIPT_NONCE = "viz"
+
+/**
+ * Content Security Policy of both frames: code written in the document only, no network access and
+ * nowhere to go. Handlers such as `onclick` are allowed on their own, as they can't carry a nonce.
+ */
 export const VIZ_CONTENT_SECURITY_POLICY =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  `default-src 'none'; script-src 'nonce-${SCRIPT_NONCE}'; script-src-attr 'unsafe-inline'; ` +
+  "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 
 /**
  * Restricts a theme value to characters that cannot close the style element or a CSS declaration.
@@ -117,6 +128,9 @@ export function vizThemeDeclarations(theme: VizTheme): string {
  * page can't have one: `attachShadow` is taken away, and so is every function that reads HTML other
  * than those known not to make one, since browsers keep adding ones that do. `buildVizDocument` takes
  * the declarations out of the page itself.
+ *
+ * Going back or forward is taken away too: in Safari and Firefox it moves the whole tab, so a page
+ * could throw the learner out of the chat each time they opened it.
  */
 const bridgeScript = `(function (start) {
   "use strict";
@@ -130,12 +144,16 @@ const bridgeScript = `(function (start) {
     if (/^(webkit|moz)?RTC|^WebTransport/.test(name))
       try { define(window, name, { value: undefined }); } catch (error) {}
   });
+  function takeAway(owner, name) {
+    define(owner, name, { value: function () { throw new Error(name + " doesn't work in a page here"); } });
+  }
   [Document, Document.prototype, Element.prototype].forEach(function (owner) {
     Object.getOwnPropertyNames(owner).forEach(function (name) {
       if (/^(attachShadow|write|writeln|open)$/.test(name) || (/HTML/.test(name) && !/^(innerHTML|outerHTML|insertAdjacentHTML|getHTML)$/.test(name)))
-        define(owner, name, { value: function () { throw new Error(name + " doesn't work in a page here"); } });
+        takeAway(owner, name);
     });
   });
+  ["back", "forward", "go"].forEach(function (name) { takeAway(History.prototype, name); });
   // Runs before a new frame's own code can.
   new MutationObserver(function () {
     var frames = apply(find, document, ["iframe, frame, object, embed"]);
@@ -214,7 +232,9 @@ const bridgeScript = `(function (start) {
   });
   document.addEventListener("securitypolicyviolation", function (event) {
     // Text falls back to the app's font, so a blocked font does no harm.
-    if (event.effectiveDirective !== "font-src") report("Blocked " + (event.blockedURI || event.violatedDirective) + ". A page can't load anything from the network.");
+    if (event.effectiveDirective === "font-src") return;
+    if (event.blockedURI === "inline") report("Blocked a script the page added as it ran. Only scripts written in its HTML work.");
+    else report("Blocked " + (event.blockedURI || event.violatedDirective) + ". A page can't load anything from the network.");
   });
   // A page sized from its frame, as with 100vh, grows each time the frame grows to fit it. So growth
   // that only follows the frame's own height is allowed once, then the frame settles at a comfortable
@@ -408,10 +428,13 @@ export function buildVizDocument(
     start?: VizStart
   }
 ): string {
+  const openScript = `<script nonce=${SCRIPT_NONCE}>`
   const content = html
+    // First, so it doesn't touch the libraries' code. Without quotes, since the tag may be in a string.
+    .replace(/<script(?=[\s/>])/gi, `<script nonce=${SCRIPT_NONCE} `)
     .replace(LIBRARY_TAG, (_tag, name: string) => {
       const code = libraries[name.toLowerCase() as VizLibrary]
-      return code ? `<script>${code}</script>` : ""
+      return code ? `${openScript}${code}</script>` : ""
     })
     .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh[^>]*>/gi, "")
     // Declares a shadow root as the page is read, which the bridge couldn't watch. Last, since taking
@@ -429,7 +452,7 @@ export function buildVizDocument(
     `<style id="blitz-viz-theme">:root { ${declarations} }</style>`,
     fontFace,
     `<style>${baseStyles}</style>`,
-    `<script>${bridgeScript}(${scriptJson(start)});</script>`,
+    `${openScript}${bridgeScript}(${scriptJson(start)});</script>`,
     '</head><body><div id="blitz-viz-root">',
     content,
     "</div></body></html>",
@@ -438,7 +461,7 @@ export function buildVizDocument(
     HEAD,
     // Both frames take the theme's scheme, or the browser paints a white backdrop between them.
     `<style>:root { color-scheme: ${theme.dark ? "dark" : "light"}; } html, body, iframe { display: block; width: 100%; height: 100%; margin: 0; border: 0; } body { overflow: hidden; }</style>`,
-    `<script>${relayScript}</script>`,
+    `${openScript}${relayScript}</script>`,
     "</head><body>",
     `<iframe title="Page" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${attribute(page)}"></iframe>`,
     "</body></html>",
