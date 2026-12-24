@@ -39,7 +39,9 @@ A `viz` block is any HTML page (up to 150,000 characters), drawn in a card in th
 
 ### The sandbox
 
-The HTML was written by a model that has read the learner's files and web pages, so `lib/viz-document.ts` treats it as untrusted. It runs in a `sandbox="allow-scripts"` frame, which can't reach the app, its storage or the network, inside another frame of Blitz's own. The policy in both (`VIZ_CONTENT_SECURITY_POLICY`) allows inline scripts and styles and `data:`/`blob:` images, fonts and media. The outer frame is there because a page can send itself to another address, with whatever it knows in the link, and only the frame around it can refuse that. WebRTC isn't covered by any policy, so the bridge script takes it away and removes frames a page adds, which would have it back.
+The HTML was written by a model that has read the learner's files and web pages, so `lib/viz-document.ts` treats it as untrusted. It runs in a `sandbox="allow-scripts"` frame, which can't reach the app, its storage or the network, inside another frame of Blitz's own. The policy in both (`VIZ_CONTENT_SECURITY_POLICY`) allows inline scripts and styles and `data:`/`blob:` images, fonts and media. The outer frame is there because a page can send itself to another address, with whatever it knows in the link, and only the frame around it can refuse that. WebRTC isn't covered by any policy, so the bridge script takes it away and removes frames a page adds, which would have it back. It keeps its own copies of the browser functions it relies on, since a page can replace them, and closes the ways to make a shadow root it couldn't watch: `document.write`, `setHTMLUnsafe`, `parseHTMLUnsafe`, clonable roots and `shadowrootmode` in the page's HTML.
+
+That last part is a list of known routes, so treat it as weaker than the policy. A `preconnect` link isn't covered by the policy either: no browser we tried acted on one here, or on the same link in an ordinary page, so that isn't proof it never will.
 
 A page knows only what Blitz gives it: the theme, its own state and, if it asks, the learner's progress as names and counts (`vizStudy`). It can't act either. It can suggest buttons, which Blitz draws and the learner presses.
 
@@ -53,7 +55,7 @@ Theme colours are passed in as CSS variables (`VIZ_TOKENS`) and updated by messa
 
 ### State
 
-`blitz.start(defaults, draw)` draws a page from its state, and `blitz.save(state, note)` keeps it and draws the page again. `components/chat/use-saved-pages.ts` saves it in `vizStates` (up to 8,000 characters for each page and 100 pages for each chat), in chats and lessons alike. Nothing is saved until the learner uses the page.
+`blitz.start(defaults, draw)` draws a page from its state, and `blitz.save(state, note)` keeps it and draws the page again. `components/chat/use-saved-pages.ts` saves it in `vizStates` (up to 8,000 characters for each page and 100 pages for each chat), in chats and lessons alike. Nothing is saved until the learner uses the page, which the browser vouches for and the bridge proves with a key the page can't read.
 
 A page with an id, as in <code>```viz #paths Shortest paths</code>, can be changed by a later reply. A JSON object under the same id changes those parts of its state and keeps the rest. HTML under the same id replaces the page and starts it afresh. Either way the page moves to that reply and its earlier place links to it. `lib/viz-pages.ts` works this out from the messages. Each write or change is a version, and saved state notes the version it was made on, so a change a reply made is applied once.
 
@@ -61,8 +63,8 @@ A page with an id, as in <code>```viz #paths Shortest paths</code>, can be chang
 
 `components/chat/use-chat-pages.ts` adds what only a chat has:
 
-- A page used since the last message goes with the next one as an attachment with its state, shown as a chip the learner can take off.
-- `blitz.offer({ask})` shows a button that sends exactly the text on it. `{open: "drill" | "review" | "practice" | "lesson"}` shows a link that Blitz names. Beside a lesson the links are left out, since they would lead away from it.
+- A page used since the last message goes with the next one as an attachment with its state, shown as a chip the learner can take off. When a chat is rebuilt for the tutor, only the latest state of each page is recalled, and it doesn't take the place of a file.
+- `blitz.offer({ask})` shows a button that sends exactly the text on it, leaving whatever is in the message box. `{open: "drill" | "review" | "practice" | "lesson"}` shows a link that Blitz names. Beside a lesson the links are left out, since they would lead away from it.
 - The draw function's second argument is the learner's progress in the chat's module.
 - A page that reports an error shows **Ask Blitz to fix it**, which sends the error along.
 

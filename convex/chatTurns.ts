@@ -22,6 +22,7 @@ import {
   teachRedoRequest,
   teachSectionAgainRequest,
 } from "../lib/teach-updates"
+import { recalledAttachments } from "../lib/viz-pages"
 import {
   boundedText,
   COMPACTION_LEASE_MS,
@@ -38,6 +39,8 @@ const MAX_REPLAY_MESSAGE_CHARACTERS = 32_000
 const MAX_REPLAY_MESSAGES = 24
 /** Maximum earlier context items returned when a Codex thread needs recovery. */
 const MAX_REPLAY_ATTACHMENTS = 8
+/** Attachments read to find those, since most in a chat may be one page's earlier states. */
+const MAX_READ_ATTACHMENTS = 40
 /** Maximum inline context text returned when a Codex thread needs recovery. */
 const MAX_REPLAY_ATTACHMENT_CHARACTERS = 96_000
 /** Maximum text saved for one attachment. */
@@ -343,11 +346,14 @@ async function openTurn(
   if (args.after && priorMessages[0]?.status === "failed")
     throw new Error("Resume the last reply before moving on.")
   const priorAttachments = chatId
-    ? await ctx.db
-        .query("workspaceChatAttachments")
-        .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-        .order("desc")
-        .take(MAX_REPLAY_ATTACHMENTS)
+    ? recalledAttachments(
+        await ctx.db
+          .query("workspaceChatAttachments")
+          .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
+          .order("desc")
+          .take(MAX_READ_ATTACHMENTS),
+        MAX_REPLAY_ATTACHMENTS
+      )
     : []
   const providerInstanceId = chat?.providerInstanceId ?? requestedInstance
   const providerModel = chat?.providerModel ?? requestedModel

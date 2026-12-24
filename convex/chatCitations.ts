@@ -8,6 +8,7 @@ import {
   passageScore,
   type ChatCitation,
 } from "../lib/citations"
+import { vizAttachmentPage } from "../lib/viz-pages"
 import { retrieveProjectContext } from "./sourceRetrieval"
 
 /** Registers an extracted upload in its project without enqueueing study generation. */
@@ -103,11 +104,16 @@ export const prepare = mutation({
     )
       throw new Error("Chat turn is no longer active")
     if (args.chunkIds.length > 60) throw new Error("Too many source passages")
-    const attachments = await ctx.db
-      .query("workspaceChatAttachments")
-      .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
-      .order("desc")
-      .take(32)
+    // Where the learner is in an interactive page is no source to cite, and each message can carry one.
+    const attachments = (
+      await ctx.db
+        .query("workspaceChatAttachments")
+        .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
+        .order("desc")
+        .take(64)
+    )
+      .filter(({ text }) => !vizAttachmentPage(text))
+      .slice(0, 32)
     const projects = new Set(
       [chat.projectId, ...attachments.map((item) => item.projectId)].filter(
         Boolean

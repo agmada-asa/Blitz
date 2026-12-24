@@ -9,6 +9,7 @@ import {
 } from "../interactive-blocks.ts"
 import { isTeachRedoStyle, type TeachRedoStyle } from "../teach.ts"
 import { TUTOR_REPLY_GUIDANCE } from "../teaching-voice.ts"
+import { vizAttachmentPage } from "../viz-pages.ts"
 import { BLITZ_GUIDE_PROMPT } from "./blitz-guide.ts"
 
 /** Maximum user message size accepted by workspace chat. */
@@ -570,10 +571,13 @@ export function mergeWorkspaceChatReplay(
 ): WorkspaceChatPromptInput {
   const card = request.card ?? replay.card
   const projectIds = [...request.projectIds]
+  // Interactive pages are small and few, so they don't count towards the limit on files.
+  let files = request.attachments.filter(({ text }) => !vizAttachmentPage(text)).length
+  const pages = new Set(request.attachments.map(({ text }) => vizAttachmentPage(text)))
   for (const projectId of replay.projectIds) {
     if (
       projectIds.length >= 3 ||
-      request.attachments.length + projectIds.length + (card ? 1 : 0) >=
+      files + projectIds.length + (card ? 1 : 0) >=
         MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS
     )
       break
@@ -585,12 +589,17 @@ export function mergeWorkspaceChatReplay(
     MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS -
     attachments.reduce((total, attachment) => total + attachment.text.length, 0)
   for (const attachment of replay.attachments) {
-    if (
-      attachments.length + projectIds.length + (card ? 1 : 0) >=
-        MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS ||
-      remainingCharacters <= 0
+    if (remainingCharacters <= 0) break
+    const page = vizAttachmentPage(attachment.text)
+    if (page) {
+      // This message says where the learner is in the page now.
+      if (pages.has(page)) continue
+    } else if (
+      files + projectIds.length + (card ? 1 : 0) >=
+      MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS
     )
-      break
+      continue
+    else files += 1
     const text = attachment.text.slice(0, remainingCharacters)
     attachments.push({ ...attachment, text })
     remainingCharacters -= text.length
