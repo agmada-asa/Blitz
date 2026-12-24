@@ -14,7 +14,7 @@ import { existsSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { blitzHome, homePaths } from "../electron/release-manager.mjs"
-import { seedSampleModule } from "./test-host/sample-module.mjs"
+import { callConvex, seedSampleModule } from "./test-host/sample-module.mjs"
 
 const READY_TIMEOUT_MS = 10 * 60_000
 const checkout = fileURLToPath(new URL("..", import.meta.url))
@@ -54,10 +54,10 @@ try {
     readFileSync(join(checkout, ".convex", "local", "default", "config.json"), "utf8")
   )
   const convexUrl = `http://127.0.0.1:${config.ports.cloud}`
-  const projectId = await convex(convexUrl, "mutation", "projects:createProject", {
+  const projectId = await callConvex(convexUrl, "mutation", "projects:createProject", {
     title: "Smoke test",
   })
-  const project = await convex(convexUrl, "query", "projects:getProject", { projectId })
+  const project = await callConvex(convexUrl, "query", "projects:getProject", { projectId })
   if (project?.title !== "Smoke test")
     throw new Error(`The new project read back as ${JSON.stringify(project)}.`)
   const page = await fetch(`http://127.0.0.1:${port}/projects/${projectId}`)
@@ -131,25 +131,6 @@ function devLogSinceStart() {
   } catch {
     return ""
   }
-}
-
-/**
- * Calls a public Convex function over the local backend's HTTP API.
- * @param {string} url The local Convex URL.
- * @param {"query" | "mutation"} kind The function kind.
- * @param {string} path The function, as `module:name`.
- * @param {Record<string, unknown>} args Its arguments.
- */
-async function convex(url, kind, path, args) {
-  const response = await fetch(`${url}/api/${kind}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, args, format: "json" }),
-  })
-  const body = await response.json()
-  if (body.status !== "success")
-    throw new Error(`${path} failed: ${body.errorMessage ?? response.status}`)
-  return body.value
 }
 
 /** Stops the launcher and everything it started. */

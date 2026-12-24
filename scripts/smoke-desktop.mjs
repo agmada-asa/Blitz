@@ -16,6 +16,7 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { readServerState } from "../electron/auto-update.mjs"
 import { blitzHome, homePaths } from "../electron/release-manager.mjs"
+import { callConvex } from "./test-host/sample-module.mjs"
 
 /** The port the app serves on when it hosts the services itself. */
 const DESKTOP_PORT = 3008
@@ -83,9 +84,9 @@ try {
   // Next answers before Convex has started and pushed the functions, so the
   // first call is retried until the database takes it.
   const projectId = await retry(() =>
-    convex(convexUrl, "mutation", "projects:createProject", { title: "Desktop smoke test" })
+    callConvex(convexUrl, "mutation", "projects:createProject", { title: "Desktop smoke test" })
   )
-  const project = await convex(convexUrl, "query", "projects:getProject", { projectId })
+  const project = await callConvex(convexUrl, "query", "projects:getProject", { projectId })
   if (project?.title !== "Desktop smoke test")
     throw new Error(`The new project read back as ${JSON.stringify(project)}.`)
   const page = await fetch(`${origin}/projects/${projectId}`)
@@ -164,25 +165,6 @@ async function retry(call, timeoutMs = 3 * 60_000) {
       await new Promise((resolve) => setTimeout(resolve, 2_000))
     }
   }
-}
-
-/**
- * Calls a public Convex function over the local backend's HTTP API.
- * @param {string} url The local Convex URL.
- * @param {"query" | "mutation"} kind The function kind.
- * @param {string} path The function, as `module:name`.
- * @param {Record<string, unknown>} args Its arguments.
- */
-async function convex(url, kind, path, args) {
-  const response = await fetch(`${url}/api/${kind}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path, args, format: "json" }),
-  })
-  const body = await response.json()
-  if (body.status !== "success")
-    throw new Error(`${path} failed: ${body.errorMessage ?? response.status}`)
-  return body.value
 }
 
 /** Quits the app the way closing its window does, then makes sure it is gone. */
