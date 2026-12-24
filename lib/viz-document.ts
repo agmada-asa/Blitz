@@ -123,7 +123,7 @@ const bridgeScript = `(function (start) {
   // Takes the key out of the page's reach.
   document.currentScript.remove();
   var host = parent, post = host.postMessage.bind(host), prefix = "${VIZ_MESSAGE}";
-  var state, render, study = start.study, used = false, drawing = false, full = false, reported = [];
+  var state, render, study = start.study, used = false, drawing = false, justOffered = false, full = false, reported = [];
   var apply = Reflect.apply, define = Object.defineProperty, stringify = JSON.stringify;
   var removeElement = Element.prototype.remove, find = Document.prototype.querySelectorAll;
   Object.getOwnPropertyNames(window).forEach(function (name) {
@@ -182,7 +182,15 @@ const bridgeScript = `(function (start) {
       draw();
     },
     offer: function () {
-      send("offer", { items: JSON.parse(JSON.stringify(Array.prototype.slice.call(arguments))) });
+      var items = Array.prototype.slice.call(arguments);
+      // Pages often offer a question and then save, and the redraw, knowing nothing of it, offers
+      // nothing. That mustn't take back what was offered a moment before.
+      if (!items.some(Boolean)) { if (drawing && justOffered) return; }
+      else if (!drawing) {
+        justOffered = true;
+        setTimeout(function () { justOffered = false; }, 0);
+      }
+      send("offer", { items: JSON.parse(JSON.stringify(items)) });
     },
     color: function (name) {
       return getComputedStyle(document.documentElement).getPropertyValue(name).trim();

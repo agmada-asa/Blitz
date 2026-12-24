@@ -1,7 +1,8 @@
 /**
- * Runs hostile pages in a real browser and checks that none ends up with WebRTC, the one thing that
- * reaches the network without asking the page's policy. A frame a page adds would have it, so each
- * attempt tries to keep one. Skipped where there is no Chrome or Playwright browser.
+ * Runs pages in a real browser. Hostile ones must not end up with WebRTC, the one thing that reaches
+ * the network without asking the page's policy: a frame a page adds would have it, so each attempt
+ * tries to keep one. Another checks what a page offers as it is used. Skipped where there is no Chrome
+ * or Playwright browser.
  */
 import assert from "node:assert/strict"
 import { test } from "node:test"
@@ -99,6 +100,38 @@ test("a page can't keep a frame of its own, where WebRTC would be back", async (
         assert.equal(await frames[2]!.evaluate("typeof RTCPeerConnection"), "undefined", name)
       })
     )
+  } finally {
+    await browser.close()
+  }
+})
+
+test("a question offered just before saving outlives the redraw, until the next one", async (t) => {
+  const browser = await openBrowser()
+  if (!browser) return t.skip("no browser to run pages in")
+  try {
+    const page = await browser.newPage()
+    await page.setContent('<iframe id="outer" sandbox="allow-scripts"></iframe>')
+    const offered = page.evaluate(
+      () =>
+        new Promise<unknown[]>((resolve) => {
+          const all: unknown[] = []
+          addEventListener("message", ({ data }) => {
+            if (data.type === "blitz-viz-offer") all.push(data.items)
+          })
+          setTimeout(() => resolve(all), 700)
+        })
+    )
+    const html = `<script>
+      blitz.start({ picks: 0 }, () => blitz.offer(false));
+      setTimeout(() => { blitz.offer({ ask: "Why not B?" }); blitz.save({ picks: 1 }) }, 100);
+      setTimeout(() => blitz.save({ picks: 2 }), 200);
+    </script>`
+    await page.$eval(
+      "#outer",
+      (frame, srcdoc) => void ((frame as HTMLIFrameElement).srcdoc = srcdoc),
+      buildVizDocument(html, { theme: { dark: false, tokens: {}, fontFamily: "sans-serif" } })
+    )
+    assert.deepEqual(await offered, [[false], [{ ask: "Why not B?" }], [false]])
   } finally {
     await browser.close()
   }
