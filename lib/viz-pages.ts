@@ -79,6 +79,12 @@ function htmlMark(html: string): string {
   return `:${(hash >>> 0).toString(36)}${html.length.toString(36)}`
 }
 
+/** Makes a title from a page's id, such as "dijkstra-practice", since tutors sometimes give only that. */
+function titleFromId(id: string | undefined): string | undefined {
+  const words = id?.replace(/[-_]+/g, " ").trim()
+  return words ? words[0]!.toUpperCase() + words.slice(1) : undefined
+}
+
 /**
  * Finds the page blocks in one reply.
  * @param markdown The reply so far.
@@ -138,7 +144,7 @@ export function vizPages(
       pages.set(key, {
         key,
         ...(block.id ? { id: block.id } : {}),
-        title: block.title ?? earlier?.title,
+        title: block.title ?? earlier?.title ?? titleFromId(block.id),
         html: block.html,
         version,
         writtenAt: version,

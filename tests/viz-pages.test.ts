@@ -47,6 +47,8 @@ test("a page lives in the latest reply that wrote or changed it", () => {
   assert.equal(findVizPage(pages, "m1", first)?.current, false)
   assert.equal(findVizPage(pages, "m2", change)?.current, true)
   assert.equal(findVizPage(vizPages([made]), "m1", first)?.current, true)
+  // A page given no title is still called something.
+  assert.equal(vizPages([reply("m1", viz("#shortest-paths", "<p>one</p>"))]).get("shortest-paths")?.title, "Shortest paths")
 })
 
 test("a change to a page the chat doesn't have is left out", () => {
