@@ -4,6 +4,7 @@ import { v } from "convex/values"
 import type { Doc, Id } from "./_generated/dataModel"
 import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
+import type { ChatCitation, CitationLink } from "../lib/citations"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { teachRedoStyleField } from "./teachFields"
 
@@ -148,4 +149,61 @@ export function titleForMessage(message: string): string {
   return firstLine.length <= 64
     ? firstLine
     : `${firstLine.slice(0, 63).trimEnd()}…`
+}
+
+/**
+ * Cuts a reply's saved citation manifest down to what a reader can draw. A
+ * manifest holds every passage offered to the model, about a kilobyte each, and
+ * few are cited; a transcript is re-sent on every streamed write. Opening a
+ * citation loads its passage by id (`chatCitations.read`).
+ *
+ * @param content The reply's Markdown, whole or still streaming.
+ * @param citations The reply's saved manifest.
+ * @returns The manifest entries `content` links to as `citation:ID`, in manifest
+ *   order and without passage text, and whether the whole manifest spans more
+ *   than one file, which makes a citation chip name its file.
+ */
+export function linkedCitations(content: string, citations: readonly ChatCitation[]) {
+  const linked = new Set(
+    Array.from(content.matchAll(/citation:([a-zA-Z0-9_-]+)/g), (match) => match[1])
+  )
+  return {
+    citations: citations
+      .filter((citation) => linked.has(citation.id))
+      .map(({ id, filename, label }): CitationLink => ({ id, filename, label })),
+    citationsSpanFiles: citations.some(
+      (citation) => citation.filename !== citations[0].filename
+    ),
+  }
+}
+
+/**
+ * Shapes one saved message for a browser reading a transcript.
+ *
+ * @param message The stored row.
+ * @returns The message with absent fields made explicit and its citations cut
+ *   to the linked ones (see `linkedCitations`).
+ */
+export function messageView(message: Doc<"workspaceChatMessages">) {
+  return {
+    id: message._id,
+    clientMessageId: message.clientMessageId ?? null,
+    role: message.role,
+    content: message.content,
+    thought: message.thought ?? null,
+    durationMs: message.durationMs ?? null,
+    status: message.status,
+    agentApproval: message.agentApproval,
+    agentRequests: message.agentRequests ?? [],
+    providerEvents: message.providerEvents ?? [],
+    ...linkedCitations(message.content, message.citations ?? []),
+    annotations: message.annotations ?? [],
+    steeringNotes: message.steeringNotes ?? [],
+    notices: message.notices ?? [],
+    redoStyle: message.redoStyle ?? null,
+    replacesMessageId: message.replacesMessageId ?? null,
+    redoSectionId: message.redoSectionId ?? null,
+    continuedWith: message.continuedWith ?? null,
+    createdAt: message.createdAt,
+  }
 }

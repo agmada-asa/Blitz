@@ -32,6 +32,12 @@ export type ChatCitation = {
   attachmentId?: string
 }
 
+/**
+ * What a reader needs to draw a citation chip and open it by `id`. A transcript
+ * carries only this; the passage is loaded when the citation is opened.
+ */
+export type CitationLink = Pick<ChatCitation, "id" | "filename" | "label">
+
 /** A contiguous source passage; offsets refer to the original extracted text. */
 export type SourcePassage = Pick<
   ChatCitation,
@@ -415,10 +421,10 @@ export function passageScore(passage: SourcePassage, question: string): number {
 }
 
 /** Resolves only citation links present in this reply's saved allowlist. */
-export function resolveCitation(
+export function resolveCitation<Citation extends Pick<ChatCitation, "id">>(
   href: string,
-  citations: readonly ChatCitation[]
-): ChatCitation | undefined {
+  citations: readonly Citation[]
+): Citation | undefined {
   const match = /^citation:([a-zA-Z0-9_-]+)$/.exec(href)
   return match
     ? citations.find((citation) => citation.id === match[1])

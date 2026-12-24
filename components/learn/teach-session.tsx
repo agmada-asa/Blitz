@@ -86,7 +86,7 @@ import { isHandoffReason } from "@/lib/provider-handoff"
 import { cn } from "@/lib/utils"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { ChatCitation } from "@/lib/citations"
+import type { CitationLink } from "@/lib/citations"
 import { findInLesson, setLessonHighlight } from "@/lib/client/lesson-passage-dom"
 import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
@@ -528,7 +528,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const { showSource } = panel
   /** Shows the source a reply cites beside the lesson. */
   const openCitation = useCallback(
-    (messageId: string, citation: ChatCitation) => {
+    (messageId: string, citation: CitationLink) => {
       if (!activeChatId) return
       showSource({
         chatId: activeChatId,
