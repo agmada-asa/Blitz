@@ -59,10 +59,24 @@ test("a change to a page the chat doesn't have is left out", () => {
 
 test("a page still being written, or cut off, doesn't replace the one before it", () => {
   const partial = "Text.\n\n```viz #paths\n<p>tw"
-  for (const status of ["running", "failed"])
-    assert.equal(vizPages([made, reply("m3", partial, status)]).get("paths")?.html, "<p>one</p>")
-  // A finished reply that only forgot its last fence is still whole.
-  assert.equal(vizPages([made, reply("m3", partial)]).get("paths")?.html, "<p>tw")
+  const cutOff: VizBlock = { kind: "viz", id: "paths", html: "<p>tw" }
+  // A reply stopped with a note counts as completed, wherever it had got to.
+  for (const status of ["running", "failed", "completed"]) {
+    const pages = vizPages([made, reply("m3", partial, status)])
+    const page = pages.get("paths")!
+    assert.equal(page.html, "<p>one</p>")
+    assert.deepEqual(vizPageState(page, saved(1, { done: 2 })), { done: 2 })
+    // Its place says it wasn't finished, not that the page is in a later reply.
+    assert.equal(findVizPage(pages, "m3", cutOff), undefined)
+  }
+  // With no page before it, a finished reply that only forgot its last fence still shows its page.
+  assert.equal(vizPages([reply("m3", partial)]).get("paths")?.html, "<p>tw")
+  // There is no whole page to keep, so a later one that forgot its fence too is still the better one.
+  const unfenced = reply("m4", "```viz #paths\n<p>two</p>")
+  assert.equal(vizPages([reply("m3", partial), unfenced]).get("paths")?.html, "<p>two</p>")
+  assert.equal(vizPages([reply("m3", partial), changed, unfenced]).get("paths")?.html, "<p>two</p>")
+  // The next whole one replaces it.
+  assert.equal(vizPages([made, reply("m2", partial), rewritten]).get("paths")?.html, "<p>two</p>")
 })
 
 test("unnamed pages are kept apart, even with the same HTML", () => {

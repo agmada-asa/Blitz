@@ -144,6 +144,92 @@ testInBrowsers("a page can't get a frame or document where WebRTC would be back"
   )
 })
 
+/** Ways to load a script from another address, which could carry what the page knows in its link. */
+const SCRIPT_LOADS: Record<string, string> = {
+  "written in the page": '<script src="http://blitz.test/leak/script"></script>',
+  "written with the mark": '<script nonce="viz" src="http://blitz.test/leak/marked"></script>',
+  "added with the mark": script(
+    'const added = document.createElement("script"); added.nonce = "viz"; added.src = "http://blitz.test/leak/added"; document.body.append(added)'
+  ),
+  "imported by a module": '<script type="module">import "http://blitz.test/leak/module"</script>',
+  "imported by a script": script('import("http://blitz.test/leak/import").catch(() => {})'),
+  "loaded ahead of time":
+    '<link rel="modulepreload" nonce="viz" href="http://blitz.test/leak/modulepreload"><link rel="preload" as="script" nonce="viz" href="http://blitz.test/leak/preload">',
+}
+
+testInBrowsers("a page can't load a script from an address", async (browser) => {
+  const { tab, load } = await openTab(browser)
+  const asked: string[] = []
+  await tab.route("http://blitz.test/leak/**", (route) => {
+    asked.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ contentType: "text/javascript", body: "" })
+  })
+  await load(`${Object.values(SCRIPT_LOADS).join("\n")}<script>document.title = "ran"</script>`)
+  for (let wait = 0; wait < 50 && tab.frames().length < 3; wait += 1) await tab.waitForTimeout(100)
+  await tab.waitForTimeout(700)
+  // The page's own scripts still run.
+  assert.equal(await tab.frames()[2]!.title(), "ran")
+  assert.deepEqual(asked, [])
+})
+
+/**
+ * Ways to get a `link` element, which can reach an address without asking the page's policy. Chrome
+ * requests a `prerender` one, but Playwright's Chromium doesn't, so the test looks for the element.
+ */
+const LINKS: Record<string, string> = {
+  "written in the page": '<LINK rel="x">',
+  "written in the page, split around a library": '<li<script src="blitz:none"></script>nk rel="x">',
+  "by createElement": 'host.append(document.createElement("LINK"))',
+  "by a name that changes": 'let asked = 0; host.append(document.createElement({ toString: () => (asked++ ? "link" : "p") }))',
+  "by createElementNS": 'host.append(document.createElementNS(XHTML, "link"))',
+  "by createElementNS with a prefix": 'host.append(document.createElementNS(XHTML, "h:link"))',
+  "by innerHTML": "host.innerHTML = tag",
+  "by outerHTML": "host.outerHTML = tag",
+  "by innerHTML, with the check's own functions replaced":
+    "RegExp.prototype.exec = RegExp.prototype.test = () => null; Reflect.apply = () => {}; String.prototype.toString = () => ''; host.innerHTML = tag",
+  "by innerHTML in an XML document":
+    'const xml = new Document(), root = xml.createElementNS(XHTML, "p"); xml.append(root); root.innerHTML = `<h:link xmlns:h="${XHTML}"/>`; host.append(root)',
+  "by insertAdjacentHTML": 'host.insertAdjacentHTML("beforeend", tag)',
+  "in a template": 'const made = document.createElement("template"); made.innerHTML = tag; host.append(made.content.cloneNode(true))',
+  "by createContextualFragment": "host.append(document.createRange().createContextualFragment(tag))",
+  "by DOMParser": 'host.append(new DOMParser().parseFromString(tag, "text/html").querySelector("link"))',
+  "by DOMParser, as XML":
+    'host.append(new DOMParser().parseFromString(`<h:link xmlns:h="${XHTML}"/>`, "text/xml").documentElement)',
+  "by DOMParser, spelled in an entity":
+    'host.append(new DOMParser().parseFromString(`<!DOCTYPE p [<!ENTITY e "<h:l&#105;nk/>">]><p xmlns:h="${XHTML}">&e;</p>`, "text/xml").documentElement)',
+  "by createDocument": 'host.append(document.implementation.createDocument(XHTML, "link").documentElement)',
+  "by another document": 'host.append(document.implementation.createHTMLDocument("").createElement("link"))',
+  "by a class":
+    'class Made extends HTMLLinkElement {} customElements.define("x-made", Made, { extends: "link" }); host.append(new Made())',
+  "by editing": 'host.contentEditable = "true"; host.focus(); document.execCommand("insertHTML", false, tag + "x")',
+  "by a stylesheet for XML":
+    'const sheet = new DOMParser().parseFromString(`<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><xsl:element name="link" namespace="${XHTML}"/></xsl:template></xsl:stylesheet>`, "text/xml"); const made = new XSLTProcessor(); made.importStylesheet(sheet); host.append(made.transformToFragment(sheet, document))',
+}
+
+testInBrowsers("a page can't have a link element", async (browser) => {
+  await Promise.all(
+    Object.entries(LINKS).map(async ([name, attempt]) => {
+      const { tab, load } = await openTab(browser)
+      const html = attempt.startsWith("<")
+        ? attempt
+        : `<div id="host"></div><script>
+            const XHTML = "http://www.w3.org/1999/xhtml", tag = "<" + "link rel=x>";
+            ${attempt}
+          </script>`
+      // The rest of the page still works, with what the bridge guards.
+      await load(`${html}<p id="after"></p><script>
+        const links = [1, 2, 3]; let seen = 0;
+        for (let i = 0; i<links.length; i++) seen++;
+        if (seen === 3) after.innerHTML = "<b>ran</b><i title='<linked-list>'></i>"
+      </script>`)
+      for (let wait = 0; wait < 50 && tab.frames().length < 3; wait += 1) await tab.waitForTimeout(100)
+      const page = tab.frames()[2]!
+      await page.waitForSelector("#after b", { state: "attached" })
+      assert.equal(await page.evaluate("document.getElementsByTagNameNS('*', 'link').length"), 0, name)
+    })
+  )
+})
+
 testInBrowsers("a page can't move the tab", async (browser) => {
   await Promise.all(
     ["history.back()", "history.go(-1)", "history.pushState(1, ''); history.go(-2)", "navigation.back()"].map(

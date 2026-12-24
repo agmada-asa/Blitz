@@ -56,6 +56,8 @@ export type VizPage = {
   id?: string
   title?: string
   html: string
+  /** Whether the block that wrote it had no closing fence, so some of it may be missing. */
+  unclosed?: boolean
   /** How many times replies have written or changed it. */
   version: number
   /** The `version` that last wrote its whole HTML, before which saved state no longer applies. */
@@ -64,7 +66,9 @@ export type VizPage = {
   writes: number[]
   /** Changes replies made to its state since then, each with the version it made. */
   changes: Array<{ version: number; changes: VizState }>
-  /** Reply it lives in. */
+  /** Every reply that wrote or changed it. */
+  replies: string[]
+  /** Reply it lives in, the last of those. */
   messageId: string
   /** The block in that reply that draws it. */
   block: VizBlock | VizUpdateBlock
@@ -87,23 +91,24 @@ function titleFromId(id: string | undefined): string | undefined {
   return words ? words[0]!.toUpperCase() + words.slice(1) : undefined
 }
 
+/** A page block in a reply, and whether its closing fence is missing, so some of it may be too. */
+export type VizReplyBlock = (VizBlock | VizUpdateBlock) & { unclosed?: boolean }
+
 /**
  * Finds the page blocks in one reply.
  * @param markdown The reply so far.
  * @param finished Whether the reply is whole. Until it is, a block still being written is left out.
  */
-export function vizBlocksIn(
-  markdown: string,
-  finished: boolean
-): Array<VizBlock | VizUpdateBlock> {
+export function vizBlocksIn(markdown: string, finished: boolean): VizReplyBlock[] {
   // Most replies have none, so don't parse them.
   if (!/(?:```|~~~)[ \t]*viz\b/i.test(markdown)) return []
   return codeTokens(lexer(repairBrokenFenceClosers(markdown), { gfm: true })).flatMap((token) => {
     if (splitFenceInfo(token.lang ?? "").language !== "viz") return []
-    if (!finished && !isClosedCodeFence(token.raw)) return []
+    const unclosed = !isClosedCodeFence(token.raw)
+    if (!finished && unclosed) return []
     const parsed = parseInteractiveBlock(token.lang ?? "", token.text)
     return parsed.ok && (parsed.block.kind === "viz" || parsed.block.kind === "viz-update")
-      ? [parsed.block]
+      ? [{ ...parsed.block, ...(unclosed ? { unclosed } : {}) }]
       : []
   })
 }
@@ -116,7 +121,7 @@ export function vizBlocksIn(
  */
 export function vizPages(
   messages: readonly VizMessage[],
-  blocksIn: (message: VizMessage) => Array<VizBlock | VizUpdateBlock> = (message) =>
+  blocksIn: (message: VizMessage) => VizReplyBlock[] = (message) =>
     vizBlocksIn(message.content, message.status === "completed")
 ): Map<string, VizPage> {
   const pages = new Map<string, VizPage>()
@@ -133,6 +138,7 @@ export function vizPages(
           version,
           title: block.title ?? page.title,
           changes: [...page.changes, { version, changes: block.changes }],
+          replies: [...page.replies, message.id],
           messageId: message.id,
           block,
         })
@@ -142,16 +148,21 @@ export function vizPages(
       // Two unnamed pages with the same HTML are still two pages.
       if (!block.id) for (let copy = 2; pages.has(key); copy += 1) key = `${htmlMark(block.html)}-${copy}`
       const earlier = pages.get(key)
+      // A reply the learner stopped with a note counts as finished, though its page may be cut off.
+      // Keep the whole one, with what they did in it, even if the reply only forgot its last fence.
+      if (earlier && !earlier.unclosed && block.unclosed) continue
       const version = (earlier?.version ?? 0) + 1
       pages.set(key, {
         key,
         ...(block.id ? { id: block.id } : {}),
         title: block.title ?? earlier?.title ?? titleFromId(block.id),
         html: block.html,
+        ...(block.unclosed ? { unclosed: true } : {}),
         version,
         writtenAt: version,
         writes: [...(earlier?.writes ?? []), version],
         changes: [],
+        replies: [...(earlier?.replies ?? []), message.id],
         messageId: message.id,
         block,
       })
@@ -170,7 +181,7 @@ function sameBlock(a: VizBlock | VizUpdateBlock, b: VizBlock | VizUpdateBlock): 
 /**
  * Finds the page a drawn block belongs to.
  * @returns The page, and whether this is the block it lives in now; or nothing when a change names a
- *   page the chat doesn't have.
+ *   page the chat doesn't have, or the block was cut off and left the page as it was.
  */
 export function findVizPage(
   pages: ReadonlyMap<string, VizPage>,
@@ -180,7 +191,7 @@ export function findVizPage(
   const page = block.id
     ? pages.get(block.id)
     : [...pages.values()].find((item) => item.messageId === messageId && sameBlock(item.block, block))
-  if (!page) return undefined
+  if (!page?.replies.includes(messageId)) return undefined
   return { page, current: page.messageId === messageId && sameBlock(page.block, block) }
 }
 

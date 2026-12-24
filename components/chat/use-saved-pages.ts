@@ -30,6 +30,7 @@ import {
   vizPageState,
   type SavedVizState,
   type VizMessage,
+  type VizReplyBlock,
   type VizState,
 } from "@/lib/viz-pages"
 
@@ -107,7 +108,7 @@ export function useSavedPages(
 ) {
   // Each reply is parsed again only when its text changes, which only the one being written does.
   const [parsed] = useState(
-    () => new Map<string, { source: string; blocks: Array<VizBlock | VizUpdateBlock> }>()
+    () => new Map<string, { source: string; blocks: VizReplyBlock[] }>()
   )
   const pages = useMemo(
     () =>
