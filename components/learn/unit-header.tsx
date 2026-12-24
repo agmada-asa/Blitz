@@ -57,14 +57,7 @@ const DAY_MS = 86_400_000
  */
 function useUnitXp(unit: UnitContext): number | undefined {
   const [day] = useState(() => Math.floor(Date.now() / DAY_MS) * DAY_MS)
-  const latest = useQuery(api.progress.sessionSummary, {
-    projectId: unit.projectId,
-    unitId: unit.id,
-    since: 0,
-    tzOffsetMinutes: new Date().getTimezoneOffset(),
-    now: day,
-  })
-  return latest?.xp
+  return useQuery(api.progress.unitXp, { projectId: unit.projectId, unitId: unit.id, now: day })
 }
 
 /**

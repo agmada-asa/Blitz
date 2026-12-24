@@ -56,21 +56,29 @@ export function comboBonus(run: number): number {
   return Math.min(COMBO_MAX_BONUS, (run - COMBO_START + 1) * 2)
 }
 
+/** A run this long already earns the largest bonus, so earlier answers cannot change it. */
+export const COMBO_FULL_RUN = COMBO_START + COMBO_MAX_BONUS / 2 - 1
+
 /** An answer with the minimum needed to score it. */
 export type TimedAnswer = { occurredAt: number; correct: boolean }
+
+/** Where a run stood after an answer, so later answers can be scored without the earlier ones. */
+export type Carry = { run: number; at: number }
 
 /**
  * Scores answers in time order: base XP plus the combo bonus. A wrong answer,
  * or a gap longer than `COMBO_GAP_MS`, ends a run.
  * @param answers Answers in any order.
+ * @param carry The run after the last answer before all of these, if any.
  * @returns Each answer with its XP and run length, oldest first.
  */
 export function scoreAnswers<T extends TimedAnswer>(
-  answers: readonly T[]
+  answers: readonly T[],
+  carry: Carry | null = null
 ): Array<{ answer: T; xp: number; run: number }> {
   const ordered = [...answers].sort((a, b) => a.occurredAt - b.occurredAt)
-  let run = 0
-  let last = -Infinity
+  let run = carry?.run ?? 0
+  let last = carry?.at ?? -Infinity
   return ordered.map((answer) => {
     if (answer.occurredAt - last > COMBO_GAP_MS) run = 0
     last = answer.occurredAt
@@ -95,6 +103,104 @@ export function localDayKey(timestamp: number, tzOffsetMinutes: number): string 
 /** Returns the day key `days` before `day`. */
 export function previousDayKey(day: string, days = 1): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) - days * DAY_MS).toISOString().slice(0, 10)
+}
+
+/**
+ * Returns when a timestamp's local day began, in milliseconds since the epoch.
+ * @param tzOffsetMinutes The browser's `Date#getTimezoneOffset()`.
+ */
+export function localDayStart(timestamp: number, tzOffsetMinutes: number): number {
+  const day = localDayKey(timestamp, tzOffsetMinutes)
+  return Date.parse(`${day}T00:00:00Z`) + tzOffsetMinutes * 60_000
+}
+
+/** XP per local day up to some moment, and where the last run stood then. */
+export type DayHistory = { days: Array<[day: string, xp: number]>; carry: Carry | null }
+
+/**
+ * Adds answers and Teach milestones to the XP of each local day.
+ * @param answers Answers in any order, all later than those already in `history`.
+ * @param milestones Teach milestones not already in `history`.
+ * @returns The new history, and each added answer as scored.
+ */
+export function addStudy<T extends TimedAnswer>(
+  history: DayHistory,
+  answers: readonly T[],
+  milestones: ReadonlyArray<{ kind: "section" | "unit"; occurredAt: number }>,
+  tzOffsetMinutes: number
+) {
+  const xpByDay = new Map(history.days)
+  /** Adds XP to the local day of a timestamp. */
+  const add = (timestamp: number, amount: number) => {
+    const day = localDayKey(timestamp, tzOffsetMinutes)
+    xpByDay.set(day, (xpByDay.get(day) ?? 0) + amount)
+  }
+  const scored = scoreAnswers(answers, history.carry)
+  for (const entry of scored) add(entry.answer.occurredAt, entry.xp)
+  for (const milestone of milestones)
+    add(milestone.occurredAt, milestone.kind === "unit" ? XP.unit : XP.section)
+  const last = scored[scored.length - 1]
+  const carry = last ? { run: last.run, at: last.answer.occurredAt } : history.carry
+  return { days: [...xpByDay], carry, scored }
+}
+
+/** What Home needs that can change during a day. */
+export type TodayActivity<Resume> = {
+  /** Answers since the history ends. */
+  answers: TimedAnswer[]
+  /** Teach milestones since the history ends. */
+  milestones: Array<{ kind: "section" | "unit"; occurredAt: number }>
+  goal: number
+  reminderHour: number | null
+  resume: Resume
+  /** Concepts due for review, possibly counted only up to one session. */
+  dueConcepts: number
+}
+
+/**
+ * Builds Home's summary from the finished days and what has happened since.
+ * @param history XP of the earlier days; empty when `activity` holds them all.
+ * @param now Client clock, which names today and says whether the run is still going.
+ */
+export function summarizeToday<Resume>(
+  history: DayHistory,
+  activity: TodayActivity<Resume>,
+  tzOffsetMinutes: number,
+  now: number
+) {
+  const { answers, milestones, goal, reminderHour, resume, dueConcepts } = activity
+  const { days, carry } = addStudy(history, answers, milestones, tzOffsetMinutes)
+  const xpByDay = new Map(days)
+  const today = localDayKey(now, tzOffsetMinutes)
+  /** Whether a timestamp falls on the learner's today. */
+  const isToday = (at: number) => localDayKey(at, tzOffsetMinutes) === today
+  // One review session asks at most REVIEW_SESSION_SIZE questions, so a
+  // backlog shows as a short session plus what is left, never as a wall.
+  const reviewCount = Math.min(dueConcepts, REVIEW_SESSION_SIZE)
+  return {
+    today,
+    todayXp: xpByDay.get(today) ?? 0,
+    goal,
+    streak: computeStreak(xpByDay, today, goal),
+    week: Array.from({ length: 7 }, (_, index) => {
+      const day = previousDayKey(today, 6 - index)
+      return { day, xp: xpByDay.get(day) ?? 0 }
+    }),
+    answeredToday: answers.filter((answer) => isToday(answer.occurredAt)).length,
+    sectionsToday: milestones.filter(
+      (milestone) => milestone.kind === "section" && isToday(milestone.occurredAt)
+    ).length,
+    resume,
+    dueConcepts,
+    review: {
+      count: reviewCount,
+      minutes: Math.max(1, Math.round((reviewCount * REVIEW_SECONDS_PER_QUESTION) / 60)),
+      waiting: dueConcepts - reviewCount,
+    },
+    /** Right answers in a row so far; the combo the next right answer extends. */
+    run: carry && now - carry.at <= COMBO_GAP_MS ? carry.run : 0,
+    reminderHour,
+  }
 }
 
 /** Streak state for Home. */

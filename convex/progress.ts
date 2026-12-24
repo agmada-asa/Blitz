@@ -2,31 +2,40 @@
  * Supplies Home's habit summary: today's XP against the daily goal, the
  * streak, the last seven days, what to continue, and how much is waiting to
  * be reviewed. XP comes from answered questions and Teach milestones.
+ *
+ * The app reads Home's summary in two halves, so that answering or the minute
+ * changing does not reread months of history: `todayHistory` covers the days
+ * before today, `todayLive` covers what can change today, and
+ * `summarizeToday` in `lib/progress.ts` joins them. `today` returns the joined
+ * summary in one query for the MCP server, reminders and older tabs.
  */
 
 import { v } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
+import type { Doc, Id } from "./_generated/dataModel"
 import { receivedLessonStarted } from "./units"
 import { answersToStrong, conceptStrength } from "../lib/drill"
 import { readiness as moduleReadiness } from "../lib/learning/fsrs"
 import {
+  addStudy,
+  COMBO_FULL_RUN,
   COMBO_GAP_MS,
   computeStreak,
   DAILY_GOAL_RANGE,
   DEFAULT_DAILY_GOAL_XP,
   DEFAULT_REMINDER_HOUR,
   localDayKey,
-  previousDayKey,
-  REVIEW_SECONDS_PER_QUESTION,
   REVIEW_SESSION_SIZE,
   scoreAnswers,
   summarizeSession,
-  XP,
+  summarizeToday,
 } from "../lib/progress"
 
 /** Days of history read to compute the streak. */
 const HISTORY_DAYS = 120
+
+const DAY_MS = 86_400_000
 
 /** Recent chats inspected to find the Teach session to continue. */
 const RECENT_CHATS = 60
@@ -44,6 +53,45 @@ async function preferences(ctx: Pick<QueryCtx, "db">) {
   }
 }
 
+/** Clamps a browser's `Date#getTimezoneOffset()` to real offsets. */
+function clampOffset(tzOffsetMinutes: number): number {
+  return Math.max(-840, Math.min(840, Math.round(tzOffsetMinutes)))
+}
+
+/** The answer fields XP is scored from. */
+function timedAnswer(event: Doc<"studyEvents">) {
+  return {
+    id: String(event._id),
+    occurredAt: event.occurredAt,
+    correct: event.outcome === "correct",
+  }
+}
+
+/**
+ * Reads the answers and Teach milestones from `since`.
+ * @param before When set, only what happened before it, so later activity does not re-run the query.
+ */
+async function activityBetween(ctx: Pick<QueryCtx, "db">, since: number, before?: number) {
+  const answers = await ctx.db
+    .query("studyEvents")
+    .withIndex("by_eventType_occurredAt", (q) => {
+      const from = q.eq("eventType", "answer").gte("occurredAt", since)
+      return before === undefined ? from : from.lt("occurredAt", before)
+    })
+    .collect()
+  const milestones = await ctx.db
+    .query("learningActivity")
+    .withIndex("by_occurredAt", (q) => {
+      const from = q.gte("occurredAt", since)
+      return before === undefined ? from : from.lt("occurredAt", before)
+    })
+    .collect()
+  return {
+    answers: answers.map(timedAnswer),
+    milestones: milestones.map(({ kind, occurredAt }) => ({ kind, occurredAt })),
+  }
+}
+
 /**
  * Reads the answers and Teach milestones from the streak window and totals
  * XP per local day.
@@ -51,39 +99,72 @@ async function preferences(ctx: Pick<QueryCtx, "db">) {
  * @param now Client clock.
  */
 async function studyHistory(ctx: Pick<QueryCtx, "db">, tzOffsetMinutes: number, now: number) {
-  const offset = Math.max(-840, Math.min(840, Math.round(tzOffsetMinutes)))
-  const since = now - HISTORY_DAYS * 86_400_000
-  const xpByDay = new Map<string, number>()
-  /** Adds XP to the local day of a timestamp. */
-  const add = (timestamp: number, amount: number) => {
-    const day = localDayKey(timestamp, offset)
-    xpByDay.set(day, (xpByDay.get(day) ?? 0) + amount)
+  const offset = clampOffset(tzOffsetMinutes)
+  const { answers, milestones } = await activityBetween(ctx, now - HISTORY_DAYS * DAY_MS)
+  const { days, scored } = addStudy({ days: [], carry: null }, answers, milestones, offset)
+  return { offset, xpByDay: new Map(days), scoredAnswers: scored }
+}
+
+/** Returns the most recently used Teach session that still has sections to go. */
+async function resumeLesson(ctx: Pick<QueryCtx, "db">) {
+  const chats = await ctx.db
+    .query("workspaceChats")
+    .withIndex("by_updatedAt")
+    .order("desc")
+    .take(RECENT_CHATS)
+  for (const chat of chats) {
+    if (chat.purpose !== "teach" || !chat.unitId || chat.isArchived || !chat.projectId) continue
+    const total = chat.teachOutline?.sections.length ?? 0
+    const index = chat.teachSectionIndex ?? 0
+    if (total && index >= total) continue
+    // A lesson that came in a file is nothing to go back to until it is begun.
+    if (chat.teachReceivedSectionIds && !receivedLessonStarted(chat)) continue
+    const unit = await ctx.db.get(chat.unitId)
+    const project = await ctx.db.get(chat.projectId)
+    if (!unit || !project) continue
+    return {
+      projectId: project._id as string,
+      projectTitle: project.title,
+      unitId: unit._id as string,
+      unitTitle: unit.title,
+      detail: total
+        ? `Section ${index + 1} of ${total}: ${chat.teachOutline!.sections[index].title}`
+        : "Started",
+      /** Sections in the unit's outline; 0 before the outline arrives. */
+      sectionCount: total,
+      /** Zero-based section being taught. */
+      sectionIndex: index,
+      /** Ids of sections actually taught, for the segmented bar. */
+      taughtSectionIds: chat.teachTaughtSectionIds ?? [],
+      /** Section ids in outline order. */
+      sectionIds: chat.teachOutline?.sections.map((section) => section.id) ?? [],
+    }
   }
-  const answers = await ctx.db
-    .query("studyEvents")
-    .withIndex("by_eventType_occurredAt", (q) =>
-      q.eq("eventType", "answer").gte("occurredAt", since)
-    )
-    .collect()
-  const scoredAnswers = scoreAnswers(
-    answers.map((answer) => ({
-      id: String(answer._id),
-      occurredAt: answer.occurredAt,
-      correct: answer.outcome === "correct",
-    }))
-  )
-  for (const scored of scoredAnswers) add(scored.answer.occurredAt, scored.xp)
-  // The run still going now, so a reloaded page picks up where it left off.
-  const latest = scoredAnswers[scoredAnswers.length - 1]
-  const run =
-    latest && now - latest.answer.occurredAt <= COMBO_GAP_MS ? latest.run : 0
-  const milestones = await ctx.db
-    .query("learningActivity")
-    .withIndex("by_occurredAt", (q) => q.gte("occurredAt", since))
-    .collect()
-  for (const milestone of milestones)
-    add(milestone.occurredAt, milestone.kind === "unit" ? XP.unit : XP.section)
-  return { offset, xpByDay, answers, milestones, run, scoredAnswers }
+  return null
+}
+
+/**
+ * Counts the unit concepts due for review, reading only reviews that are due.
+ * Only concepts from units count; older generated lessons are not part of
+ * Teach, and archived modules are out of the daily review.
+ * @param limit Stop counting here; `Infinity` for the exact total.
+ */
+async function countDue(ctx: Pick<QueryCtx, "db">, now: number, limit: number) {
+  const projects = await ctx.db.query("projects").collect()
+  let due = 0
+  for (const project of projects) {
+    if (project.archivedAt !== undefined || due >= limit) continue
+    const range = ctx.db
+      .query("conceptReviews")
+      .withIndex("by_project_dueAt", (q) => q.eq("projectId", project._id).lte("dueAt", now))
+    // A capped count takes one row at a time, so nothing past the cap is read.
+    for await (const review of limit === Infinity ? await range.collect() : range) {
+      if (review.attemptCount <= 0) continue
+      const concept = await ctx.db.get(review.conceptId)
+      if (concept?.unitId && ++due >= limit) break
+    }
+  }
+  return due
 }
 
 /**
@@ -97,110 +178,62 @@ export const today = query({
     now: v.number(),
   },
   handler: async (ctx, { tzOffsetMinutes, now }) => {
-    const { offset, xpByDay, answers, milestones, run } = await studyHistory(
-      ctx,
-      tzOffsetMinutes,
+    const activity = await activityBetween(ctx, now - HISTORY_DAYS * DAY_MS)
+    return summarizeToday(
+      { days: [], carry: null },
+      {
+        ...activity,
+        ...(await preferences(ctx)),
+        resume: await resumeLesson(ctx),
+        dueConcepts: await countDue(ctx, now, Infinity),
+      },
+      clampOffset(tzOffsetMinutes),
       now
     )
-    const todayKey = localDayKey(now, offset)
-    let answeredToday = 0
-    for (const answer of answers)
-      if (localDayKey(answer.occurredAt, offset) === todayKey) answeredToday += 1
-    let sectionsToday = 0
-    for (const milestone of milestones)
-      if (milestone.kind === "section" && localDayKey(milestone.occurredAt, offset) === todayKey)
-        sectionsToday += 1
-    const { goal, reminderHour } = await preferences(ctx)
-    const streak = computeStreak(xpByDay, todayKey, goal)
-    const week = Array.from({ length: 7 }, (_, index) => {
-      const day = previousDayKey(todayKey, 6 - index)
-      return { day, xp: xpByDay.get(day) ?? 0 }
-    })
+  },
+})
 
-    // The most recently used Teach session that still has sections to go.
-    const chats = await ctx.db
-      .query("workspaceChats")
-      .withIndex("by_updatedAt")
-      .order("desc")
-      .take(RECENT_CHATS)
-    let resume: {
-      projectId: string
-      projectTitle: string
-      unitId: string
-      unitTitle: string
-      detail: string
-      /** Sections in the unit's outline; 0 before the outline arrives. */
-      sectionCount: number
-      /** Zero-based section being taught. */
-      sectionIndex: number
-      /** Ids of sections actually taught, for the segmented bar. */
-      taughtSectionIds: string[]
-      /** Section ids in outline order. */
-      sectionIds: string[]
-    } | null = null
-    for (const chat of chats) {
-      if (chat.purpose !== "teach" || !chat.unitId || chat.isArchived || !chat.projectId) continue
-      const total = chat.teachOutline?.sections.length ?? 0
-      const index = chat.teachSectionIndex ?? 0
-      if (total && index >= total) continue
-      // A lesson that came in a file is nothing to go back to until it is begun.
-      if (chat.teachReceivedSectionIds && !receivedLessonStarted(chat)) continue
-      const unit = await ctx.db.get(chat.unitId)
-      const project = await ctx.db.get(chat.projectId)
-      if (!unit || !project) continue
-      resume = {
-        projectId: project._id,
-        projectTitle: project.title,
-        unitId: unit._id,
-        unitTitle: unit.title,
-        detail: total
-          ? `Section ${index + 1} of ${total}: ${chat.teachOutline!.sections[index].title}`
-          : "Started",
-        sectionCount: total,
-        sectionIndex: index,
-        taughtSectionIds: chat.teachTaughtSectionIds ?? [],
-        sectionIds: chat.teachOutline?.sections.map((section) => section.id) ?? [],
-      }
-      break
-    }
-
-    // Only concepts from units count; older generated lessons are not part of
-    // Teach, and archived modules are out of the daily review.
-    const reviews = await ctx.db.query("conceptReviews").collect()
-    const archived = new Set(
-      (await ctx.db.query("projects").collect())
-        .filter((project) => project.archivedAt !== undefined)
-        .map((project) => String(project._id))
+/**
+ * The finished days of Home's summary: XP per local day before today, and the
+ * run carried over midnight. Its reads end where today starts, so it runs
+ * again only when the day changes or an older answer arrives late.
+ * @param dayStart When the learner's today began; see `localDayStart`.
+ */
+export const todayHistory = query({
+  args: { dayStart: v.number(), tzOffsetMinutes: v.number() },
+  handler: async (ctx, { dayStart, tzOffsetMinutes }) => {
+    const { answers, milestones } = await activityBetween(
+      ctx,
+      dayStart - HISTORY_DAYS * DAY_MS,
+      dayStart
     )
-    let dueConcepts = 0
-    for (const review of reviews) {
-      if (review.attemptCount <= 0 || review.dueAt > now) continue
-      if (archived.has(String(review.projectId))) continue
-      const concept = await ctx.db.get(review.conceptId)
-      if (concept?.unitId) dueConcepts += 1
-    }
-    // One review session asks at most REVIEW_SESSION_SIZE questions, so a
-    // backlog shows as a short session plus what is left, never as a wall.
-    const reviewCount = Math.min(dueConcepts, REVIEW_SESSION_SIZE)
+    const { days, carry } = addStudy(
+      { days: [], carry: null },
+      answers,
+      milestones,
+      clampOffset(tzOffsetMinutes)
+    )
+    return { days, carry }
+  },
+})
 
+/**
+ * What can change during a day in Home's summary: today's answers and
+ * milestones, the preferences, the lesson to continue, and the concepts due,
+ * counted no further than one review session (all Home and Review show).
+ * @param dayStart When the learner's today began; see `localDayStart`.
+ * @param now Client clock rounded to the minute, so reviews fall due as time passes.
+ */
+export const todayLive = query({
+  args: { dayStart: v.number(), now: v.number() },
+  handler: async (ctx, { dayStart, now }) => {
+    const { answers, milestones } = await activityBetween(ctx, dayStart)
     return {
-      today: todayKey,
-      todayXp: xpByDay.get(todayKey) ?? 0,
-      goal,
-      streak,
-      week,
-      answeredToday,
-      sectionsToday,
-      resume,
-      dueConcepts,
-      review: {
-        count: reviewCount,
-        minutes: Math.max(1, Math.round((reviewCount * REVIEW_SECONDS_PER_QUESTION) / 60)),
-        waiting: dueConcepts - reviewCount,
-      },
-      /** Right answers in a row so far; the combo the next right answer extends. */
-      run,
-      reminderHour,
+      answers: answers.map(({ occurredAt, correct }) => ({ occurredAt, correct })),
+      milestones,
+      ...(await preferences(ctx)),
+      resume: await resumeLesson(ctx),
+      dueConcepts: await countDue(ctx, now, REVIEW_SESSION_SIZE),
     }
   },
 })
@@ -265,6 +298,104 @@ export const setReminderHour = mutation({
  */
 const MAX_SESSION_MS = 12 * 60 * 60 * 1000
 
+/** Reads the answers from `start` on for the concepts of one unit. */
+async function unitAnswerEvents(
+  ctx: Pick<QueryCtx, "db">,
+  projectId: Id<"projects">,
+  unitId: Id<"units">,
+  start: number
+) {
+  const concepts = await ctx.db
+    .query("concepts")
+    .withIndex("by_project", (q) => q.eq("projectId", projectId))
+    .collect()
+  const events = await Promise.all(
+    concepts
+      .filter((concept) => concept.unitId === unitId)
+      .map((concept) =>
+        ctx.db
+          .query("studyEvents")
+          .withIndex("by_project_concept_occurredAt", (q) =>
+            q.eq("projectId", projectId).eq("conceptId", concept._id).gte("occurredAt", start)
+          )
+          .collect()
+      )
+  )
+  return events.flat().filter((event) => event.eventType === "answer")
+}
+
+/**
+ * Scores some answers as the whole account's history would, reading only the
+ * answers around them. A run reaches back through other units' answers, but
+ * only until a gap, a wrong answer, or the length that earns the largest bonus,
+ * so a few answers before each sitting are enough.
+ * @param times When the answers to score happened.
+ * @param since Where the scored history starts.
+ * @returns Scores by event ID, correct for every answer at one of `times`.
+ */
+async function scoreInContext(ctx: Pick<QueryCtx, "db">, times: number[], since: number) {
+  const ordered = [...times].sort((a, b) => a - b)
+  const scores = new Map<string, { xp: number; run: number }>()
+  for (let first = 0, last = 0; first < ordered.length; first = last + 1) {
+    // One sitting: answers each within the combo gap of the one before.
+    last = first
+    while (last + 1 < ordered.length && ordered[last + 1] - ordered[last] <= COMBO_GAP_MS) last += 1
+    const before = await ctx.db
+      .query("studyEvents")
+      .withIndex("by_eventType_occurredAt", (q) =>
+        q.eq("eventType", "answer").gte("occurredAt", since).lt("occurredAt", ordered[first])
+      )
+      .order("desc")
+      .take(COMBO_FULL_RUN - 1)
+    const during = await ctx.db
+      .query("studyEvents")
+      .withIndex("by_eventType_occurredAt", (q) =>
+        q.eq("eventType", "answer").gte("occurredAt", ordered[first]).lte("occurredAt", ordered[last])
+      )
+      .collect()
+    const sitting = scoreAnswers([...before.reverse(), ...during].map(timedAnswer))
+    // The rows before only set up the run; their own earlier answers are not read.
+    for (const { answer, xp, run } of sitting.slice(before.length))
+      scores.set(answer.id, { xp, run })
+  }
+  return scores
+}
+
+/**
+ * The XP a unit has earned, from its lesson and from practice: the figure
+ * `sessionSummary` gives for the unit since the beginning, without reading the
+ * account's history.
+ * @param now Client clock; the start of the day is enough.
+ */
+export const unitXp = query({
+  args: { projectId: v.id("projects"), unitId: v.id("units"), now: v.number() },
+  handler: async (ctx, { projectId, unitId, now }) => {
+    const since = now - HISTORY_DAYS * DAY_MS
+    const events = (await unitAnswerEvents(ctx, projectId, unitId, 0)).filter(
+      (event) => event.outcome
+    )
+    const times = events.map((event) => event.occurredAt)
+    // As `sessionSummary` does: once a unit has answers older than the streak
+    // window, its runs are counted among its own answers alone.
+    const scores = times.some((at) => at < since)
+      ? null
+      : await scoreInContext(ctx, times, since)
+    const milestones = await ctx.db
+      .query("learningActivity")
+      .withIndex("by_unit_kind", (q) => q.eq("unitId", unitId))
+      .collect()
+    return summarizeSession(
+      events.map((event) => ({
+        conceptId: String(event.conceptId),
+        correct: event.outcome === "correct",
+        occurredAt: event.occurredAt,
+        scored: scores?.get(String(event._id)),
+      })),
+      milestones
+    ).xp
+  },
+})
+
 /**
  * Summarises one study session for its end screen: answers, XP, Teach
  * sections, how each concept went and how strong it is now, and where today's
@@ -293,30 +424,7 @@ export const sessionSummary = query({
       scoredAnswers.map(({ answer, xp, run }) => [answer.id, { xp, run }])
     )
     const events = unitId && projectId
-      ? (
-          await Promise.all(
-            (
-              await ctx.db
-                .query("concepts")
-                .withIndex("by_project", (q) => q.eq("projectId", projectId))
-                .collect()
-            )
-              .filter((concept) => concept.unitId === unitId)
-              .map((concept) =>
-                ctx.db
-                  .query("studyEvents")
-                  .withIndex("by_project_concept_occurredAt", (q) =>
-                    q
-                      .eq("projectId", projectId)
-                      .eq("conceptId", concept._id)
-                      .gte("occurredAt", start)
-                  )
-                  .collect()
-              )
-          )
-        )
-          .flat()
-          .filter((event) => event.eventType === "answer")
+      ? await unitAnswerEvents(ctx, projectId, unitId, start)
       : await ctx.db
           .query("studyEvents")
           .withIndex("by_eventType_occurredAt", (q) =>

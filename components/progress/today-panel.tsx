@@ -7,15 +7,13 @@
  */
 
 import Link from "next/link"
-import { useQuery } from "convex/react"
 import { useEffect, useState } from "react"
 
 import { SegmentedBar, pathSegments } from "@/components/progress/progress-path"
 import { ArrowRightIcon, CheckIcon, SnowflakeIcon, ZapIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { api } from "@/convex/_generated/api"
-import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { useToday } from "@/hooks/use-today"
 import { streakMessage } from "@/lib/progress"
 import { cn } from "@/lib/utils"
 
@@ -51,10 +49,7 @@ function reviewDetail(due: boolean, count: number, minutes: number): string {
  * who has not studied yet, so the page opens on their projects.
  */
 export function TodayPanel() {
-  // Days follow the learner's local midnight.
-  const [tzOffsetMinutes] = useState(() => new Date().getTimezoneOffset())
-  const now = useMinuteClock()
-  const summary = useQuery(api.progress.today, { tzOffsetMinutes, now })
+  const summary = useToday()
   // Decided once per mount. The glow class then stays on while the goal is met, so it plays once and never restarts.
   const [glowArmed] = useState(() => !goalMetSeen)
   const goalMet = summary?.streak.todayMet ?? false
