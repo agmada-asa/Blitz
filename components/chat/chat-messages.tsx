@@ -196,7 +196,7 @@ type RowActions = {
   askPage: (text: string, page: NonNullable<Parameters<ChatReplies["send"]>[0]>["page"]) => void
   answerQuiz: ChatQuizzes["answer"]
   saveQuiz: ChatQuizzes["save"]
-  openSource: (messageId: string, citationId: string) => void
+  openSource: (messageId: Id<"workspaceChatMessages">, citationId: string) => void
   addAnnotation: DraftAnnotations["add"]
   saveAnnotation: DraftAnnotations["save"]
   removeAnnotation: DraftAnnotations["remove"]
