@@ -326,7 +326,9 @@ html.full #blitz-viz-root { min-height: calc(100vh - 8px); }
 :where(.row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 :where(.row + .row, .row + p, p + .row, .row + .note, .note + .row, svg + .row, canvas + .row, svg + p, canvas + p) { margin-top: 12px; }
 :where(.cell) { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); font-size: 15px; font-variant-numeric: tabular-nums; transition: background-color 200ms, border-color 200ms, color 200ms, opacity 200ms; }
-:where(:not(.row) > .cell + .cell) { margin-top: 8px; }
+:where(.cell:has(> p, > ul, > ol, > button)) { display: block; padding: 12px; text-align: left; }
+:where(.cell > :last-child) { margin-bottom: 0; }
+:where(:not(.row) > .cell + .cell, .cell + p) { margin-top: 8px; }
 :where(.cell.on) { border-color: var(--brand); background: var(--accent); color: var(--accent-foreground); }
 :where(.cell.off) { border-style: dashed; background: transparent; color: var(--muted-foreground); }
 :where(.note) { color: var(--muted-foreground); font-size: 15px; }
