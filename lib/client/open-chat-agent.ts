@@ -2,11 +2,14 @@
 
 import type { Id } from "@/convex/_generated/dataModel"
 
+/** How much a chat's agent may do before asking. Building a lab uses `full`. */
+export type ChatAgentAutonomy = "approval" | "project" | "full"
+
 /** What the chat's next message will be sent with, which its agent must match. */
 export type ChatAgentOpening = {
   /** Whether the message will be spoken, which can change the model. */
   spoken: boolean
-  autonomy: string
+  autonomy: ChatAgentAutonomy
   additionalInstructions: string
   workingProjectId?: Id<"projects">
   planFirst?: boolean

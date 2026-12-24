@@ -45,11 +45,7 @@ import {
 import { AgentRequestPanel } from "@/components/chat/agent-request-panel"
 import {
   ChatAgentControls,
-  type ChatAgentAutonomy,
   type ChatAgentProject,
-  readCachedAgentAutonomy,
-  useCachedAgentAutonomy,
-  writeCachedAgentAutonomy,
 } from "@/components/chat/chat-agent-controls"
 import {
   AddToMessageMenu,
@@ -139,7 +135,7 @@ import type { TurnNotice } from "@/lib/turn-notices"
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
 import { isHandoffReason } from "@/lib/provider-handoff"
 import { newChatFolderId } from "@/lib/chat-folder"
-import { openChatAgent } from "@/lib/client/open-chat-agent"
+import { openChatAgent, type ChatAgentAutonomy } from "@/lib/client/open-chat-agent"
 import { openChats, sidePaneChats } from "@/lib/client/chat-presence"
 import {
   canSendWatched,
@@ -565,11 +561,8 @@ export function ChatWorkspace({
       if (activeChatId) onChatDeleted?.(activeChatId)
     },
   })
-  const cachedAgentAutonomy = useCachedAgentAutonomy()
-  const [agentAutonomy, setAgentAutonomy] = useState<
-    ChatAgentAutonomy | undefined
-  >(undefined)
-  const [agentInstructions, setAgentInstructions] = useState("")
+  // Only building a lab raises a chat's access; Settings decides the rest.
+  const [agentAutonomy, setAgentAutonomy] = useState<ChatAgentAutonomy>("approval")
   const [agentPlanFirst, setAgentPlanFirst] = useState(false)
   const [workingProjectId, setWorkingProjectId] = useState<
     Id<"projects"> | undefined
@@ -928,13 +921,10 @@ export function ChatWorkspace({
     | null
     | undefined
   const effectiveAgentAutonomy = agentSettingsTouched
-    ? (agentAutonomy ?? cachedAgentAutonomy)
-    : (persistedAgentSettings?.agentAutonomy ??
-      agentAutonomy ??
-      cachedAgentAutonomy)
-  const effectiveAgentInstructions = agentSettingsTouched
-    ? agentInstructions
-    : (persistedAgentSettings?.agentInstructions ?? agentInstructions)
+    ? agentAutonomy
+    : (persistedAgentSettings?.agentAutonomy ?? agentAutonomy)
+  // Nothing sets these any more, but older chats keep the ones they were given.
+  const savedAgentInstructions = persistedAgentSettings?.agentInstructions ?? ""
   const effectiveWorkingProjectId = agentSettingsTouched
     ? workingProjectId
     : (persistedAgentSettings?.workingProjectId ?? workingProjectId)
@@ -1105,7 +1095,7 @@ export function ChatWorkspace({
     setEditDraft("")
     setStreamAgentRequests({})
     setStreamProviderEvents([])
-    setAgentAutonomy(undefined)
+    setAgentAutonomy("approval")
     setAgentPlanFirst(false)
     setAgentSettingsTouched(false)
     setHistoryOpen(false)
@@ -1165,8 +1155,7 @@ export function ChatWorkspace({
     setError("")
     setEditingMessageId(undefined)
     setEditDraft("")
-    setAgentAutonomy(readCachedAgentAutonomy())
-    setAgentInstructions("")
+    setAgentAutonomy("approval")
     setAgentPlanFirst(false)
     setWorkingProjectId(undefined)
     setNewChatProjectId(undefined)
@@ -1199,8 +1188,7 @@ export function ChatWorkspace({
     setError("")
     setEditingMessageId(undefined)
     setEditDraft("")
-    setAgentAutonomy(readCachedAgentAutonomy())
-    setAgentInstructions("")
+    setAgentAutonomy("approval")
     setAgentPlanFirst(false)
     setWorkingProjectId(project._id)
     setNewChatProjectId(project._id)
@@ -1529,7 +1517,7 @@ export function ChatWorkspace({
                 }
               : {}),
             autonomy: options.buildIn ? "full" : effectiveAgentAutonomy,
-            additionalInstructions: effectiveAgentInstructions,
+            additionalInstructions: savedAgentInstructions,
             ...(options.buildIn
               ? { workingProjectId: options.buildIn, planFirst: false }
               : effectiveWorkingProjectId
@@ -1673,7 +1661,6 @@ export function ChatWorkspace({
    */
   function showBuildAccess(projectId: Id<"projects">): void {
     setAgentAutonomy("full")
-    setAgentInstructions(effectiveAgentInstructions)
     setWorkingProjectId(projectId)
     setAgentPlanFirst(false)
     setAgentSettingsTouched(true)
@@ -1811,7 +1798,7 @@ export function ChatWorkspace({
     const settings = {
       spoken,
       autonomy: effectiveAgentAutonomy,
-      additionalInstructions: effectiveAgentInstructions,
+      additionalInstructions: savedAgentInstructions,
       ...(effectiveWorkingProjectId
         ? { workingProjectId: effectiveWorkingProjectId, planFirst: effectivePlanFirst }
         : {}),
@@ -2934,8 +2921,6 @@ export function ChatWorkspace({
                           <section className="space-y-2.5">
                             <h2 className="text-[15px] font-medium">Working project</h2>
                             <ChatAgentControls
-                              autonomy={effectiveAgentAutonomy}
-                              additionalInstructions={effectiveAgentInstructions}
                               workingProjectId={effectiveWorkingProjectId}
                               planFirst={effectivePlanFirst}
                               onPlanFirstChange={
@@ -2945,7 +2930,6 @@ export function ChatWorkspace({
                                       // settings rather than this draft's defaults.
                                       if (!agentSettingsTouched) {
                                         setAgentAutonomy(effectiveAgentAutonomy)
-                                        setAgentInstructions(effectiveAgentInstructions)
                                         setWorkingProjectId(effectiveWorkingProjectId)
                                       }
                                       setAgentSettingsTouched(true)
@@ -2955,15 +2939,6 @@ export function ChatWorkspace({
                               }
                               projects={projects}
                               disabled={Boolean(continuableMessage)}
-                              onAutonomyChange={(value) => {
-                                setAgentSettingsTouched(true)
-                                setAgentAutonomy(value)
-                                writeCachedAgentAutonomy(value)
-                              }}
-                              onInstructionsChange={(value) => {
-                                setAgentSettingsTouched(true)
-                                setAgentInstructions(value)
-                              }}
                               onWorkingProjectChange={(value) => {
                                 setAgentSettingsTouched(true)
                                 setWorkingProjectId(value)
