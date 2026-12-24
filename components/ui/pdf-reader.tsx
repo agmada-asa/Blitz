@@ -249,8 +249,10 @@ export function PdfReader({
     }
 
     /**
-     * Gives a page's box its real shape, first noting where the top visible page
-     * sits so the layout effect can hold it there.
+     * Gives a page's box its real shape, first noting where the page being read
+     * sits so the layout effect can hold it there. That is the first page to
+     * start inside the viewport, so a page coming in from above grows upwards;
+     * or, when one page fills the viewport, that page.
      */
     function reservePageSize(number: number, aspect: number) {
       const node = pageRefs.current.get(number)
@@ -262,13 +264,15 @@ export function PdfReader({
       )
         return
       if (!anchorRef.current) {
-        const top = scroller.getBoundingClientRect().top
+        const view = scroller.getBoundingClientRect()
         for (let page = 1; page <= pageRefs.current.size; page += 1) {
           const bounds = pageRefs.current.get(page)?.getBoundingClientRect()
-          if (bounds && bounds.bottom > top + 1) {
-            anchorRef.current = { number: page, offset: bounds.top - top }
-            break
-          }
+          if (!bounds || bounds.bottom <= view.top + 1) continue
+          const startsInside = bounds.top >= view.top - 1
+          // A later page that starts in view is a better anchor than one cut off.
+          if (!anchorRef.current || (startsInside && bounds.top < view.bottom))
+            anchorRef.current = { number: page, offset: bounds.top - view.top }
+          if (startsInside) break
         }
       }
       setPageSizes((sizes) => ({ ...sizes, [number]: aspect }))
@@ -443,9 +447,9 @@ export function PdfReader({
   function navigate(value: number) {
     setActivePage(value)
     setPageInput(String(value))
-    // Animating a long jump would read and draw every page passed on the way.
-    const behavior = Math.abs(value - activePage) > 1 ? "instant" : "smooth"
-    pageRefs.current.get(value)?.scrollIntoView({ behavior, block: "start" })
+    // Not animated: pages passed would be read and drawn, and holding the
+    // position when one changes shape would stop the animation short.
+    pageRefs.current.get(value)?.scrollIntoView({ block: "start" })
   }
 
   /** Keeps page navigation synchronized with the page at the viewer's vertical midpoint. */
