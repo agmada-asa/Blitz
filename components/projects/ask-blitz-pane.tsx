@@ -15,11 +15,8 @@ import { useCallback, useRef, useState, type CSSProperties, type ReactNode, type
 
 import type { ChatPassage } from "@/components/chat/chat-context"
 import type { SourceSelection } from "@/components/chat/source-pane"
-import {
-  LearningSidePane,
-  type LearningChatCard,
-  type LearningSidePaneTab,
-} from "@/components/projects/learning-side-pane"
+import { LazyLearningSidePane, usePreloadLearningSidePane } from "@/components/projects/lazy-learning-side-pane"
+import type { LearningChatCard, LearningSidePaneTab } from "@/components/projects/learning-side-pane"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import type { Id } from "@/convex/_generated/dataModel"
 import { usePaneWidth } from "@/hooks/use-pane-width"
@@ -322,6 +319,7 @@ export function AskBlitzLayout({
   children: ReactNode
 }) {
   const { open } = ask
+  usePreloadLearningSidePane()
   const paneWidth = usePaneWidth(PANE_WIDTH_KEY)
   const layoutRef = useRef<HTMLDivElement>(null)
   const started = open ? ask.chats[open.subject.key] : undefined
@@ -383,7 +381,7 @@ export function AskBlitzLayout({
               onReset={paneWidth.reset}
               className="hidden lg:block"
             />
-            <LearningSidePane
+            <LazyLearningSidePane
               key={open.pane}
               sourceSelection={ask.source}
               chatOpen

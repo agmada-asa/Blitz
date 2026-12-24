@@ -12,10 +12,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import type { LessonVoice } from "@/components/chat/chat-context"
 import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
 import type { LessonChat } from "@/components/learn/use-lesson-progress"
-import {
-  LearningSidePane,
-  type LearningSidePaneTab,
-} from "@/components/projects/learning-side-pane"
+import { LazyLearningSidePane, usePreloadLearningSidePane } from "@/components/projects/lazy-learning-side-pane"
+import type { LearningSidePaneTab } from "@/components/projects/learning-side-pane"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -215,6 +213,7 @@ export function LessonSidePanel({
   rowRef: RefObject<HTMLDivElement | null>
 }) {
   const { source, chatOpen, quote, followUp, askedSection, width } = panel
+  usePreloadLearningSidePane()
   if (!chatOpen && !source) return null
   return (
     <div
@@ -232,7 +231,7 @@ export function LessonSidePanel({
         onReset={width.reset}
         className="hidden lg:block"
       />
-      <LearningSidePane
+      <LazyLearningSidePane
         sourceSelection={source}
         chatOpen={chatOpen}
         chatLesson={{

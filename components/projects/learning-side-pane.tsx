@@ -2,8 +2,6 @@
 
 /** Hosts source citations, card chats, and passage chats in one responsive side panel. */
 
-import { useSyncExternalStore } from "react"
-
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
 import {
@@ -21,6 +19,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useWideScreen } from "@/hooks/use-wide-screen"
 
 /** Identifies which learning tool is visible in the side panel. */
 export type LearningSidePaneTab = "source" | "chat"
@@ -60,7 +59,7 @@ export type LearningPanelSelection =
   | SourceSelection
 
 /** Props keep tab selection and panel lifetime owned by the surrounding study page. */
-type LearningSidePaneProps = {
+export type LearningSidePaneProps = {
   /** Citation currently shown in the Source tab, when one is open. */
   sourceSelection?: LearningPanelSelection
   /** Whether the Ask Blitz tab is open. */
@@ -85,23 +84,6 @@ type LearningSidePaneProps = {
   onOpenSource: (selection: SourceSelection) => void
 }
 
-/** Subscribes to the desktop breakpoint used by the learning workspace. */
-function subscribeDesktop(callback: () => void): () => void {
-  const media = window.matchMedia("(min-width: 1024px)")
-  media.addEventListener("change", callback)
-  return () => media.removeEventListener("change", callback)
-}
-
-/** Reads whether the viewport can display a persistent side panel. */
-function getDesktopSnapshot(): boolean {
-  return window.matchMedia("(min-width: 1024px)").matches
-}
-
-/** Keeps the initial render in the mobile-safe layout until the client loads. */
-function getServerSnapshot(): boolean {
-  return false
-}
-
 /** Displays source citations and card or passage chats in desktop tabs or a full-screen mobile panel. */
 export function LearningSidePane({
   sourceSelection,
@@ -116,11 +98,7 @@ export function LearningSidePane({
   onClose,
   onOpenSource,
 }: LearningSidePaneProps) {
-  const desktop = useSyncExternalStore(
-    subscribeDesktop,
-    getDesktopSnapshot,
-    getServerSnapshot
-  )
+  const desktop = useWideScreen()
   // A lone chat has nothing to switch to, so its title row carries the close button.
   const chatOnly = chatOpen && !sourceSelection
   /** What the chat is about, unless it is a lesson's side chat. */
