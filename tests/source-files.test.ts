@@ -14,7 +14,7 @@ import {
   getProjectDirectory,
   readProjectFileBytes,
   resolveProjectFile,
-  streamProjectFile,
+  openProjectFile,
 } from "../lib/server/project-files.ts"
 
 /** Creates a web stream from one deterministic byte payload. */
@@ -74,9 +74,10 @@ test("streams stored originals back for download", async () => {
       body: streamFor(bytes),
     })
     assert.equal(stored.size, bytes.byteLength)
-    const streamed = await streamProjectFile("project-b", stored.key)
-    assert.equal(streamed.size, bytes.byteLength)
-    assert.deepEqual(new Uint8Array(await new Response(streamed.body).arrayBuffer()), bytes)
+    const opened = await openProjectFile("project-b", stored.key)
+    assert.equal(opened.size, bytes.byteLength)
+    assert.deepEqual(new Uint8Array(await opened.handle.readFile()), bytes)
+    await opened.handle.close()
     assert.deepEqual(await readdir(join(getProjectDirectory("project-b"), "Sources")), [stored.key.slice("Sources/".length)])
   } finally {
     if (previous === undefined) delete process.env.BLITZ_DATA_DIR

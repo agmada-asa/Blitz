@@ -5,7 +5,8 @@ import type { ConvexHttpClient } from "convex/browser"
 import { serverConvexClient } from "@/lib/server/convex"
 
 import { api } from "@/convex/_generated/api"
-import { streamProjectFile } from "@/lib/server/project-files"
+import { fileResponse } from "@/lib/server/file-response"
+import { openProjectFile } from "@/lib/server/project-files"
 
 /** Uses Node because the original source lives in the local project workspace. */
 export const runtime = "nodejs"
@@ -82,19 +83,18 @@ export async function GET(request: Request): Promise<Response> {
       })
     }
 
-    const file = await streamProjectFile(projectId, source.relativeKey)
+    const file = await openProjectFile(projectId, source.relativeKey)
     const isInline =
       url.searchParams.get("inline") === "1" &&
       INLINE_SAFE_MIME_TYPES.has(source.mimeType ?? "")
-    return new Response(file.body, {
-      headers: {
-        "cache-control": "no-store",
-        "content-type": source.mimeType || "application/octet-stream",
-        "content-disposition": `${isInline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(basename(source.filename))}`,
-        "content-security-policy": "sandbox",
-        "x-content-type-options": "nosniff",
-        "content-length": String(file.size),
-      },
+    return await fileResponse(request, file, {
+      // The browser may keep a copy but must ask before showing it, so the
+      // checks above run again and a deleted file is not shown.
+      "cache-control": "private, no-cache",
+      "content-type": source.mimeType || "application/octet-stream",
+      "content-disposition": `${isInline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(basename(source.filename))}`,
+      "content-security-policy": "sandbox",
+      "x-content-type-options": "nosniff",
     })
   } catch (error) {
     return Response.json(

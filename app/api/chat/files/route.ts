@@ -15,8 +15,9 @@ import {
   readProjectFileBytes,
   resolveProjectFile,
   storeProjectFile,
-  streamProjectFile,
+  openProjectFile,
 } from "@/lib/server/project-files"
+import { fileResponse } from "@/lib/server/file-response"
 import {
   extractLongPdfText,
   extractStoredSource,
@@ -279,22 +280,17 @@ export async function GET(request: Request): Promise<Response> {
       document.projectId ??
       (document.ownerToken ? chatStorageId(document.ownerToken) : null)
     if (!storageId) throw new Error("File not found.")
-    const file = await streamProjectFile(
-      storageId,
-      document.relativeKey
-    )
+    const file = await openProjectFile(storageId, document.relativeKey)
     const inline =
       ["application/pdf", "text/plain"].includes(document.mimeType) ||
       document.mimeType.startsWith("image/")
-    return new Response(file.body, {
-      headers: {
-        "content-type": document.mimeType,
-        "content-length": String(file.size),
-        "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(document.filename)}`,
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
-        "content-security-policy": "sandbox",
-      },
+    return await fileResponse(request, file, {
+      "content-type": document.mimeType,
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(document.filename)}`,
+      // Kept by the browser, but revalidated through the checks above each time.
+      "cache-control": "private, no-cache",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "sandbox",
     })
   } catch {
     return Response.json(
