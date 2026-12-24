@@ -2,9 +2,9 @@
 
 /** Uses a `lazyModule` from a component: fetches it when wanted, or ahead of time when the page is quiet. */
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 
-import type { LazyModule } from "@/lib/client/lazy-module"
+import { lazyAttempt, type LazyModule, type LazyStatus } from "@/lib/client/lazy-module"
 
 /**
  * Fetches a module once it is wanted.
@@ -13,27 +13,18 @@ import type { LazyModule } from "@/lib/client/lazy-module"
  * @returns The module once it has arrived, whether the last try failed, and a way to try again.
  */
 export function useLazyModule<Module>(lazy: LazyModule<Module>, wanted: boolean) {
-  const [, setArrivals] = useState(0)
-  const [failed, setFailed] = useState(false)
+  const [attempt] = useState(() => lazyAttempt(lazy))
+  const status = useSyncExternalStore(attempt.subscribe, attempt.status, (): LazyStatus => "idle")
   const loaded = lazy.loaded()
 
+  // The outcome isn't a dependency: only closing and opening again starts over.
   useEffect(() => {
-    if (!wanted || failed || lazy.loaded()) return
-    let current = true
-    lazy.load().then(
-      () => current && setArrivals((count) => count + 1),
-      () => current && setFailed(true)
-    )
-    return () => {
-      current = false
-      // Closing after a failure and opening again is another try.
-      setFailed(false)
-    }
-  }, [lazy, wanted, failed])
+    if (!wanted) return
+    attempt.start()
+    return attempt.stop
+  }, [attempt, wanted])
 
-  /** Tries the download again. */
-  const retry = useCallback(() => setFailed(false), [])
-  return { loaded, failed: failed && !loaded, retry }
+  return { loaded, failed: status === "failed" && !loaded, retry: attempt.retry }
 }
 
 /**

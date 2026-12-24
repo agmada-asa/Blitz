@@ -13,7 +13,7 @@ import test from "node:test"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 
-import { lazyModule } from "../lib/client/lazy-module.ts"
+import { lazyAttempt, lazyModule } from "../lib/client/lazy-module.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -117,4 +117,49 @@ test("code that failed to download is fetched again on the next try", async () =
   assert.deepEqual(lazy.loaded(), { name: "dialog" })
   await lazy.load()
   assert.equal(tries, 2)
+})
+
+test("a failed download stays failed until it is retried or reopened", async () => {
+  let tries = 0
+  let online = false
+  const attempt = lazyAttempt(
+    lazyModule(async () => {
+      tries++
+      if (!online) throw new Error("offline")
+      return {}
+    })
+  )
+  const seen: string[] = []
+  attempt.subscribe(() => seen.push(attempt.status()))
+  /** Lets a settled download report back. */
+  const settle = () => new Promise((done) => setImmediate(done))
+
+  attempt.start()
+  await settle()
+  // Asking again, as a re-render does, must not try again by itself.
+  attempt.start()
+  await settle()
+  assert.deepEqual(seen, ["loading", "failed"])
+  assert.equal(tries, 1)
+
+  attempt.retry()
+  await settle()
+  assert.equal(attempt.status(), "failed")
+  assert.equal(tries, 2)
+
+  // Closed and opened again.
+  online = true
+  attempt.stop()
+  attempt.start()
+  await settle()
+  assert.equal(attempt.status(), "arrived")
+  assert.equal(tries, 3)
+})
+
+test("a download that finishes after closing reports nothing", async () => {
+  const attempt = lazyAttempt(lazyModule(async () => ({})))
+  attempt.start()
+  attempt.stop()
+  await new Promise((done) => setImmediate(done))
+  assert.equal(attempt.status(), "idle")
 })
