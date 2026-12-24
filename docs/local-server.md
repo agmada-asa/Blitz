@@ -187,6 +187,13 @@ release without type checks or code generation; because a release never
 changes, the functions it pushes always match the code being served. Each
 update pushes the new release's functions just before switching (step 4).
 
+Every production launcher starts that `convex dev` with
+`CHOKIDAR_USEPOLLING=false`, unless you have set the variable yourself. The
+CLI would otherwise stat each file it watches 10 times a second for as long as
+Blitz runs on macOS. Without polling, a production server run from a checkout
+can miss a second edit to a file outside `convex/`; restarting Blitz pushes it.
+`npm run dev` keeps polling.
+
 Only one Convex backend may open the database. Every launcher checks the saved
 port's `/instance_name` first and refuses to start a second backend, and each
 records its process groups in `~/.blitz/run/*-services.json` so the next launch
