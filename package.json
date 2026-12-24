@@ -60,6 +60,7 @@
     "@types/react-dom": "^19",
     "@types/ws": "^8.18.2",
     "@xmldom/xmldom": "^0.9.12",
+    "chart.js": "^4.6.4",
     "electron": "^44.2.0",
     "esbuild": "^0.27.0",
     "eslint": "^9",
@@ -70,6 +71,7 @@
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
     "tailwindcss": "^4",
+    "three": "^0.188.0",
     "typescript": "^5"
   }
 }
