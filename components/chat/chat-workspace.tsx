@@ -368,6 +368,8 @@ export function ChatWorkspace({
     onError: setError,
     onActiveChatDeleted: () => {
       view.show(undefined)
+      // Unsent files were saved for this chat's project, so they can't be sent from another chat.
+      composer.clearContext()
       // A new chat takes its place, which in a side pane is still about what the pane was opened for.
       agent.startOver(embedded ? subjectProjectId : undefined)
       if (!embedded) setHistoryOpen(true)
