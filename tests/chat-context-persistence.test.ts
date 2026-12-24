@@ -73,6 +73,7 @@ class MemoryDb {
         )
     const chain = {
       first: async (): Promise<Row | null> => rows()[0] ?? null,
+      unique: async (): Promise<Row | null> => rows()[0] ?? null,
       withIndex: (_name: string, callback: (q: typeof index) => unknown) => {
         callback(index)
         return chain
@@ -229,6 +230,51 @@ test("a branch copies the runtime session through its reply and shares the folde
     }
   )
   assert.equal((await db.get(branch.chatId))?.forkSource, undefined)
+})
+
+test("a page's progress is saved once, checked, and goes along with a branch that still has the page", async () => {
+  const api = await handlers()
+  const pages = await handlers("vizStates")
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(db, {}, [
+    { request: "Make one", reply: "```viz #paths Paths\n<p>One</p>\n```" },
+    { request: "Change it", reply: '```viz #paths\n{"current":"C"}\n```' },
+    { request: "Another", reply: "```viz #later Later\n<p>Two</p>\n```" },
+  ])
+  const save = (key: string, version: number, state: string, note?: string) =>
+    pages.save!({ db }, { chatId, key, version, state, ...(note ? { note } : {}) })
+  const saved = async (id = chatId) =>
+    ((await pages.list!({ db }, { chatId: id })) as Array<Record<string, unknown>>).map(
+      ({ key, version, state, note }) => ({ key, version, state, note })
+    )
+
+  await save("paths", 1, '{"done":1}')
+  await save("paths", 2, '{"done":2}', "2 of 6 done")
+  // A tab still showing the page as it was can't undo what was done since.
+  await save("paths", 1, '{"done":0}')
+  await save("later", 1, "{}")
+  await assert.rejects(save("paths", 2, "[1]") as Promise<unknown>, /can't be saved/)
+  await assert.rejects(save("paths", 2, `{"a":"${"x".repeat(8_000)}"}`) as Promise<unknown>, /can't be saved/)
+  await assert.rejects(save("", 1, "{}") as Promise<unknown>, /can't be saved/)
+  assert.deepEqual(await saved(), [
+    { key: "paths", version: 2, state: '{"done":2}', note: "2 of 6 done" },
+    { key: "later", version: 1, state: "{}", note: null },
+  ])
+
+  // Branching before the change takes the page back a version, so the branch can still save it, and
+  // leaves behind the page the branch doesn't have.
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as {
+    chatId: string
+  }
+  assert.deepEqual(await saved(branch.chatId), [
+    { key: "paths", version: 1, state: '{"done":2}', note: "2 of 6 done" },
+  ])
+
+  // A page still open when its chat is deleted saves nothing.
+  await db.delete(chatId)
+  const rows = db.rows.length
+  await save("new", 1, "{}")
+  assert.equal(db.rows.length, rows)
 })
 
 test("a handed-off chat continues on its saved provider despite different global defaults", async () => {

@@ -18,6 +18,7 @@ import {
 import { isHandoffReason } from "../lib/provider-handoff"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { addTurnNotice } from "../lib/turn-notices"
+import { branchedVizVersions, vizPages } from "../lib/viz-pages"
 import {
   boundedText,
   COMPACTION_LEASE_MS,
@@ -33,6 +34,7 @@ import {
   providerEventFields,
   turnNoticeFields,
 } from "./teachFields"
+import { chatVizStates } from "./vizStates"
 
 /** Maximum assistant reply retained for one persisted message. */
 const MAX_REPLY_LENGTH = 250_000
@@ -466,7 +468,7 @@ export async function planRows<Row extends { _id: Id<TableNames> }>(
 }
 
 /**
- * Plans a chat with its messages and context attachments. Its uploads are
+ * Plans a chat with its messages, context attachments and page states. Its uploads are
  * purged once the deletion commits (`purgeChatUploads`).
  *
  * @throws ConvexError with the plan's `starting` reason while the chat's reply
@@ -500,6 +502,12 @@ export async function planChat(
     ctx.db
       .query("receivedLessonParts")
       .withIndex("by_chat_section", (index) => index.eq("chatId", chatId))
+  )
+  await planRows(
+    plan,
+    ctx.db
+      .query("vizStates")
+      .withIndex("by_chat_key", (index) => index.eq("chatId", chatId))
   )
 }
 
@@ -939,9 +947,31 @@ export const branch = mutation({
         createdAt: now,
       })
     }
+    // Pages open in the branch as the learner left them here.
+    const versions = branchedVizVersions(
+      pagesOf(sourceMessages),
+      pagesOf(selectedMessages)
+    )
+    for (const { key, version: saved, state, note } of await chatVizStates(ctx, chat._id)) {
+      const version = versions(key, saved)
+      if (version)
+        await ctx.db.insert("vizStates", {
+          chatId: branchId,
+          key,
+          version,
+          state,
+          ...(note ? { note } : {}),
+          updatedAt: now,
+        })
+    }
     return { chatId: branchId }
   },
 })
+
+/** Finds the interactive pages in saved messages. */
+function pagesOf(messages: readonly Doc<"workspaceChatMessages">[]) {
+  return vizPages(messages.map(({ _id, role, content, status }) => ({ id: _id, role, content, status })))
+}
 
 /** Persists accepted provider identifiers before streaming or completion can fail. */
 export const bindTurn = mutation({
