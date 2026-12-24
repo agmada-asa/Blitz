@@ -12,7 +12,6 @@
  * width is remembered in this browser.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import dynamic from "next/dynamic"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -20,6 +19,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Markdown } from "@/components/ui/markdown"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
 import { PdfReader } from "@/components/ui/pdf-reader"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { usePaneWidth } from "@/hooks/use-pane-width"
@@ -35,28 +35,6 @@ import {
   ORIGINAL_VIEWER_LABELS,
   originalViewer,
 } from "@/lib/source-viewers"
-
-/** Loading copy shared by the readers that load on demand. */
-function ReaderLoading() {
-  return (
-    <p role="status" className="p-5 text-sm text-muted-foreground">
-      Loading original…
-    </p>
-  )
-}
-
-/** Slide reader, loaded only when a PowerPoint source is opened. */
-const SlidesReader = dynamic(
-  () => import("@/components/ui/slides-reader").then((mod) => mod.SlidesReader),
-  { ssr: false, loading: ReaderLoading }
-)
-
-/** Word reader, loaded only when a Word source is opened. */
-const DocumentReader = dynamic(
-  () =>
-    import("@/components/ui/document-reader").then((mod) => mod.DocumentReader),
-  { ssr: false, loading: ReaderLoading }
-)
 
 /**
  * Shows Markdown source text formatted, scrolled to the cited passage with it
