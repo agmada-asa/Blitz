@@ -116,7 +116,9 @@ function PageCard({
   const offeredRef = useRef("[]")
   const offerTimerRef = useRef<number | undefined>(undefined)
   const [full, setFull] = useState(false)
-  const [note, setNote] = useState(use?.note)
+  /** The status the page last gave, which may be none; until it gives one, the saved status stands. */
+  const [reported, setReported] = useState<{ note?: string }>()
+  const note = (reported ?? use)?.note
   const [offers, setOffers] = useState<VizOffer[]>([])
   const [error, setError] = useState("")
 
@@ -141,7 +143,7 @@ function PageCard({
   }
 
   /** Acts on what the page asked for, after checking it. */
-  function receive({ type, data }: VizFrameMessage): void {
+  function receive({ type, data, used = false }: VizFrameMessage): void {
     if (type === "escape") {
       if (full) closeFull()
     } else if (type === "error") {
@@ -167,9 +169,10 @@ function PageCard({
     } else {
       const state = readVizState(data.state)
       if (!state) return setError("The page's state isn't an object under 8,000 characters, so it wasn't kept.")
-      usedRef.current ||= data.used === true
-      setNote(readVizNote(data.note))
-      use?.onSave({ state, note: readVizNote(data.note), used: data.used === true })
+      usedRef.current ||= used
+      const status = readVizNote(data.note)
+      setReported({ note: status })
+      use?.onSave({ state, note: status, used })
     }
   }
 

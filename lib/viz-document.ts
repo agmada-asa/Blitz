@@ -58,6 +58,8 @@ export type VizTheme = {
 
 /** What a page starts with. */
 export type VizStart = {
+  /** Proves a save came from the bridge after the learner used the page; without it none counts as that. */
+  key?: string
   /** Where the learner left it, or nothing the first time. */
   state?: Record<string, unknown>
   /** The learner's progress, when the page asks for it. */
@@ -106,29 +108,62 @@ export function vizThemeDeclarations(theme: VizTheme): string {
  * itself.
  *
  * Nothing is saved until the learner has used the page, so a page that saves as it draws isn't mistaken
- * for one they have worked in.
+ * for one they have worked in. The page could claim they had, so a save carries a key that only this
+ * script and the app know.
+ *
+ * WebRTC reaches the network without asking the policy, so it is taken away, and so is every frame the
+ * page adds, since a new frame would have it back. The page can replace any browser function, so the
+ * ones this relies on are kept from before its code runs. A shadow root has to be watched on its own,
+ * so the page can only make one through `attachShadow` here: the other ways, all of which read HTML
+ * that declares one, are taken away too, and `buildVizDocument` takes the declarations out of the page
+ * itself.
  */
 const bridgeScript = `(function (start) {
   "use strict";
+  // Takes the key out of the page's reach.
+  document.currentScript.remove();
   var host = parent, post = host.postMessage.bind(host), prefix = "${VIZ_MESSAGE}";
-  var state, render, study = start.study, used = false, drawing = false, full = false, lastHeight = -1, reported = [];
-  // The policy doesn't cover these, which reach the network on their own.
-  ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "WebTransport"].forEach(function (name) {
-    try { Object.defineProperty(window, name, { value: undefined }); } catch (error) {}
+  var state, render, study = start.study, used = false, drawing = false, full = false, reported = [];
+  var apply = Reflect.apply, define = Object.defineProperty, stringify = JSON.stringify;
+  var Observer = MutationObserver, observe = Observer.prototype.observe;
+  var removeElement = Element.prototype.remove, attachShadow = Element.prototype.attachShadow;
+  var findInDocument = Document.prototype.querySelectorAll;
+  var findInFragment = DocumentFragment.prototype.querySelectorAll;
+  Object.getOwnPropertyNames(window).forEach(function (name) {
+    if (/^(webkit|moz)?RTC|^WebTransport/.test(name))
+      try { define(window, name, { value: undefined }); } catch (error) {}
   });
-  // A frame inside the page would have them back. Nothing can load in one, so none is wanted; this
-  // runs before a new frame's own code can.
-  function keepOutFrames(root) {
-    new MutationObserver(function () {
-      root.querySelectorAll("iframe, frame, object, embed").forEach(function (frame) { frame.remove(); });
-    }).observe(root, { childList: true, subtree: true });
+  [Document, Document.prototype, Element.prototype, ShadowRoot.prototype].forEach(function (owner) {
+    Object.getOwnPropertyNames(owner).forEach(function (name) {
+      if (/HTMLUnsafe$|^(write|writeln|open)$/.test(name))
+        define(owner, name, { value: function () { throw new Error(name + " doesn't work in a page here"); } });
+    });
+  });
+  // Runs before a new frame's own code can.
+  function keepOutFrames(root, find) {
+    apply(observe, new Observer(function () {
+      var frames = apply(find, root, ["iframe, frame, object, embed"]);
+      for (var index = 0; frames[index]; index++) apply(removeElement, frames[index], []);
+    }), [root, { childList: true, subtree: true }]);
     return root;
   }
-  keepOutFrames(document);
-  var attachShadow = Element.prototype.attachShadow;
-  Element.prototype.attachShadow = function (options) {
-    return keepOutFrames(attachShadow.call(this, options));
-  };
+  keepOutFrames(document, findInDocument);
+  define(Element.prototype, "attachShadow", { value: function (options) {
+    // Not \`clonable\`, since a copy wouldn't be watched.
+    var allowed = { mode: options.mode, delegatesFocus: !!options.delegatesFocus, slotAssignment: options.slotAssignment || "named" };
+    return keepOutFrames(apply(attachShadow, this, [allowed]), findInFragment);
+  } });
+  // JSON has no infinity, which is where searches for a shortest path start.
+  function toJson(value) {
+    return stringify(value, function (name, item) {
+      return item === Infinity || item === -Infinity ? String(item) : item;
+    });
+  }
+  function fromJson(json) {
+    return JSON.parse(json, function (name, item) {
+      return item === "Infinity" ? Infinity : item === "-Infinity" ? -Infinity : item;
+    });
+  }
   function send(type, data) {
     post(Object.assign({}, data, { type: prefix + type }), "*");
   }
@@ -147,15 +182,15 @@ const bridgeScript = `(function (start) {
   }
   Object.defineProperty(window, "blitz", { value: Object.freeze({
     start: function (defaults, draws) {
-      state = Object.assign({}, defaults, start.state);
+      state = Object.assign({}, defaults, start.state && fromJson(stringify(start.state)));
       render = draws;
       draw();
     },
     save: function (next, note) {
       // The page's own object is kept, so handlers it added earlier still change what is drawn.
       if (next && typeof next === "object") state = next;
-      var json = JSON.stringify(state);
-      send("save", { state: json, note: note == null ? "" : String(note), used: used });
+      // Sent whole rather than through \`send\`, whose steps the page could watch for the key.
+      post({ type: prefix + "save", state: toJson(state), note: note == null ? "" : String(note), key: used ? start.key : "" }, "*");
       draw();
     },
     offer: function () {
@@ -165,8 +200,14 @@ const bridgeScript = `(function (start) {
       return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     }
   }) });
-  ["pointerdown", "keydown", "input", "change"].forEach(function (type) {
-    addEventListener(type, function (event) { if (event.isTrusted) used = true; }, true);
+  // The browser vouches for these, but a page can cause some of them itself, so it must also say the
+  // learner has done something here.
+  var activation = navigator.userActivation;
+  var wasActive = activation && Object.getOwnPropertyDescriptor(UserActivation.prototype, "hasBeenActive").get;
+  ["pointerdown", "pointerup", "keydown", "click", "input", "change"].forEach(function (type) {
+    addEventListener(type, function (event) {
+      if (event.isTrusted && (!wasActive || apply(wasActive, activation, []))) used = true;
+    }, true);
   });
   addEventListener("keydown", function (event) {
     if (event.key === "Escape" && full && !event.defaultPrevented) send("escape", {});
@@ -179,19 +220,37 @@ const bridgeScript = `(function (start) {
     // Text falls back to the app's font, so a blocked font does no harm.
     if (event.effectiveDirective !== "font-src") report("Blocked " + (event.blockedURI || event.violatedDirective) + ". A page can't load anything from the network.");
   });
+  // A page sized from its frame, as with 100vh, grows each time the frame grows to fit it. So growth
+  // that only follows the frame's own height is allowed once, then the frame settles at a comfortable
+  // size and stops following it.
+  var lastHeight = -1, lastWidth = innerWidth, followed = false, chases = 0, floor = 0;
   function measure() {
     var body = document.body;
-    if (!body) return;
+    if (!body || full) return;
     var root = document.getElementById("blitz-viz-root") || body;
     var style = getComputedStyle(body);
     var height = Math.ceil(
       root.getBoundingClientRect().bottom + window.scrollY +
       parseFloat(style.paddingBottom || "0") + parseFloat(style.marginBottom || "0")
     );
-    if (height !== lastHeight && !full) {
-      lastHeight = height;
-      send("height", { height: height });
+    height = Math.max(height, floor);
+    if (height === lastHeight) return;
+    if (height > lastHeight && lastHeight > 0) {
+      if (followed) {
+        if (floor) return;
+        chases++;
+        if (chases === 2) height = floor = Math.max(height, 480);
+      } else chases = 0;
     }
+    lastHeight = height;
+    send("height", { height: height });
+  }
+  function resized() {
+    followed = innerWidth === lastWidth;
+    lastWidth = innerWidth;
+    measure();
+    // The page's own handlers and the observer below run before this does.
+    requestAnimationFrame(function () { setTimeout(function () { followed = false; }, 0); });
   }
   function watch() {
     measure();
@@ -200,7 +259,7 @@ const bridgeScript = `(function (start) {
     var root = document.getElementById("blitz-viz-root");
     if (root) observer.observe(root);
     addEventListener("load", measure);
-    addEventListener("resize", measure);
+    addEventListener("resize", resized);
   }
   addEventListener("message", function (event) {
     var data = event.data;
@@ -279,6 +338,7 @@ html.full #blitz-viz-root { min-height: calc(100vh - 8px); }
 :where(.row) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 :where(.row + .row, .row + p, p + .row, .row + .note, .note + .row, svg + .row, canvas + .row, svg + p, canvas + p) { margin-top: 12px; }
 :where(.cell) { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); font-size: 15px; font-variant-numeric: tabular-nums; transition: background-color 200ms, border-color 200ms, color 200ms, opacity 200ms; }
+:where(:not(.row) > .cell + .cell) { margin-top: 8px; }
 :where(.cell.on) { border-color: var(--brand); background: var(--accent); color: var(--accent-foreground); }
 :where(.cell.off) { border-style: dashed; background: transparent; color: var(--muted-foreground); }
 :where(.note) { color: var(--muted-foreground); font-size: 15px; }
@@ -351,11 +411,14 @@ export function buildVizDocument(
   }
 ): string {
   const content = html
-    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh[^>]*>/gi, "")
     .replace(LIBRARY_TAG, (_tag, name: string) => {
       const code = libraries[name.toLowerCase() as VizLibrary]
       return code ? `<script>${code}</script>` : ""
     })
+    .replace(/<meta\b[^>]*http-equiv\s*=\s*["']?\s*refresh[^>]*>/gi, "")
+    // Declares a shadow root as the page is read, which the bridge couldn't watch. Last, since taking
+    // something out can join what was on either side of it.
+    .replace(/shadowrootmode/gi, "data-shadowroot")
   const declarations = vizThemeDeclarations(theme)
   // Named as the app names it, so the theme's --font-sans resolves to it.
   const fontFace =

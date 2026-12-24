@@ -39,6 +39,19 @@ test("a page is locked in two frames, each under the policy", () => {
     assert.ok(VIZ_CONTENT_SECURITY_POLICY.includes(blocked))
 })
 
+test("a page can't declare a shadow root, where a frame would go unseen", () => {
+  for (const html of [
+    '<template shadowrootmode="open"><p>Hi</p></template>',
+    "<template SHADOWROOTMODE=closed><p>Hi</p></template>",
+    // Taking the unknown library out joins the two halves.
+    '<template shadowroot<script src="blitz:nope"></script>mode="open"><p>Hi</p></template>',
+  ]) {
+    const page = innerDocument(buildVizDocument(html, { theme }))
+    assert.doesNotMatch(page, /<template[^>]*shadowrootmode/i)
+    assert.match(page, /<p>Hi<\/p>/)
+  }
+})
+
 test("only safe theme values reach a page, and the rest fall back", () => {
   const page = innerDocument(
     buildVizDocument("<p>Hi</p>", {

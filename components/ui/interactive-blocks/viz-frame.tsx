@@ -145,6 +145,13 @@ function useVizTheme(): VizTheme | undefined {
 export type VizFrameMessage = {
   type: "save" | "offer" | "error" | "escape"
   data: Record<string, unknown>
+  /** Whether the learner has used the page, for a save. The page can't make this up. */
+  used?: boolean
+}
+
+/** Makes a key for one frame. `randomUUID` is missing when a phone opens the app over plain HTTP. */
+function newKey(): string {
+  return crypto.getRandomValues(new Uint32Array(4)).join("-")
 }
 
 /** Message types passed on to the frame's owner. */
@@ -175,7 +182,7 @@ export function VizFrame({
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const theme = useVizTheme()
   const assets = useVizAssets(html)
-  const [frame, setFrame] = useState<{ html: string; srcdoc: string }>()
+  const [frame, setFrame] = useState<{ html: string; srcdoc: string; key: string }>()
   /** The document whose page tried to go to another address, which leaves its frame blank. */
   const [left, setLeft] = useState<string>()
   const [measured, setMeasured] = useState<{ srcdoc: string; height: number }>()
@@ -183,17 +190,21 @@ export function VizFrame({
   const study = start?.study === undefined ? undefined : JSON.stringify(start.study)
 
   // Built once for each version of the HTML; later changes are posted into the running frame.
-  if (theme && assets && start && frame?.html !== html)
+  if (theme && assets && start && frame?.html !== html) {
+    const key = newKey()
     setFrame({
       html,
+      key,
       srcdoc: buildVizDocument(html, {
         theme,
         fontDataUrl: assets.font,
         libraries: assets.libraries,
-        start,
+        start: { ...start, key },
       }),
     })
+  }
   const srcdoc = frame?.html === html ? frame.srcdoc : undefined
+  const key = frame?.key
   const height = measured?.srcdoc === srcdoc ? measured?.height : undefined
 
   const post = useCallback((type: string, data: Record<string, unknown>): void => {
@@ -244,7 +255,12 @@ export function VizFrame({
           data: { message: "The page tried to open another address, which isn't possible here." },
         })
       } else if (PASSED_ON.has(type))
-        onMessageRef.current({ type: type as VizFrameMessage["type"], data })
+        onMessageRef.current({
+          type: type as VizFrameMessage["type"],
+          data,
+          // Only the bridge has the key, and it sends it once the learner has done something.
+          used: data.key === key,
+        })
     }
     window.addEventListener("message", receive)
     const timeout = window.setTimeout(
@@ -258,7 +274,7 @@ export function VizFrame({
       window.removeEventListener("message", receive)
       window.clearTimeout(timeout)
     }
-  }, [srcdoc])
+  }, [srcdoc, key])
 
   if (srcdoc && left === srcdoc) return null
   return (
