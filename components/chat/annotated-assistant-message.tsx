@@ -50,6 +50,9 @@ interface AnnotatedAssistantMessageProps {
   onDeleteAnnotation?: (id: string) => void
 }
 
+/** Used when a reply has no annotations, so their measuring isn't set up again each render. */
+const NO_ANNOTATIONS: readonly FloatingAnnotation[] = []
+
 /**
  * Finds the DOM Range in text nodes matching the target quoted text.
  *
@@ -139,8 +142,8 @@ export function AnnotatedAssistantMessage({
   content,
   citations,
   citationsSpanFiles,
-  annotations = [],
-  allChatAnnotations = [],
+  annotations = NO_ANNOTATIONS,
+  allChatAnnotations,
   isReadOnly = false,
   expandedAnnotationId,
   onToggleExpand,
@@ -164,7 +167,8 @@ export function AnnotatedAssistantMessage({
     const container = containerRef.current
     const contentEl = contentRef.current
     if (!container || !contentEl || !annotations.length) {
-      setPositionedAnnotations([])
+      // Keeping an already empty list spares a second render of every reply without annotations.
+      setPositionedAnnotations((current) => (current.length ? [] : current))
       return
     }
 
