@@ -5,6 +5,7 @@ import { test } from "node:test"
 import {
   buildVizDocument,
   VIZ_CONTENT_SECURITY_POLICY,
+  VIZ_INLINE_SCRIPTS_POLICY,
   VIZ_LIBRARIES,
   vizLibraries,
   type VizTheme,
@@ -55,6 +56,20 @@ test("only scripts written in a page run, so it can't go to a javascript: addres
   // Marking a tag inside a string leaves the string whole.
   assert.ok(page.includes(`const tag = "<script nonce=${nonce} >"`))
   assert.match(document, new RegExp(`<script nonce=${nonce}>addEventListener`))
+})
+
+test("both frames also refuse scripts from an address, which the mark alone would let in", () => {
+  // Any address or nonce here would let one load, or turn off the scripts written in the page.
+  assert.equal(VIZ_INLINE_SCRIPTS_POLICY, "script-src 'unsafe-inline'")
+  const document = buildVizDocument('<script src="https://example.com/a.js"></script>', { theme })
+  for (const html of [document, innerDocument(document)]) {
+    const policies = [...html.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)]
+    assert.deepEqual(
+      policies.slice(0, 2).map(([, policy]) => policy),
+      [VIZ_CONTENT_SECURITY_POLICY, VIZ_INLINE_SCRIPTS_POLICY]
+    )
+    assert.ok(policies[1]!.index < html.indexOf("<style"))
+  }
 })
 
 test("a page can't declare a shadow root, where a frame would go unseen", () => {

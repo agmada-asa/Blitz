@@ -144,6 +144,34 @@ testInBrowsers("a page can't get a frame or document where WebRTC would be back"
   )
 })
 
+/** Ways to load a script from another address, which could carry what the page knows in its link. */
+const SCRIPT_LOADS: Record<string, string> = {
+  "written in the page": '<script src="http://blitz.test/leak/script"></script>',
+  "written with the mark": '<script nonce="viz" src="http://blitz.test/leak/marked"></script>',
+  "added with the mark": script(
+    'const added = document.createElement("script"); added.nonce = "viz"; added.src = "http://blitz.test/leak/added"; document.body.append(added)'
+  ),
+  "imported by a module": '<script type="module">import "http://blitz.test/leak/module"</script>',
+  "imported by a script": script('import("http://blitz.test/leak/import").catch(() => {})'),
+  "loaded ahead of time":
+    '<link rel="modulepreload" nonce="viz" href="http://blitz.test/leak/modulepreload"><link rel="preload" as="script" nonce="viz" href="http://blitz.test/leak/preload">',
+}
+
+testInBrowsers("a page can't load a script from an address", async (browser) => {
+  const { tab, load } = await openTab(browser)
+  const asked: string[] = []
+  await tab.route("http://blitz.test/leak/**", (route) => {
+    asked.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ contentType: "text/javascript", body: "" })
+  })
+  await load(`${Object.values(SCRIPT_LOADS).join("\n")}<script>document.title = "ran"</script>`)
+  for (let wait = 0; wait < 50 && tab.frames().length < 3; wait += 1) await tab.waitForTimeout(100)
+  await tab.waitForTimeout(700)
+  // The page's own scripts still run.
+  assert.equal(await tab.frames()[2]!.title(), "ran")
+  assert.deepEqual(asked, [])
+})
+
 testInBrowsers("a page can't move the tab", async (browser) => {
   await Promise.all(
     ["history.back()", "history.go(-1)", "history.pushState(1, ''); history.go(-2)", "navigation.back()"].map(

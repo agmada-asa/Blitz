@@ -85,6 +85,12 @@ export const VIZ_CONTENT_SECURITY_POLICY =
   "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
 
 /**
+ * A second policy on both frames, which keeps scripts from loading. A script has to pass both. A nonce
+ * alone would let any marked script load from any address, and Blitz marks every script a page has.
+ */
+export const VIZ_INLINE_SCRIPTS_POLICY = "script-src 'unsafe-inline'"
+
+/**
  * Restricts a theme value to characters that cannot close the style element or a CSS declaration.
  * @param value Computed style value from the parent page.
  * @param fallback Value used when the input is empty or contains other characters.
@@ -390,11 +396,12 @@ function attribute(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
 }
 
-/** Opening tags both frames share. The policy comes first so it governs everything after it. */
+/** Opening tags both frames share. The policies come first so they govern everything after them. */
 const HEAD = [
   "<!doctype html>",
   '<html lang="en"><head>',
   `<meta http-equiv="Content-Security-Policy" content="${VIZ_CONTENT_SECURITY_POLICY}">`,
+  `<meta http-equiv="Content-Security-Policy" content="${VIZ_INLINE_SCRIPTS_POLICY}">`,
   '<meta http-equiv="x-dns-prefetch-control" content="off">',
   '<meta name="referrer" content="no-referrer">',
   '<meta charset="utf-8">',
