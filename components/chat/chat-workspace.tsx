@@ -219,14 +219,16 @@ export function ChatWorkspace({
     if (deletedChatId) onChatDeleted?.(deletedChatId)
   }, [deletedChatId, onChatDeleted])
 
+  /** Project of whatever this was opened about. */
+  const subjectProjectId =
+    initialCard?.projectId ??
+    initialPassage?.projectId ??
+    lesson?.projectId ??
+    initialProject?._id
   const agent = useChatAgentSettings({
     chatId,
     chat,
-    initialProjectId:
-      initialCard?.projectId ??
-      initialPassage?.projectId ??
-      lesson?.projectId ??
-      initialProject?._id,
+    initialProjectId: subjectProjectId,
     onError: setError,
   })
   // The project the chat belongs to goes without a chip; only cards and other attached projects get one.
@@ -320,6 +322,7 @@ export function ChatWorkspace({
     const suggested = NEW_CHAT_SUGGESTIONS.some((suggestion) => suggestion === composer.text)
     if (composer.untouched || suggested) composer.setText("")
     openChat(picked)
+    agent.openSaved(embedded ? subjectProjectId : undefined)
   }
 
   /**

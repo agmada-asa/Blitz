@@ -192,6 +192,17 @@ export function useChatAgentSettings({
       setTouched(false)
     },
 
+    /**
+     * Goes by a chat picked from the list, so the project of the chat before it
+     * isn't sent with this one's messages. In a side pane, a chat without a
+     * project of its own works in the pane's.
+     */
+    openSaved: (paneProjectId?: Id<"projects">): void => {
+      setWorkingProjectId(paneProjectId)
+      setNewChatProjectId(paneProjectId)
+      draftProjectFromWorkingRef.current = false
+    },
+
     /** Starts a new chat's settings, in a project or in none. */
     startNew: (projectId?: Id<"projects">): void => {
       setAutonomy("approval")
