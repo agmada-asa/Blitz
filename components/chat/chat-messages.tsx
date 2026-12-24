@@ -175,6 +175,8 @@ type MessageContext = {
   annotations: DraftAnnotations
   quizzes: ChatQuizzes
   pages: ChatPages
+  /** Called as a page sends a question, whose answer lands below the page. */
+  onPageAsk: () => void
   /** Tool activity of the reply being written, before it is saved. */
   liveEvents: ProviderActivityEvent[]
   editing: MessageEditing
@@ -262,7 +264,10 @@ function ReplyBody({
                 block,
                 replies.running
                   ? undefined
-                  : (text, page) => void replies.send({ message: text, page })
+                  : (text, page) => {
+                      context.onPageAsk()
+                      void replies.send({ message: text, page })
+                    }
               ),
             // Suggested follow-ups send a new message from the latest reply only.
             ...(latest && !replies.running

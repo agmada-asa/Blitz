@@ -252,7 +252,7 @@ export function ChatWorkspace({
   const live = useLiveReply({ chatId, chat, onError: setError })
   const editing = useMessageEditing()
   const messages = chat?.messages ?? []
-  const { scrollerRef, scrolledUp, onScroll, scrollToLatest } = useFollowLatest(
+  const { scrollerRef, scrolledUp, onScroll, followNext, scrollToLatest } = useFollowLatest(
     messages.length,
     messages.at(-1)?.content
   )
@@ -540,6 +540,7 @@ export function ChatWorkspace({
                 annotations={composer.annotations}
                 quizzes={quizzes}
                 pages={pages}
+                onPageAsk={followNext}
                 liveEvents={live.events}
                 editing={editing}
                 labProjects={(projects ?? []).map((project) => ({
