@@ -14,7 +14,6 @@
 import { v } from "convex/values"
 
 import {
-  internalMutation,
   mutation,
   query,
   type MutationCtx,
@@ -119,16 +118,6 @@ function historyOf(review: Doc<"conceptReviews"> | undefined) {
     consecutiveCorrect: review?.consecutiveCorrect ?? 0,
     ...(review?.lastOutcome ? { lastOutcome: review.lastOutcome } : {}),
   }
-}
-
-/** Returns the latest answer to one question, if any. */
-async function latestAnswer(ctx: Pick<QueryCtx, "db">, itemId: Id<"learningItems">) {
-  return ctx.db
-    .query("studyEvents")
-    .withIndex("by_item_occurredAt", (q) => q.eq("itemId", itemId))
-    .order("desc")
-    .filter((q) => q.eq(q.field("eventType"), "answer"))
-    .first()
 }
 
 /** Shapes a question item for the quiz renderer, including its answer key. */
@@ -700,21 +689,6 @@ export const drill = query({
     })),
 })
 
-/**
- * Builds the same adaptive drill as `drill`, as feed-contract question cards
- * without answer keys, for clients such as the Android app that reveal the
- * key only from the server's answer feedback.
- */
-export const drillCards = query({
-  args: drillArgs,
-  handler: async (ctx, args) =>
-    (await drillQuestions(ctx, args)).map(({ item, unitTitle, lastOutcome }) => ({
-      card: feedCard(item, unitTitle),
-      unitId: String(item.unitId),
-      lastOutcome,
-    })),
-})
-
 /** Most recently shown items avoided when the feed starts a new round. */
 const FEED_ROUND_GAP = 8
 
@@ -871,46 +845,5 @@ export const feed = query({
       topics: [] as Array<{ id: string; projectId: string; title: string }>,
       hasMaterial: questions.length > 0,
     }
-  },
-})
-
-/**
- * One-off backfill for data created before items stored their latest answer
- * and units stored when they were started. Safe to run more than once.
- * Run with `npx convex run practice:backfillProgressFields`.
- */
-export const backfillProgressFields = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    let items = 0
-    let units = 0
-    for (const unit of await ctx.db.query("units").collect()) {
-      let started = unit.startedAt
-      const unitItems = await ctx.db
-        .query("learningItems")
-        .withIndex("by_unit", (q) => q.eq("unitId", unit._id))
-        .collect()
-      for (const item of unitItems) {
-        const last = await latestAnswer(ctx, item._id)
-        if (last?.outcome && item.lastAnsweredAt !== last.occurredAt) {
-          await ctx.db.patch(item._id, {
-            lastOutcome: last.outcome,
-            lastAnsweredAt: last.occurredAt,
-          })
-          items += 1
-        }
-        if (last && (!started || last.occurredAt < started)) started = last.occurredAt
-      }
-      const chat = await ctx.db
-        .query("workspaceChats")
-        .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unit._id))
-        .first()
-      if (chat?.teachOutline && (!started || chat.createdAt < started)) started = chat.createdAt
-      if (started && started !== unit.startedAt) {
-        await ctx.db.patch(unit._id, { startedAt: started })
-        units += 1
-      }
-    }
-    return { items, units }
   },
 })
