@@ -42,6 +42,7 @@ import {
 import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { MAX_MESSAGE_LENGTH, type ChatDraft } from "@/components/chat/use-chat-composer"
+import type { ChatPages } from "@/components/chat/use-chat-pages"
 import type { ChatReplies } from "@/components/chat/use-chat-replies"
 import type { ChatView } from "@/components/chat/use-chat-view"
 import type { LiveReply } from "@/components/chat/use-live-reply"
@@ -86,6 +87,7 @@ type ChatComposerProps = {
   view: ChatView
   composer: ChatDraft
   replies: ChatReplies
+  pages: ChatPages
   live: LiveReply
   agent: ChatAgentSettings
   voice: VoiceSession
@@ -162,13 +164,14 @@ function LatestMessageButton({
 function AttachedContext({
   view,
   composer,
+  pages,
   agent,
   embedded,
   homeProjectId,
   orphans,
 }: Pick<
   ChatComposerProps,
-  "view" | "composer" | "agent" | "embedded" | "homeProjectId" | "orphans"
+  "view" | "composer" | "pages" | "agent" | "embedded" | "homeProjectId" | "orphans"
 >) {
   const { files, annotations } = composer
   const { newChatProjectId } = agent
@@ -178,7 +181,13 @@ function AttachedContext({
     ({ kind, projectId }) =>
       kind !== "project" || projectId !== homeProjectId || changeableProject
   )
-  if (!orphans.length && !unsent.length && !annotations.items.length) return null
+  if (
+    !orphans.length &&
+    !unsent.length &&
+    !pages.attachments.length &&
+    !annotations.items.length
+  )
+    return null
 
   /** Takes something back out of the next message. A new chat without its project belongs to none. */
   const remove = (attachment: DraftAttachment): void => {
@@ -213,6 +222,14 @@ function AttachedContext({
                 ? undefined
                 : () => remove(attachment)
             }
+          />
+        ))}
+        {pages.attachments.map(({ id, kind, label }) => (
+          <AttachmentChip
+            key={id}
+            kind={kind}
+            label={label}
+            onRemove={() => pages.dismiss(id)}
           />
         ))}
         {annotations.items.length ? (
@@ -388,6 +405,7 @@ export function ChatComposer({
   view,
   composer,
   replies,
+  pages,
   live,
   agent,
   voice,
@@ -438,6 +456,7 @@ export function ChatComposer({
         <AttachedContext
           view={view}
           composer={composer}
+          pages={pages}
           agent={agent}
           embedded={embedded}
           homeProjectId={homeProjectId}

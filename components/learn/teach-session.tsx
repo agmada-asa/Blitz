@@ -845,6 +845,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                   </>
                 ) : holding ? null : chat ? (
                   <TeachLesson
+                    chatId={chat.id}
                     messages={messages}
                     outline={outline}
                     answered={answered}

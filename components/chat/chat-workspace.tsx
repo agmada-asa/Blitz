@@ -9,8 +9,9 @@
  * is one hook or component each: `use-chat-view` (the chat on screen),
  * `use-chat-composer` (the unsent message), `use-chat-agent-settings` (what the
  * agent may work on), `use-live-reply` and `use-chat-replies` (sending, and the
- * replies being written), `use-chat-voice` (voice and lesson questions),
- * `chat-header`, `chat-messages` and `chat-composer`.
+ * replies being written), `use-chat-pages` (interactive pages in replies),
+ * `use-chat-voice` (voice and lesson questions), `chat-header`,
+ * `chat-messages` and `chat-composer`.
  */
 
 import { useMutation, useQuery } from "convex/react"
@@ -40,6 +41,7 @@ import { ExportChatDialog } from "@/components/chat/export-chat-dialog"
 import { SourcePane, type SourceSelection } from "@/components/chat/source-pane"
 import { useChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { projectAttachment, useChatComposer } from "@/components/chat/use-chat-composer"
+import { useChatPages } from "@/components/chat/use-chat-pages"
 import { useChatQuizzes } from "@/components/chat/use-chat-quizzes"
 import { useChatReplies, useWatchedFollowUp } from "@/components/chat/use-chat-replies"
 import { queuedMessages, useChatView } from "@/components/chat/use-chat-view"
@@ -246,6 +248,7 @@ export function ChatWorkspace({
     onError: setError,
   })
   const quizzes = useChatQuizzes(chatId)
+  const pages = useChatPages({ chat, chatId, projectId: homeProjectId, embedded })
   const live = useLiveReply({ chatId, chat, onError: setError })
   const editing = useMessageEditing()
   const messages = chat?.messages ?? []
@@ -345,6 +348,7 @@ export function ChatWorkspace({
     composer,
     agent,
     lesson,
+    pages,
     initialChatId,
     passageId: initialPassage?.id,
     cardChatStarting,
@@ -535,6 +539,7 @@ export function ChatWorkspace({
                 actionId={view.actionId}
                 annotations={composer.annotations}
                 quizzes={quizzes}
+                pages={pages}
                 liveEvents={live.events}
                 editing={editing}
                 labProjects={(projects ?? []).map((project) => ({
@@ -563,6 +568,7 @@ export function ChatWorkspace({
             view={view}
             composer={composer}
             replies={replies}
+            pages={pages}
             live={live}
             agent={agent}
             voice={voice}

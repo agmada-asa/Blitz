@@ -18,13 +18,15 @@ import { memo, useMemo } from "react"
 import { ReadAloudButton } from "@/components/chat/read-aloud-button"
 import { ContinuedWithNote } from "@/components/chat/provider-handoff-offer"
 import { TurnNotices } from "@/components/chat/turn-notices"
+import { useSavedPages } from "@/components/chat/use-saved-pages"
 import { ElapsedTime } from "@/components/ui/elapsed-time"
 import { LoadingIcon } from "@/components/ui/icon"
 import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
 import { Markdown } from "@/components/ui/markdown"
 import type { api } from "@/convex/_generated/api"
+import type { Id } from "@/convex/_generated/dataModel"
 import type { ChatCitation } from "@/lib/citations"
-import type { QuizBlock } from "@/lib/interactive-blocks"
+import type { QuizBlock, VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import {
   isTeachPrecheck,
   parseTeachSectionMarker,
@@ -72,6 +74,8 @@ function isNavigationMessage(content: string): boolean {
 
 /** Props for the lesson stream. */
 type TeachLessonProps = {
+  /** The lesson's chat, which its interactive pages are saved with. */
+  chatId: Id<"workspaceChats">
   messages: TeachMessage[]
   outline: TeachOutline | null
   answered: AnsweredQuizzes | undefined
@@ -128,6 +132,7 @@ const UPDATE_LABEL_TEXT: Record<TeachReplyUpdateLabel, string> = {
  * anchored with `id="teach-section-<id>"` so the outline can scroll to it.
  */
 export function TeachLesson({
+  chatId,
   messages,
   outline,
   answered,
@@ -218,6 +223,7 @@ export function TeachLesson({
         ) : (
           <TutorReply
             key={message.id}
+            chatId={chatId}
             message={message}
             outline={outline}
             answered={answered?.[message.id]}
@@ -250,6 +256,7 @@ function LearnerMessage({ content }: { content: string }) {
 
 /** Props for one tutor reply. */
 type TutorReplyProps = {
+  chatId: Id<"workspaceChats">
   message: TeachMessage
   outline: TeachOutline | null
   answered: Record<string, { selectedOptionIds: string[]; correct: boolean }> | undefined
@@ -270,6 +277,7 @@ type TutorReplyProps = {
  * Memoised because a streaming reply re-renders several times a second.
  */
 const TutorReply = memo(function TutorReply({
+  chatId,
   message,
   outline,
   answered,
@@ -288,6 +296,8 @@ const TutorReply = memo(function TutorReply({
     marker?.kind === "section" && outline
       ? outline.sections.findIndex((section) => section.id === marker.id)
       : -1
+  // Pages here only keep their place. Changing one, or asking from it, belongs in the side chat.
+  const { find: findPage } = useSavedPages(chatId, useMemo(() => [message], [message]))
   const interactive = useMemo(
     () => ({
       streaming,
@@ -297,8 +307,9 @@ const TutorReply = memo(function TutorReply({
         onQuizAnswer(message.id, block, selected, confidence),
       // Suggestions go to the side chat, which is free while the lesson is being written.
       onFollowUp: (text: string) => onFollowUp(message.id, text),
+      findPage: (block: VizBlock | VizUpdateBlock) => findPage(message.id, block),
     }),
-    [streaming, answered, onQuizAnswer, onFollowUp, message.id]
+    [streaming, answered, onQuizAnswer, onFollowUp, findPage, message.id]
   )
 
   return (
