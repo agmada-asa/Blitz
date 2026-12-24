@@ -161,6 +161,8 @@ Chat is a conversation with your AI agent, using your material as evidence.
 
 - The **+** beside the message box adds files or images (images up to 5 MB) or a project. Links you paste are read. What you choose **Ask Blitz** on is attached for you.
 - Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
+- A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
+- For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
 - Under a reply, **Start drill** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - While a reply is being written you can pause it, or write another message to send next.

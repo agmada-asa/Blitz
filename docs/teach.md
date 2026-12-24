@@ -237,6 +237,6 @@ opening the unit, and the first section finished within a minute.
   in [chat citations](chat-citations.md). Slides are drawn from the original
   deck and Word documents shown as documents, but charts, SmartArt and some
   effects are left out (see [source extraction](source-extraction.md#showing-the-original)).
-- Interactive visualisations run in a sandboxed frame with no network access,
-  but a script can still navigate its own frame away. Treat source-driven
-  prompt injection as possible, though it cannot reach Blitz data.
+- Interactive pages run in a sandbox with no network access or Blitz data
+  beyond their own state (see [interactive pages](interactive-blocks.md#the-sandbox)).
+  Treat source-driven prompt injection as possible all the same.

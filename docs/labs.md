@@ -41,7 +41,7 @@ To add an icon, name it in `LAB_ICONS` and give it a glyph in `components/labs/l
 
 ### From a chat
 
-`labInstructions` is part of every chat's instructions, but not a lesson's. A chat with full access to a project builds the lab itself. Any other chat replies with a `lab` block, shown as a card with **Make lab**. The button is the learner's consent: it gives that chat full access to the chosen project and sends the go-ahead.
+`labInstructions` is part of every chat's instructions, but not a lesson's. A lab is for something the learner calls one, or that needs a server, a database, packages, files or real programs. Anything else interactive is an [interactive page](interactive-blocks.md#interactive-pages) in the reply. A chat with full access to a project builds the lab itself. Any other chat replies with a `lab` block, shown as a card with **Make lab**. The button is the learner's consent: it gives that chat full access to the chosen project and sends the go-ahead.
 
 ### From the Labs page
 
