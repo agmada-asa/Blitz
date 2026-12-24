@@ -2,21 +2,43 @@
 
 import { PROVIDER_DEFINITIONS } from "@/lib/server/providers/registry"
 import { changeProviderAuthentication } from "@/lib/server/providers/auth"
+import { providerChecks } from "@/lib/server/providers/availability-checks"
 import { isAiProviderId } from "@/lib/ai-model-settings"
+import { PROVIDER_CHECK_HEADER } from "@/lib/provider-status"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
 /** Runs executable checks on the local Node.js host. */
 export const runtime = "nodejs"
 
-/** Checks configured providers and their catalogs without sending model prompts. */
-export async function GET() {
-  const providers = await Promise.all(
+/**
+ * Reports configured providers and their catalogs without sending model
+ * prompts. Answers from the shared checks: `?current=1` waits for a recent
+ * one, and `?fresh=1` checks again, such as just after a sign-in.
+ */
+export async function GET(request: Request) {
+  const query = new URL(request.url).searchParams
+  const mode = query.has("fresh")
+    ? "fresh"
+    : query.has("current")
+      ? "current"
+      : "cached"
+  const reads = await Promise.all(
     PROVIDER_DEFINITIONS.map(async (provider) => ({
-      ...(await provider.checkAvailability({ workspaceDirectory: process.cwd() })),
-      capabilities: provider.capabilities,
+      ...(await providerChecks().read(provider.providerId, mode)),
+      provider,
     }))
   )
-  return Response.json(providers, { headers: { "Cache-Control": "no-store" } })
+  const source =
+    ["stale", "cached"].find((from) =>
+      reads.some((read) => read.source === from)
+    ) ?? "checked"
+  return Response.json(
+    reads.map(({ result, provider }) => ({
+      ...result,
+      capabilities: provider.capabilities,
+    })),
+    { headers: { "Cache-Control": "no-store", [PROVIDER_CHECK_HEADER]: source } }
+  )
 }
 
 /** Starts a user-requested provider login or clears one provider's local credentials. */
@@ -71,5 +93,8 @@ export async function POST(request: Request) {
       },
       { status: 400 }
     )
+  } finally {
+    // Also after a failure, which may have changed part of the sign-in.
+    providerChecks().clear(body.providerId)
   }
 }

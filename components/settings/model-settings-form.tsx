@@ -34,8 +34,8 @@ import {
   type AiReasoningField,
   type AiTask,
 } from "@/lib/ai-model-settings"
+import { fetchProviders } from "@/lib/client/read-providers"
 import { providerAccessChoice } from "@/lib/provider-capabilities"
-import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { cn } from "@/lib/utils"
 
 /** One user-facing AI setting and the task it controls. */
@@ -101,6 +101,37 @@ export function ModelSettingsForm() {
 }
 
 /**
+ * Checks every task's agent and model against the providers' setup.
+ *
+ * @param settings - The configuration about to be saved.
+ * @param mode - `fresh` to check the providers again first.
+ * @returns The configuration, validated against their model catalogues.
+ * @throws With a learner-facing message when an agent or model isn't available.
+ */
+async function checkAgents(settings: AiModelSettings, mode: "" | "fresh" = ""): Promise<AiModelSettings> {
+  const availability = await fetchProviders(mode).then(
+    (read) => read.providers,
+    () => {
+      throw new Error("Your agents couldn't be checked. Try again.")
+    }
+  )
+  for (const { task } of MODEL_FIELDS) {
+    const { providerId } = resolveAiTaskSelection(settings, task)
+    const provider = availability.find((item) => item.providerId === providerId)
+    if (!provider?.available || provider.authenticated === false) {
+      // Every task's agent is checked, so name the one that isn't ready.
+      const name = AI_PROVIDER_OPTIONS.find((option) => option.id === providerId)?.label ?? providerId
+      throw new Error(`${name}: ${provider?.message ?? "Couldn't be checked. Try again."}`)
+    }
+  }
+  const modelCatalogs: AiProviderModelCatalogs = {}
+  for (const provider of availability) {
+    if (provider.models?.length) modelCatalogs[provider.providerId] = provider.models
+  }
+  return validateAiModelSettings(settings, modelCatalogs)
+}
+
+/**
  * Edits one stable settings snapshot and saves each change as it is made, as
  * one complete configuration. Controls are disabled while a save runs, so
  * changes never overlap. A failed save keeps the learner's choice on screen
@@ -126,26 +157,13 @@ function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSett
     setIsSaving(true)
     setError("")
     try {
-      let settings = validateAiModelSettings(next)
+      const settings = validateAiModelSettings(next)
       validateAiTaskProviders(settings)
-      const response = await fetch("/api/providers", { cache: "no-store" })
-      if (!response.ok) throw new Error("Your agents couldn't be checked. Try again.")
-      const availability = (await response.json()) as ProviderAvailability[]
-      for (const { task } of MODEL_FIELDS) {
-        const { providerId } = resolveAiTaskSelection(settings, task)
-        const provider = availability.find((item) => item.providerId === providerId)
-        if (!provider?.available || provider.authenticated === false) {
-          // Every task's agent is checked, so name the one that isn't ready.
-          const name = AI_PROVIDER_OPTIONS.find((option) => option.id === providerId)?.label ?? providerId
-          throw new Error(`${name}: ${provider?.message ?? "Couldn't be checked. Try again."}`)
-        }
-      }
-      const modelCatalogs: AiProviderModelCatalogs = {}
-      for (const provider of availability) {
-        if (provider.models?.length) modelCatalogs[provider.providerId] = provider.models
-      }
-      settings = validateAiModelSettings(settings, modelCatalogs)
-      setDraft(await saveSettings(settings))
+      // The server's last answer is enough to accept, as each turn checks its
+      // agent and model again. It could refuse one just signed in, so only a
+      // new check may refuse.
+      const checked = await checkAgents(settings).catch(() => checkAgents(settings, "fresh"))
+      setDraft(await saveSettings(checked))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "This couldn't be saved. Try again.")
     } finally {

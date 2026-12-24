@@ -13,6 +13,7 @@ In `lib/server/providers/`:
 | `run-text-turn.ts` | `runProviderTextTurn`, the entry point. Turns Blitz's access settings into each provider's thread options, checks the model, and drops options a provider lacks (`supportedTurnRequest`) |
 | `engine-turn.ts` | One turn on an engine: deadline, cancellation, output limits, which text is the reply and which is thought, failure copy and cleanup |
 | `registry.ts` | The list of providers, and each one's install and sign-in check |
+| `availability-checks.ts` | The [shared copy of those checks](#shared-setup-checks) that `/api/providers` answers from |
 | `command.ts` | Finds each provider's command: `BLITZ_<PROVIDER>_COMMAND`, or the usual one on `PATH` |
 | `engines.ts` | Creates each engine, and maps availability and model catalogues into Blitz's shapes |
 | `runtime-compat.ts` | Blitz's own version floors for OpenCode and Antigravity |
@@ -98,6 +99,16 @@ Only Codex has an operating-system sandbox that can limit writes to the project.
 ## Sign-in
 
 Every engine uses the sign-in already on this computer. An API key works as well as a subscription (`requireSubscription: false`), and turns on [spending limits](ai-model-settings.md#spending-limits) for Claude Code's background work.
+
+## Shared setup checks
+
+A setup check starts every provider's CLI, so `GET /api/providers` answers from one check per provider (`lib/server/providers/availability-checks.ts`). Callers share a check already running. An answer under 30 seconds old is served as it is; up to 10 minutes old it is served at once while one refresh runs; older than that, the caller waits. A failed check is not kept, and connecting or disconnecting from Settings forgets that provider's answer.
+
+A sign-in finished outside Blitz isn't noticed by itself, so:
+
+- `?current=1` waits for an answer under 30 seconds old, and `?fresh=1` always checks again.
+- The `x-provider-check` header says where an answer came from (`checked`, `cached` or `stale`). Screens use `readProviders` (`lib/client/read-providers.ts`), which shows the first answer and reads again when it may be wrong.
+- **Check again** in Settings always checks, and saving a model checks again before refusing.
 
 ## Structured replies
 

@@ -2,7 +2,7 @@
 
 /** Lets people inspect, connect, refresh, and disconnect every local AI provider. */
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { PageList, SectionHeading } from "@/components/page-container"
 import { SETTING_SELECT } from "@/components/settings/setting-row"
@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AI_PROVIDER_OPTIONS, type AiProviderId } from "@/lib/ai-model-settings"
+import { fetchProviders, readProviders } from "@/lib/client/read-providers"
 import { providerStatus } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { cn } from "@/lib/utils"
@@ -37,11 +38,11 @@ type ConnectionFeedback = { tone: "error" | "success"; message: string } | null
 /** Shown when the check itself fails without saying why. */
 const CHECK_FAILED = "Your agents couldn't be checked. Try again."
 
-/** Reads every provider's installation and sign-in state, never from a cache. */
-async function fetchProviders(signal?: AbortSignal): Promise<ProviderAvailability[]> {
-  const response = await fetch("/api/providers", { cache: "no-store", signal })
-  if (!response.ok) throw new Error(CHECK_FAILED)
-  return (await response.json()) as ProviderAvailability[]
+/** Whether an installed agent reads as signed out, which a sign-in elsewhere may have changed. */
+function hasSignedOutAgent(providers: ProviderAvailability[]): boolean {
+  return providers.some(
+    (provider) => provider.available && provider.authenticated !== true
+  )
 }
 
 /** Renders the AI agents section: one row per provider, with its status and account action. */
@@ -66,26 +67,31 @@ export function ProviderConnections() {
     })
   }, [])
 
+  // The newest read; starting another cancels it, so an older answer can't replace a newer one.
+  const latestRead = useRef<AbortController | null>(null)
+
   /** Checks every provider again. */
   const refresh = useCallback(async (): Promise<void> => {
+    latestRead.current?.abort()
+    const controller = new AbortController()
+    latestRead.current = controller
     setIsRefreshing(true)
     try {
-      showProviders(await fetchProviders())
+      showProviders((await fetchProviders("fresh", controller.signal)).providers)
       setFeedback(null)
-    } catch (error) {
-      setFeedback({ tone: "error", message: error instanceof Error ? error.message : CHECK_FAILED })
+    } catch {
+      if (!controller.signal.aborted) setFeedback({ tone: "error", message: CHECK_FAILED })
     } finally {
-      setIsRefreshing(false)
+      if (!controller.signal.aborted) setIsRefreshing(false)
     }
   }, [showProviders])
 
   useEffect(() => {
     const controller = new AbortController()
-    fetchProviders(controller.signal)
-      .then(showProviders)
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        setFeedback({ tone: "error", message: error instanceof Error ? error.message : CHECK_FAILED })
+    latestRead.current = controller
+    readProviders(showProviders, { signal: controller.signal, recheck: hasSignedOutAgent })
+      .catch(() => {
+        if (!controller.signal.aborted) setFeedback({ tone: "error", message: CHECK_FAILED })
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsRefreshing(false)

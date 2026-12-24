@@ -45,6 +45,7 @@ import { api } from "@/convex/_generated/api"
 import heroImage from "@/docs/images/blitz-hero.png"
 import phonesImage from "@/docs/images/blitz-phones.png"
 import { AI_PROVIDER_OPTIONS } from "@/lib/ai-model-settings"
+import { readProviders } from "@/lib/client/read-providers"
 import { hasConnectedProvider, providerStatus } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { cn } from "@/lib/utils"
@@ -407,21 +408,19 @@ function AgentStatus({ onChecked }: { onChecked: (ready: boolean) => void }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    fetch("/api/providers", { cache: "no-store", signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Could not check agents")
-        return (await response.json()) as ProviderAvailability[]
-      })
-      .then((providers) => {
+    readProviders(
+      (providers) => {
         setCheck({ state: "done", providers })
         onChecked(hasConnectedProvider(providers))
-      })
-      .catch(() => {
-        if (controller.signal.aborted) return
-        setCheck({ state: "failed" })
-        // Unknown counts as not ready, so the step still offers the way to Settings.
-        onChecked(false)
-      })
+      },
+      // With none connected, the learner may have just signed one in.
+      { signal: controller.signal, recheck: (providers) => !hasConnectedProvider(providers) }
+    ).catch(() => {
+      if (controller.signal.aborted) return
+      setCheck({ state: "failed" })
+      // Unknown counts as not ready, so the step still offers the way to Settings.
+      onChecked(false)
+    })
     return () => controller.abort()
   }, [onChecked])
 
