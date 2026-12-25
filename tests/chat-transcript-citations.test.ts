@@ -126,6 +126,20 @@ test("a link resolves as soon as a running reply has streamed it", async () => {
   )
 })
 
+test("a link whose underscores are escaped as Markdown still resolves", async () => {
+  // The renderer unescapes the address, so this is a working link to the same passage.
+  const { transcript } = await read([
+    {
+      content: "Routing [Page 1](citation:c\\_1\\_2) and [Page 3](citation:c_3).",
+      citations: [passage("c_1_2"), passage("c_3"), passage("c")],
+    },
+  ])
+  assert.deepEqual(
+    transcript.messages[0].citations.map((citation: { id: string }) => citation.id),
+    ["c_1_2", "c_3"]
+  )
+})
+
 test("a chip still names its file when the uncited passages come from another", async () => {
   const { transcript } = await read([
     {

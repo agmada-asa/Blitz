@@ -185,8 +185,12 @@ export function titleForMessage(message: string): string {
  *   than one file, which makes a citation chip name its file.
  */
 export function linkedCitations(content: string, citations: readonly ChatCitation[]) {
+  // Every id holds underscores, which a model may escape as Markdown. The renderer
+  // unescapes a link before resolving it, so the escaped form counts here too.
   const linked = new Set(
-    Array.from(content.matchAll(/citation:([a-zA-Z0-9_-]+)/g), (match) => match[1])
+    Array.from(content.matchAll(/citation:((?:[a-zA-Z0-9]|\\?[_-])+)/g), (match) =>
+      match[1].replaceAll("\\", "")
+    )
   )
   return {
     citations: citations
