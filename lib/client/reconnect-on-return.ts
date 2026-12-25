@@ -37,8 +37,8 @@ export const SILENT_REASON = "SilentAfterReturn"
 type WatchedSocket = WebSocket & {
   /** Messages received, pings included. */
   heard: number
-  /** Whether something was sent and nothing has arrived since: an answer may be downloading. */
-  waiting: boolean
+  /** When the last message was sent, if nothing has arrived since: an answer may be downloading. */
+  waitingSince: number | undefined
   /** Reports the socket closed now, without waiting for a close that may never finish. */
   giveUp: () => void
 }
@@ -63,7 +63,7 @@ export function returnAwareSockets(Base: typeof WebSocket) {
   /** Behaves as `Base` does, remembering whether anything arrives. */
   class ReturnAwareSocket extends Base {
     heard = 0
-    waiting = false
+    waitingSince: number | undefined
 
     /** Opens the socket and follows what arrives on it. */
     constructor(url: string | URL, protocols?: string | string[]) {
@@ -71,7 +71,7 @@ export function returnAwareSockets(Base: typeof WebSocket) {
       follow(this)
       this.addEventListener("message", (event) => {
         this.heard += 1
-        this.waiting = false
+        this.waitingSince = undefined
         const { data } = event as MessageEvent
         if (typeof data === "string") largest = Math.max(largest, data.length)
       })
@@ -79,7 +79,7 @@ export function returnAwareSockets(Base: typeof WebSocket) {
 
     /** Sends as usual, noting that an answer is now due. */
     send(data: Parameters<WebSocket["send"]>[0]) {
-      this.waiting = true
+      this.waitingSince = Date.now()
       super.send(data)
     }
 
@@ -110,13 +110,17 @@ export function returnAwareSockets(Base: typeof WebSocket) {
       return
     checking = true
     const heard = socket.heard
-    // Judged before asking, which itself sends.
-    const wait = socket.waiting
-      ? MAX_ANSWER_WAIT_MS
-      : Math.min(
-          MAX_ANSWER_WAIT_MS,
-          ANSWER_WAIT_MS + Math.round(largest / CHARS_PER_EXTRA_MS)
-        )
+    // Judged before asking, which itself sends. Silence since an unanswered send
+    // counts towards the longest wait: hiding the page drops its kept queries
+    // (`keep-queries.ts`), and on a dead link nothing ever answers that.
+    const unheard =
+      socket.waitingSince === undefined
+        ? 0
+        : MAX_ANSWER_WAIT_MS - (Date.now() - socket.waitingSince)
+    const wait = Math.min(
+      MAX_ANSWER_WAIT_MS,
+      Math.max(unheard, ANSWER_WAIT_MS + Math.round(largest / CHARS_PER_EXTRA_MS))
+    )
     const done = ask()
     /** Judges the socket after `wait`, starting over if the timer ran late. */
     const listen = () => {

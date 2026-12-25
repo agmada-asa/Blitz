@@ -120,6 +120,23 @@ test("a silent socket is replaced and an unfinished change is sent again", (t) =
   )
 })
 
+test("a send left unanswered long before the return doesn't lengthen the wait", (t) => {
+  const { client, check, first } = connect(t)
+  let clock = 0
+  t.mock.method(Date, "now", () => clock)
+  first.receive()
+  const kept = client.subscribe("projects:listProjects", {})
+  first.receive()
+  // The link dies, then the page is hidden, which drops its kept queries.
+  kept.unsubscribe()
+  clock += 60_000
+  check()
+  t.mock.timers.tick(ANSWER_WAIT_MS - 1)
+  assert.equal(first.closed, 0)
+  t.mock.timers.tick(1)
+  assert.equal(first.closed, 1)
+})
+
 test("any answer keeps the socket", (t) => {
   const { check, first } = connect(t)
   first.receive()
