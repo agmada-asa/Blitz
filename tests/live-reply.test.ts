@@ -121,8 +121,8 @@ class MemoryDb {
   }
 }
 
-/** Loads one Convex file's handlers, resolving its extensionless imports. */
-async function handlers(file = "workspaceChats"): Promise<Record<string, Handler>> {
+/** Runs an import with Convex's extensionless imports resolved. */
+async function resolving<T>(load: () => Promise<T>): Promise<T> {
   type ResolveResult = { url: string; format?: string }
   const { registerHooks } = (await import("node:module")) as unknown as {
     registerHooks: (hooks: {
@@ -151,18 +151,23 @@ async function handlers(file = "workspaceChats"): Promise<Record<string, Handler
     },
   })
   try {
-    const loaded = (await import(`../convex/${file}.ts`)) as unknown as Record<
-      string,
-      { _handler: Handler }
-    >
-    return Object.fromEntries(
-      Object.entries(loaded)
-        .filter(([, value]) => typeof value?._handler === "function")
-        .map(([name, value]) => [name, value._handler])
-    )
+    return await load()
   } finally {
     hook.deregister()
   }
+}
+
+/** Loads one Convex file's handlers. */
+async function handlers(file = "workspaceChats"): Promise<Record<string, Handler>> {
+  const loaded = (await resolving(() => import(`../convex/${file}.ts`))) as unknown as Record<
+    string,
+    { _handler: Handler }
+  >
+  return Object.fromEntries(
+    Object.entries(loaded)
+      .filter(([, value]) => typeof value?._handler === "function")
+      .map(([name, value]) => [name, value._handler])
+  )
 }
 
 /** Seeds a chat with finished request and reply pairs. */
@@ -448,4 +453,30 @@ test("the notification list reads only unread chats' messages, and lists the sam
   assert.ok(!db.read(lesson.reply))
   assert.ok(!db.read(read.reply))
   assert.ok(!db.read(open.reply))
+})
+
+test("every message status the schema allows reaches one of the two reads", async () => {
+  // `transcript` reads the statuses that sort before `running`, so one added
+  // after it (`stopped`, say) would be in neither read.
+  const api = await handlers()
+  const { default: schema } = (await resolving(() => import("../convex/schema.ts"))) as unknown as {
+    default: {
+      tables: {
+        workspaceChatMessages: {
+          validator: { fields: { status: { members: { value: string }[] } } }
+        }
+      }
+    }
+  }
+  const statuses = schema.tables.workspaceChatMessages.validator.fields.status.members.map(
+    (member) => member.value
+  )
+  assert.ok(statuses.includes("running"))
+  const db = new MemoryDb()
+  const { chatId } = seedChat(db, {}, [])
+  const ids = statuses.map((status, createdAt) =>
+    db.seed("workspaceChatMessages", { chatId, role: "assistant", content: "", status, createdAt })
+  )
+  const read = await sameBothWays(api, db, chatId)
+  assert.deepEqual(read.whole!.messages.map((message) => message.id), ids)
 })
