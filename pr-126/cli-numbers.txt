@@ -1,0 +1,7 @@
+Production builds, made-up data, one run each on the combined branch. No account details recorded.
+
+Idle database watcher, CPU over 60 s      main 1.41 s    this PR 0.02 s
+Settings > AI, first visit                main 4.3 s     this PR 3.4 s
+Settings > AI, second visit               main 2.8 s     this PR 2.6 s
+AI tool processes running at once         main 29 and 25 this PR 6 and 6
+Read aloud, click to sound (voice loaded) main 483 ms    this PR 157 ms
