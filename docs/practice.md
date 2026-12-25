@@ -34,8 +34,8 @@ with the schema, for the questions still missing; a turn that fails, hits a
 limit or is stopped is not repeated. Each ask is a background turn under the
 same spending cap, and both share the run's deadline. A reply that arrives with
 no text while working saves everything at the end. A turn that drops or times
-out keeps the questions already finished: the run is marked failed, Practice says how many were written, and another run
-skips them because the prompt lists existing questions. A run never holds more
+out keeps the questions already finished: the run is marked failed, Practice
+says how many were written, and another run skips them because the prompt lists existing questions. A run never holds more
 than 30.
 
 Most questions are single choice or multiple answer, because that is what the
