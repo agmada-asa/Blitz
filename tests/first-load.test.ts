@@ -2,18 +2,17 @@
  * Guards what every page downloads before it can be used. It follows static
  * imports from a file, as the bundler does, so an import that would pull the
  * chat workspace back into every route fails here rather than going unnoticed.
- * It also checks that code fetched on demand can be fetched again after a
- * dropped connection.
+ * It also checks that code fetched later is asked for again until it arrives.
  */
 
 import assert from "node:assert/strict"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import test from "node:test"
+import test, { mock } from "node:test"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 
-import { lazyAttempt, lazyModule } from "../lib/client/lazy-module.ts"
+import { keepLoading, lazyModule } from "../lib/client/lazy-module.ts"
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -70,7 +69,6 @@ function loadedWith(entry: string): Set<string> {
 const HEAVY = [
   "components/chat/chat-workspace.tsx",
   "components/chat/source-pane.tsx",
-  "components/projects/learning-side-pane.tsx",
   "lib/markdown.ts",
   "lib/code-highlight.ts",
   "katex",
@@ -87,79 +85,78 @@ function assertLeavesOut(entry: string, unwanted: string[]) {
 }
 
 test("the walk follows the app's imports", () => {
-  const loaded = loadedWith("components/projects/learning-side-pane.tsx")
+  const loaded = loadedWith("components/chat/chat-workspace.tsx")
   for (const name of HEAVY) assert.ok(loaded.has(name), `${name} has moved; update the list`)
 })
 
-test("the layout on every route leaves out the chat workspace and the share dialogs", () => {
-  assertLeavesOut("app/layout.tsx", [
-    ...HEAVY,
-    "components/projects/project-page.tsx",
-    "components/share/import-dialog.tsx",
-    "components/share/share-dialog.tsx",
-  ])
+test("the layout on every route leaves out the chat workspace", () => {
+  assertLeavesOut("app/layout.tsx", [...HEAVY, "components/projects/project-page.tsx"])
 })
 
-test("a project's page leaves the side chat until it is opened", () => {
+test("a project's page leaves the chat until it is on screen", () => {
   assertLeavesOut("components/projects/project-page.tsx", HEAVY)
 })
 
-test("code that failed to download is fetched again on the next try", async () => {
-  let tries = 0
+/** A module that downloads only while `page.online`, counting the tries. */
+function unreliable() {
+  const page = Object.assign(new EventTarget(), { online: false, tries: 0 })
   const lazy = lazyModule(async () => {
-    if (++tries === 1) throw new Error("offline")
-    return { name: "dialog" }
+    page.tries++
+    if (!page.online) throw new Error("offline")
+    return { name: "chat" }
   })
+  return { page, lazy }
+}
 
-  await assert.rejects(lazy.load(), /offline/)
-  assert.equal(lazy.loaded(), undefined)
-  assert.deepEqual(await lazy.load(), { name: "dialog" })
-  assert.deepEqual(lazy.loaded(), { name: "dialog" })
-  await lazy.load()
-  assert.equal(tries, 2)
+/** Lets a settled download report back. */
+const settle = () => new Promise((done) => setImmediate(done))
+
+test("a download that fails is tried again until it arrives", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] })
+  const { page, lazy } = unreliable()
+  const seen: boolean[] = []
+  lazy.subscribe(() => seen.push(lazy.failed()))
+  const stop = keepLoading(lazy, page)
+  await settle()
+  assert.equal(lazy.failed(), true)
+  assert.equal(page.tries, 1, "a failure waits before the next try")
+
+  mock.timers.tick(1_000)
+  await settle()
+  assert.equal(page.tries, 2)
+
+  // Blitz comes back without the browser having gone offline.
+  page.online = true
+  mock.timers.tick(2_000)
+  await settle()
+  assert.deepEqual(lazy.loaded(), { name: "chat" })
+  assert.equal(lazy.failed(), false)
+  assert.deepEqual(seen, [true, true, false])
+  stop()
+  mock.timers.reset()
 })
 
-test("a failed download stays failed until it is retried or reopened", async () => {
-  let tries = 0
-  let online = false
-  const attempt = lazyAttempt(
-    lazyModule(async () => {
-      tries++
-      if (!online) throw new Error("offline")
-      return {}
-    })
-  )
-  const seen: string[] = []
-  attempt.subscribe(() => seen.push(attempt.status()))
-  /** Lets a settled download report back. */
-  const settle = () => new Promise((done) => setImmediate(done))
-
-  attempt.start()
+test("coming back online tries at once", async () => {
+  const { page, lazy } = unreliable()
+  const stop = keepLoading(lazy, page)
   await settle()
-  // Asking again, as a re-render does, must not try again by itself.
-  attempt.start()
+  page.online = true
+  page.dispatchEvent(new Event("online"))
   await settle()
-  assert.deepEqual(seen, ["loading", "failed"])
-  assert.equal(tries, 1)
-
-  attempt.retry()
-  await settle()
-  assert.equal(attempt.status(), "failed")
-  assert.equal(tries, 2)
-
-  // Closed and opened again.
-  online = true
-  attempt.stop()
-  attempt.start()
-  await settle()
-  assert.equal(attempt.status(), "arrived")
-  assert.equal(tries, 3)
+  assert.equal(page.tries, 2)
+  assert.ok(lazy.loaded())
+  stop()
 })
 
-test("a download that finishes after closing reports nothing", async () => {
-  const attempt = lazyAttempt(lazyModule(async () => ({})))
-  attempt.start()
-  attempt.stop()
-  await new Promise((done) => setImmediate(done))
-  assert.equal(attempt.status(), "idle")
+test("nothing is tried once the last thing wanting it has gone", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] })
+  const { page, lazy } = unreliable()
+  const stop = keepLoading(lazy, page)
+  stop()
+  await settle()
+  mock.timers.tick(60_000)
+  page.dispatchEvent(new Event("online"))
+  await settle()
+  assert.equal(page.tries, 1)
+  mock.timers.reset()
 })

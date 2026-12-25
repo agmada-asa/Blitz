@@ -1,6 +1,6 @@
 /**
- * Code that is downloaded only when it is wanted, in a way that can be tried
- * again. `React.lazy` and `next/dynamic` remember a failed download for good,
+ * Code that is downloaded after the page, and keeps being asked for until it
+ * arrives. `React.lazy` and `next/dynamic` remember a failed download for good,
  * so a dropped connection would leave a feature broken until a reload.
  */
 
@@ -10,6 +10,10 @@ export type LazyModule<Module> = {
   load: () => Promise<Module>
   /** The module, once it has arrived. */
   loaded: () => Module | undefined
+  /** Whether a download has failed and none has succeeded since. */
+  failed: () => boolean
+  /** Calls `listener` when either of those changes. Returns how to stop. */
+  subscribe: (listener: () => void) => () => void
 }
 
 /**
@@ -19,68 +23,65 @@ export type LazyModule<Module> = {
 export function lazyModule<Module>(importModule: () => Promise<Module>): LazyModule<Module> {
   let arrived: Module | undefined
   let pending: Promise<Module> | undefined
+  let failing = false
+  const listeners = new Set<() => void>()
+  /** Tells whoever is watching that something changed. */
+  const announce = () => listeners.forEach((listener) => listener())
   return {
     load: () =>
       (pending ??= importModule().then(
-        (value) => (arrived = value),
+        (value) => {
+          arrived = value
+          failing = false
+          announce()
+          return value
+        },
         (failure: unknown) => {
           pending = undefined
+          failing = true
+          announce()
           throw failure
         }
       )),
     loaded: () => arrived,
-  }
-}
-
-/** How one opening's download is going. */
-export type LazyStatus = "idle" | "loading" | "failed" | "arrived"
-
-/**
- * Follows the download for something on screen. A failure stays until it is
- * retried or stopped, so it is shown rather than tried again straight away.
- * @param lazy The module to fetch.
- */
-export function lazyAttempt<Module>(lazy: LazyModule<Module>) {
-  let status: LazyStatus = "idle"
-  /** Counts tries, so one that has been stopped can't report its outcome. */
-  let tries = 0
-  const listeners = new Set<() => void>()
-
-  /** Records an outcome and tells whoever is watching. */
-  function become(next: LazyStatus): void {
-    status = next
-    for (const listener of listeners) listener()
-  }
-
-  /** Fetches the module. */
-  function fetchModule(): void {
-    const mine = ++tries
-    become("loading")
-    lazy.load().then(
-      () => mine === tries && become("arrived"),
-      () => mine === tries && become("failed")
-    )
-  }
-
-  return {
-    status: (): LazyStatus => status,
-    /** Calls `listener` after every change. Returns how to stop. */
-    subscribe: (listener: () => void): (() => void) => {
+    failed: () => failing,
+    subscribe: (listener) => {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    /** Fetches, unless this opening already is or has an outcome. */
-    start: (): void => {
-      if (status === "idle") fetchModule()
-    },
-    /** Tries again after a failure. */
-    retry: (): void => {
-      if (status === "failed") fetchModule()
-    },
-    /** Forgets this opening, so the next `start` fetches again. */
-    stop: (): void => {
-      tries++
-      become("idle")
-    },
+  }
+}
+
+/** The longest wait between tries, in milliseconds. */
+const LONGEST_WAIT = 10_000
+
+/**
+ * Downloads a module now and tries again until it arrives: after a growing wait,
+ * and as soon as the browser says it is back online. The wait covers what the
+ * browser can't see, such as Blitz itself restarting.
+ * @param lazy The module to fetch.
+ * @param page Where the `online` event is heard, normally `window`.
+ * @returns Stops trying.
+ */
+export function keepLoading<Module>(lazy: LazyModule<Module>, page: EventTarget): () => void {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let wait = 1_000
+  /** Tries once, and books the next try if it fails. */
+  const attempt = () => {
+    clearTimeout(timer)
+    lazy.load().catch(() => {
+      if (stopped) return
+      clearTimeout(timer)
+      timer = setTimeout(attempt, wait)
+      wait = Math.min(wait * 2, LONGEST_WAIT)
+    })
+  }
+  attempt()
+  page.addEventListener("online", attempt)
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+    page.removeEventListener("online", attempt)
   }
 }

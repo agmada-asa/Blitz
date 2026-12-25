@@ -2,13 +2,11 @@
 
 /** Hosts source citations, card chats, and passage chats in one responsive side panel. */
 
+import { useSyncExternalStore } from "react"
+
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
-import { ChatWorkspace } from "@/components/chat/chat-workspace"
-import {
-  SourceReader,
-  type LearningSourceSelection,
-  type SourceSelection,
-} from "@/components/chat/source-pane"
+import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
+import { SidePanePartMissing, useSidePaneParts } from "@/components/projects/side-pane-parts"
 import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
 import { SidePanel } from "@/components/ui/side-panel"
@@ -19,7 +17,6 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs"
 import type { Id } from "@/convex/_generated/dataModel"
-import { useWideScreen } from "@/hooks/use-wide-screen"
 
 /** Identifies which learning tool is visible in the side panel. */
 export type LearningSidePaneTab = "source" | "chat"
@@ -59,7 +56,7 @@ export type LearningPanelSelection =
   | SourceSelection
 
 /** Props keep tab selection and panel lifetime owned by the surrounding study page. */
-export type LearningSidePaneProps = {
+type LearningSidePaneProps = {
   /** Citation currently shown in the Source tab, when one is open. */
   sourceSelection?: LearningPanelSelection
   /** Whether the Ask Blitz tab is open. */
@@ -84,6 +81,23 @@ export type LearningSidePaneProps = {
   onOpenSource: (selection: SourceSelection) => void
 }
 
+/** Subscribes to the desktop breakpoint used by the learning workspace. */
+function subscribeDesktop(callback: () => void): () => void {
+  const media = window.matchMedia("(min-width: 1024px)")
+  media.addEventListener("change", callback)
+  return () => media.removeEventListener("change", callback)
+}
+
+/** Reads whether the viewport can display a persistent side panel. */
+function getDesktopSnapshot(): boolean {
+  return window.matchMedia("(min-width: 1024px)").matches
+}
+
+/** Keeps the initial render in the mobile-safe layout until the client loads. */
+function getServerSnapshot(): boolean {
+  return false
+}
+
 /** Displays source citations and card or passage chats in desktop tabs or a full-screen mobile panel. */
 export function LearningSidePane({
   sourceSelection,
@@ -98,7 +112,12 @@ export function LearningSidePane({
   onClose,
   onOpenSource,
 }: LearningSidePaneProps) {
-  const desktop = useWideScreen()
+  const desktop = useSyncExternalStore(
+    subscribeDesktop,
+    getDesktopSnapshot,
+    getServerSnapshot
+  )
+  const { loaded, failed } = useSidePaneParts()
   // A lone chat has nothing to switch to, so its title row carries the close button.
   const chatOnly = chatOpen && !sourceSelection
   /** What the chat is about, unless it is a lesson's side chat. */
@@ -135,14 +154,18 @@ export function LearningSidePane({
           forceMount
           className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
         >
-          <SourceReader
-            key={
-              "kind" in sourceSelection
-                ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`
-                : `${sourceSelection.messageId}:${sourceSelection.citationId}`
-            }
-            selection={sourceSelection}
-          />
+          {loaded ? (
+            <loaded.SourceReader
+              key={
+                "kind" in sourceSelection
+                  ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`
+                  : `${sourceSelection.messageId}:${sourceSelection.citationId}`
+              }
+              selection={sourceSelection}
+            />
+          ) : (
+            <SidePanePartMissing failed={failed} />
+          )}
         </TabsContent>
       ) : null}
       {chatOpen && (chatCard || chatPassage || chatLesson) ? (
@@ -151,24 +174,29 @@ export function LearningSidePane({
           forceMount
           className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
         >
-          <ChatWorkspace
-            key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
-            // A saved chat already holds its card or passage, and either always starts a new chat.
-            initialCard={subject?.chatId ? undefined : chatCard}
-            initialPrompt={subject?.prompt}
-            initialPassage={subject?.chatId ? undefined : chatPassage}
-            initialChatId={subject ? subject.chatId : lessonChatId}
-            lesson={chatLesson}
-            cardChatStarting={subject?.starting}
-            onCardChatStarting={subject?.onChatStarting}
-            onCardChatStarted={subject?.onChatStarted}
-            onChatDeleted={subject?.onChatDeleted}
-            onDraftEdited={subject?.onDraftEdited}
-            embedded
-            showing={chatOnly || activeTab === "chat"}
-            onOpenSource={onOpenSource}
-            onClose={chatOnly ? onCloseTab : undefined}
-          />
+          {loaded ? (
+            <loaded.ChatWorkspace
+              key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
+              // A saved chat already holds its card or passage, and either always starts a new chat.
+              initialCard={subject?.chatId ? undefined : chatCard}
+              initialPrompt={subject?.prompt}
+              initialPassage={subject?.chatId ? undefined : chatPassage}
+              initialChatId={subject ? subject.chatId : lessonChatId}
+              lesson={chatLesson}
+              cardChatStarting={subject?.starting}
+              onCardChatStarting={subject?.onChatStarting}
+              onCardChatStarted={subject?.onChatStarted}
+              onChatDeleted={subject?.onChatDeleted}
+              onDraftEdited={subject?.onDraftEdited}
+              embedded
+              showing={chatOnly || activeTab === "chat"}
+              onOpenSource={onOpenSource}
+              onClose={chatOnly ? onCloseTab : undefined}
+            />
+          ) : (
+            // The chat brings its own close button; until then this is the only one.
+            <SidePanePartMissing failed={failed} onClose={chatOnly ? onCloseTab : undefined} />
+          )}
         </TabsContent>
       ) : null}
     </Tabs>
