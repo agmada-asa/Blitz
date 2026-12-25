@@ -274,7 +274,8 @@ async function runBank(
   save: (apply: () => Promise<unknown>, call: number, tables: Record<string, Row[]>) => Promise<unknown> = (
     apply
   ) => apply(),
-  options: Pick<QuestionBankOptions, "timeoutMs"> = {}
+  options: Pick<QuestionBankOptions, "timeoutMs"> = {},
+  engine = new FakeEngine("codex", (turn) => void script(turn))
 ) {
   const handlers = await practiceHandlers()
   const tables = unitTables()
@@ -304,12 +305,12 @@ async function runBank(
       return save(apply, saves.length, tables)
     },
   } as unknown as QuestionBankOptions["client"]
-  const engine = new FakeEngine("codex", (turn) => void script(turn))
   await runQuestionBank("unit" as never, "run" as never, 15, {
     ...options,
     client,
     turn: {
       createEngine: () => engine,
+      backgroundLimits: async () => undefined,
       codexModelCatalog: ["gpt-6.1-terra", "gpt-6-luna"].map((id) => ({
         id,
         label: id,
@@ -472,6 +473,40 @@ test("a provider that streams no reply text saves everything once, at the end", 
   })
   assert.deepEqual(result.saves, [{ questions: 3, recaps: 2 }])
   assert.equal(result.run?.status, "completed")
+})
+
+test("Claude Code writes the reply as text, so its questions are saved as they arrive", async () => {
+  const reply = bank([1, 2, 3].map(choice))
+  let savedBeforeEnd = 0
+  const script = async (turn: FakeTurn) => {
+    await stream(turn, chunks(reply, random(29)))
+    savedBeforeEnd = calls
+    complete(turn, reply)
+  }
+  let calls = 0
+  const engine = new FakeEngine("claude", (turn) => void script(turn))
+  const provider = process.env.BLITZ_REPLY_PROVIDER
+  process.env.BLITZ_REPLY_PROVIDER = "claude-code"
+  try {
+    const result = await runBank(
+      script,
+      (apply, call) => {
+        calls = call
+        return apply()
+      },
+      {},
+      engine
+    )
+    // No schema means no StructuredOutput tool: every tool is refused.
+    assert.deepEqual(engine.started[0]?.claude?.disallowedTools, ["*"])
+    assert.equal(engine.started[0]?.claude?.allowedTools, undefined)
+    assert.ok(savedBeforeEnd >= 1, "nothing was saved while the reply was being written")
+    assert.equal(result.questions.length, 3)
+    assert.equal(result.run?.status, "completed")
+  } finally {
+    if (provider === undefined) delete process.env.BLITZ_REPLY_PROVIDER
+    else process.env.BLITZ_REPLY_PROVIDER = provider
+  }
 })
 
 test("a failed early save loses and repeats nothing, whether or not it was applied", async () => {

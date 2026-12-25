@@ -24,9 +24,11 @@ as `parseQuestionBank` validates it, so it is the question the finished reply
 would give. One write is in flight at a time, and questions completed meanwhile
 go in the next, each write with the recaps of its concepts (the reply holds the
 recaps first). When the turn ends the whole reply is parsed as above and only
-what is not yet saved is written. A provider that sends no reply text while
-working (Claude Code returns a structured reply at the end) saves everything
-then. A turn that drops or times out keeps the questions already finished: the
+what is not yet saved is written. Claude Code is sent no reply schema for a
+bank: it returns a schema-checked reply through a tool call, which would hold
+every question back until the end, so it writes the JSON as text instead, as
+OpenCode and Antigravity do. A reply that arrives with no text while working
+saves everything at the end. A turn that drops or times out keeps the questions already finished: the
 run is marked failed, Practice says how many were written, and another run
 skips them because the prompt lists existing questions. A run never holds more
 than 30.

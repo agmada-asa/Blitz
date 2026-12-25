@@ -185,9 +185,17 @@ export async function runQuestionBank(
         sandbox: "read-only",
         approvalPolicy: "never",
         timeoutMs: options.timeoutMs ?? GENERATION_TIMEOUT_MS,
-        outputSchema: questionBankSchema(count, {
-          fullBatch: selection.providerId === "codex",
-        }),
+        // Claude Code returns a schema-checked reply through a tool call, whose
+        // text does not stream here, so nothing could be saved until the end.
+        // Without a schema it writes the JSON as text, as OpenCode and
+        // Antigravity do, and `parseQuestionBank` still checks every question.
+        ...(selection.providerId === "claude-code"
+          ? {}
+          : {
+              outputSchema: questionBankSchema(count, {
+                fullBatch: selection.providerId === "codex",
+              }),
+            }),
       },
       { ...options.turn, onEvent: early.onEvent }
     )

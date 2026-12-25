@@ -155,8 +155,9 @@ const QUESTION_SCHEMA: JsonSchema = strictObject({
 })
 
 /**
- * Reply shape a question bank turn asks Codex and Claude Code for: the RECAP
- * and QUESTION lists from the prompt.
+ * Reply shape a question bank turn asks Codex for: the RECAP and QUESTION lists
+ * from the prompt. Claude Code is sent none, so that its reply streams as text
+ * (`lib/server/question-bank.ts`).
  *
  * With a plain `questions` array, Codex sometimes closed the reply early,
  * after a few questions or with `"questions":[]`. That still matched the
