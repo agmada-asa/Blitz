@@ -6,8 +6,13 @@ import type { ReactNode } from "react"
 import { ConvexProvider, ConvexReactClient } from "convex/react"
 
 import { ConnectionNotice } from "@/components/connection-notice"
+import { api } from "@/convex/_generated/api"
 import { resolveBrowserConvexUrl } from "@/lib/client/convex-url"
 import { keepRecentQueries } from "@/lib/client/keep-queries"
+import {
+  onPageReturn,
+  returnAwareSockets,
+} from "@/lib/client/reconnect-on-return"
 
 /** Public deployment URL supplied by local or hosted Convex configuration. */
 const configuredConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL
@@ -20,10 +25,34 @@ const convexUrl = configuredConvexUrl
         : undefined
     )
   : undefined
-const convexClient = convexUrl ? new ConvexReactClient(convexUrl) : null
+const convexClient = convexUrl ? createConvexClient(convexUrl) : null
 // Pages left a moment ago stay subscribed, so going back needs no load.
 if (convexClient && typeof window !== "undefined")
   keepRecentQueries(convexClient)
+
+/**
+ * Makes the client. In a browser it also checks the connection each time the
+ * page comes back, so a phone that wakes to a dead one doesn't stay out of date.
+ *
+ * @param url The deployment to connect to.
+ */
+function createConvexClient(url: string): ConvexReactClient {
+  if (typeof window === "undefined") return new ConvexReactClient(url)
+  const sockets = returnAwareSockets(window.WebSocket)
+  const client = new ConvexReactClient(url, {
+    webSocketConstructor: sockets.WebSocket,
+  })
+  onPageReturn(
+    () =>
+      sockets.check(() =>
+        client
+          .watchQuery(api.settings.ping, { nonce: Date.now() })
+          .onUpdate(() => {})
+      ),
+    { window, document }
+  )
+  return client
+}
 
 /** Children rendered within the configured Convex context. */
 type ConvexClientProviderProps = {

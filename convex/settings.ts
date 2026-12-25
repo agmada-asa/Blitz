@@ -55,6 +55,16 @@ export const get = query({
   },
 })
 
+/**
+ * Answers a page that has just come back and wants to know its connection still
+ * works (`lib/client/reconnect-on-return.ts`). Reads nothing; `nonce` makes
+ * each ask a new query, so the server has to send something.
+ */
+export const ping = query({
+  args: { nonce: v.number() },
+  handler: async (): Promise<null> => null,
+})
+
 /** Validates and saves all AI choices together so workers never observe a partial configuration. */
 export const save = mutation({
   args: {
