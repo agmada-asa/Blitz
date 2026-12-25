@@ -74,6 +74,10 @@ export function PdfReader({
   const renderSettingsRef = useRef("")
   /** Where the page being read sat before another page changed height. */
   const anchorRef = useRef<{ number: number; offset: number } | null>(null)
+  /** The neighbouring page being slid to, and when the slide is surely over. */
+  const glideRef = useRef<{ page: number; until: number } | null>(null)
+  /** Tells the loader that a page is on screen. */
+  const drawnRef = useRef<() => void>(() => undefined)
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
   const [prevInitialPage, setPrevInitialPage] = useState(initialPage)
@@ -89,9 +93,14 @@ export function PdfReader({
   const [attempt, setAttempt] = useState(0)
   const [width, setWidth] = useState(400)
   const [zoom, setZoom] = useState(1)
+  /** The page being read when a reload was asked for. */
+  const [resumePage, setResumePage] = useState<number>()
+  /** Where the document opens. */
+  const startPage = resumePage ?? initialPage
 
   // Synchronize internal page state when initialPage prop changes without an extra effect cycle
   if (prevInitialPage !== initialPage) {
+    setResumePage(undefined)
     setPrevInitialPage(initialPage)
     setPageInput(String(initialPage))
     setActivePage(initialPage)
@@ -113,7 +122,7 @@ export function PdfReader({
 
   /** The page to size the placeholders from, without reloading when it changes. */
   const openedPage = useEffectEvent((pages: number) =>
-    Math.min(Math.max(initialPage, 1), pages)
+    Math.min(Math.max(startPage, 1), pages)
   )
 
   // Loads the PDF document asynchronously, awaiting any pending worker destruction before starting
@@ -141,10 +150,11 @@ export function PdfReader({
       setVisiblePages([])
       try {
         const pdfjs = await import("pdfjs-dist/legacy/webpack.mjs")
-        const source = await openPdfSource(pdfjs, url, {
+        const { source, drawn } = await openPdfSource(pdfjs, url, {
           signal: requests.signal,
           onDropped: drop,
         })
+        drawnRef.current = drawn
         // Await any pending loading task destruction to avoid worker destruction collisions
         await pendingDestroy
         if (cancelled) return
@@ -167,12 +177,9 @@ export function PdfReader({
         if (!cancelled && !dropped) {
           setPdfDoc(null)
           setStatus(
-            // `fetch` reports a lost connection as a TypeError.
-            error instanceof TypeError
-              ? PDF_DROPPED_MESSAGE
-              : error instanceof Error
-                ? error.message
-                : "PDF could not be loaded. Read the Passage tab or try again."
+            error instanceof Error
+              ? error.message
+              : "PDF could not be loaded. Read the Passage tab or try again."
           )
         }
       }
@@ -191,12 +198,12 @@ export function PdfReader({
 
   // Starts cited source views at the referenced page after all page placeholders exist.
   useEffect(() => {
-    const target = pageRefs.current.get(initialPage)
+    const target = pageRefs.current.get(startPage)
     const scroller = scrollRef.current
     if (!target || !scroller || !openedAspect) return
     scroller.scrollTop +=
       target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-  }, [initialPage, openedAspect])
+  }, [startPage, openedAspect])
 
   // Keeps the reading position still when a page above it takes its real shape.
   useLayoutEffect(() => {
@@ -205,10 +212,18 @@ export function PdfReader({
     const scroller = scrollRef.current
     const node = anchor && pageRefs.current.get(anchor.number)
     if (!scroller || !node) return
-    scroller.scrollTop +=
+    const moved =
       node.getBoundingClientRect().top -
       scroller.getBoundingClientRect().top -
       anchor.offset
+    // Setting the position at all would stop a slide in progress.
+    if (Math.abs(moved) < 0.5) return
+    scroller.scrollTop += moved
+    const glide = glideRef.current
+    if (glide && performance.now() < glide.until)
+      pageRefs.current
+        .get(glide.page)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" })
   }, [pageSizes])
 
   // Tracks pages near the scroll viewport so only nearby canvases need rendering.
@@ -318,6 +333,7 @@ export function PdfReader({
 
         await renderTask.promise
         renderTasksRef.current.delete(number)
+        drawnRef.current()
         if (cancelled) {
           pdfPage.cleanup()
           return
@@ -421,7 +437,7 @@ export function PdfReader({
         renderSettings
     )
     // The opened page is drawn before its neighbours, so they do not slow it.
-    const opened = pagesToRender.find((number) => number === initialPage)
+    const opened = pagesToRender.find((number) => number === startPage)
     const first = opened ? renderPage(opened) : Promise.resolve()
     void first.then(() => {
       if (cancelled) return
@@ -441,15 +457,20 @@ export function PdfReader({
       }
       renderTasks.clear()
     }
-  }, [pdfDoc, visiblePages, width, zoom, quote, initialPage])
+  }, [pdfDoc, visiblePages, width, zoom, quote, initialPage, startPage])
 
   /** Navigates to a known page and keeps the editable page control synchronized. */
   function navigate(value: number) {
     setActivePage(value)
     setPageInput(String(value))
-    // Not animated: pages passed would be read and drawn, and holding the
-    // position when one changes shape would stop the animation short.
-    pageRefs.current.get(value)?.scrollIntoView({ block: "start" })
+    // Only a neighbour is slid to: a longer slide would read every page passed.
+    const slide = Math.abs(value - activePage) <= 1
+    glideRef.current = slide
+      ? { page: value, until: performance.now() + 1000 }
+      : null
+    pageRefs.current
+      .get(value)
+      ?.scrollIntoView({ behavior: slide ? "smooth" : "auto", block: "start" })
   }
 
   /** Keeps page navigation synchronized with the page at the viewer's vertical midpoint. */
@@ -588,7 +609,10 @@ export function PdfReader({
             <Button
               variant="link"
               className="px-0"
-              onClick={() => setAttempt((value) => value + 1)}
+              onClick={() => {
+                if (count) setResumePage(activePage)
+                setAttempt((value) => value + 1)
+              }}
             >
               Reload PDF
             </Button>
