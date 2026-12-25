@@ -285,17 +285,30 @@ export async function readProjectFileBytes(
   }
 }
 
-/** Opens a project file without following symlinks and streams its original bytes. */
+/**
+ * Opens a project file without following symlinks and streams its original bytes.
+ *
+ * @param span Given the opened file's size and write time, picks the inclusive
+ * span to stream; null or no `span` streams the whole file. `size` is always the
+ * whole file's.
+ */
 export async function streamProjectFile(
   projectId: string,
-  key: string
+  key: string,
+  span?: (info: {
+    size: number
+    mtimeMs: number
+  }) => { start: number; end: number } | null
 ): Promise<{ body: ReadableStream<Uint8Array>; size: number }> {
   const path = await resolveProjectFile(projectId, key)
   const handle = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const info = await handle.stat()
     if (!info.isFile()) throw new Error("File is not a regular file")
-    const stream = handle.createReadStream({ autoClose: true })
+    const stream = handle.createReadStream({
+      autoClose: true,
+      ...span?.(info),
+    })
     return {
       body: Readable.toWeb(stream) as ReadableStream<Uint8Array>,
       size: info.size,
