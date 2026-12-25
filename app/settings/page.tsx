@@ -30,6 +30,13 @@ const TABS = [
 /** Titles the browser tab. */
 export const metadata: Metadata = { title: "Settings | Blitz" }
 
+/**
+ * Reads the page afresh on each visit, unlike the pages `staleTimes` in
+ * `next.config.ts` keeps: the Beta updates choice comes from the server, and
+ * may have been changed on another device.
+ */
+export const unstable_dynamicStaleTime = 0
+
 /** Renders the header's tabs and the open tab's sections; an unknown tab opens General. */
 export default async function SettingsPage({
   searchParams,
