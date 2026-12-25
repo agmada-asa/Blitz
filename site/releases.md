@@ -7,6 +7,20 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.3.0 {#v1-3-0}
+
+25 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.3.0)
+
+Blitz is faster. Nothing looks different.
+
+- **Questions appear as they're written.** When you create practice questions, start on the first ones while the rest are still coming. If a run stops part way, it keeps what it wrote.
+- **Review works however much you've made.** Before this, Review stopped loading once you had made enough questions.
+- **Chats keep up away from your Mac.** On a slow phone connection, a reply in a long chat used to finish about 15 seconds late. Now it's under half a second. Going back to a module, lesson or chat you just left shows it at once, and typing in a long chat is lighter.
+- **Big PDFs open a page at a time.** On a phone away from your Mac, a 31 MB PDF shows its first page in about 5 seconds instead of 30. If the connection drops, **Reload PDF** takes you back to the page you were on, and resizing the window keeps your page.
+- **Read aloud starts sooner,** and a voice conversation no longer waits for the voice to load after a while away.
+- **Lighter on your computer.** **Settings › AI** opens without starting every AI app several times over, and Blitz does far less work in the background while you're not using it.
+- **Just after an update,** a page that opens too early says "Finishing an update…" and comes back by itself, instead of saying it couldn't load.
+
 ## 1.2.0 {#v1-2-0}
 
 24 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.2.0)
