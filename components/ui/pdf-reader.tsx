@@ -52,6 +52,36 @@ function queueTaskDestroy(
   return next
 }
 
+/** A page and how far its top is below the top of the scroll area, in pixels. */
+type ReadingAnchor = { number: number; offset: number }
+
+/**
+ * Finds the page being read, to hold it still while others change height. That
+ * is the first page to start inside the viewport, so a page coming in from above
+ * grows upwards; or, when one page fills the viewport, that page.
+ *
+ * @param scroller - The scroll area.
+ * @param pages - Every page's box, by page number.
+ * @returns The page, or null when none is in view.
+ */
+function readingAnchor(
+  scroller: HTMLElement,
+  pages: ReadonlyMap<number, HTMLElement>
+): ReadingAnchor | null {
+  const view = scroller.getBoundingClientRect()
+  let anchor: ReadingAnchor | null = null
+  for (let number = 1; number <= pages.size; number += 1) {
+    const bounds = pages.get(number)?.getBoundingClientRect()
+    if (!bounds || bounds.bottom <= view.top + 1) continue
+    const startsInside = bounds.top >= view.top - 1
+    // A later page that starts in view is a better anchor than one cut off.
+    if (!anchor || (startsInside && bounds.top < view.bottom))
+      anchor = { number, offset: bounds.top - view.top }
+    if (startsInside) break
+  }
+  return anchor
+}
+
 /**
  * Displays original PDF pages through the existing PDF.js runtime; text remains available in the parent reader.
  *
@@ -72,8 +102,8 @@ export function PdfReader({
   const pageRefs = useRef(new Map<number, HTMLDivElement>())
   const renderTasksRef = useRef(new Map<number, RenderTask>())
   const renderSettingsRef = useRef("")
-  /** Where the page being read sat before another page changed height. */
-  const anchorRef = useRef<{ number: number; offset: number } | null>(null)
+  /** Where the page being read sat before the pages changed height. */
+  const anchorRef = useRef<ReadingAnchor | null>(null)
   /** The neighbouring page being slid to, and when the slide is surely over. */
   const glideRef = useRef<{ page: number; until: number } | null>(null)
   /** Tells the loader that a page is on screen. */
@@ -81,6 +111,7 @@ export function PdfReader({
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
   const [prevInitialPage, setPrevInitialPage] = useState(initialPage)
+  const [prevUrl, setPrevUrl] = useState(url)
   const [pageInput, setPageInput] = useState(String(initialPage))
   const [count, setCount] = useState<number>()
   /** Height over width of the opened page, held by pages not yet read. */
@@ -98,9 +129,10 @@ export function PdfReader({
   /** Where the document opens. */
   const startPage = resumePage ?? initialPage
 
-  // Synchronize internal page state when initialPage prop changes without an extra effect cycle
-  if (prevInitialPage !== initialPage) {
+  // Synchronize internal page state when the document or its first page changes without an extra effect cycle
+  if (prevInitialPage !== initialPage || prevUrl !== url) {
     setResumePage(undefined)
+    setPrevUrl(url)
     setPrevInitialPage(initialPage)
     setPageInput(String(initialPage))
     setActivePage(initialPage)
@@ -112,12 +144,20 @@ export function PdfReader({
     if (!node) return
     // Read at once: a cached page can open before the observer's first report,
     // and the pages would then grow after the reader had scrolled to one.
-    if (node.clientWidth > 0) setWidth(node.clientWidth)
+    let shown = node.clientWidth
+    if (shown > 0) setWidth(shown)
     const observer = new ResizeObserver(([entry]) => {
       const nextWidth = Math.floor(entry.contentRect.width)
-      if (nextWidth > 0) {
-        setWidth(nextWidth)
-      }
+      if (nextWidth <= 0 || nextWidth === shown) return
+      // Every page is about to change height. That also happens just after a
+      // document opens, when its pages give the pane around it a scroll bar.
+      const anchor =
+        scrollRef.current && readingAnchor(scrollRef.current, pageRefs.current)
+      // The part of a page already scrolled past grows or shrinks with it.
+      if (anchor && anchor.offset < 0 && shown) anchor.offset *= nextWidth / shown
+      anchorRef.current = anchor
+      shown = nextWidth
+      setWidth(nextWidth)
     })
     observer.observe(node)
     return () => observer.disconnect()
@@ -157,10 +197,10 @@ export function PdfReader({
           signal: requests.signal,
           onDropped: drop,
         })
-        drawnRef.current = drawn
         // Await any pending loading task destruction to avoid worker destruction collisions
         await pendingDestroy
         if (cancelled) return
+        drawnRef.current = drawn
 
         const task = pdfjs.getDocument(source)
         loadingTask = task
@@ -199,8 +239,9 @@ export function PdfReader({
     }
   }, [url, attempt])
 
-  // Starts cited source views at the referenced page after all page placeholders exist.
-  useEffect(() => {
+  // Starts cited source views at the referenced page after all page placeholders exist,
+  // before the width observer can next report and take page 1 for the page being read.
+  useLayoutEffect(() => {
     const target = pageRefs.current.get(startPage)
     const scroller = scrollRef.current
     if (!target || !scroller || !openedAspect) return
@@ -208,7 +249,8 @@ export function PdfReader({
       target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   }, [startPage, openedAspect])
 
-  // Keeps the reading position still when a page above it takes its real shape.
+  // Keeps the reading position still when a page above it takes its real shape,
+  // or all of them follow the reader's width.
   useLayoutEffect(() => {
     const anchor = anchorRef.current
     anchorRef.current = null
@@ -227,7 +269,7 @@ export function PdfReader({
       pageRefs.current
         .get(glide.page)
         ?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }, [pageSizes])
+  }, [pageSizes, width])
 
   // Tracks pages near the scroll viewport so only nearby canvases need rendering.
   useEffect(() => {
@@ -268,9 +310,7 @@ export function PdfReader({
 
     /**
      * Gives a page's box its real shape, first noting where the page being read
-     * sits so the layout effect can hold it there. That is the first page to
-     * start inside the viewport, so a page coming in from above grows upwards;
-     * or, when one page fills the viewport, that page.
+     * sits so the layout effect can hold it there.
      */
     function reservePageSize(number: number, aspect: number) {
       const node = pageRefs.current.get(number)
@@ -281,18 +321,7 @@ export function PdfReader({
         Math.abs(node.offsetHeight - node.offsetWidth * aspect) <= 1
       )
         return
-      if (!anchorRef.current) {
-        const view = scroller.getBoundingClientRect()
-        for (let page = 1; page <= pageRefs.current.size; page += 1) {
-          const bounds = pageRefs.current.get(page)?.getBoundingClientRect()
-          if (!bounds || bounds.bottom <= view.top + 1) continue
-          const startsInside = bounds.top >= view.top - 1
-          // A later page that starts in view is a better anchor than one cut off.
-          if (!anchorRef.current || (startsInside && bounds.top < view.bottom))
-            anchorRef.current = { number: page, offset: bounds.top - view.top }
-          if (startsInside) break
-        }
-      }
+      anchorRef.current ??= readingAnchor(scroller, pageRefs.current)
       setPageSizes((sizes) => ({ ...sizes, [number]: aspect }))
     }
 
