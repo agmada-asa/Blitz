@@ -140,7 +140,8 @@ before(() => {
     // The first, whole request is abandoned once a large file shows its size.
     if (range) server.longest = Math.max(server.longest, body.length)
     if (range) server.sent += body.length
-    else headers["content-length"] = String(body.length)
+    // As the real server sends it: the size in its own header, no content-length.
+    headers["x-file-size"] = String(server.file.length)
     return new Response(body, { status: range ? 206 : 200, headers })
   }
 })

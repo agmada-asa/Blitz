@@ -127,7 +127,8 @@ export async function openPdfSource(
     const response = await fetch(url, { signal: first.signal })
     if (!response.ok) throw new Error(PDF_FAILED_MESSAGE)
     alive()
-    const length = Number(response.headers.get("content-length"))
+    // Not `content-length`: the server streams, so it arrives without one.
+    const length = Number(response.headers.get("x-file-size"))
     const etag = response.headers.get("etag")
     if (
       !(length > WHOLE_DOWNLOAD_BYTES) ||

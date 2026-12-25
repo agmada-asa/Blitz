@@ -141,6 +141,7 @@ test("every shape of range header gets the right bytes", async () => {
       label
     )
     assert.equal(response.headers.get("accept-ranges"), "bytes", label)
+    assert.equal(response.headers.get("x-file-size"), "1000", label)
     assert.equal(response.headers.get("content-type"), "application/pdf")
     assert.match(response.headers.get("content-disposition")!, /^inline;/)
     assert.equal(response.headers.get("content-security-policy"), "sandbox")
@@ -191,6 +192,6 @@ test("files that are not PDFs are served whole, as before", async () => {
   assert.equal(response.status, 200)
   assert.deepEqual(body, bytes)
   assert.equal(response.headers.get("cache-control"), "no-store")
-  for (const name of ["accept-ranges", "etag", "content-range"])
+  for (const name of ["accept-ranges", "etag", "content-range", "x-file-size"])
     assert.equal(response.headers.get(name), null, name)
 })

@@ -127,7 +127,15 @@ export async function GET(request: Request): Promise<Response> {
         "content-security-policy": "sandbox",
         "x-content-type-options": "nosniff",
         "content-length": String(part ? part.end - part.start + 1 : file.size),
-        ...(isPdf ? { "accept-ranges": "bytes", etag } : {}),
+        // Next drops `content-length` from a streamed response, so the reader is
+        // told the file's size separately.
+        ...(isPdf
+          ? {
+              "accept-ranges": "bytes",
+              etag,
+              "x-file-size": String(file.size),
+            }
+          : {}),
         ...(part
           ? { "content-range": `bytes ${part.start}-${part.end}/${file.size}` }
           : {}),
