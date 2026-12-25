@@ -5,7 +5,7 @@
  * Answers, recall ratings and passive skips or exposures land in the
  * `studyEvents` log; `conceptReviews` is rebuilt from that log so late or
  * out-of-order answers schedule correctly. It also reads cited source
- * passages for the reader. Review cards are chosen by `practice.feed`.
+ * passages for the reader. Review cards are chosen by `lib/feed-plan.ts`.
  */
 
 import {
