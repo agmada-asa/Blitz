@@ -13,6 +13,7 @@ In `lib/server/providers/`:
 | `run-text-turn.ts` | `runProviderTextTurn`, the entry point. Turns Blitz's access settings into each provider's thread options, checks the model, and drops options a provider lacks (`supportedTurnRequest`) |
 | `engine-turn.ts` | One turn on an engine: deadline, cancellation, output limits, which text is the reply and which is thought, failure copy and cleanup |
 | `registry.ts` | The list of providers, and each one's install and sign-in check |
+| `availability-checks.ts` | [Sharing a running check](#shared-setup-checks) between `/api/providers` requests |
 | `command.ts` | Finds each provider's command: `BLITZ_<PROVIDER>_COMMAND`, or the usual one on `PATH` |
 | `engines.ts` | Creates each engine, and maps availability and model catalogues into Blitz's shapes |
 | `runtime-compat.ts` | Blitz's own version floors for OpenCode and Antigravity |
@@ -98,6 +99,12 @@ Only Codex has an operating-system sandbox that can limit writes to the project.
 ## Sign-in
 
 Every engine uses the sign-in already on this computer. An API key works as well as a subscription (`requireSubscription: false`), and turns on [spending limits](ai-model-settings.md#spending-limits) for Claude Code's background work.
+
+## Shared setup checks
+
+A setup check starts every provider's CLI, so requests to `GET /api/providers` that arrive together share one check per provider (`lib/server/providers/availability-checks.ts`). Opening **Settings > AI** sends several at once.
+
+No finished answer is kept, so a sign-in or sign-out made anywhere shows on the next request. A running check can be joined for 5 seconds after it starts, and connecting or disconnecting from Settings stops that provider's running check being joined.
 
 ## Structured replies
 

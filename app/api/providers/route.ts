@@ -2,6 +2,7 @@
 
 import { PROVIDER_DEFINITIONS } from "@/lib/server/providers/registry"
 import { changeProviderAuthentication } from "@/lib/server/providers/auth"
+import { providerChecks } from "@/lib/server/providers/availability-checks"
 import { isAiProviderId } from "@/lib/ai-model-settings"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
@@ -12,7 +13,7 @@ export const runtime = "nodejs"
 export async function GET() {
   const providers = await Promise.all(
     PROVIDER_DEFINITIONS.map(async (provider) => ({
-      ...(await provider.checkAvailability({ workspaceDirectory: process.cwd() })),
+      ...(await providerChecks.read(provider.providerId)),
       capabilities: provider.capabilities,
     }))
   )
@@ -71,5 +72,8 @@ export async function POST(request: Request) {
       },
       { status: 400 }
     )
+  } finally {
+    // Also after a failure, which may have changed part of the sign-in.
+    providerChecks.clear(body.providerId)
   }
 }
