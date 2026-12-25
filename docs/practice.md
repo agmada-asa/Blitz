@@ -17,6 +17,26 @@ the same rules as lesson quizzes; invalid ones are dropped and counted.
 `extractJsonObject` repairs LaTeX backslashes the model leaves unescaped, which
 would otherwise fail the whole batch.
 
+Questions are saved while the reply is still being written, so they can be
+drilled before the turn ends. `lib/question-stream.ts` picks each finished
+element of the `questions` array out of the text deltas, and the same collector
+as `parseQuestionBank` validates it, so it is the question the finished reply
+would give. One write is in flight at a time, and questions completed meanwhile
+go in the next, each write with the recaps of its concepts (the reply holds the
+recaps first). When the turn ends the whole reply is parsed as above and only
+what is not yet saved is written. Claude Code is sent no reply schema for a
+bank: it returns a schema-checked reply through a tool call, which would hold
+every question back until the end, so it writes the JSON as text instead, as
+OpenCode and Antigravity do. If that reply finishes but can't be read (broken
+JSON, or no valid question), Claude Code is asked once more in the same run,
+with the schema, for the questions still missing; a turn that fails, hits a
+limit or is stopped is not repeated. Each ask is a background turn under the
+same spending cap, and both share the run's deadline. A reply that arrives with
+no text while working saves everything at the end. A turn that drops or times
+out keeps the questions already finished: the run is marked failed, Practice
+says how many were written, and another run skips them because the prompt lists existing questions. A run never holds more
+than 30.
+
 Most questions are single choice or multiple answer, because that is what the
 exams ask. About a quarter use the recall formats where they fit: cloze for a
 key term or value, ordering for real sequences, matching for paired facts, and

@@ -247,6 +247,8 @@ export const list = query({
           ? "failed"
           : run.status
       const updatedAt = run.finishedAt ?? run.startedAt
+      // A run that stopped part way keeps what it had saved.
+      const added = `${run.createdCount} ${run.createdCount === 1 ? "question" : "questions"} added`
       rows.push({
         id: `practice:${run._id}`,
         kind: "practice",
@@ -254,15 +256,19 @@ export const list = query({
           status === "completed"
             ? `Practice questions ready for ${compact(unit.title, 64)}`
             : status === "failed"
-              ? `Practice questions for ${compact(unit.title, 64)} couldn't be written`
+              ? run.createdCount
+                ? `Practice questions for ${compact(unit.title, 64)} stopped early`
+                : `Practice questions for ${compact(unit.title, 64)} couldn't be written`
               : `Writing practice questions for ${compact(unit.title, 64)}`,
         detail:
           status === "completed"
             ? run.createdCount
-              ? `${run.createdCount} ${run.createdCount === 1 ? "question" : "questions"} added`
+              ? added
               : "No new questions were needed"
             : status === "failed"
-              ? "Open Practice to try again"
+              ? run.createdCount
+                ? `${added}. Open Practice to write more`
+                : "Open Practice to try again"
               : "Writing questions from this unit's sources",
         context: project.title,
         status,

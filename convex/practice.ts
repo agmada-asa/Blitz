@@ -273,6 +273,11 @@ export const startGeneration = mutation({
 /**
  * Saves validated questions from a run as learning items under their
  * concepts. Concepts are matched by title within the project.
+ *
+ * A run calls this several times as its reply is written. The run's counts add
+ * up across calls, it holds at most 30 questions in all, and a question it has
+ * already saved is skipped, so repeating a write whose answer was lost adds
+ * nothing.
  */
 export const saveGeneratedQuestions = mutation({
   args: {
@@ -314,23 +319,37 @@ export const saveGeneratedQuestions = mutation({
         createdAt: now,
       })
     }
-    for (const [index, question] of questions.entries()) {
+    // Matching questions can share a prompt, so their left-hand items tell them apart too.
+    /** Identifies a question among those this run has written. */
+    const written = (question?: string, prompts?: string[], options?: Array<{ text: string }>) =>
+      JSON.stringify([question, prompts ?? [], (options ?? []).map((option) => option.text)])
+    const ownQuestions = new Set(
+      unitItems
+        .filter((item) => item.origin === "bank" && item.createdAt >= run.startedAt)
+        .map((item) => written(item.question, item.matchPrompts, item.options))
+    )
+    let added = 0
+    for (const question of questions) {
+      if (run.createdCount + added >= 30) break
+      const fields = quizItemFields(question)
+      if (ownQuestions.has(written(fields.question, fields.matchPrompts, fields.options))) continue
       const concept = await conceptFor(question.concept)
-      const title = concept.title
       await ctx.db.insert("learningItems", {
         projectId: run.projectId,
         conceptId: concept._id,
         unitId: run.unitId,
         origin: "bank",
         sourceIds,
-        title,
-        ...quizItemFields(question),
-        order: now + index,
+        title: concept.title,
+        ...fields,
+        // Stays in reply order when the next write lands in the same millisecond.
+        order: now + run.createdCount + added,
         createdAt: now,
       })
+      added += 1
     }
     await ctx.db.patch(generationId, {
-      createdCount: run.createdCount + questions.length,
+      createdCount: run.createdCount + added,
       rejectedCount: (run.rejectedCount ?? 0) + rejectedCount,
     })
   },
