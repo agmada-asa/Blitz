@@ -8,6 +8,10 @@
  * is reported closed, and the client reconnects the way it does after any lost
  * connection, resending unfinished changes.
  *
+ * A browser reports nothing until a whole message has arrived, so a large one
+ * on a slow link looks like silence. The wait is longer when one may be on its
+ * way.
+ *
  * It uses only the client's public `webSocketConstructor` option. A page that
  * stays visible is never checked.
  */
@@ -17,11 +21,12 @@ export const ANSWER_WAIT_MS = 6_000
 /** Longest it ever gets, still well inside the client's own 60 s. */
 export const MAX_ANSWER_WAIT_MS = 30_000
 /**
- * A message gives no sign of life until all of it has arrived, so a large one
- * on a slow link looks like silence. The wait grows by 1 ms for each of this
- * many characters in the largest message seen: about 100 KB/s.
+ * With nothing outstanding, the wait still grows by 1 ms for each of this many
+ * characters in the largest message seen, since an update can resend it.
+ * Messages travel compressed to about a third, so this allows for about
+ * 100 KB/s.
  */
-const CHARS_PER_EXTRA_MS = 100
+const CHARS_PER_EXTRA_MS = 300
 /** A timer this much later than asked for means the device slept or froze the page. */
 const LATE_MS = 2_000
 
@@ -32,6 +37,8 @@ export const SILENT_REASON = "SilentAfterReturn"
 type WatchedSocket = WebSocket & {
   /** Messages received, pings included. */
   heard: number
+  /** Whether something was sent and nothing has arrived since: an answer may be downloading. */
+  waiting: boolean
   /** Reports the socket closed now, without waiting for a close that may never finish. */
   giveUp: () => void
 }
@@ -56,6 +63,7 @@ export function returnAwareSockets(Base: typeof WebSocket) {
   /** Behaves as `Base` does, remembering whether anything arrives. */
   class ReturnAwareSocket extends Base {
     heard = 0
+    waiting = false
 
     /** Opens the socket and follows what arrives on it. */
     constructor(url: string | URL, protocols?: string | string[]) {
@@ -63,9 +71,16 @@ export function returnAwareSockets(Base: typeof WebSocket) {
       follow(this)
       this.addEventListener("message", (event) => {
         this.heard += 1
+        this.waiting = false
         const { data } = event as MessageEvent
         if (typeof data === "string") largest = Math.max(largest, data.length)
       })
+    }
+
+    /** Sends as usual, noting that an answer is now due. */
+    send(data: Parameters<WebSocket["send"]>[0]) {
+      this.waiting = true
+      super.send(data)
     }
 
     /**
@@ -95,10 +110,13 @@ export function returnAwareSockets(Base: typeof WebSocket) {
       return
     checking = true
     const heard = socket.heard
-    const wait = Math.min(
-      MAX_ANSWER_WAIT_MS,
-      ANSWER_WAIT_MS + Math.round(largest / CHARS_PER_EXTRA_MS)
-    )
+    // Judged before asking, which itself sends.
+    const wait = socket.waiting
+      ? MAX_ANSWER_WAIT_MS
+      : Math.min(
+          MAX_ANSWER_WAIT_MS,
+          ANSWER_WAIT_MS + Math.round(largest / CHARS_PER_EXTRA_MS)
+        )
     const done = ask()
     /** Judges the socket after `wait`, starting over if the timer ran late. */
     const listen = () => {

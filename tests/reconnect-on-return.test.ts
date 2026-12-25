@@ -94,8 +94,11 @@ test("a silent socket is replaced and an unfinished change is sent again", (t) =
   const change = first.sent.find((message) => message.type === "Mutation")
   assert.ok(change)
 
+  // The change is unanswered, so a large answer could be on its way.
   check()
-  t.mock.timers.tick(ANSWER_WAIT_MS)
+  t.mock.timers.tick(MAX_ANSWER_WAIT_MS - 1)
+  assert.equal(first.closed, 0)
+  t.mock.timers.tick(1)
   assert.equal(first.closed, 1)
   assert.equal(first.onclose, null)
 
@@ -130,7 +133,7 @@ test("any answer keeps the socket", (t) => {
 
 test("a socket that has delivered large messages gets longer", (t) => {
   const { check, first } = connect(t)
-  first.receive("x".repeat(1_000_000))
+  first.receive("x".repeat(3_000_000))
   check()
   t.mock.timers.tick(ANSWER_WAIT_MS + 9_000)
   assert.equal(first.closed, 0)
