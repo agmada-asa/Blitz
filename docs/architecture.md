@@ -36,6 +36,10 @@ The same supervisor runs under every launcher:
 - **`npm run dev`** runs `next dev` from the checkout, on 3009 if another copy is already serving the database. `npm run dev:lan` runs a production build instead.
 - **The test host** (`npm run test:host -- start`) runs a worktree with its own database and ports. See [test host](test-host.md).
 
+## Going back to a page
+
+The browser keeps the queries behind the module, lesson, sources, practice and chat pages subscribed for three minutes after a page is left (`lib/client/keep-queries.ts`), so going back shows it at once and still live. Only queries named there are kept, at most 30 unused ones and six chat transcripts, and a hidden tab drops them. A chat with a reply being written is not kept. Add a query only if it is cheap to run again and nothing fills a form from its first answer.
+
 ## The background worker
 
 `scripts/worker.ts` is one Node process with three loops, each run through `runWorkerLoop` (`lib/server/worker-loop.ts`), so a failing step is logged and retried with backoff (3 seconds, doubling up to 30) without stopping the others:

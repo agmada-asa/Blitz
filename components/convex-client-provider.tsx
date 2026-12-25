@@ -7,6 +7,7 @@ import { ConvexProvider, ConvexReactClient } from "convex/react"
 
 import { ConnectionNotice } from "@/components/connection-notice"
 import { resolveBrowserConvexUrl } from "@/lib/client/convex-url"
+import { keepRecentQueries } from "@/lib/client/keep-queries"
 
 /** Public deployment URL supplied by local or hosted Convex configuration. */
 const configuredConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL
@@ -20,6 +21,9 @@ const convexUrl = configuredConvexUrl
     )
   : undefined
 const convexClient = convexUrl ? new ConvexReactClient(convexUrl) : null
+// Pages left a moment ago stay subscribed, so going back needs no load.
+if (convexClient && typeof window !== "undefined")
+  keepRecentQueries(convexClient)
 
 /** Children rendered within the configured Convex context. */
 type ConvexClientProviderProps = {
