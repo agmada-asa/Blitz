@@ -21,6 +21,7 @@ import {
 import type { VizPageUse } from "@/components/ui/interactive-blocks"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useKeptWhileSame } from "@/hooks/use-kept-while-same"
 import type { VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import {
   findVizPage,
@@ -110,9 +111,9 @@ export function useSavedPages(
   const [parsed] = useState(
     () => new Map<string, { source: string; blocks: VizReplyBlock[] }>()
   )
-  const pages = useMemo(
-    () =>
-      vizPages(messages, ({ id, content, status }) => {
+  const found = useMemo(
+    () => [
+      ...vizPages(messages, ({ id, content, status }) => {
         const source = `${status}:${content}`
         const known = parsed.get(id)
         if (known?.source === source) return known.blocks
@@ -120,8 +121,13 @@ export function useSavedPages(
         parsed.set(id, { source, blocks })
         return blocks
       }),
+    ],
     [messages, parsed]
   )
+  // Messages change with every write of a reply, but the pages seldom do. Keeping them
+  // as they were keeps `find` as it was, so finished replies with a page aren't redrawn.
+  const kept = useKeptWhileSame(found)
+  const pages = useMemo(() => new Map(kept), [kept])
 
   const rows = useQuery(api.vizStates.list, chatId && pages.size ? { chatId } : "skip")
   const save = useMutation(api.vizStates.save)

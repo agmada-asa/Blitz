@@ -232,7 +232,7 @@ type ReplyFacts = {
 }
 
 /** Everything one message is drawn from. */
-type MessageRowProps = {
+export type MessageRowProps = {
   message: SavedChatMessage
   chatId: Id<"workspaceChats">
   embedded: boolean
@@ -426,8 +426,14 @@ function EditMessage({
   )
 }
 
-/** One message with what was sent with it and what can be done to it, redrawn only when that changes. */
-const MessageRow = memo(function MessageRow({
+/**
+ * One message with what was sent with it and what can be done to it, redrawn only when that changes.
+ *
+ * `sameValue` compares every prop there is, so there is no list here to forget one
+ * from. Everything a row shows must come in as a prop, not be read from elsewhere
+ * while drawing. Exported for `tests/chat-message-redraws.test.ts`.
+ */
+export const MessageRow = memo(function MessageRow({
   message,
   chatId,
   embedded,
