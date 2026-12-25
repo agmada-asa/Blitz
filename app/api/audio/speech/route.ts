@@ -5,7 +5,7 @@
  */
 
 import { isVoiceId, SPOKEN_VOICE_HEADER } from "@/lib/voices"
-import { SPEECH_OPENING_CHARS } from "@/lib/speech-text"
+import { SPEECH_PIECE_CHARS } from "@/lib/speech-pieces"
 import {
   SPEECH_MAX_TEXT_LENGTH,
   SpeechUnavailableError,
@@ -86,7 +86,7 @@ export async function POST(request: Request): Promise<Response> {
     !body.text.trim() ||
     body.text.length > SPEECH_MAX_TEXT_LENGTH ||
     (body.preparation !== undefined && typeof body.preparation !== "boolean") ||
-    (body.preparation === true && body.text.length > SPEECH_OPENING_CHARS) ||
+    (body.preparation === true && body.text.length > SPEECH_PIECE_CHARS) ||
     !isVoiceId(body.voiceId)
   ) {
     return Response.json(

@@ -81,7 +81,7 @@ After switching branches under `npm run dev`, restart the whole launcher so its 
 
 `POST /api/audio/speech` takes up to 12,000 characters, or 120 for a preparation request. Recordings split their text into short pieces and call `synthesizeToFile` for each.
 
-**Starting quickly.** A finished reply is cut into an opening of at most 120 characters, a second section as short, then sections of up to 360, at sentence or word boundaries (`lib/speech-text.ts`). The visible lesson or newest reply has its opening made ahead of time, after 250 ms. Older replies prepare on hover or focus. Preparing never plays anything, sends nothing off the computer, and is dropped when the content or the learner moves on. Text that wasn't prepared or cached still has to be spoken first.
+**Starting quickly.** A reply is spoken a sentence at a time, in the pieces described in [voice](voice.md#how-a-reply-is-spoken). The newest chat reply has its first piece made ahead of time, 250 ms after it comes into view. Older replies and lesson sections prepare on hover or focus. What's prepared is exactly what playback asks for first (`openingPiece` in `lib/client/streaming-speech.ts`). Preparing never plays anything, sends nothing off the computer, and is dropped when the content or the learner moves on. Text that wasn't prepared or cached still has to be spoken first.
 
 **Priority.** The queue serves playback first, then recordings, then preparation. The same text and voice share one synthesis. Work nobody wants any more is removed unless it has started, so playback can still wait for one recording piece to finish.
 
