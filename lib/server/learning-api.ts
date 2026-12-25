@@ -2,6 +2,8 @@
 
 import type { ConvexHttpClient } from "convex/browser"
 import { serverConvexClient } from "./convex.ts"
+import { readReviewFeedPage } from "./review-feed.ts"
+import { workspaceChatFailureDetail } from "./workspace-chat-failure.ts"
 
 import { api } from "../../convex/_generated/api.js"
 import type { Id } from "../../convex/_generated/dataModel.js"
@@ -260,7 +262,7 @@ export async function fetchLearningFeed(input: {
     : undefined
   const cursor = decodeFeedCursor(input.cursor)
   try {
-    const result = await convexClient().query(api.practice.feed, {
+    const result = await readReviewFeedPage(convexClient(), {
       projectId,
       seen: cursor.seen,
       position: cursor.position,
@@ -280,6 +282,10 @@ export async function fetchLearningFeed(input: {
     }
   } catch (error) {
     if (error instanceof LearningApiError) throw error
+    // The learner is told only that Review didn't load, so keep the reason here.
+    console.error("The Review feed could not be read", {
+      message: workspaceChatFailureDetail(error) ?? "Unknown error",
+    })
     throw new LearningApiError("Learning service is unavailable", 503)
   }
 }

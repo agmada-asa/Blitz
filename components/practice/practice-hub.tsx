@@ -335,7 +335,8 @@ async function generateQuestions(unitId: string): Promise<string> {
  * One unit's questions: how many there are, how many were answered correctly
  * and how its topics stand. A unit with questions opens its Test tab and has a
  * menu to create more; one without offers to create some, and a failed run
- * offers to try again.
+ * offers to try again. While a run writes, the row counts the questions saved
+ * so far, which can already be drilled.
  */
 function UnitQuestions({ projectId, unit }: { projectId: string; unit: UnitPractice }) {
   const [starting, setStarting] = useState(false)
@@ -370,7 +371,9 @@ function UnitQuestions({ projectId, unit }: { projectId: string; unit: UnitPract
       detail={
         running && unit.generation ? (
           <span role="status">
-            Creating questions… <ElapsedTime since={unit.generation.startedAt} />
+            Creating questions…{" "}
+            {unit.generation.createdCount ? `${unit.generation.createdCount} so far · ` : null}
+            <ElapsedTime since={unit.generation.startedAt} />
           </span>
         ) : unit.questionCount ? (
           <span className="flex flex-wrap gap-x-3.5">
@@ -424,7 +427,10 @@ function UnitQuestions({ projectId, unit }: { projectId: string; unit: UnitPract
     >
       {error || (failed && !busy) ? (
         <p role="alert" className="mt-1 text-[15px] text-destructive">
-          {error || "New questions could not be created."}
+          {error ||
+            (unit.generation?.createdCount
+              ? `Writing stopped after ${plural(unit.generation.createdCount, "question")}.`
+              : "New questions could not be created.")}
         </p>
       ) : null}
     </PageRow>

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { loadToday } from "@/hooks/use-today"
 import { createClientMessageId } from "@/lib/client/teach-turn"
 import type { AnswerResponse } from "@/lib/learning/client-contracts"
 import {
@@ -117,7 +118,7 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
         limit: DRILL_LENGTH,
         now,
       }),
-      convex.query(api.progress.today, { tzOffsetMinutes: new Date().getTimezoneOffset(), now }),
+      loadToday(convex),
     ])
       .then(([questions, today]) => {
         if (!active) return

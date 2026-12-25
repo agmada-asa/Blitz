@@ -108,7 +108,7 @@ A project's **Practice** tab shows how ready you are, your weak topics and its e
 
 - **Start drill** runs 10 questions and favours the topics you get wrong most. You can drill one unit, or your weak topics alone.
 - **Timed test** gives results at the end, not after each question. The questions don't change once the test starts. If a project has only a few, **Keep looking** finds more first.
-- **Questions by unit** shows how many questions each unit has. **Create** writes them for a unit that has none.
+- **Questions by unit** shows how many questions each unit has. **Create** writes them for a unit that has none. While they're being written, the unit shows how many there are so far, and you can drill those straight away; the next drill picks up the newer ones. If writing stops part way, the questions already written stay.
 - **Written answers** asks you to explain an idea in your own words, then shows a **model answer** from your material beside yours. It isn't scored.
 - At the end of a test, **Retry incorrect** asks the ones you got wrong again.
 

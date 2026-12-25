@@ -17,7 +17,6 @@
  */
 
 import Link from "next/link"
-import { useQuery } from "convex/react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { FeedCardView } from "@/components/feed/feed-card"
@@ -29,9 +28,8 @@ import { StudyResults } from "@/components/study/study-results"
 import { StudyButton, StudyLoading, StudyMessage } from "@/components/study/study-screen"
 import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { useToday } from "@/hooks/use-today"
 import type {
   AnswerRequest,
   AnswerResponse,
@@ -150,9 +148,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
 
   // The round: when it began, its target, and how it is going.
   const [round, setRound] = useState<ReviewRound>(() => ({ startedAt: Date.now(), answers: [] }))
-  const [tzOffsetMinutes] = useState(() => new Date().getTimezoneOffset())
-  const now = useMinuteClock()
-  const today = useQuery(api.progress.today, { tzOffsetMinutes, now })
+  const today = useToday()
   const [target, setTarget] = useState<number | null>(null)
   if (target === null && today)
     setTarget(today.review.count || QUICK_ROUND_SIZE)

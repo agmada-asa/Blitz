@@ -17,6 +17,26 @@ the same rules as lesson quizzes; invalid ones are dropped and counted.
 `extractJsonObject` repairs LaTeX backslashes the model leaves unescaped, which
 would otherwise fail the whole batch.
 
+Questions are saved while the reply is still being written, so they can be
+drilled before the turn ends. `lib/question-stream.ts` picks each finished
+element of the `questions` array out of the text deltas, and the same collector
+as `parseQuestionBank` validates it, so it is the question the finished reply
+would give. One write is in flight at a time, and questions completed meanwhile
+go in the next, each write with the recaps of its concepts (the reply holds the
+recaps first). When the turn ends the whole reply is parsed as above and only
+what is not yet saved is written. Claude Code is sent no reply schema for a
+bank: it returns a schema-checked reply through a tool call, which would hold
+every question back until the end, so it writes the JSON as text instead, as
+OpenCode and Antigravity do. If that reply finishes but can't be read (broken
+JSON, or no valid question), Claude Code is asked once more in the same run,
+with the schema, for the questions still missing; a turn that fails, hits a
+limit or is stopped is not repeated. Each ask is a background turn under the
+same spending cap, and both share the run's deadline. A reply that arrives with
+no text while working saves everything at the end. A turn that drops or times
+out keeps the questions already finished: the run is marked failed, Practice
+says how many were written, and another run skips them because the prompt lists existing questions. A run never holds more
+than 30.
+
 Most questions are single choice or multiple answer, because that is what the
 exams ask. About a quarter use the recall formats where they fit: cloze for a
 key term or value, ordering for real sequences, matching for paired facts, and
@@ -145,7 +165,7 @@ so a paper's answers are never shown before it is taken.
 
 ## Review feed
 
-`GET /api/learning/feed` serves `practice.feed`: questions and recaps from
+`GET /api/learning/feed` serves questions and recaps from
 units the learner has started (a Teach outline exists or a question was
 answered), in drill order, with a recap placed before a question on a concept
 that is not strong yet (at most one recap per two questions). Archived modules
@@ -153,6 +173,18 @@ are left out of the mixed feed. The cursor holds the latest 300 item IDs
 shown and a count of all cards shown, which keys each card so a repeat in a
 later round is a new card; when everything has been shown, a new round begins
 that still skips the most recent eight. The feed never ends.
+
+A page is read in parts, because every question of a large account is more
+than one Convex query may read (16 MB). `lib/server/review-feed.ts` asks
+`practice.feedModules` for the started units, `practice.feedCandidates` for
+each module's ranking data, ranks them with `planFeedPage`
+(`lib/feed-plan.ts`) and reads the chosen cards with `practice.feedCards`. The
+ranking reads take no clock or session state, so Convex answers them from its
+cache until that module changes. One module is still read whole, which allows
+it roughly 12,000 items. `practice.feed` is the earlier single query, kept for
+a server from the previous release, and for the moment after an update when the
+database has only that release's functions. Other screens show **Finishing an
+update…** and try again by themselves in that moment (`app/error.tsx`).
 
 `/review` (`components/feed/feed.tsx`) shows one card at a time on the
 [question screen](#the-question-screen). It loads 20 at a time and fetches
@@ -206,6 +238,16 @@ study uses one instead of breaking the streak; the week chart marks it with a
 snowflake. An unfinished today never breaks the streak. `progress.today` also
 returns the last seven days, the Teach session to continue, and the review
 session size and time estimate.
+
+So that answering or a new minute does not reread months of history, the app
+reads that summary in two queries and joins them (`hooks/use-today.ts`,
+`summarizeToday`): `progress.todayHistory` covers the days before today and only
+runs again when the day changes or an older answer arrives late, and
+`progress.todayLive` covers today, the lesson to continue and the due concepts,
+counted up to one review session. `progress.today` returns the whole summary,
+with the exact due total, for the MCP server, reminders and older tabs. A unit
+header's XP comes from `progress.unitXp`, which reads the unit's own answers and
+the few before each sitting that can affect its combo bonus.
 
 **Exam readiness** on the Practice tab (`progress.readiness`) is the share
 of the module's concepts the learner would likely recall today: the mean FSRS

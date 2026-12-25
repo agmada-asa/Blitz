@@ -46,4 +46,4 @@ The review also counts the distinct question items answered, right or wrong. Ans
 
 ## Older data
 
-The first feed, its selector and the functions that created topics, concepts and items directly have been removed. The Review feed is `practice.feed` (see [practice](practice.md#review-feed)), its order comes from `selectDrillQuestions` in `lib/drill.ts`, and concepts come from Teach outlines and question banks. The `topics` table stays: older rows may still exist, Study and Written answers accept a topic ID, and project deletion clears it.
+The first feed, its selector and the functions that created topics, concepts and items directly have been removed. The Review feed is described in [practice](practice.md#review-feed), its order comes from `selectDrillQuestions` in `lib/drill.ts`, and concepts come from Teach outlines and question banks. The `topics` table stays: older rows may still exist, Study and Written answers accept a topic ID, and project deletion clears it.
