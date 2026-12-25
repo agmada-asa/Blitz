@@ -207,6 +207,16 @@ snowflake. An unfinished today never breaks the streak. `progress.today` also
 returns the last seven days, the Teach session to continue, and the review
 session size and time estimate.
 
+So that answering or a new minute does not reread months of history, the app
+reads that summary in two queries and joins them (`hooks/use-today.ts`,
+`summarizeToday`): `progress.todayHistory` covers the days before today and only
+runs again when the day changes or an older answer arrives late, and
+`progress.todayLive` covers today, the lesson to continue and the due concepts,
+counted up to one review session. `progress.today` returns the whole summary,
+with the exact due total, for the MCP server, reminders and older tabs. A unit
+header's XP comes from `progress.unitXp`, which reads the unit's own answers and
+the few before each sitting that can affect its combo bonus.
+
 **Exam readiness** on the Practice tab (`progress.readiness`) is the share
 of the module's concepts the learner would likely recall today: the mean FSRS
 recall probability with never-answered concepts counted as zero, shown with
