@@ -3,10 +3,19 @@
 /**
  * Renders a continuous, lazy-loaded PDF with navigation and citation highlights.
  *
+ * Only pages near the viewport are read and drawn: the others hold the opened
+ * page's shape until they come near. `openPdfSource` decides how bytes arrive.
+ *
  * Manages PDF.js document and worker lifecycles safely, ensuring loading task destruction
  * is properly awaited across remounts and tab switches to prevent worker race conditions.
  */
-import { useEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react"
 import type {
   PDFDocumentLoadingTask,
   PDFDocumentProxy,
@@ -16,6 +25,7 @@ import type {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { pdfHighlightItems } from "@/lib/citations"
+import { openPdfSource, PDF_DROPPED_MESSAGE } from "@/lib/client/pdf-source"
 
 /**
  * Serializes PDF document loading task destruction across instances to avoid
@@ -42,6 +52,36 @@ function queueTaskDestroy(
   return next
 }
 
+/** A page and how far its top is below the top of the scroll area, in pixels. */
+type ReadingAnchor = { number: number; offset: number }
+
+/**
+ * Finds the page being read, to hold it still while others change height. That
+ * is the first page to start inside the viewport, so a page coming in from above
+ * grows upwards; or, when one page fills the viewport, that page.
+ *
+ * @param scroller - The scroll area.
+ * @param pages - Every page's box, by page number.
+ * @returns The page, or null when none is in view.
+ */
+function readingAnchor(
+  scroller: HTMLElement,
+  pages: ReadonlyMap<number, HTMLElement>
+): ReadingAnchor | null {
+  const view = scroller.getBoundingClientRect()
+  let anchor: ReadingAnchor | null = null
+  for (let number = 1; number <= pages.size; number += 1) {
+    const bounds = pages.get(number)?.getBoundingClientRect()
+    if (!bounds || bounds.bottom <= view.top + 1) continue
+    const startsInside = bounds.top >= view.top - 1
+    // A later page that starts in view is a better anchor than one cut off.
+    if (!anchor || (startsInside && bounds.top < view.bottom))
+      anchor = { number, offset: bounds.top - view.top }
+    if (startsInside) break
+  }
+  return anchor
+}
+
 /**
  * Displays original PDF pages through the existing PDF.js runtime; text remains available in the parent reader.
  *
@@ -62,11 +102,21 @@ export function PdfReader({
   const pageRefs = useRef(new Map<number, HTMLDivElement>())
   const renderTasksRef = useRef(new Map<number, RenderTask>())
   const renderSettingsRef = useRef("")
+  /** Where the page being read sat before the pages changed height. */
+  const anchorRef = useRef<ReadingAnchor | null>(null)
+  /** The neighbouring page being slid to, and when the slide is surely over. */
+  const glideRef = useRef<{ page: number; until: number } | null>(null)
+  /** Tells the loader that a page is on screen. */
+  const drawnRef = useRef<() => void>(() => undefined)
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
   const [prevInitialPage, setPrevInitialPage] = useState(initialPage)
+  const [prevUrl, setPrevUrl] = useState(url)
   const [pageInput, setPageInput] = useState(String(initialPage))
   const [count, setCount] = useState<number>()
+  /** Height over width of the opened page, held by pages not yet read. */
+  const [openedAspect, setOpenedAspect] = useState<number>()
+  /** Pages whose shape turned out to differ from `openedAspect`. */
   const [pageSizes, setPageSizes] = useState<Record<number, number>>({})
   const [visiblePages, setVisiblePages] = useState<number[]>([])
   const [activePage, setActivePage] = useState(initialPage)
@@ -74,57 +124,100 @@ export function PdfReader({
   const [attempt, setAttempt] = useState(0)
   const [width, setWidth] = useState(400)
   const [zoom, setZoom] = useState(1)
+  /** The page being read when a reload was asked for. */
+  const [resumePage, setResumePage] = useState<number>()
+  /** Where the document opens. */
+  const startPage = resumePage ?? initialPage
 
-  // Synchronize internal page state when initialPage prop changes without an extra effect cycle
-  if (prevInitialPage !== initialPage) {
+  // Synchronize internal page state when the document or its first page changes without an extra effect cycle
+  if (prevInitialPage !== initialPage || prevUrl !== url) {
+    setResumePage(undefined)
+    setPrevUrl(url)
     setPrevInitialPage(initialPage)
     setPageInput(String(initialPage))
     setActivePage(initialPage)
   }
 
   // Track container width while ignoring 0-width rects when hidden in inactive tabs
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = containerRef.current
     if (!node) return
+    // Read at once: a cached page can open before the observer's first report,
+    // and the pages would then grow after the reader had scrolled to one.
+    let shown = node.clientWidth
+    if (shown > 0) setWidth(shown)
     const observer = new ResizeObserver(([entry]) => {
       const nextWidth = Math.floor(entry.contentRect.width)
-      if (nextWidth > 0) {
-        setWidth(nextWidth)
-      }
+      if (nextWidth <= 0 || nextWidth === shown) return
+      // Every page is about to change height. That also happens just after a
+      // document opens, when its pages give the pane around it a scroll bar.
+      const anchor =
+        scrollRef.current && readingAnchor(scrollRef.current, pageRefs.current)
+      // The part of a page already scrolled past grows or shrinks with it.
+      if (anchor && anchor.offset < 0 && shown) anchor.offset *= nextWidth / shown
+      anchorRef.current = anchor
+      shown = nextWidth
+      setWidth(nextWidth)
     })
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
 
+  /** The page to size the placeholders from, without reloading when it changes. */
+  const openedPage = useEffectEvent((pages: number) =>
+    Math.min(Math.max(startPage, 1), pages)
+  )
+
   // Loads the PDF document asynchronously, awaiting any pending worker destruction before starting
   useEffect(() => {
     let cancelled = false
+    let dropped = false
     let loadingTask: PDFDocumentLoadingTask | undefined
+    const requests = new AbortController()
+
+    /** Gives up on a document whose later ranges cannot be fetched, offering a reload. */
+    function drop() {
+      if (cancelled || dropped) return
+      dropped = true
+      requests.abort()
+      setPdfDoc(null)
+      setStatus(PDF_DROPPED_MESSAGE)
+      void queueTaskDestroy(loadingTask)
+    }
 
     /** Loads and initializes the PDF document for the given URL. */
     async function loadDocument() {
       setStatus("Loading PDF…")
+      setOpenedAspect(undefined)
       setPageSizes({})
       setVisiblePages([])
       try {
         const pdfjs = await import("pdfjs-dist/legacy/webpack.mjs")
+        const { source, drawn } = await openPdfSource(pdfjs, url, {
+          signal: requests.signal,
+          onDropped: drop,
+        })
         // Await any pending loading task destruction to avoid worker destruction collisions
         await pendingDestroy
         if (cancelled) return
+        drawnRef.current = drawn
 
-        const task = pdfjs.getDocument({ url })
+        const task = pdfjs.getDocument(source)
         loadingTask = task
         const document = await task.promise
+        const page = await document.getPage(openedPage(document.numPages))
         if (cancelled) {
           void queueTaskDestroy(task)
           return
         }
 
+        const viewport = page.getViewport({ scale: 1 })
         setPdfDoc(document)
         setCount(document.numPages)
+        setOpenedAspect(viewport.height / viewport.width)
         setStatus("")
       } catch (error) {
-        if (!cancelled) {
+        if (!cancelled && !dropped) {
           setPdfDoc(null)
           setStatus(
             error instanceof Error
@@ -139,47 +232,49 @@ export function PdfReader({
 
     return () => {
       cancelled = true
+      requests.abort()
       if (loadingTask) {
         void queueTaskDestroy(loadingTask)
       }
     }
   }, [url, attempt])
 
-  // Loads page aspect ratios to reserve continuous-scroll space before visible pages render.
-  useEffect(() => {
-    let cancelled = false
-    /** Measures every page so scrolling remains stable as canvases render lazily. */
-    async function measurePages() {
-      if (!pdfDoc) return
-      const sizes: Record<number, number> = {}
-      for (let number = 1; number <= pdfDoc.numPages; number += 1) {
-        const pdfPage = await pdfDoc.getPage(number)
-        const viewport = pdfPage.getViewport({ scale: 1 })
-        sizes[number] = viewport.height / viewport.width
-        pdfPage.cleanup()
-        if (cancelled) return
-      }
-      setPageSizes(sizes)
-    }
-    void measurePages()
-    return () => {
-      cancelled = true
-    }
-  }, [pdfDoc])
-
-  // Starts cited source views at the referenced page after all page placeholders exist.
-  useEffect(() => {
-    const target = pageRefs.current.get(initialPage)
+  // Starts cited source views at the referenced page after all page placeholders exist,
+  // before the width observer can next report and take page 1 for the page being read.
+  useLayoutEffect(() => {
+    const target = pageRefs.current.get(startPage)
     const scroller = scrollRef.current
-    if (!target || !scroller || !pageSizes[initialPage]) return
+    if (!target || !scroller || !openedAspect) return
     scroller.scrollTop +=
       target.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-  }, [initialPage, pageSizes])
+  }, [startPage, openedAspect])
+
+  // Keeps the reading position still when a page above it takes its real shape,
+  // or all of them follow the reader's width.
+  useLayoutEffect(() => {
+    const anchor = anchorRef.current
+    anchorRef.current = null
+    const scroller = scrollRef.current
+    const node = anchor && pageRefs.current.get(anchor.number)
+    if (!scroller || !node) return
+    const moved =
+      node.getBoundingClientRect().top -
+      scroller.getBoundingClientRect().top -
+      anchor.offset
+    // Setting the position at all would stop a slide in progress.
+    if (Math.abs(moved) < 0.5) return
+    scroller.scrollTop += moved
+    const glide = glideRef.current
+    if (glide && performance.now() < glide.until)
+      pageRefs.current
+        .get(glide.page)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }, [pageSizes, width])
 
   // Tracks pages near the scroll viewport so only nearby canvases need rendering.
   useEffect(() => {
     const root = scrollRef.current
-    if (!root || !count || Object.keys(pageSizes).length !== count) return
+    if (!root || !count || !openedAspect) return
     const observer = new IntersectionObserver(
       (entries) => {
         setVisiblePages((current) => {
@@ -200,7 +295,7 @@ export function PdfReader({
     )
     for (const node of pageRefs.current.values()) observer.observe(node)
     return () => observer.disconnect()
-  }, [count, pageSizes])
+  }, [count, openedAspect])
 
   // Renders only pages near the viewport, keeping long PDFs from allocating every canvas at once.
   useEffect(() => {
@@ -211,6 +306,23 @@ export function PdfReader({
         delete canvas.dataset.renderSettings
       }
       renderSettingsRef.current = renderSettings
+    }
+
+    /**
+     * Gives a page's box its real shape, first noting where the page being read
+     * sits so the layout effect can hold it there.
+     */
+    function reservePageSize(number: number, aspect: number) {
+      const node = pageRefs.current.get(number)
+      const scroller = scrollRef.current
+      if (!node || !scroller) return
+      if (
+        node.offsetWidth &&
+        Math.abs(node.offsetHeight - node.offsetWidth * aspect) <= 1
+      )
+        return
+      anchorRef.current ??= readingAnchor(scroller, pageRefs.current)
+      setPageSizes((sizes) => ({ ...sizes, [number]: aspect }))
     }
 
     /** Renders a visible page and overlays matching citation text when present. */
@@ -227,6 +339,7 @@ export function PdfReader({
         }
 
         const rawViewport = pdfPage.getViewport({ scale: 1 })
+        reservePageSize(number, rawViewport.height / rawViewport.width)
         const scale = (width / rawViewport.width) * zoom
         const viewport = pdfPage.getViewport({ scale })
 
@@ -252,6 +365,7 @@ export function PdfReader({
 
         await renderTask.promise
         renderTasksRef.current.delete(number)
+        drawnRef.current()
         if (cancelled) {
           pdfPage.cleanup()
           return
@@ -317,10 +431,13 @@ export function PdfReader({
           return
         }
         if (!cancelled) {
-          setStatus(
+          const message =
             error instanceof Error
               ? error.message
               : "PDF page could not be rendered."
+          // A dropped connection also fails the draws in flight; keep its message.
+          setStatus((current) =>
+            current === PDF_DROPPED_MESSAGE ? current : message
           )
         }
       }
@@ -346,13 +463,20 @@ export function PdfReader({
         delete canvas.dataset.renderSettings
       }
     }
-    const pagesToRender = [...visiblePages]
-    for (const pageNumber of pagesToRender) {
-      const canvas = canvasRefs.current.get(pageNumber)
-      if (canvas?.dataset.renderSettings !== renderSettings) {
-        void renderPage(pageNumber)
+    const pagesToRender = visiblePages.filter(
+      (number) =>
+        canvasRefs.current.get(number)?.dataset.renderSettings !==
+        renderSettings
+    )
+    // The opened page is drawn before its neighbours, so they do not slow it.
+    const opened = pagesToRender.find((number) => number === startPage)
+    const first = opened ? renderPage(opened) : Promise.resolve()
+    void first.then(() => {
+      if (cancelled) return
+      for (const number of pagesToRender) {
+        if (number !== opened) void renderPage(number)
       }
-    }
+    })
 
     return () => {
       cancelled = true
@@ -365,15 +489,20 @@ export function PdfReader({
       }
       renderTasks.clear()
     }
-  }, [pdfDoc, visiblePages, width, zoom, quote, initialPage])
+  }, [pdfDoc, visiblePages, width, zoom, quote, initialPage, startPage])
 
   /** Navigates to a known page and keeps the editable page control synchronized. */
   function navigate(value: number) {
     setActivePage(value)
     setPageInput(String(value))
+    // Only a neighbour is slid to: a longer slide would read every page passed.
+    const slide = Math.abs(value - activePage) <= 1
+    glideRef.current = slide
+      ? { page: value, until: performance.now() + 1000 }
+      : null
     pageRefs.current
       .get(value)
-      ?.scrollIntoView({ behavior: "smooth", block: "start" })
+      ?.scrollIntoView({ behavior: slide ? "smooth" : "auto", block: "start" })
   }
 
   /** Keeps page navigation synchronized with the page at the viewer's vertical midpoint. */
@@ -512,7 +641,10 @@ export function PdfReader({
             <Button
               variant="link"
               className="px-0"
-              onClick={() => setAttempt((value) => value + 1)}
+              onClick={() => {
+                if (count) setResumePage(activePage)
+                setAttempt((value) => value + 1)
+              }}
             >
               Reload PDF
             </Button>
@@ -522,12 +654,13 @@ export function PdfReader({
       <div
         ref={scrollRef}
         onScroll={updateActivePage}
-        className="max-h-[80svh] min-h-[50svh] space-y-3 overflow-auto rounded-lg border border-border bg-muted/30 p-2"
+        // The layout effect holds the position itself; Safari has no scroll anchoring.
+        className="max-h-[80svh] min-h-[50svh] space-y-3 overflow-auto rounded-lg border border-border bg-muted/30 p-2 [overflow-anchor:none]"
       >
         {count
           ? Array.from({ length: count }, (_, index) => {
               const number = index + 1
-              const aspect = pageSizes[number] ?? 1.3
+              const aspect = pageSizes[number] ?? openedAspect ?? 1.3
               return (
                 <div
                   key={number}
