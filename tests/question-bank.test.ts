@@ -509,6 +509,119 @@ test("Claude Code writes the reply as text, so its questions are saved as they a
   }
 })
 
+/**
+ * Runs one bank on Claude Code, scripting each ask in turn.
+ * @param asks What the model does on the first ask, the second, and so on. An
+ * ask beyond the list fails the test.
+ */
+async function runClaude(...asks: Array<(turn: FakeTurn) => void | Promise<void>>) {
+  const engine = new FakeEngine("claude", (turn) => {
+    const script = asks[engine.runs.length - 1]
+    assert.ok(script, "asked more often than expected")
+    void script(turn)
+  })
+  const provider = process.env.BLITZ_REPLY_PROVIDER
+  process.env.BLITZ_REPLY_PROVIDER = "claude-code"
+  try {
+    return { ...(await runBank(() => {}, undefined, {}, engine)), engine }
+  } finally {
+    if (provider === undefined) delete process.env.BLITZ_REPLY_PROVIDER
+    else process.env.BLITZ_REPLY_PROVIDER = provider
+  }
+}
+
+/** A turn that streams `text` and completes with it. */
+const replies = (text: string) => async (turn: FakeTurn) => {
+  await stream(turn, chunks(text, random(31)))
+  complete(turn, text)
+}
+
+/** A turn that answers with a schema-checked object, as Claude Code's tool does. */
+const structured = (text: string) => (turn: FakeTurn) => {
+  turn.push({ type: "turn.started" })
+  turn.finish({ status: "completed", text: "", output: JSON.parse(text) })
+}
+
+const SEVEN = bank([1, 2, 3, 4, 5, 6, 7].map(choice))
+/** `SEVEN` with a stray quote after its fifth question. */
+const BROKEN_AFTER_FIVE = SEVEN.replace(JSON.stringify(choice(6)), `" oops ${JSON.stringify(choice(6))}`)
+
+/** The number of questions an ask's prompt requested. */
+function requested(run: FakeEngine["runs"][number]): number {
+  const text = typeof run.input === "string" ? run.input : run.input.text
+  return Number(/Write exactly (\d+) new questions/.exec(text)?.[1])
+}
+
+test("a Claude reply broken at the start is asked for again with the schema", async () => {
+  const result = await runClaude(replies(`{"recaps":[" oops ${SEVEN}`), structured(SEVEN))
+  assert.equal(result.engine.runs.length, 2)
+  assert.equal(result.engine.started[0]?.claude?.allowedTools, undefined)
+  assert.deepEqual(result.engine.started[1]?.claude?.allowedTools, ["StructuredOutput"])
+  assert.equal(requested(result.engine.runs[1]!), 15)
+  assert.equal(result.questions.length, 7)
+  assert.equal(result.recaps.length, 2)
+  assert.equal(result.run?.status, "completed")
+})
+
+test("a Claude reply broken after five asks only for the rest, without repeats", async () => {
+  // The second reply repeats the five already saved.
+  const result = await runClaude(replies(BROKEN_AFTER_FIVE), structured(SEVEN))
+  assert.equal(requested(result.engine.runs[1]!), 10)
+  assert.deepEqual(result.questions.map((item) => item.question), expectedQuestions(SEVEN))
+  assert.equal(result.run?.createdCount, 7)
+  assert.equal(result.run?.status, "completed")
+})
+
+test("a readable Claude reply is not asked for again, however short", async () => {
+  const result = await runClaude(replies(bank([choice(1), choice(2)])))
+  assert.equal(result.engine.runs.length, 1)
+  assert.equal(result.questions.length, 2)
+  assert.equal(result.run?.status, "completed")
+})
+
+test("a Claude reply spoiled after the whole batch is kept without asking again", async () => {
+  const full = bank(Array.from({ length: 15 }, (_, index) => choice(index + 1)))
+  const result = await runClaude(replies(`${full.slice(0, -1)},"}`))
+  assert.equal(result.engine.runs.length, 1)
+  assert.equal(result.questions.length, 15)
+  assert.equal(result.run?.status, "completed")
+})
+
+test("two unreadable Claude replies fail the run and keep what the first finished", async () => {
+  const result = await runClaude(replies(BROKEN_AFTER_FIVE), replies("I can't write those."))
+  assert.equal(result.engine.runs.length, 2)
+  assert.equal(result.questions.length, 5)
+  assert.equal(result.run?.createdCount, 5)
+  assert.equal(result.run?.status, "failed")
+  assert.equal(result.run?.error, "The questions came back in the wrong format. Try again.")
+})
+
+test("a stop during the second ask keeps what the first finished", async () => {
+  const result = await runClaude(replies(BROKEN_AFTER_FIVE), (turn) => {
+    turn.push({ type: "turn.started" })
+    turn.finish({ status: "interrupted" })
+  })
+  assert.equal(result.questions.length, 5)
+  assert.equal(result.run?.status, "failed")
+})
+
+test("a Claude turn that hits a limit, drops or is stopped is not asked for again", async () => {
+  for (const end of [
+    { status: "failed", error: { kind: "usage-limit", message: "usage limit reached" } },
+    { status: "failed", error: { kind: "limit", message: "budget exceeded" } },
+    { status: "failed", error: { kind: "auth", message: "signed out" } },
+    { status: "failed", error: { kind: "connection", message: "stream closed" } },
+    { status: "interrupted" },
+  ] as const) {
+    const result = await runClaude(async (turn) => {
+      await stream(turn, chunks(SEVEN.slice(0, 200), random(37)))
+      turn.finish(end)
+    })
+    assert.equal(result.engine.runs.length, 1, "error" in end ? end.error?.kind : end.status)
+    assert.equal(result.run?.status, "failed")
+  }
+})
+
 test("a failed early save loses and repeats nothing, whether or not it was applied", async () => {
   const reply = bank([1, 2, 3, 4].map(choice))
   for (const applied of [false, true]) {

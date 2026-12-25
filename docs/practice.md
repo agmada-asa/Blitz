@@ -28,9 +28,13 @@ last save, and a run that stops part way has none. When the turn ends the whole
 reply is parsed as above and only what is not yet saved is written. Claude Code
 is sent no reply schema for a bank: it returns a schema-checked reply through a tool call, which would hold
 every question back until the end, so it writes the JSON as text instead, as
-OpenCode and Antigravity do. A reply that arrives with no text while working
-saves everything at the end. A turn that drops or times out keeps the questions already finished: the
-run is marked failed, Practice says how many were written, and another run
+OpenCode and Antigravity do. If that reply finishes but can't be read (broken
+JSON, or no valid question), Claude Code is asked once more in the same run,
+with the schema, for the questions still missing; a turn that fails, hits a
+limit or is stopped is not repeated. Each ask is a background turn under the
+same spending cap, and both share the run's deadline. A reply that arrives with
+no text while working saves everything at the end. A turn that drops or times
+out keeps the questions already finished: the run is marked failed, Practice says how many were written, and another run
 skips them because the prompt lists existing questions. A run never holds more
 than 30.
 
