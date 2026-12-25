@@ -88,12 +88,8 @@ class MemoryDb {
         bounds.push((row) => row[field] === value)
         return index
       },
-      lt: (field: string, value: number) => {
-        bounds.push((row) => Number(row[field]) < value)
-        return index
-      },
-      gt: (field: string, value: number) => {
-        bounds.push((row) => Number(row[field]) > value)
+      lt: (field: string, value: string) => {
+        bounds.push((row) => String(row[field]) < value)
         return index
       },
     }
@@ -125,8 +121,8 @@ class MemoryDb {
   }
 }
 
-/** Loads one Convex file's handlers, resolving its extensionless imports. */
-async function handlers(file = "workspaceChats"): Promise<Record<string, Handler>> {
+/** Runs an import with Convex's extensionless imports resolved. */
+async function resolving<T>(load: () => Promise<T>): Promise<T> {
   type ResolveResult = { url: string; format?: string }
   const { registerHooks } = (await import("node:module")) as unknown as {
     registerHooks: (hooks: {
@@ -155,18 +151,23 @@ async function handlers(file = "workspaceChats"): Promise<Record<string, Handler
     },
   })
   try {
-    const loaded = (await import(`../convex/${file}.ts`)) as unknown as Record<
-      string,
-      { _handler: Handler }
-    >
-    return Object.fromEntries(
-      Object.entries(loaded)
-        .filter(([, value]) => typeof value?._handler === "function")
-        .map(([name, value]) => [name, value._handler])
-    )
+    return await load()
   } finally {
     hook.deregister()
   }
+}
+
+/** Loads one Convex file's handlers. */
+async function handlers(file = "workspaceChats"): Promise<Record<string, Handler>> {
+  const loaded = (await resolving(() => import(`../convex/${file}.ts`))) as unknown as Record<
+    string,
+    { _handler: Handler }
+  >
+  return Object.fromEntries(
+    Object.entries(loaded)
+      .filter(([, value]) => typeof value?._handler === "function")
+      .map(([name, value]) => [name, value._handler])
+  )
 }
 
 /** Seeds a chat with finished request and reply pairs. */
@@ -221,16 +222,17 @@ const finished = { providerSessionId: "thread_a", providerTurnId: "turn_a" }
 /**
  * Reads a chat both ways and checks they match.
  *
- * @returns What `get` read, and the reply sent separately.
+ * @returns What `get` read, the transcript, and the reply sent separately.
  */
 async function sameBothWays(api: Record<string, Handler>, db: MemoryDb, chatId: string) {
   const whole = (await api.get!({ db }, { chatId })) as Chat | null
   const transcript = (await api.transcript!({ db }, { chatId })) as Chat | null
-  const reply = (await api.liveReply!({ db }, { chatId })) as Chat["messages"][number] | null
-  assert.deepEqual(mergeSavedChat(transcript, reply), whole)
-  if (reply)
-    assert.ok(!transcript!.messages.some((message) => message.id === reply.id))
-  return { whole, transcript, reply }
+  const writing = (await api.liveReply!({ db }, { chatId })) as Chat["messages"]
+  assert.deepEqual(mergeSavedChat(transcript, writing), whole)
+  // The two split the messages between them: none is in both.
+  const sent = [...(transcript?.messages ?? []), ...writing].map((message) => message.id)
+  assert.equal(new Set(sent).size, sent.length)
+  return { whole, transcript, reply: writing[0] ?? null }
 }
 
 test("writing the running reply touches nothing the transcript query read", async (t) => {
@@ -278,12 +280,10 @@ test("an idle, running, completed and failed chat read the same both ways", asyn
   const done = await sameBothWays(api, db, chatId)
   assert.equal(done.reply, null)
   assert.equal(done.transcript!.messages.at(-1)!.content, "Whole")
-  assert.equal(db.rows.find((row) => row._id === chatId)!.activeMessageCreatedAt, undefined)
 
   const next = await startTurn(api, db, chatId, "two")
   await api.fail!({ db }, { ...replyOf(next), error: "That reply failed." })
   assert.equal((await sameBothWays(api, db, chatId)).reply, null)
-  assert.equal(db.rows.find((row) => row._id === chatId)!.activeMessageCreatedAt, undefined)
 })
 
 test("a continued reply and a steered one read the same both ways", async (t) => {
@@ -302,9 +302,6 @@ test("a continued reply and a steered one read the same both ways", async (t) =>
     continuationOf: turn.assistantMessageId,
   })
   assert.equal(continued.assistantMessageId, turn.assistantMessageId)
-  // It keeps the time it was first saved, which is what places it.
-  const saved = db.rows.find((row) => row._id === turn.assistantMessageId)!
-  assert.equal(db.rows.find((row) => row._id === chatId)!.activeMessageCreatedAt, saved.createdAt)
   assert.equal((await sameBothWays(api, db, chatId)).reply?.content, "Half")
 
   await api.fail!({ db }, { ...replyOf(turn), error: "That reply failed." })
@@ -357,15 +354,15 @@ test("a section filed after the running reply stays in the transcript, after it"
   assert.equal(read.whole!.messages.at(-1)!.id, filed)
 })
 
-test("a turn started before the update is read whole, and a deleted chat as gone", async () => {
+test("a reply left running by an old crash is still shown, and a deleted chat is gone", async () => {
   const api = await handlers()
   const db = new MemoryDb()
-  const { chatId } = seedChat(db)
-  const turn = await startTurn(api, db, chatId, "one")
-  delete db.rows.find((row) => row._id === chatId)!.activeMessageCreatedAt
-  const old = await sameBothWays(api, db, chatId)
-  assert.equal(old.reply, null)
-  assert.equal(old.transcript!.messages.at(-1)!.id, turn.assistantMessageId)
+  const { chatId, ids } = seedChat(db, {}, ["First", "Second"])
+  // Nothing names it as the chat's reply, but it is part of the transcript.
+  await db.patch(ids[1]!, { status: "running" })
+  const read = await sameBothWays(api, db, chatId)
+  assert.equal(read.reply?.id, ids[1])
+  assert.deepEqual(read.whole!.messages.map((message) => message.id), ids)
 
   await db.delete(chatId)
   const gone = await sameBothWays(api, db, chatId)
@@ -376,14 +373,16 @@ test("the merge waits for both reads, lists a reply once and keeps message objec
   const first = { id: "a", content: "A", createdAt: 1 }
   const last = { id: "b", content: "B", createdAt: 2 }
   const transcript = { messages: [first] }
-  assert.equal(mergeSavedChat(undefined, null), undefined)
+  // Typed, so the empty list doesn't decide what a message is.
+  const none: (typeof first)[] = []
+  assert.equal(mergeSavedChat(undefined, none), undefined)
   assert.equal(mergeSavedChat(transcript, undefined), undefined)
-  assert.equal(mergeSavedChat(null, null), null)
-  assert.equal(mergeSavedChat(transcript, null), transcript)
-  const merged = mergeSavedChat(transcript, last)!
+  assert.equal(mergeSavedChat(null, none), null)
+  assert.equal(mergeSavedChat(transcript, none), transcript)
+  const merged = mergeSavedChat(transcript, [last])!
   assert.equal(merged.messages[0], first)
   assert.equal(merged.messages[1], last)
-  assert.deepEqual(mergeSavedChat({ messages: [first, last] }, last)!.messages, [first, last])
+  assert.deepEqual(mergeSavedChat({ messages: [first, last] }, [last])!.messages, [first, last])
 })
 
 test("a streamed write moves the chat's time only once it is 15 seconds old", async (t) => {
@@ -456,4 +455,30 @@ test("the notification list reads only unread chats' messages, and lists the sam
   assert.ok(!db.read(lesson.reply))
   assert.ok(!db.read(read.reply))
   assert.ok(!db.read(open.reply))
+})
+
+test("every message status the schema allows reaches one of the two reads", async () => {
+  // `transcript` reads the statuses that sort before `running`, so one added
+  // after it (`stopped`, say) would be in neither read.
+  const api = await handlers()
+  const { default: schema } = (await resolving(() => import("../convex/schema.ts"))) as unknown as {
+    default: {
+      tables: {
+        workspaceChatMessages: {
+          validator: { fields: { status: { members: { value: string }[] } } }
+        }
+      }
+    }
+  }
+  const statuses = schema.tables.workspaceChatMessages.validator.fields.status.members.map(
+    (member) => member.value
+  )
+  assert.ok(statuses.includes("running"))
+  const db = new MemoryDb()
+  const { chatId } = seedChat(db, {}, [])
+  const ids = statuses.map((status, createdAt) =>
+    db.seed("workspaceChatMessages", { chatId, role: "assistant", content: "", status, createdAt })
+  )
+  const read = await sameBothWays(api, db, chatId)
+  assert.deepEqual(read.whole!.messages.map((message) => message.id), ids)
 })

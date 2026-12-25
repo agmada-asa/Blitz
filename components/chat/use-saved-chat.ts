@@ -25,6 +25,6 @@ export function useSavedChat(chatId: Id<"workspaceChats"> | null | undefined) {
   const args = chatId ? { chatId } : "skip"
   const transcript = useQuery(api.workspaceChats.transcript, args)
   // Subscribed while idle too: one started as a turn does would arrive late.
-  const reply = useQuery(api.workspaceChats.liveReply, args)
-  return useMemo(() => mergeSavedChat(transcript, reply), [transcript, reply])
+  const writing = useQuery(api.workspaceChats.liveReply, args)
+  return useMemo(() => mergeSavedChat(transcript, writing), [transcript, writing])
 }

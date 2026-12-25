@@ -849,12 +849,6 @@ export default defineSchema({
       v.literal("failed")
     ),
     activeMessageId: v.optional(v.id("workspaceChatMessages")),
-    /**
-     * The active message's `createdAt`, set and cleared with `activeMessageId`,
-     * so a transcript can be read around that message without reading it. Unset
-     * on turns started before it existed.
-     */
-    activeMessageCreatedAt: v.optional(v.number()),
     /** Recovery copy shown in chat after the last turn failed. */
     lastError: v.optional(v.string()),
     /** Stable category of the last failure, such as `turn-failed` or `transport`. */
@@ -1019,6 +1013,9 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_chat_createdAt", ["chatId", "createdAt"])
+    // Splits a chat's saved messages from the reply being written, so reading
+    // one (`workspaceChats.transcript`) never depends on writes to the other.
+    .index("by_chat_status", ["chatId", "status"])
     .index("by_clientMessageId", ["clientMessageId"]),
 
   /** Context items introduced by one message in a general Codex thread. */
