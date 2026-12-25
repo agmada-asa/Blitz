@@ -373,10 +373,12 @@ test("the merge waits for both reads, lists a reply once and keeps message objec
   const first = { id: "a", content: "A", createdAt: 1 }
   const last = { id: "b", content: "B", createdAt: 2 }
   const transcript = { messages: [first] }
-  assert.equal(mergeSavedChat(undefined, []), undefined)
+  // Typed, so the empty list doesn't decide what a message is.
+  const none: (typeof first)[] = []
+  assert.equal(mergeSavedChat(undefined, none), undefined)
   assert.equal(mergeSavedChat(transcript, undefined), undefined)
-  assert.equal(mergeSavedChat(null, []), null)
-  assert.equal(mergeSavedChat(transcript, []), transcript)
+  assert.equal(mergeSavedChat(null, none), null)
+  assert.equal(mergeSavedChat(transcript, none), transcript)
   const merged = mergeSavedChat(transcript, [last])!
   assert.equal(merged.messages[0], first)
   assert.equal(merged.messages[1], last)
