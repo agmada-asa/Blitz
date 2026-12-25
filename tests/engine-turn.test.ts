@@ -16,6 +16,7 @@ import {
 import { runEngineTurn } from "../lib/server/providers/engine-turn.ts"
 import { runProviderTextTurn } from "../lib/server/providers/run-text-turn.ts"
 import type { ProviderModelOption } from "../lib/server/providers/types.ts"
+import { teachTurnSettings } from "../lib/server/teach-turn-settings.ts"
 import { FakeEngine, type FakeTurn } from "./fixtures/fake-engine.ts"
 
 const WORKSPACE = "/tmp/blitz-owned-workspace"
@@ -519,6 +520,16 @@ test("forwards Codex sandbox, instructions, search, and images through the route
       images: [{ type: "base64", mediaType: "image/png", data: "aGVsbG8=" }],
     })
   }
+})
+
+test("only chats wait for the learner's own MCP tools to be listed", async () => {
+  /** Reads the setting one Codex turn starts its thread with. */
+  const listed = async (request: Parameters<typeof route>[1]) =>
+    (await route("codex", request)).started[0].codex?.listMcpTools
+  assert.equal(await listed({ ephemeral: true }), false)
+  assert.equal(await listed(teachTurnSettings("codex", WORKSPACE)), false)
+  // A chat that denies access can still use tools that only read.
+  assert.equal(await listed({ sandbox: "read-only", approvalPolicy: "never" }), true)
 })
 
 test("the chat agent's Codex policy and tools apply over the router's defaults", async () => {
