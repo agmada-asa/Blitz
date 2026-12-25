@@ -54,6 +54,8 @@ type Held = {
   name: string
   /** The query and its arguments without `now`, shared by each minute's version. */
   family: string
+  /** The chat the query reads, for those that read one. */
+  chatId?: string
   watch: Watch
   /** Subscriptions from the app itself; at 0 only this module holds the query. */
   users: number
@@ -100,6 +102,8 @@ function hasFailed(watch: Watch): boolean {
  *
  * A kept query is dropped after {@link KEEP_MS} unused, when more than
  * {@link KEEP_LIMIT} are unused, when the tab is hidden, and when it fails.
+ * A chat left while its reply is being written, or that starts one once left,
+ * is not kept: each write would run its queries again for nobody.
  * A query that takes `now` answers with the previous minute's result until its
  * own arrives, after which the previous one is dropped.
  *
@@ -151,6 +155,23 @@ export function keepRecentQueries(
     }
   }
 
+  // Chats last seen with a reply being written, until one is opened again.
+  const replying = new Set<string>()
+
+  /** Drops an unused chat's queries if a reply is being written in it. */
+  const dropReplying = (chatId: string | undefined) => {
+    if (!chatId) return
+    for (const entry of held.values())
+      if (entry.chatId === chatId && entry.name === "workspaceChats:liveReply") {
+        const writing = answerOf(entry.watch)
+        if (!entry.users && Array.isArray(writing) && writing.length)
+          replying.add(chatId)
+      }
+    if (!replying.has(chatId)) return
+    for (const [key, entry] of held)
+      if (entry.chatId === chatId && !entry.users) drop(key)
+  }
+
   /** Reacts to a kept query's new answer: drops it if failed, or the minutes before it. */
   const settle = (key: string) => {
     const entry = held.get(key)
@@ -163,6 +184,7 @@ export function keepRecentQueries(
     for (const [other, sibling] of held)
       if (other !== key && sibling.family === entry.family && !sibling.users)
         drop(other)
+    dropReplying(entry.chatId)
   }
 
   client.watchQuery = ((query, ...rest) => {
@@ -194,6 +216,7 @@ export function keepRecentQueries(
           entry = {
             name,
             family,
+            chatId: typeof args.chatId === "string" ? args.chatId : undefined,
             watch,
             users: 0,
             release: watch.onUpdate(() => settle(key)),
@@ -203,6 +226,9 @@ export function keepRecentQueries(
         const subscribed = entry
         subscribed.users += 1
         clearTimeout(subscribed.expiry)
+        // Back on this chat: whether it is still replying is judged afresh.
+        if (name === "workspaceChats:liveReply" && subscribed.chatId)
+          replying.delete(subscribed.chatId)
         // Already answered, so no update will come to drop earlier minutes.
         settle(key)
 
@@ -221,6 +247,7 @@ export function keepRecentQueries(
           held.set(key, subscribed)
           subscribed.expiry = setTimeout(() => drop(key), keepMs)
           trim()
+          dropReplying(subscribed.chatId)
         }
       },
     }

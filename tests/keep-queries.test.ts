@@ -302,3 +302,37 @@ test("on the real client a kept query is not unsubscribed from the server when i
   assert.equal(sent.at(-1)?.queryId, sent[0].queryId)
   await client.close()
 })
+
+test("a chat with a reply being written is not kept", () => {
+  const liveReply = makeFunctionReference<"query">("workspaceChats:liveReply")
+  const quizzes = makeFunctionReference<"query">("teach:answeredQuizzes")
+  const fake = fakeClient()
+  const restore = keepRecentQueries(fake.client)
+  const args = { chatId: "c" }
+  /** Opens a chat as a lesson does; returns what leaving it calls, in order. */
+  const open = () => {
+    const leave = [transcript, liveReply, quizzes].map((query) =>
+      use(fake, query, args)
+    )
+    return () => leave.forEach((stop) => stop())
+  }
+  const kept = () =>
+    [transcript, liveReply, quizzes].filter((query) =>
+      fake.subscribed(query, args)
+    ).length
+
+  // Left while the reply is being written.
+  let leave = open()
+  fake.answer(liveReply, args, [{ id: "m" }])
+  leave()
+  assert.equal(kept(), 0)
+
+  // Back after it finished: kept again, until another reply starts.
+  leave = open()
+  fake.answer(liveReply, args, [])
+  leave()
+  assert.equal(kept(), 3)
+  fake.answer(liveReply, args, [{ id: "n" }])
+  assert.equal(kept(), 0)
+  restore()
+})

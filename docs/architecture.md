@@ -38,7 +38,7 @@ The same supervisor runs under every launcher:
 
 ## Going back to a page
 
-The browser keeps the queries behind the module, lesson, sources, practice and chat pages subscribed for three minutes after a page is left (`lib/client/keep-queries.ts`), so going back shows it at once and still live. Only queries named there are kept, at most 30 unused ones and six chat transcripts, and a hidden tab drops them. Add a query only if it is cheap to run again and nothing fills a form from its first answer.
+The browser keeps the queries behind the module, lesson, sources, practice and chat pages subscribed for three minutes after a page is left (`lib/client/keep-queries.ts`), so going back shows it at once and still live. Only queries named there are kept, at most 30 unused ones and six chat transcripts, and a hidden tab drops them. A chat with a reply being written is not kept. Add a query only if it is cheap to run again and nothing fills a form from its first answer.
 
 ## The background worker
 
