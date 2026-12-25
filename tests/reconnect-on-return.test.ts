@@ -66,10 +66,15 @@ class FakeSocket extends EventTarget {
 /**
  * Connects a real client through the watched sockets and opens the first one.
  *
- * @returns The client, the check, and the first socket.
+ * `Date.now()` reads `clock.now`, which only the test moves. On the real clock,
+ * a millisecond passing between a send and a check shortens the wait by one.
+ *
+ * @returns The client, the check, the first socket, and the clock.
  */
 function connect(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout"] })
+  const clock = { now: 0 }
+  t.mock.method(Date, "now", () => clock.now)
   FakeSocket.made = []
   const sockets = returnAwareSockets(FakeSocket as unknown as typeof WebSocket)
   const client = new BaseConvexClient("http://127.0.0.1:3210", () => {}, {
@@ -84,7 +89,7 @@ function connect(t: TestContext) {
     sockets.check(
       () => client.subscribe("settings:ping", { nonce: Date.now() }).unsubscribe
     )
-  return { client, check, first }
+  return { client, check, first, clock }
 }
 
 test("a silent socket is replaced and an unfinished change is sent again", (t) => {
@@ -121,15 +126,13 @@ test("a silent socket is replaced and an unfinished change is sent again", (t) =
 })
 
 test("a send left unanswered long before the return doesn't lengthen the wait", (t) => {
-  const { client, check, first } = connect(t)
-  let clock = 0
-  t.mock.method(Date, "now", () => clock)
+  const { client, check, first, clock } = connect(t)
   first.receive()
   const kept = client.subscribe("projects:listProjects", {})
   first.receive()
   // The link dies, then the page is hidden, which drops its kept queries.
   kept.unsubscribe()
-  clock += 60_000
+  clock.now += 60_000
   check()
   t.mock.timers.tick(ANSWER_WAIT_MS - 1)
   assert.equal(first.closed, 0)
@@ -183,13 +186,11 @@ test("returns in a row ask once, and a new socket is left to load", (t) => {
 })
 
 test("a timer that fires late asks again before judging", (t) => {
-  const { check, first } = connect(t)
-  let clock = 0
-  t.mock.method(Date, "now", () => clock)
+  const { check, first, clock } = connect(t)
   first.receive()
   check()
   // The device sleeps: the clock jumps an hour before the timer runs.
-  clock += 3_600_000
+  clock.now += 3_600_000
   t.mock.timers.tick(ANSWER_WAIT_MS)
   assert.equal(first.closed, 0)
   t.mock.timers.tick(ANSWER_WAIT_MS)
