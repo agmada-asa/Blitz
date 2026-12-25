@@ -34,6 +34,8 @@ citations, interactive blocks, and quizzes that count as study evidence.
    (`teach.registerQuiz`), and records the answer with
    `learning.recordAnswerEvent`. Review scheduling, Practice, and the feed read
    these like any other question. `teach.answeredQuizzes` restores answered state.
+   The screen keeps it open while replies stream, so it starts from the unit's
+   quiz items and reads none of the session's messages.
 
 A lesson that came in a `.blitz` file starts with its outline and quick check in
 place, and shows the sections it came with instead of having them written. See

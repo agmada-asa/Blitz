@@ -10,8 +10,8 @@
 
 import { v } from "convex/values"
 
-import { mutation, query } from "./_generated/server"
-import type { Id } from "./_generated/dataModel"
+import { mutation, query, type QueryCtx } from "./_generated/server"
+import type { Doc, Id } from "./_generated/dataModel"
 import { quizFields, quizItemFields } from "./quizFields"
 import { sourcesInUnit } from "./sourceUnits"
 
@@ -96,27 +96,38 @@ export const registerQuiz = mutation({
 })
 
 /**
- * Returns the latest recorded answer for every quiz in a Teach session, keyed
- * by message ID and then quiz ID, so the lesson shows answered state on reload.
+ * Lists the items that may hold a Teach session's quiz answers: every item with
+ * a `teachKey` in the session's unit. A streamed reply writes to the session's
+ * messages several times a second, so this reads none of them. The unit can
+ * also hold keyed items from other chats (an earlier session of the same
+ * lesson, a saved chat quiz); their message IDs match nothing on screen.
+ *
+ * A session with no unit (one set aside by a restart) has nothing to look in,
+ * so its replies are read to find the items their quizzes made.
  */
-export const answeredQuizzes = query({
-  args: { chatId: v.id("workspaceChats") },
-  handler: async (ctx, { chatId }) => {
-    const chat = await ctx.db.get(chatId)
-    if (!chat || chat.purpose !== "teach" || !chat.projectId) return {}
-    const projectId = chat.projectId
-    const messages = await ctx.db
-      .query("workspaceChatMessages")
-      .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chatId))
+async function sessionQuizItems(
+  ctx: QueryCtx,
+  chat: Doc<"workspaceChats">,
+  projectId: Id<"projects">
+): Promise<Doc<"learningItems">[]> {
+  const { unitId } = chat
+  if (unitId) {
+    const items = await ctx.db
+      .query("learningItems")
+      .withIndex("by_unit", (q) => q.eq("unitId", unitId))
       .collect()
-    const answered: Record<
-      string,
-      Record<string, { selectedOptionIds: string[]; correct: boolean }>
-    > = {}
-    for (const message of messages) {
-      if (message.role !== "assistant") continue
-      // Keys are `<messageId>:<quizId>`, so one message's quizzes share a prefix.
-      const items = await ctx.db
+    return items.filter((item) => item.teachKey !== undefined)
+  }
+  const messages = await ctx.db
+    .query("workspaceChatMessages")
+    .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
+    .collect()
+  const items: Doc<"learningItems">[] = []
+  for (const message of messages) {
+    if (message.role !== "assistant") continue
+    // Keys are `<messageId>:<quizId>`, so one message's quizzes share a prefix.
+    items.push(
+      ...(await ctx.db
         .query("learningItems")
         .withIndex("by_project_teachKey", (q) =>
           q
@@ -124,26 +135,47 @@ export const answeredQuizzes = query({
             .gte("teachKey", `${message._id}:`)
             .lt("teachKey", `${message._id};`)
         )
-        .collect()
-      for (const item of items) {
-        const event = await ctx.db
-          .query("studyEvents")
-          .withIndex("by_item_occurredAt", (q) => q.eq("itemId", item._id))
-          .order("desc")
-          .filter((q) => q.eq(q.field("eventType"), "answer"))
-          .first()
-        if (!event || event.answer === undefined || !event.outcome) continue
-        const quizId = item.teachKey!.slice(message._id.length + 1)
-        const selectedOptionIds =
-          typeof event.answer === "boolean"
-            ? [String(event.answer)]
-            : Array.isArray(event.answer)
-              ? event.answer
-              : [event.answer]
-        answered[message._id] = {
-          ...answered[message._id],
-          [quizId]: { selectedOptionIds, correct: event.outcome === "correct" },
-        }
+        .collect())
+    )
+  }
+  return items
+}
+
+/**
+ * Returns the latest recorded answer for every quiz in a Teach session, keyed
+ * by message ID and then quiz ID, so the lesson shows answered state on reload.
+ * The result may also carry other message IDs from the same unit; callers look
+ * up only the messages they show.
+ */
+export const answeredQuizzes = query({
+  args: { chatId: v.id("workspaceChats") },
+  handler: async (ctx, { chatId }) => {
+    const chat = await ctx.db.get(chatId)
+    if (!chat || chat.purpose !== "teach" || !chat.projectId) return {}
+    const answered: Record<
+      string,
+      Record<string, { selectedOptionIds: string[]; correct: boolean }>
+    > = {}
+    for (const item of await sessionQuizItems(ctx, chat, chat.projectId)) {
+      const event = await ctx.db
+        .query("studyEvents")
+        .withIndex("by_item_occurredAt", (q) => q.eq("itemId", item._id))
+        .order("desc")
+        .filter((q) => q.eq(q.field("eventType"), "answer"))
+        .first()
+      if (!event || event.answer === undefined || !event.outcome) continue
+      const separator = item.teachKey!.indexOf(":")
+      const messageId = item.teachKey!.slice(0, separator)
+      const quizId = item.teachKey!.slice(separator + 1)
+      const selectedOptionIds =
+        typeof event.answer === "boolean"
+          ? [String(event.answer)]
+          : Array.isArray(event.answer)
+            ? event.answer
+            : [event.answer]
+      answered[messageId] = {
+        ...answered[messageId],
+        [quizId]: { selectedOptionIds, correct: event.outcome === "correct" },
       }
     }
     return answered
