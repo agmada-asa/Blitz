@@ -207,7 +207,7 @@ new Function("require", "module", "exports", bundle.outputFiles[0]!.text)(
 )
 const { mount, mergeSavedChat } = loaded.exports as {
   mount: (component: "row" | "screen") => Mounted
-  mergeSavedChat: (transcript: object, reply: object | null) => object
+  mergeSavedChat: (transcript: object, writing: object[]) => object
 }
 
 const mounted: Mounted[] = []
@@ -281,7 +281,7 @@ test("a streamed write draws the reply being written and no other", () => {
   const saved = transcript()
   const reply = (content: string) =>
     message(11, { content, status: "running" })
-  const chat = (content: string) => mergeSavedChat(saved, reply(content))
+  const chat = (content: string) => mergeSavedChat(saved, [reply(content)])
   const { drawn } = screen(chat("a"))
   drawn({ running: true })
   for (const content of ["ab", "abc", "abcd"])
