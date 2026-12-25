@@ -286,6 +286,7 @@ function ReplyBody({
             messageId={message.id}
             content={message.content}
             citations={message.citations}
+            citationsSpanFiles={message.citationsSpanFiles}
             annotations={ownAnnotations}
             allChatAnnotations={allAnnotations}
             expandedAnnotationId={annotations.expandedId}

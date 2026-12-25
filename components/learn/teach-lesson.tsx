@@ -25,7 +25,7 @@ import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
 import { Markdown } from "@/components/ui/markdown"
 import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { ChatCitation } from "@/lib/citations"
+import type { CitationLink } from "@/lib/citations"
 import type { QuizBlock, VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import {
   isTeachPrecheck,
@@ -79,7 +79,7 @@ type TeachLessonProps = {
   messages: TeachMessage[]
   outline: TeachOutline | null
   answered: AnsweredQuizzes | undefined
-  onCitation: (messageId: string, citation: ChatCitation) => void
+  onCitation: (messageId: string, citation: CitationLink) => void
   onQuizAnswer: (
     messageId: string,
     block: QuizBlock,
@@ -363,6 +363,7 @@ const TutorReply = memo(function TutorReply({
           <Markdown
             text={body}
             citations={message.citations}
+            citationsSpanFiles={message.citationsSpanFiles}
             streaming={streaming}
             onCitation={(citation) => onCitation(message.id, citation)}
           />

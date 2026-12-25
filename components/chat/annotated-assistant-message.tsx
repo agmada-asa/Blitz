@@ -15,7 +15,7 @@ import {
   type FloatingAnnotation,
 } from "@/components/chat/floating-annotation-chip"
 import { Markdown, type ChatAnnotation } from "@/components/ui/markdown"
-import type { ChatCitation } from "@/lib/citations"
+import type { CitationLink } from "@/lib/citations"
 
 /** Bounding rectangle relative to the parent message container. */
 type RelativeRect = {
@@ -36,13 +36,15 @@ type PositionedAnnotation = {
 interface AnnotatedAssistantMessageProps {
   messageId: string
   content: string
-  citations?: readonly ChatCitation[]
+  citations?: readonly CitationLink[]
+  /** Whether the reply's passages come from more than one file. */
+  citationsSpanFiles?: boolean
   annotations?: readonly FloatingAnnotation[]
   allChatAnnotations?: readonly ChatAnnotation[]
   isReadOnly?: boolean
   expandedAnnotationId?: string
   onToggleExpand?: (id: string) => void
-  onCitation?: (citation: ChatCitation) => void
+  onCitation?: (citation: CitationLink) => void
   onAddAnnotation?: (selectedText: string) => void
   onSaveAnnotation?: (id: string, note: string) => void
   onDeleteAnnotation?: (id: string) => void
@@ -136,6 +138,7 @@ export function AnnotatedAssistantMessage({
   messageId,
   content,
   citations,
+  citationsSpanFiles,
   annotations = [],
   allChatAnnotations = [],
   isReadOnly = false,
@@ -367,6 +370,7 @@ export function AnnotatedAssistantMessage({
         <Markdown
           text={content}
           citations={citations}
+          citationsSpanFiles={citationsSpanFiles}
           annotations={allChatAnnotations}
           onCitation={onCitation}
         />
