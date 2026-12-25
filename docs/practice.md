@@ -11,19 +11,20 @@ Each unit has a question bank. `POST /api/practice/generate` records a run in
 the questions after the response. The prompt
 (`buildQuestionBankPrompt` in `lib/practice.ts`) carries the unit's material,
 the sections taught so far, weak concepts, existing concept names to reuse, and
-existing questions to avoid. The reply is JSON in the lesson quiz format,
-questions first, then one short recap per concept. `parseQuestionBank` validates
-each question with the same rules as lesson quizzes; invalid ones are dropped
-and counted. `extractJsonObject` repairs LaTeX backslashes the model leaves
-unescaped, which would otherwise fail the whole batch.
+existing questions to avoid. The reply is JSON in the lesson quiz format plus
+one short recap per concept. `parseQuestionBank` validates each question with
+the same rules as lesson quizzes; invalid ones are dropped and counted.
+`extractJsonObject` repairs LaTeX backslashes the model leaves unescaped, which
+would otherwise fail the whole batch.
 
 Questions are saved while the reply is still being written, so they can be
 drilled before the turn ends. `lib/question-stream.ts` picks each finished
 element of the `questions` array out of the text deltas, and the same collector
 as `parseQuestionBank` validates it, so it is the question the finished reply
 would give. One write is in flight at a time, and questions completed meanwhile
-go in the next. When the turn ends the whole reply is parsed as above and only
-the rest, and the recaps, are saved. A provider that sends no reply text while
+go in the next, each write with the recaps of its concepts (the reply holds the
+recaps first). When the turn ends the whole reply is parsed as above and only
+what is not yet saved is written. A provider that sends no reply text while
 working (Claude Code returns a structured reply at the end) saves everything
 then. A turn that drops or times out keeps the questions already finished: the
 run is marked failed, Practice says how many were written, and another run

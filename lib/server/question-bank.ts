@@ -19,10 +19,12 @@ import {
   createQuestionCollector,
   DEFAULT_BANK_BATCH,
   parseQuestionBank,
+  parseRecaps,
   questionBankSchema,
   questionKey,
+  type ConceptRecap,
 } from "../practice.ts"
-import { createQuestionArrayReader } from "../question-stream.ts"
+import { createBankArrayReader } from "../question-stream.ts"
 import { loadSavedAiModelSettings } from "./ai-model-settings.ts"
 import { CardChatError, type CardChatEvent } from "./card-chat.ts"
 import { serverConvexClient } from "./convex.ts"
@@ -46,18 +48,38 @@ function failureMessage(error: unknown): string {
   return "Questions could not be written. Try again."
 }
 
+/** A concept name as the database matches it, to pair a question with its recap. */
+function conceptName(name: string): string {
+  return name.replace(/\s+/g, " ").trim().slice(0, 120)
+}
+
 /**
  * Saves a run's questions while the reply is still being written, so Practice
  * can use them before the turn ends. Only one write is in flight; questions
- * completed meanwhile go together in the next. A failed write stops early
+ * completed meanwhile go together in the next. Each write takes the recaps of
+ * its questions' concepts, which the reply holds before its questions, so a run
+ * that fails part way has a recap for what it kept. A failed write stops early
  * saving and keeps its questions for the save at the end, so it never fails a
  * run.
- * @param save Writes questions to the run, throwing when they were not saved.
+ * @param persist Writes questions and recaps to the run, throwing when they were
+ * not saved.
  */
-function createEarlySaver(save: (questions: QuizBlock[]) => Promise<unknown>) {
-  const read = createQuestionArrayReader()
+function createEarlySaver(
+  persist: (questions: QuizBlock[], recaps: ConceptRecap[]) => Promise<unknown>
+) {
+  const read = createBankArrayReader()
+  const readRecaps = createBankArrayReader("recaps")
   const collector = createQuestionCollector()
+  const rawRecaps: unknown[] = []
   const waiting: QuizBlock[] = []
+  /** Writes a batch with the recaps its concepts have. */
+  const save = (batch: QuizBlock[]) => {
+    const concepts = new Set(batch.map((question) => conceptName(question.concept)))
+    return persist(
+      batch,
+      parseRecaps(rawRecaps).filter((recap) => concepts.has(conceptName(recap.concept)))
+    )
+  }
   const saved = new Set<string>()
   let writing: Promise<void> | undefined
   let stopped = false
@@ -84,6 +106,7 @@ function createEarlySaver(save: (questions: QuizBlock[]) => Promise<unknown>) {
     /** Takes one turn event; reply text may complete questions. */
     onEvent(event: CardChatEvent): void {
       if (event.type !== "text-delta") return
+      rawRecaps.push(...readRecaps(event.delta))
       for (const raw of read(event.delta)) {
         const question = collector.add(raw)
         if (question) waiting.push(question)
@@ -114,8 +137,8 @@ export type QuestionBankOptions = {
 
 /**
  * Writes one batch of practice questions and concept recaps for a unit and
- * saves the valid ones: each question as soon as the streamed reply completes
- * it, then the rest and the recaps from the finished reply. Providers that
+ * saves the valid ones: each question, with its concept's recap, as soon as the
+ * streamed reply completes it, then the rest from the finished reply. Providers that
  * send no reply text while working save everything at the end. Never throws:
  * failures are recorded on the run with a learner-facing message, and
  * questions saved before a failure stay.
@@ -131,10 +154,11 @@ export async function runQuestionBank(
   options: QuestionBankOptions = {}
 ): Promise<void> {
   const client = (options.client ?? serverConvexClient()) as ReturnType<typeof serverConvexClient>
-  const early = createEarlySaver((questions) =>
+  const early = createEarlySaver((questions, recaps) =>
     client.mutation(api.practice.saveGeneratedQuestions, {
       generationId,
       rejectedCount: 0,
+      recaps,
       questions: questions.map(quizPayload),
     })
   )

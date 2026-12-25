@@ -91,7 +91,7 @@ export function buildQuestionBankPrompt(input: BankPromptInput): string {
           .map((question) => `- ${question.replace(/\s+/g, " ").slice(0, 200)}`)
           .join("\n")}`
       : "",
-    'Reply with only one JSON object and nothing else, questions first: {"questions":[QUESTION, ...],"recaps":[RECAP, ...]}.',
+    'Reply with only one JSON object and nothing else: {"recaps":[RECAP, ...],"questions":[QUESTION, ...]}.',
     'Write one RECAP for each concept you use: {"concept":"same name as in the questions","title":"short noun phrase","body":"…"}. A recap is a self-contained reminder for someone who was taught the idea and is starting to forget it: 50 to 120 words of Markdown, the core idea first, then one concrete example or formula. LaTeX and inline code are allowed.',
     "Each QUESTION has this exact shape:",
     '{"id":"b1","concept":"short concept name","type":"single-choice","question":"…","options":["…","…","…","…"],"answer":2,"explanation":"…"}',
@@ -155,9 +155,8 @@ const QUESTION_SCHEMA: JsonSchema = strictObject({
 })
 
 /**
- * Reply shape a question bank turn asks Codex and Claude Code for: the QUESTION
- * and RECAP lists from the prompt. Questions come first so each can be saved
- * while the reply is still being written (`lib/server/question-bank.ts`).
+ * Reply shape a question bank turn asks Codex and Claude Code for: the RECAP
+ * and QUESTION lists from the prompt.
  *
  * With a plain `questions` array, Codex sometimes closed the reply early,
  * after a few questions or with `"questions":[]`. That still matched the
@@ -176,8 +175,8 @@ export function questionBankSchema(
   options: { fullBatch: boolean }
 ): JsonSchema {
   return strictObject({
-    questions: arrayOfAtLeast(options.fullBatch ? bankBatchSize(count) : 1, QUESTION_SCHEMA),
     recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
+    questions: arrayOfAtLeast(options.fullBatch ? bankBatchSize(count) : 1, QUESTION_SCHEMA),
   })
 }
 
@@ -193,8 +192,12 @@ export type ParsedQuestionBank = {
   rejected: number
 }
 
-/** Validates recaps, keeping one per concept and dropping malformed ones. */
-function parseRecaps(value: unknown): ConceptRecap[] {
+/**
+ * Validates recaps, keeping one per concept and dropping malformed ones. Given
+ * the first few of a reply's recaps, it returns the start of what the whole
+ * list would give.
+ */
+export function parseRecaps(value: unknown): ConceptRecap[] {
   if (!Array.isArray(value)) return []
   const recaps: ConceptRecap[] = []
   const seen = new Set<string>()

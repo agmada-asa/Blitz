@@ -1,8 +1,8 @@
 /**
- * Reads the questions out of a question bank reply while it is still being
- * written, so each can be saved and practised before the turn ends
- * (`lib/server/question-bank.ts`). Validation stays in `lib/practice.ts`; this
- * only finds where each element of the reply's `questions` array ends.
+ * Reads the questions and recaps out of a question bank reply while it is still
+ * being written, so each question can be saved and practised before the turn
+ * ends (`lib/server/question-bank.ts`). Validation stays in `lib/practice.ts`;
+ * this only finds where each element of one of the reply's arrays ends.
  *
  * It is a preview of the final parse, not a replacement: a reply it cannot
  * follow simply yields nothing, and `parseQuestionBank` still reads the whole
@@ -22,16 +22,19 @@ function parseElement(source: string): unknown {
 
 /**
  * Creates a reader for one reply. Feed it the text deltas in order; each call
- * returns the `questions` elements completed by that delta, each exactly once
+ * returns the elements of the `list` array completed by that delta, each exactly once
  * and in order. An element that is not valid JSON is returned as null so later
  * elements keep their position in the array.
  *
  * Text before the object, a code fence included, is skipped. Only the first
- * `questions` array of the reply is read. Every character is looked at once
- * (a brace in prose costs one more), so the work grows with the reply's length
- * however it is split.
+ * such array of the reply is read. Every character is looked at once (a brace in
+ * prose costs one more), so the work grows with the reply's length however it is
+ * split.
+ * @param list The key of the array to read in the reply's object.
  */
-export function createQuestionArrayReader(): (delta: string) => unknown[] {
+export function createBankArrayReader(
+  list: "questions" | "recaps" = "questions"
+): (delta: string) => unknown[] {
   /** Open objects and arrays; 0 while looking for the reply's object. */
   let depth = 0
   let inString = false
@@ -122,7 +125,7 @@ export function createQuestionArrayReader(): (delta: string) => unknown[] {
         inString = true
         if (depth === 1) name = ""
       } else if (char === "{" || char === "[") {
-        if (depth === 1 && char === "[" && key === "questions") inArray = true
+        if (depth === 1 && char === "[" && key === list) inArray = true
         if (depth === 1) key = ""
         depth += 1
       } else if (char === "}" || char === "]") {

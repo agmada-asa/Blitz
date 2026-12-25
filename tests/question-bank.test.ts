@@ -17,7 +17,7 @@ import {
   parseQuestionBank,
   questionBankSchema,
 } from "../lib/practice.ts"
-import { createQuestionArrayReader } from "../lib/question-stream.ts"
+import { createBankArrayReader } from "../lib/question-stream.ts"
 import { runQuestionBank, type QuestionBankOptions } from "../lib/server/question-bank.ts"
 import { FakeEngine, type FakeTurn } from "./fixtures/fake-engine.ts"
 
@@ -41,7 +41,7 @@ const RECAPS = [
 
 /** A reply holding the given questions and both recaps, in the order the prompt asks for. */
 function bank(questions: unknown[]): string {
-  return JSON.stringify({ questions, recaps: RECAPS })
+  return JSON.stringify({ recaps: RECAPS, questions })
 }
 
 /** Everything that could confuse a reader that does not track JSON properly. */
@@ -74,7 +74,7 @@ const AWKWARD_REPLY = [
 
 /** Questions the streaming path accepts from a reply delivered in these pieces. */
 function streamed(pieces: string[]) {
-  const read = createQuestionArrayReader()
+  const read = createBankArrayReader()
   const collector = createQuestionCollector()
   return pieces.flatMap((piece) => read(piece).flatMap((raw) => collector.add(raw) ?? []))
 }
@@ -113,7 +113,7 @@ test("a reply split anywhere gives the questions the finished reply gives", () =
 
 test("each element is returned once, as soon as it closes", () => {
   const reply = bank([choice(1), choice(2)])
-  const read = createQuestionArrayReader()
+  const read = createBankArrayReader()
   const seenAt: number[] = []
   for (let at = 0; at < reply.length; at += 1)
     for (const raw of read(reply[at]!)) {
@@ -128,7 +128,14 @@ test("each element is returned once, as soon as it closes", () => {
 
 test("replies with no questions list yield nothing", () => {
   for (const reply of ["", "No JSON here.", '{"recaps":[]}', '{"questions":{}}', '{"questions":[]}'])
-    assert.deepEqual(createQuestionArrayReader()(reply), [], reply)
+    assert.deepEqual(createBankArrayReader()(reply), [], reply)
+})
+
+test("recaps are read too, before or after the questions", () => {
+  for (const reply of [AWKWARD_REPLY, bank([choice(1)])]) {
+    const read = createBankArrayReader("recaps")
+    assert.deepEqual([...reply].flatMap(read), RECAPS)
+  }
 })
 
 test("a batch never streams more questions than the finished reply keeps", () => {
@@ -137,11 +144,11 @@ test("a batch never streams more questions than the finished reply keeps", () =>
   assert.deepEqual(streamed([reply]), parseQuestionBank(reply).questions)
 })
 
-test("questions are asked for before recaps", () => {
+test("recaps are asked for before questions, so early saves can carry them", () => {
   const schema = questionBankSchema(15, { fullBatch: true }) as {
     properties: Record<string, unknown>
   }
-  assert.deepEqual(Object.keys(schema.properties), ["questions", "recaps"])
+  assert.deepEqual(Object.keys(schema.properties), ["recaps", "questions"])
   const prompt = buildQuestionBankPrompt({
     moduleTitle: "Module",
     unitTitle: "Unit",
@@ -152,7 +159,7 @@ test("questions are asked for before recaps", () => {
     existingConcepts: [],
     count: 15,
   })
-  assert.match(prompt, /\{"questions":\[QUESTION, \.\.\.\],"recaps":\[RECAP, \.\.\.\]\}/)
+  assert.match(prompt, /\{"recaps":\[RECAP, \.\.\.\],"questions":\[QUESTION, \.\.\.\]\}/)
 })
 
 /** A stored document in the in-memory tables. */
@@ -369,7 +376,7 @@ test("a streamed run saves what the finished reply would, a few at a time", asyn
     assert.equal(result.run?.status, "completed")
     assert.equal(result.run?.createdCount, 4)
     assert.equal(result.run?.rejectedCount, parseQuestionBank(AWKWARD_REPLY).rejected)
-    // Recaps come once, with the last save.
+    // This reply holds its recaps last, so only the last save can carry them.
     assert.deepEqual(result.saves.filter((save) => save.recaps).length, 1)
     assert.equal(result.saves.at(-1)?.recaps, 2)
   }
@@ -409,8 +416,19 @@ test("a turn that drops or is interrupted keeps the questions it finished", asyn
     assert.equal(result.questions.length, 6, end.status)
     assert.equal(result.run?.status, "failed")
     assert.equal(result.run?.createdCount, 6)
-    assert.equal(result.recaps.length, 0)
+    assert.deepEqual(result.recaps.map((item) => item.title), RECAPS.map((recap) => recap.title))
   }
+})
+
+test("a run that stops part way has recaps only for the concepts it kept", async () => {
+  const reply = bank([choice(1), choice(3), choice(2)])
+  const result = await runBank(async (turn) => {
+    await stream(turn, chunks(reply.slice(0, reply.indexOf(JSON.stringify(choice(2)))), random(23)))
+    turn.finish({ status: "interrupted" })
+  })
+  assert.equal(result.questions.length, 2)
+  assert.deepEqual(result.recaps.map((item) => item.title), [RECAPS[0]!.title])
+  assert.equal(result.recaps[0]!.conceptId, result.questions[0]!.conceptId)
 })
 
 test("a turn that times out keeps the questions it finished", async () => {
@@ -472,6 +490,7 @@ test("a failed early save loses and repeats nothing, whether or not it was appli
     )
     assert.deepEqual(result.questions.map((item) => item.question), expectedQuestions(reply))
     assert.equal(result.run?.createdCount, 4, `applied: ${applied}`)
+    assert.equal(result.recaps.length, 2)
     assert.equal(result.run?.status, "completed")
     // Early saving stops at the first failure.
     assert.equal(result.saves.length, 2)
