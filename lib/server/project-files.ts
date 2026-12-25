@@ -25,7 +25,6 @@ import {
 } from "node:path"
 import { pipeline } from "node:stream/promises"
 import { Readable, Transform } from "node:stream"
-import { fileEtag } from "./file-response.ts"
 
 /** Environment variable used to isolate development and test data. */
 export const DATA_ROOT_ENV = "BLITZ_DATA_DIR"
@@ -287,19 +286,33 @@ export async function readProjectFileBytes(
 }
 
 /**
- * Opens a project file without following symlinks, with what `fileResponse`
- * needs to serve it. The caller owns the returned handle.
+ * Opens a project file without following symlinks and streams its original bytes.
+ *
+ * @param span Given the opened file's size and write time, picks the inclusive
+ * span to stream; null or no `span` streams the whole file. `size` is always the
+ * whole file's.
  */
-export async function openProjectFile(
+export async function streamProjectFile(
   projectId: string,
-  key: string
-): Promise<{ handle: fs.FileHandle; size: number; etag: string }> {
+  key: string,
+  span?: (info: {
+    size: number
+    mtimeMs: number
+  }) => { start: number; end: number } | null
+): Promise<{ body: ReadableStream<Uint8Array>; size: number }> {
   const path = await resolveProjectFile(projectId, key)
   const handle = await fs.open(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const info = await handle.stat()
     if (!info.isFile()) throw new Error("File is not a regular file")
-    return { handle, size: info.size, etag: fileEtag(info) }
+    const stream = handle.createReadStream({
+      autoClose: true,
+      ...span?.(info),
+    })
+    return {
+      body: Readable.toWeb(stream) as ReadableStream<Uint8Array>,
+      size: info.size,
+    }
   } catch (error) {
     await handle.close()
     throw error

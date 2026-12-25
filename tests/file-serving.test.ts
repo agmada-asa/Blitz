@@ -1,21 +1,17 @@
 /**
- * Covers how stored files are served: byte ranges, revalidation and the access
- * checks both file routes make before either. The routes are the real ones,
- * with only the database replaced by a stand-in.
+ * Covers how the source route sends part of a PDF: every shape of range header,
+ * the access check before any of it, and that nothing may be stored or changes
+ * for other files. The route is the real one, with only the database replaced
+ * by a stand-in.
  */
 import assert from "node:assert/strict"
-import { mkdtemp, rm, utimes } from "node:fs/promises"
+import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
 
-import { parseByteRange } from "../lib/server/file-response.ts"
-import {
-  resolveProjectFile,
-  storeProjectFile,
-} from "../lib/server/project-files.ts"
+import { storeProjectFile } from "../lib/server/project-files.ts"
 
-type Route = (request: Request) => Promise<Response>
 /** What the stand-in database returns for the next queries. */
 type Stub = { record: Record<string, unknown> | null }
 
@@ -24,11 +20,11 @@ const stub: Stub = ((globalThis as { fileStub?: Stub }).fileStub = {
 })
 const bytes = Uint8Array.from({ length: 1_000 }, (_, index) => index % 251)
 let directory: string
-let routes: { name: string; get: Route; url: string }[]
+let GET: (request: Request) => Promise<Response>
 const previousDataDirectory = process.env.BLITZ_DATA_DIR
 
 /** Imports a route with `@/` resolved from the repository and the database stubbed. */
-async function loadRoute(path: string): Promise<Route> {
+async function loadRoute(path: string): Promise<typeof GET> {
   type Next = (specifier: string, context: unknown) => { url: string }
   const { registerHooks } = (await import("node:module")) as unknown as {
     registerHooks: (hooks: {
@@ -57,45 +53,40 @@ async function loadRoute(path: string): Promise<Route> {
     },
   })
   try {
-    return ((await import(new URL(path, root).href)) as { GET: Route }).GET
+    return ((await import(new URL(path, root).href)) as { GET: typeof GET }).GET
   } finally {
     hooks.deregister()
   }
 }
 
-/** Calls a route with the given request headers, returning the whole response. */
-async function request(
-  route: { get: Route; url: string },
-  headers: Record<string, string> = {}
-): Promise<{ response: Response; body: Uint8Array }> {
-  const response = await route.get(new Request(route.url, { headers }))
-  return { response, body: new Uint8Array(await response.arrayBuffer()) }
+/** The record the ownership query would return for a stored file. */
+function record(name: string, mimeType = "application/pdf") {
+  return { relativeKey: `Sources/${name}`, filename: name, mimeType }
 }
 
-/** The record each route's ownership query would return for the stored file. */
-const RECORD = {
-  projectId: "project-files",
-  relativeKey: "Sources/book.pdf",
-  filename: "book.pdf",
-  mimeType: "application/pdf",
+/** Stores a file where the route will look for it. */
+async function store(name: string, content: Uint8Array) {
+  await storeProjectFile("project-files", `Sources/${name}`, content)
+}
+
+/** Calls the route with the given request headers, returning the whole response. */
+async function request(headers: Record<string, string> = {}) {
+  const response = await GET(
+    new Request(
+      "http://localhost/api/sources/file?projectId=project-files&sourceId=s&inline=1",
+      { headers }
+    )
+  )
+  return { response, body: new Uint8Array(await response.arrayBuffer()) }
 }
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), "blitz-file-serving-"))
   process.env.BLITZ_DATA_DIR = directory
-  await storeProjectFile(RECORD.projectId, RECORD.relativeKey, bytes)
-  routes = [
-    {
-      name: "source",
-      get: await loadRoute("app/api/sources/file/route.ts"),
-      url: "http://localhost/api/sources/file?projectId=project-files&sourceId=s&inline=1",
-    },
-    {
-      name: "chat",
-      get: await loadRoute("app/api/chat/files/route.ts"),
-      url: "http://localhost/api/chat/files?projectId=project-files&documentId=d",
-    },
-  ]
+  await store("book.pdf", bytes)
+  await store("empty.pdf", new Uint8Array())
+  await store("notes.txt", bytes)
+  GET = await loadRoute("app/api/sources/file/route.ts")
 })
 
 after(async () => {
@@ -104,101 +95,102 @@ after(async () => {
   await rm(directory, { recursive: true, force: true })
 })
 
-test("parses one byte range and ignores what it cannot honour", () => {
-  assert.deepEqual(parseByteRange("bytes=0-99", 1000), { start: 0, end: 99 })
-  assert.deepEqual(parseByteRange("bytes=900-", 1000), { start: 900, end: 999 })
-  assert.deepEqual(parseByteRange("bytes=900-5000", 1000), {
-    start: 900,
-    end: 999,
-  })
-  assert.deepEqual(parseByteRange("bytes=-100", 1000), { start: 900, end: 999 })
-  assert.deepEqual(parseByteRange("bytes=-5000", 1000), { start: 0, end: 999 })
-  for (const value of ["bytes=1000-", "bytes=-0"])
-    assert.equal(parseByteRange(value, 1000), "unsatisfiable", value)
-  assert.equal(parseByteRange("bytes=0-", 0), "unsatisfiable")
-  for (const value of [
-    null,
-    "bytes=-",
-    "bytes=5-2",
-    "bytes=0-1,4-5",
-    "items=0-1",
-    "bytes=a-b",
-  ])
-    assert.equal(parseByteRange(value, 1000), null, String(value))
-})
-
-test("both routes serve whole files and single ranges with their safety headers", async () => {
-  stub.record = RECORD
-  for (const route of routes) {
-    const whole = await request(route)
-    assert.equal(whole.response.status, 200, route.name)
-    assert.deepEqual(whole.body, bytes)
-    const part = await request(route, { range: "bytes=100-199" })
-    assert.equal(part.response.status, 206, route.name)
-    assert.equal(part.response.headers.get("content-range"), "bytes 100-199/1000")
-    assert.equal(part.response.headers.get("content-length"), "100")
-    assert.deepEqual(part.body, bytes.slice(100, 200))
-    const tail = await request(route, { range: "bytes=-10" })
-    assert.deepEqual(tail.body, bytes.slice(-10))
-    for (const { response } of [whole, part]) {
-      assert.equal(response.headers.get("accept-ranges"), "bytes")
-      assert.equal(response.headers.get("content-type"), "application/pdf")
-      assert.match(response.headers.get("content-disposition")!, /^inline;/)
-      assert.equal(response.headers.get("content-security-policy"), "sandbox")
-      assert.equal(response.headers.get("x-content-type-options"), "nosniff")
-      assert.match(response.headers.get("cache-control")!, /^private, no-cache/)
-      assert.ok(response.headers.get("etag"))
+test("every shape of range header gets the right bytes", async () => {
+  stub.record = record("book.pdf")
+  /** The header, the status and the first and last byte sent. */
+  const cases: [string | null, number, number?, number?][] = [
+    [null, 200, 0, 999],
+    ["bytes=0-99", 206, 0, 99],
+    ["bytes=999-999", 206, 999, 999],
+    ["bytes=900-", 206, 900, 999],
+    ["bytes=900-5000", 206, 900, 999],
+    ["bytes=-100", 206, 900, 999],
+    ["bytes=-5000", 206, 0, 999],
+    ["bytes=1000-", 416],
+    ["bytes=5000-6000", 416],
+    ["bytes=-0", 416],
+    ["bytes=0-1,4-5", 200, 0, 999],
+    ["bytes=5-2", 200, 0, 999],
+    ["bytes=-", 200, 0, 999],
+    ["bytes=a-b", 200, 0, 999],
+    ["bytes 0-1", 200, 0, 999],
+    ["items=0-1", 200, 0, 999],
+    ["", 200, 0, 999],
+  ]
+  for (const [header, status, first, last] of cases) {
+    const { response, body } = await request(
+      header === null ? {} : { range: header }
+    )
+    const label = String(header)
+    assert.equal(response.status, status, label)
+    assert.match(response.headers.get("cache-control")!, /^no-store/, label)
+    if (status === 416) {
+      assert.equal(response.headers.get("content-range"), "bytes */1000", label)
+      assert.equal(body.byteLength, 0, label)
+      continue
     }
-    const outside = await request(route, { range: "bytes=1000-" })
-    assert.equal(outside.response.status, 416, route.name)
-    assert.equal(outside.response.headers.get("content-range"), "bytes */1000")
+    assert.deepEqual(body, bytes.slice(first!, last! + 1), label)
+    assert.equal(
+      response.headers.get("content-length"),
+      String(body.byteLength),
+      label
+    )
+    assert.equal(
+      response.headers.get("content-range"),
+      status === 206 ? `bytes ${first}-${last}/1000` : null,
+      label
+    )
+    assert.equal(response.headers.get("accept-ranges"), "bytes", label)
+    assert.equal(response.headers.get("content-type"), "application/pdf")
+    assert.match(response.headers.get("content-disposition")!, /^inline;/)
+    assert.equal(response.headers.get("content-security-policy"), "sandbox")
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff")
   }
 })
 
-test("an unchanged file revalidates as 304 and a rewritten one is sent again", async () => {
-  stub.record = RECORD
-  for (const route of routes) {
-    const etag = (await request(route)).response.headers.get("etag")!
-    for (const value of [etag, `W/${etag}`, `"other", ${etag}`, "*"]) {
-      const again = await request(route, { "if-none-match": value })
-      assert.equal(again.response.status, 304, `${route.name} ${value}`)
-      assert.equal(again.body.byteLength, 0)
-    }
-    const current = await request(route, {
-      range: "bytes=0-9",
-      "if-range": etag,
-    })
-    assert.equal(current.response.status, 206)
-    const stale = await request(route, {
-      range: "bytes=0-9",
-      "if-range": '"old"',
-    })
-    assert.equal(stale.response.status, 200)
-    assert.equal(stale.body.byteLength, bytes.byteLength)
-
-    const path = await resolveProjectFile(RECORD.projectId, RECORD.relativeKey)
-    const later = new Date(Date.now() + 5_000 * (routes.indexOf(route) + 1))
-    await utimes(path, later, later)
-    const replaced = await request(route, { "if-none-match": etag })
-    assert.equal(replaced.response.status, 200, route.name)
-  }
+test("an empty file is sent whole and has no range", async () => {
+  stub.record = record("empty.pdf")
+  const whole = await request()
+  assert.equal(whole.response.status, 200)
+  assert.equal(whole.response.headers.get("content-length"), "0")
+  assert.equal(whole.body.byteLength, 0)
+  for (const range of ["bytes=0-", "bytes=-10"])
+    assert.equal((await request({ range })).response.status, 416, range)
 })
 
-test("a file the caller may not read is never confirmed or sliced", async () => {
-  stub.record = RECORD
-  const etags = await Promise.all(
-    routes.map(async (route) => (await request(route)).response.headers.get("etag")!)
-  )
+test("a file replaced between two ranges is named differently", async () => {
+  stub.record = record("book.pdf")
+  const first = await request({ range: "bytes=0-9" })
+  const etag = first.response.headers.get("etag")!
+  const same = await request({ range: "bytes=10-19", "if-range": etag })
+  assert.equal(same.response.status, 206)
+  assert.equal(same.response.headers.get("etag"), etag)
+
+  const longer = new Uint8Array(1_200).fill(7)
+  await store("book.pdf", longer)
+  const next = await request({ range: "bytes=10-19" })
+  assert.notEqual(next.response.headers.get("etag"), etag)
+  // A resumed download gets the whole new file, never a splice of the two.
+  const resumed = await request({ range: "bytes=10-19", "if-range": etag })
+  assert.equal(resumed.response.status, 200)
+  assert.deepEqual(resumed.body, longer)
+  await store("book.pdf", bytes)
+})
+
+test("a file the caller may not read is not sliced", async () => {
   // Deleted, or another project's: the ownership query finds nothing.
   stub.record = null
-  for (const [index, route] of routes.entries()) {
-    for (const headers of [
-      { "if-none-match": etags[index] },
-      { range: "bytes=0-9", "if-range": etags[index] },
-    ] as Record<string, string>[]) {
-      const { response } = await request(route, headers)
-      assert.equal(response.status, 404, route.name)
-      assert.equal(response.headers.get("etag"), null)
-    }
-  }
+  const { response } = await request({ range: "bytes=0-9" })
+  assert.equal(response.status, 404)
+  assert.equal(response.headers.get("etag"), null)
+})
+
+test("files that are not PDFs are served whole, as before", async () => {
+  stub.record = record("notes.txt", "text/plain")
+  const { response, body } = await request({ range: "bytes=0-9" })
+  assert.equal(response.status, 200)
+  assert.deepEqual(body, bytes)
+  assert.equal(response.headers.get("cache-control"), "no-store")
+  for (const name of ["accept-ranges", "etag", "content-range"])
+    assert.equal(response.headers.get(name), null, name)
 })

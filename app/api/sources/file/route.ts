@@ -5,8 +5,12 @@ import type { ConvexHttpClient } from "convex/browser"
 import { serverConvexClient } from "@/lib/server/convex"
 
 import { api } from "@/convex/_generated/api"
-import { fileResponse } from "@/lib/server/file-response"
-import { openProjectFile } from "@/lib/server/project-files"
+import {
+  type ByteRange,
+  fileEtag,
+  requestedRange,
+} from "@/lib/server/byte-range"
+import { streamProjectFile } from "@/lib/server/project-files"
 
 /** Uses Node because the original source lives in the local project workspace. */
 export const runtime = "nodejs"
@@ -83,18 +87,51 @@ export async function GET(request: Request): Promise<Response> {
       })
     }
 
-    const file = await openProjectFile(projectId, source.relativeKey)
+    // Only PDFs are read in parts; every other original is sent whole.
+    const isPdf = source.mimeType === "application/pdf"
+    let etag = ""
+    let range: ByteRange | "unsatisfiable" | null = null
+    const file = await streamProjectFile(
+      projectId,
+      source.relativeKey,
+      isPdf
+        ? (info) => {
+            etag = fileEtag(info)
+            range = requestedRange(request.headers, { size: info.size, etag })
+            return range === "unsatisfiable" ? null : range
+          }
+        : undefined
+    )
+    // The callback above ran, which TypeScript cannot follow.
+    const part = range as ByteRange | "unsatisfiable" | null
+    if (part === "unsatisfiable") {
+      await file.body.cancel()
+      return new Response(null, {
+        status: 416,
+        headers: {
+          "cache-control": "no-store",
+          "content-range": `bytes */${file.size}`,
+        },
+      })
+    }
     const isInline =
       url.searchParams.get("inline") === "1" &&
       INLINE_SAFE_MIME_TYPES.has(source.mimeType ?? "")
-    return await fileResponse(request, file, {
-      // The browser may keep a copy but must ask before showing it, so the
-      // checks above run again and a deleted file is not shown.
-      "cache-control": "private, no-cache",
-      "content-type": source.mimeType || "application/octet-stream",
-      "content-disposition": `${isInline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(basename(source.filename))}`,
-      "content-security-policy": "sandbox",
-      "x-content-type-options": "nosniff",
+    return new Response(file.body, {
+      status: part ? 206 : 200,
+      headers: {
+        // Next compresses some responses, which would corrupt a partial one.
+        "cache-control": part ? "no-store, no-transform" : "no-store",
+        "content-type": source.mimeType || "application/octet-stream",
+        "content-disposition": `${isInline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(basename(source.filename))}`,
+        "content-security-policy": "sandbox",
+        "x-content-type-options": "nosniff",
+        "content-length": String(part ? part.end - part.start + 1 : file.size),
+        ...(isPdf ? { "accept-ranges": "bytes", etag } : {}),
+        ...(part
+          ? { "content-range": `bytes ${part.start}-${part.end}/${file.size}` }
+          : {}),
+      },
     })
   } catch (error) {
     return Response.json(
