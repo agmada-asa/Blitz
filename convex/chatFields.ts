@@ -23,20 +23,6 @@ export const CHAT_HEARTBEAT_MS = 15_000
 export const COMPACTION_LEASE_MS = 5 * 60 * 1_000
 
 /**
- * The reply a running chat is writing, placed by the two fields `startReply`
- * saves on the chat, so finding it reads no message.
- *
- * @returns Its ID and `createdAt`, or null when no reply is running, or the
- *   turn started before the chat saved `activeMessageCreatedAt`.
- */
-export function replyBeingWritten(chat: Doc<"workspaceChats">) {
-  const { status, activeMessageId: id, activeMessageCreatedAt: createdAt } = chat
-  return status === "running" && id && createdAt !== undefined
-    ? { id, createdAt }
-    : null
-}
-
-/**
  * Whether a running turn has been quiet for `STALE_TURN_MS`, so counts as dead.
  * The reply's own row is read too, because the chat's `updatedAt` can trail its
  * last write by `CHAT_HEARTBEAT_MS`.

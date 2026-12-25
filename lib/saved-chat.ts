@@ -12,8 +12,8 @@ type Placed = { id: string; createdAt: number }
  *
  * @param transcript - The chat without that reply: null when the chat is gone,
  *   undefined while loading.
- * @param reply - That reply: null when the transcript already holds every
- *   message, undefined while loading.
+ * @param writing - That reply, or nothing when none is being written; undefined
+ *   while loading.
  * @returns undefined until both have loaded, so a transcript never shows
  *   without its last message; null for a deleted chat; otherwise the chat.
  *   Messages keep the objects they came in, and a message is listed once.
@@ -23,15 +23,16 @@ export function mergeSavedChat<
   Chat extends { messages: Message[] },
 >(
   transcript: Chat | null | undefined,
-  reply: Message | null | undefined
+  writing: Message[] | undefined
 ): Chat | null | undefined {
-  if (transcript === undefined || reply === undefined) return undefined
-  if (transcript === null || reply === null) return transcript
-  const others = transcript.messages.filter((message) => message.id !== reply.id)
-  const after = others.findIndex((message) => message.createdAt > reply.createdAt)
-  const at = after < 0 ? others.length : after
+  if (transcript === undefined || writing === undefined) return undefined
+  if (transcript === null || !writing.length) return transcript
+  const written = new Set(writing.map((message) => message.id))
   return {
     ...transcript,
-    messages: [...others.slice(0, at), reply, ...others.slice(at)],
+    messages: [
+      ...transcript.messages.filter((message) => !written.has(message.id)),
+      ...writing,
+    ].sort((a, b) => a.createdAt - b.createdAt),
   }
 }

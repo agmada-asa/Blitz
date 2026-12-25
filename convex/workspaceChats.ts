@@ -27,7 +27,6 @@ import {
   messageView,
   persistedChatProvider,
   providerSelection,
-  replyBeingWritten,
   startTurnFields,
   titleForMessage,
   turnIsStale,
@@ -770,50 +769,43 @@ export const get = query({
 /**
  * `get` without the reply being written, which `liveReply` returns, so saving
  * that reply neither re-runs this nor resends the transcript. It must not read
- * that message: its index ranges stop on either side of it. Returns everything
- * when `replyBeingWritten` can't place the reply.
+ * that message: its index range stops short of `running`, which sorts after the
+ * other statuses.
  */
 export const transcript = query({
   args: { chatId: v.id("workspaceChats") },
   handler: async (ctx, { chatId }) => {
     const chat = await ctx.db.get(chatId)
     if (!chat) return null
-    const writing = replyBeingWritten(chat)
     const messages = await ctx.db
       .query("workspaceChatMessages")
-      .withIndex("by_chat_createdAt", (index) => {
-        const ofChat = index.eq("chatId", chatId)
-        return writing ? ofChat.lt("createdAt", writing.createdAt) : ofChat
-      })
-      .order("asc")
+      .withIndex("by_chat_status", (index) =>
+        index.eq("chatId", chatId).lt("status", "running")
+      )
       .collect()
-    // A shared lesson can file a written section after the reply while it runs.
-    const later = writing
-      ? await ctx.db
-          .query("workspaceChatMessages")
-          .withIndex("by_chat_createdAt", (index) =>
-            index.eq("chatId", chatId).gt("createdAt", writing.createdAt)
-          )
-          .order("asc")
-          .collect()
-      : []
-    return chatView(ctx, chat, [...messages, ...later])
+    // The index groups by status; put them back in the order `get` reads them.
+    messages.sort(
+      (a, b) => a.createdAt - b.createdAt || a._creationTime - b._creationTime
+    )
+    return chatView(ctx, chat, messages)
   },
 })
 
 /**
- * The reply a chat is writing, shaped as a transcript message, or null when
- * `transcript` holds every message. A browser keeps this subscribed while the
- * chat is open, so both change in the same update when a turn starts or ends.
+ * The messages `transcript` leaves out: the reply being written, if any. A
+ * browser keeps this subscribed while the chat is open, so both change in the
+ * same update when a turn starts or ends.
  */
 export const liveReply = query({
   args: { chatId: v.id("workspaceChats") },
   handler: async (ctx, { chatId }) => {
-    const chat = await ctx.db.get(chatId)
-    const writing = chat && replyBeingWritten(chat)
-    if (!writing) return null
-    const message = await ctx.db.get(writing.id)
-    return message?.chatId === chatId ? messageView(message) : null
+    const messages = await ctx.db
+      .query("workspaceChatMessages")
+      .withIndex("by_chat_status", (index) =>
+        index.eq("chatId", chatId).eq("status", "running")
+      )
+      .collect()
+    return messages.map(messageView)
   },
 })
 
@@ -1268,7 +1260,6 @@ export const complete = mutation({
       status: "idle",
       isUnread: true,
       activeMessageId: undefined,
-      activeMessageCreatedAt: undefined,
       lastError: undefined,
       lastErrorReason: undefined,
       lastErrorDetail: undefined,
@@ -1307,7 +1298,6 @@ export const fail = mutation({
       status: "failed",
       isUnread: true,
       activeMessageId: undefined,
-      activeMessageCreatedAt: undefined,
       lastError: error,
       lastErrorReason: reason,
       lastErrorDetail: detail,
