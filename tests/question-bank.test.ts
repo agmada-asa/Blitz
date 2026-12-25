@@ -144,11 +144,11 @@ test("a batch never streams more questions than the finished reply keeps", () =>
   assert.deepEqual(streamed([reply]), parseQuestionBank(reply).questions)
 })
 
-test("recaps are asked for before questions, so early saves can carry them", () => {
+test("questions are asked for before recaps", () => {
   const schema = questionBankSchema(15, { fullBatch: true }) as {
     properties: Record<string, unknown>
   }
-  assert.deepEqual(Object.keys(schema.properties), ["recaps", "questions"])
+  assert.deepEqual(Object.keys(schema.properties), ["questions", "recaps"])
   const prompt = buildQuestionBankPrompt({
     moduleTitle: "Module",
     unitTitle: "Unit",
@@ -159,7 +159,7 @@ test("recaps are asked for before questions, so early saves can carry them", () 
     existingConcepts: [],
     count: 15,
   })
-  assert.match(prompt, /\{"recaps":\[RECAP, \.\.\.\],"questions":\[QUESTION, \.\.\.\]\}/)
+  assert.match(prompt, /\{"questions":\[QUESTION, \.\.\.\],"recaps":\[RECAP, \.\.\.\]\}/)
 })
 
 /** A stored document in the in-memory tables. */

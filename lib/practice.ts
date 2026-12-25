@@ -91,7 +91,7 @@ export function buildQuestionBankPrompt(input: BankPromptInput): string {
           .map((question) => `- ${question.replace(/\s+/g, " ").slice(0, 200)}`)
           .join("\n")}`
       : "",
-    'Reply with only one JSON object and nothing else: {"recaps":[RECAP, ...],"questions":[QUESTION, ...]}.',
+    'Reply with only one JSON object and nothing else, questions first: {"questions":[QUESTION, ...],"recaps":[RECAP, ...]}.',
     'Write one RECAP for each concept you use: {"concept":"same name as in the questions","title":"short noun phrase","body":"…"}. A recap is a self-contained reminder for someone who was taught the idea and is starting to forget it: 50 to 120 words of Markdown, the core idea first, then one concrete example or formula. LaTeX and inline code are allowed.',
     "Each QUESTION has this exact shape:",
     '{"id":"b1","concept":"short concept name","type":"single-choice","question":"…","options":["…","…","…","…"],"answer":2,"explanation":"…"}',
@@ -155,9 +155,9 @@ const QUESTION_SCHEMA: JsonSchema = strictObject({
 })
 
 /**
- * Reply shape a question bank turn asks Codex for: the RECAP and QUESTION lists
- * from the prompt. Claude Code is sent none, so that its reply streams as text
- * (`lib/server/question-bank.ts`).
+ * Reply shape a question bank turn asks Codex for: the QUESTION and RECAP lists
+ * from the prompt, questions first so the first is complete sooner. Claude Code
+ * is sent none, so that its reply streams as text (`lib/server/question-bank.ts`).
  *
  * With a plain `questions` array, Codex sometimes closed the reply early,
  * after a few questions or with `"questions":[]`. That still matched the
@@ -176,8 +176,8 @@ export function questionBankSchema(
   options: { fullBatch: boolean }
 ): JsonSchema {
   return strictObject({
-    recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
     questions: arrayOfAtLeast(options.fullBatch ? bankBatchSize(count) : 1, QUESTION_SCHEMA),
+    recaps: arrayOf(strictObject({ concept: STRING, title: STRING, body: STRING })),
   })
 }
 
