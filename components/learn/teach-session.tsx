@@ -38,6 +38,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { useMutation, useQuery } from "convex/react"
 import { EmptyPage } from "@/components/page-container"
 import { ProviderHandoffOffer } from "@/components/chat/provider-handoff-offer"
+import { useSavedChat } from "@/components/chat/use-saved-chat"
 import { TeachAskOverlay } from "@/components/learn/teach-ask-overlay"
 import {
   ReadRepliesToggle,
@@ -86,7 +87,7 @@ import { isHandoffReason } from "@/lib/provider-handoff"
 import { cn } from "@/lib/utils"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import type { ChatCitation } from "@/lib/citations"
+import type { CitationLink } from "@/lib/citations"
 import { findInLesson, setLessonHighlight } from "@/lib/client/lesson-passage-dom"
 import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
@@ -230,10 +231,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   }, [sessionChatId, lessonOpened, startTeach, unit.id])
   const activeChatId = sessionChatId ?? chatId
 
-  const chat = useQuery(
-    api.workspaceChats.get,
-    activeChatId ? { chatId: activeChatId } : "skip"
-  )
+  const chat = useSavedChat(activeChatId)
   const answered = useQuery(
     api.teach.answeredQuizzes,
     activeChatId ? { chatId: activeChatId } : "skip"
@@ -528,7 +526,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const { showSource } = panel
   /** Shows the source a reply cites beside the lesson. */
   const openCitation = useCallback(
-    (messageId: string, citation: ChatCitation) => {
+    (messageId: string, citation: CitationLink) => {
       if (!activeChatId) return
       showSource({
         chatId: activeChatId,

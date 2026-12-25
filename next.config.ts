@@ -50,6 +50,11 @@ const nextConfig: NextConfig = {
   ],
   // Keep the development badge from covering the full-screen feed controls.
   devIndicators: false,
+  // Going back to a page seen in the last three minutes asks the server for
+  // nothing. The pages hold no data of their own: it arrives through live
+  // queries (lib/client/keep-queries.ts). A page that reads server data that can
+  // change must opt out with `unstable_dynamicStaleTime`, as Settings does.
+  experimental: { staleTimes: { dynamic: 180 } },
   allowedDevOrigins: [
     "127.0.0.1",
     ...(process.env.BLITZ_LAN_ADDRESS ? [process.env.BLITZ_LAN_ADDRESS] : []),

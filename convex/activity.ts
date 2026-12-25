@@ -213,24 +213,25 @@ export const list = query({
         .filter((project): project is Doc<"projects"> => project !== null)
         .map((project) => [project._id, project])
     )
+    // Only unread chats are announced, so only their messages are read: reading
+    // one that is being written would re-run this on every write to it. Teach
+    // replies are read on the Teach screen as they stream; no notice needed.
     const workspaceMessages = (
       await Promise.all(
-        workspaceChats.map(async (chat) => {
-          if (chat.activeMessageId) return ctx.db.get(chat.activeMessageId)
-          return ctx.db
-            .query("workspaceChatMessages")
-            .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
-            .order("desc")
-            .first()
-        })
+        workspaceChats
+          .filter((chat) => chat.isUnread === true && chat.purpose !== "teach")
+          .map(async (chat) => {
+            if (chat.activeMessageId) return ctx.db.get(chat.activeMessageId)
+            return ctx.db
+              .query("workspaceChatMessages")
+              .withIndex("by_chat_createdAt", (q) => q.eq("chatId", chat._id))
+              .order("desc")
+              .first()
+          })
       )
     ).filter(
       (message): message is Doc<"workspaceChatMessages"> =>
-        message !== null &&
-        message.role === "assistant" &&
-        workspaceChats.some(
-          (chat) => chat._id === message.chatId && chat.isUnread === true
-        )
+        message !== null && message.role === "assistant"
     )
 
     const rows: NotificationCenterRow[] = []
@@ -491,8 +492,7 @@ export const list = query({
 
     for (const message of workspaceMessages) {
       const chat = workspaceChats.find((row) => row._id === message.chatId)
-      // Teach replies are read on the Teach screen as they stream; no notice needed.
-      if (!chat || chat.purpose === "teach") continue
+      if (!chat) continue
       const status = message.status
       rows.push({
         id: `workspace-reply:${message._id}`,

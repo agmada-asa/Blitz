@@ -15,7 +15,7 @@ import { highlightCode } from "@/lib/code-highlight"
 import {
   citationLinkProse,
   resolveCitation,
-  type ChatCitation,
+  type CitationLink,
 } from "@/lib/citations"
 import {
   isClosedCodeFence,
@@ -50,8 +50,14 @@ export type ChatAnnotation = {
 
 /** Optional server-validated source links and annotations supported by this Markdown instance. */
 type CitationOptions = {
-  citations?: readonly ChatCitation[]
-  onCitation?: (citation: ChatCitation) => void
+  citations?: readonly CitationLink[]
+  /**
+   * Whether the reply's passages come from more than one file, so a chip names
+   * its file. Pass it when `citations` holds only the linked ones; left out,
+   * it is worked out from `citations`.
+   */
+  citationsSpanFiles?: boolean
+  onCitation?: (citation: CitationLink) => void
   annotations?: readonly ChatAnnotation[]
 }
 
@@ -356,7 +362,8 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
               aria-label={`Open ${citation.filename}, ${citation.label}`}
               onClick={() => options.onCitation?.(citation)}
             >
-              {new Set(options.citations?.map((item) => item.filename)).size > 1
+              {(options.citationsSpanFiles ??
+              new Set(options.citations?.map((item) => item.filename)).size > 1)
                 ? `${citation.filename}, ${citation.label}`
                 : citation.label}
             </Button>

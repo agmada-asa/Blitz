@@ -54,6 +54,8 @@ export function useChatQuizzes(chatId: Id<"workspaceChats"> | undefined) {
   }
 
   return {
+    save,
+
     /** The answers given to one reply's quizzes, so they reload in their answered state. */
     answersFor: (messageId: string) => answers[messageId],
 
@@ -72,8 +74,9 @@ export function useChatQuizzes(chatId: Id<"workspaceChats"> | undefined) {
     },
 
     /**
-     * Builds the save options for one reply's quizzes, or nothing when the
-     * chat has no module or the reply is not finished.
+     * Describes where one reply's quizzes can be saved and which already are, or
+     * nothing when the chat has no module or the reply is not finished. Plain data,
+     * so the message can tell when it changes; `save` does the saving.
      */
     savingFor: (message: SavedChatMessage) =>
       targets && message.status === "completed" && message.content.includes("```quiz")
@@ -87,8 +90,6 @@ export function useChatQuizzes(chatId: Id<"workspaceChats"> | undefined) {
                 { unitId: String(entry.unitId), unitTitle: entry.unitTitle },
               ])
             ),
-            onSave: (quizIds: string[], unitId: string) =>
-              save(message.id, quizIds, unitId),
           }
         : undefined,
   }

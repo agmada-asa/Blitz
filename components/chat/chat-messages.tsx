@@ -1,8 +1,15 @@
 "use client"
 
-/** The messages of a saved chat, with what can be done to each. */
+/**
+ * The messages of a saved chat, with what can be done to each.
+ *
+ * Each message is memoised by what it shows, so typing in the composer renders
+ * none of them and a streamed write renders only the reply being written. A row
+ * is given plain data and handlers that never change, never the chat or the
+ * hooks' own objects, which are new on every render.
+ */
 
-import { useState } from "react"
+import { memo, useState } from "react"
 
 import { AnnotatedAssistantMessage } from "@/components/chat/annotated-assistant-message"
 import type {
@@ -26,21 +33,29 @@ import type { ChatReplies } from "@/components/chat/use-chat-replies"
 import type { DraftAnnotations } from "@/components/chat/use-draft-annotations"
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
-import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
+import {
+  InteractiveBlocksProvider,
+  type InteractiveBlocksContextValue,
+} from "@/components/ui/interactive-blocks"
 import { type ChatAnnotation } from "@/components/ui/markdown"
 import { Textarea } from "@/components/ui/textarea"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import type { AgentRequest } from "@/lib/agent-request"
 import { agentRequestFromValue } from "@/lib/client/workspace-chat-events"
 import type { LabBlock } from "@/lib/interactive-blocks"
 import { LESSON_SECTION_LABEL_PREFIX } from "@/lib/lesson-passage"
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
 import { isHandoffReason } from "@/lib/provider-handoff"
+import { sameValue } from "@/lib/same-value"
 import { cn } from "@/lib/utils"
 
 /** Sent by the Quiz me action; the reply uses interactive quiz blocks. */
 const QUIZ_ME_MESSAGE =
   "Quiz me on this: ask three questions that check I understood the key ideas, then tell me what to review."
+
+/** Opens a fenced block that draws or changes an interactive page. */
+const PAGE_FENCE = /(```|~~~)[ \t]*viz/i
 
 /** Formats a message creation time as a local 24-hour clock value. */
 function formatMessageTime(timestamp: number): string {
@@ -165,70 +180,144 @@ function attachmentsSentWith(
   })
 }
 
-/** What every message needs from the chat around it. */
-type MessageContext = {
-  chat: SavedChat
+/**
+ * What a message can ask of the chat around it. The object and its members
+ * never change, so they cost no renders.
+ */
+type RowActions = {
+  copy: (messageId: string, content: string) => void
+  beginEdit: (messageId: string, content: string) => void
+  setEditText: (text: string) => void
+  cancelEdit: () => void
+  saveEdit: (messageId: Id<"workspaceChatMessages">) => void
+  send: ChatReplies["send"]
+  continueReply: (messageId: Id<"workspaceChatMessages">) => void
+  branchFrom: (messageId: Id<"workspaceChatMessages">) => void
+  askPage: (text: string, page: NonNullable<Parameters<ChatReplies["send"]>[0]>["page"]) => void
+  answerQuiz: ChatQuizzes["answer"]
+  saveQuiz: ChatQuizzes["save"]
+  openSource: (messageId: Id<"workspaceChatMessages">, citationId: string) => void
+  addAnnotation: DraftAnnotations["add"]
+  saveAnnotation: DraftAnnotations["save"]
+  removeAnnotation: DraftAnnotations["remove"]
+  toggleAnnotation: DraftAnnotations["toggle"]
+}
+
+/** Why the chat's latest reply stopped, and who was writing it. */
+type ReplyFailure = {
+  reason: SavedChat["lastErrorReason"]
+  problem: SavedChat["lastError"]
+  providerId: SavedChat["providerId"]
+}
+
+/** What only one of Blitz's replies needs, beyond the message itself. */
+type ReplyFacts = {
+  /** Sent and unsent annotations on this reply. */
+  annotations: (FloatingAnnotation & { isDraft: boolean })[]
+  /** Every annotation in the chat, which a reply can link to. */
+  allAnnotations: ChatAnnotation[]
+  /** Set when the open annotation chip is one of this reply's. */
+  expandedAnnotationId?: string
+  /** Tool activity not saved yet, on the reply being written. */
+  liveEvents?: ProviderActivityEvent[]
+  quizSaving?: ReturnType<ChatQuizzes["savingFor"]>
+  answeredQuizzes?: ReturnType<ChatQuizzes["answersFor"]>
+  /** Set on a reply with an interactive page. */
+  findPage?: ChatPages["find"]
+  /** Projects a lab can be made in, on the latest reply once nothing is running. */
+  labProjects?: { id: string; title: string }[]
+  defaultLabProjectId?: string
+  /** Set on the latest reply when it failed. */
+  failure?: ReplyFailure
+}
+
+/** Everything one message is drawn from. */
+export type MessageRowProps = {
+  message: SavedChatMessage
+  chatId: Id<"workspaceChats">
   embedded: boolean
-  replies: ChatReplies
-  /** Message whose edit, branch, steer or continuation is under way. */
-  actionId: string | undefined
-  annotations: DraftAnnotations
-  quizzes: ChatQuizzes
-  pages: ChatPages
-  /** Called as a page sends a question, whose answer lands below the page. */
-  onPageAsk: () => void
-  /** Tool activity of the reply being written, before it is saved. */
-  liveEvents: ProviderActivityEvent[]
-  editing: MessageEditing
-  /** Projects a lab can be made in, and the one it is offered in first. */
-  labProjects: { id: string; title: string }[]
-  defaultLabProjectId: string | undefined
-  onOpenSource: (selection: SourceSelection) => void
+  /** Whether this is the chat's newest message. */
+  latest: boolean
+  /** Whether nothing that sends or changes messages can be pressed now. */
+  running: boolean
+  /** Whether one of this message's own actions is running. */
+  pending: boolean
+  copied: boolean
+  /** The text in the edit field, while this message is being edited. */
+  editText?: string
+  attachments: SavedChatAttachment[]
+  drillHref?: string
+  /** Absent on the learner's own messages. */
+  reply?: ReplyFacts
+  actions: RowActions
 }
 
 /** A reply that ended with no text: why, or that it was stopped. */
-function EmptyReply({ chat, latest }: { chat: SavedChat; latest: boolean }) {
+function EmptyReply({ failure }: { failure: ReplyFailure | undefined }) {
   // The chat's error belongs to its latest reply. An earlier one left
   // empty, or one the learner stopped, such as by talking over it, just
   // says so rather than reporting a failure.
-  if (!latest) return <p className="text-muted-foreground">No reply.</p>
+  if (!failure) return <p className="text-muted-foreground">No reply.</p>
   // An unavailable model is the title of the offer below.
-  if (chat.lastErrorReason === "model-unavailable") return null
-  if (chat.lastErrorReason === "aborted")
+  if (failure.reason === "model-unavailable") return null
+  if (failure.reason === "aborted")
     return <p className="text-muted-foreground">Stopped.</p>
-  return <p>{chat.lastError || "Blitz could not finish this reply."}</p>
+  return <p>{failure.problem || "Blitz could not finish this reply."}</p>
 }
 
 /** One of Blitz's replies: its thinking, notices, text, and an offer to continue it elsewhere. */
 function ReplyBody({
   message,
+  chatId,
   latest,
-  allAnnotations,
-  ...context
-}: MessageContext & {
-  message: SavedChatMessage
-  latest: boolean
-  allAnnotations: ChatAnnotation[]
+  running,
+  reply,
+  actions,
+}: Pick<MessageRowProps, "message" | "chatId" | "latest" | "running" | "actions"> & {
+  reply: ReplyFacts
 }) {
-  const { chat, replies, annotations, quizzes, pages, liveEvents } = context
+  const { findPage, quizSaving, failure } = reply
   const requests = message.agentRequests
     .map((value) => agentRequestFromValue(value))
     .filter(
       (request): request is AgentRequest =>
         request !== undefined && request.status !== "pending"
     )
-  const ownAnnotations = [
-    ...sentAnnotations(chat.messages).map((item) => ({ ...item, isDraft: false })),
-    ...annotations.items.map((item) => ({ ...item, isDraft: true })),
-  ].filter((item) => item.messageId === message.id)
 
   /** Gives this chat full access to a project and has it build the lab it offered. */
   const makeLab = (lab: LabBlock, projectId: string): void => {
     // The offer is the reply just before this, so the message only has to name it.
-    void replies.send({
+    void actions.send({
       message: `Make the lab “${lab.title}” you just described.`,
       buildIn: projectId as Id<"projects">,
     })
+  }
+
+  const blocks: InteractiveBlocksContextValue = {
+    streaming: message.status === "running",
+    quizSaving: quizSaving && {
+      ...quizSaving,
+      onSave: (quizIds, unitId) => actions.saveQuiz(message.id, quizIds, unitId),
+    },
+    answeredQuizzes: reply.answeredQuizzes,
+    onQuizAnswer: (block, selected) =>
+      actions.answerQuiz(message.id, block, selected),
+    // A page asks from wherever it is, since the learner may still be working in it.
+    findPage:
+      findPage &&
+      ((block) =>
+        findPage(message.id, block, running ? undefined : actions.askPage)),
+    // Suggested follow-ups send a new message from the latest reply only.
+    ...(latest && !running
+      ? {
+          onFollowUp: (text: string) => void actions.send({ message: text }),
+          labMaking: {
+            projects: reply.labProjects ?? [],
+            defaultProjectId: reply.defaultLabProjectId,
+            onMake: makeLab,
+          },
+        }
+      : {}),
   }
 
   return (
@@ -241,84 +330,42 @@ function ReplyBody({
         durationMs={message.durationMs}
         status={message.status}
         startedAt={message.createdAt}
-        events={
-          message.status === "running" && liveEvents.length
-            ? liveEvents
-            : message.providerEvents
-        }
+        events={reply.liveEvents ?? message.providerEvents}
         requests={requests}
       />
       <TurnNotices notices={message.notices} context="chat" />
       {message.content ? (
-        <InteractiveBlocksProvider
-          value={{
-            streaming: message.status === "running",
-            quizSaving: quizzes.savingFor(message),
-            answeredQuizzes: quizzes.answersFor(message.id),
-            onQuizAnswer: (block, selected) =>
-              quizzes.answer(message.id, block, selected),
-            // A page asks from wherever it is, since the learner may still be working in it.
-            findPage: (block) =>
-              pages.find(
-                message.id,
-                block,
-                replies.running
-                  ? undefined
-                  : (text, page) => {
-                      context.onPageAsk()
-                      void replies.send({ message: text, page })
-                    }
-              ),
-            // Suggested follow-ups send a new message from the latest reply only.
-            ...(latest && !replies.running
-              ? {
-                  onFollowUp: (text: string) => void replies.send({ message: text }),
-                  labMaking: {
-                    projects: context.labProjects,
-                    defaultProjectId: context.defaultLabProjectId,
-                    onMake: makeLab,
-                  },
-                }
-              : {}),
-          }}
-        >
+        <InteractiveBlocksProvider value={blocks}>
           <AnnotatedAssistantMessage
             messageId={message.id}
             content={message.content}
             citations={message.citations}
-            annotations={ownAnnotations}
-            allChatAnnotations={allAnnotations}
-            expandedAnnotationId={annotations.expandedId}
-            isReadOnly={replies.running}
-            onToggleExpand={annotations.toggle}
-            onCitation={(citation) =>
-              context.onOpenSource({
-                chatId: chat.id,
-                messageId: message.id,
-                citationId: citation.id,
-              })
-            }
+            citationsSpanFiles={message.citationsSpanFiles}
+            annotations={reply.annotations}
+            allChatAnnotations={reply.allAnnotations}
+            expandedAnnotationId={reply.expandedAnnotationId}
+            isReadOnly={running}
+            onToggleExpand={actions.toggleAnnotation}
+            onCitation={(citation) => actions.openSource(message.id, citation.id)}
             onAddAnnotation={(selectedText) =>
-              annotations.add(message.id, selectedText)
+              actions.addAnnotation(message.id, selectedText)
             }
-            onSaveAnnotation={annotations.save}
-            onDeleteAnnotation={annotations.remove}
+            onSaveAnnotation={actions.saveAnnotation}
+            onDeleteAnnotation={actions.removeAnnotation}
           />
         </InteractiveBlocksProvider>
       ) : message.status === "failed" ? (
-        <EmptyReply chat={chat} latest={latest} />
+        <EmptyReply failure={failure} />
       ) : null}
-      {latest &&
-      message.status === "failed" &&
-      isHandoffReason(chat.lastErrorReason) ? (
+      {failure && isHandoffReason(failure.reason) ? (
         <ProviderHandoffOffer
-          chatId={chat.id}
+          chatId={chatId}
           messageId={message.id}
-          providerId={chat.providerId}
-          reason={chat.lastErrorReason}
-          problem={chat.lastError}
-          disabled={replies.running}
-          onContinue={() => replies.continueReply(message.id)}
+          providerId={failure.providerId}
+          reason={failure.reason}
+          problem={failure.problem}
+          disabled={running}
+          onContinue={() => actions.continueReply(message.id)}
         />
       ) : null}
     </>
@@ -327,12 +374,16 @@ function ReplyBody({
 
 /** The learner's message as it is edited, sent again from a branch of the chat. */
 function EditMessage({
-  editing,
+  text,
   pending,
+  onChange,
+  onCancel,
   onSave,
 }: {
-  editing: MessageEditing
+  text: string
   pending: boolean
+  onChange: (text: string) => void
+  onCancel: () => void
   onSave: () => void
 }) {
   return (
@@ -342,10 +393,10 @@ function EditMessage({
         autoFocus
         maxLength={4_000}
         rows={3}
-        value={editing.text}
+        value={text}
         disabled={pending}
         className="max-h-48 min-w-[min(28rem,70vw)] resize-y rounded-xl border-0 bg-background text-base font-normal md:text-base"
-        onChange={(event) => editing.setText(event.target.value)}
+        onChange={(event) => onChange(event.target.value)}
       />
       <div className="flex justify-end gap-2">
         <Button
@@ -354,7 +405,7 @@ function EditMessage({
           size="pill-sm"
           className="hover:bg-foreground/10"
           disabled={pending}
-          onClick={editing.cancel}
+          onClick={onCancel}
         >
           Cancel
         </Button>
@@ -362,7 +413,7 @@ function EditMessage({
           type="button"
           variant="brand"
           size="pill-sm"
-          disabled={!editing.text.trim() || pending}
+          disabled={!text.trim() || pending}
           onClick={onSave}
         >
           {pending ? (
@@ -376,34 +427,216 @@ function EditMessage({
 }
 
 /**
+ * One message with what was sent with it and what can be done to it, redrawn only when that changes.
+ *
+ * `sameValue` compares every prop there is, so there is no list here to forget one
+ * from. Everything a row shows must come in as a prop, not be read from elsewhere
+ * while drawing. Exported for `tests/chat-message-redraws.test.ts`.
+ */
+export const MessageRow = memo(function MessageRow({
+  message,
+  chatId,
+  embedded,
+  latest,
+  running,
+  pending,
+  copied,
+  editText,
+  attachments,
+  drillHref,
+  reply,
+  actions,
+}: MessageRowProps) {
+  const fromLearner = message.role === "user"
+  const beingEdited = editText !== undefined
+  return (
+    <article
+      className={cn(
+        "group leading-relaxed",
+        fromLearner
+          ? "ml-auto flex max-w-[88%] flex-col items-end text-base sm:max-w-[78%]"
+          : cn(
+              "mr-auto w-full min-w-0 text-base",
+              !embedded && "text-[17px] md:text-lg md:leading-[1.68]"
+            )
+      )}
+    >
+      {attachments.length ? (
+        <ul
+          aria-label="Attached files and context"
+          className="mb-1.5 flex min-w-0 flex-wrap items-center justify-end gap-1.5"
+        >
+          {attachments.map((attachment) => (
+            <SavedAttachmentChip
+              key={attachment.id}
+              attachment={attachment}
+              chatId={chatId}
+            />
+          ))}
+        </ul>
+      ) : null}
+      <div
+        className={cn(
+          fromLearner && "rounded-[18px] bg-muted px-4 py-3 font-medium",
+          beingEdited && "w-full",
+          message.status === "failed" && !fromLearner && "text-destructive"
+        )}
+      >
+        {reply ? (
+          <ReplyBody
+            message={message}
+            chatId={chatId}
+            latest={latest}
+            running={running}
+            reply={reply}
+            actions={actions}
+          />
+        ) : beingEdited ? (
+          <EditMessage
+            text={editText}
+            pending={pending}
+            onChange={actions.setEditText}
+            onCancel={actions.cancelEdit}
+            onSave={() => actions.saveEdit(message.id)}
+          />
+        ) : (
+          <UserMessageBody
+            content={message.content}
+            annotations={message.annotations as FloatingAnnotation[]}
+          />
+        )}
+      </div>
+      {beingEdited ? null : (
+        <MessageActions
+          role={message.role}
+          status={message.status}
+          content={message.content}
+          time={{
+            label: formatMessageTime(message.createdAt),
+            iso: new Date(message.createdAt).toISOString(),
+          }}
+          latest={latest}
+          copied={copied}
+          disabled={running}
+          pending={pending}
+          drillHref={drillHref}
+          onCopy={() => actions.copy(message.id, message.content)}
+          onEdit={() => actions.beginEdit(message.id, message.content)}
+          onContinue={() => actions.continueReply(message.id)}
+          onQuiz={() => void actions.send({ message: QUIZ_ME_MESSAGE })}
+          onBranch={() => actions.branchFrom(message.id)}
+        />
+      )}
+    </article>
+  )
+}, sameValue)
+
+/**
  * Renders a chat's messages, oldest first.
  *
+ * @param props.actionId - Message whose edit, branch, steer or continuation is under way.
+ * @param props.liveEvents - Tool activity of the reply being written, before it is saved.
+ * @param props.labProjects - Projects a lab can be made in; `defaultLabProjectId` is offered first.
+ * @param props.onPageAsk - Called as a page sends a question, whose answer lands below the page.
  * @param props.onEditing - Called as a message opens for editing.
  * @param props.onCopyFailed - Called when a message couldn't be copied.
  */
 export function ChatMessages({
+  chat,
+  embedded,
+  replies,
+  actionId,
+  annotations,
+  quizzes,
+  pages,
+  onPageAsk,
+  liveEvents,
+  editing,
+  labProjects,
+  defaultLabProjectId,
+  onOpenSource,
   onEditing,
   onCopyFailed,
-  ...context
-}: MessageContext & {
+}: {
+  chat: SavedChat
+  embedded: boolean
+  replies: ChatReplies
+  actionId: string | undefined
+  annotations: DraftAnnotations
+  quizzes: ChatQuizzes
+  pages: ChatPages
+  onPageAsk: () => void
+  liveEvents: ProviderActivityEvent[]
+  editing: MessageEditing
+  labProjects: { id: string; title: string }[]
+  defaultLabProjectId: string | undefined
+  onOpenSource: (selection: SourceSelection) => void
   onEditing: () => void
   onCopyFailed: () => void
 }) {
-  const { chat, embedded, replies, actionId, editing } = context
   const { messages } = chat
   const [copiedId, setCopiedId] = useState<string>()
-  const allAnnotations = chatAnnotations(
-    sentAnnotations(messages),
-    context.annotations.items
-  )
+  const sent = sentAnnotations(messages)
+  const allAnnotations = chatAnnotations(sent, annotations.items)
+  const onReplies = [
+    ...sent.map((item) => ({ ...item, isDraft: false })),
+    ...annotations.items.map((item) => ({ ...item, isDraft: true })),
+  ]
 
-  /** Copies one user or assistant message and confirms the action inline. */
-  const copy = async ({ id, content }: SavedChatMessage): Promise<void> => {
-    try {
-      await writeClipboardText(content)
-      setCopiedId(id)
-    } catch {
-      onCopyFailed()
+  const actions = useStableHandlers<RowActions>({
+    /** Copies one user or assistant message and confirms the action inline. */
+    copy: (messageId, content) =>
+      void writeClipboardText(content).then(
+        () => setCopiedId(messageId),
+        onCopyFailed
+      ),
+    beginEdit: (messageId, content) => {
+      editing.begin(messageId, content)
+      onEditing()
+    },
+    setEditText: editing.setText,
+    cancelEdit: editing.cancel,
+    saveEdit: (messageId) => void replies.saveEdit(messageId, editing.text),
+    send: replies.send,
+    continueReply: (messageId) => void replies.continueReply(messageId),
+    branchFrom: (messageId) => void replies.branchFrom(messageId),
+    askPage: (text, page) => {
+      onPageAsk()
+      void replies.send({ message: text, page })
+    },
+    answerQuiz: quizzes.answer,
+    saveQuiz: quizzes.save,
+    openSource: (messageId, citationId) =>
+      onOpenSource({ chatId: chat.id, messageId, citationId }),
+    addAnnotation: annotations.add,
+    saveAnnotation: annotations.save,
+    removeAnnotation: annotations.remove,
+    toggleAnnotation: annotations.toggle,
+  })
+
+  /** Gathers what one reply shows from the rest of the chat. */
+  const replyFacts = (message: SavedChatMessage, latest: boolean): ReplyFacts => {
+    const own = onReplies.filter((item) => item.messageId === message.id)
+    return {
+      annotations: own,
+      allAnnotations,
+      expandedAnnotationId: own.some(({ id }) => id === annotations.expandedId)
+        ? annotations.expandedId
+        : undefined,
+      liveEvents:
+        message.status === "running" && liveEvents.length ? liveEvents : undefined,
+      quizSaving: quizzes.savingFor(message),
+      answeredQuizzes: quizzes.answersFor(message.id),
+      findPage: PAGE_FENCE.test(message.content) ? pages.find : undefined,
+      ...(latest && !replies.running ? { labProjects, defaultLabProjectId } : {}),
+      failure:
+        latest && message.status === "failed"
+          ? {
+              reason: chat.lastErrorReason,
+              problem: chat.lastError,
+              providerId: chat.providerId,
+            }
+          : undefined,
     }
   }
 
@@ -416,95 +649,30 @@ export function ChatMessages({
       aria-live="polite"
     >
       {messages.map((message, index) => {
-        const fromLearner = message.role === "user"
-        const beingEdited = editing.messageId === message.id
         const latest = index === messages.length - 1
-        const pending = actionId === message.id
-        const attachments = attachmentsSentWith(message, chat)
         return (
-          <article
+          <MessageRow
             key={message.id}
-            className={cn(
-              "group leading-relaxed",
-              fromLearner
-                ? "ml-auto flex max-w-[88%] flex-col items-end text-base sm:max-w-[78%]"
-                : cn(
-                    "mr-auto w-full min-w-0 text-base",
-                    !embedded && "text-[17px] md:text-lg md:leading-[1.68]"
-                  )
-            )}
-          >
-            {attachments.length ? (
-              <ul
-                aria-label="Attached files and context"
-                className="mb-1.5 flex min-w-0 flex-wrap items-center justify-end gap-1.5"
-              >
-                {attachments.map((attachment) => (
-                  <SavedAttachmentChip
-                    key={attachment.id}
-                    attachment={attachment}
-                    chatId={chat.id}
-                  />
-                ))}
-              </ul>
-            ) : null}
-            <div
-              className={cn(
-                fromLearner && "rounded-[18px] bg-muted px-4 py-3 font-medium",
-                beingEdited && "w-full",
-                message.status === "failed" && !fromLearner && "text-destructive"
-              )}
-            >
-              {!fromLearner ? (
-                <ReplyBody
-                  {...context}
-                  message={message}
-                  latest={latest}
-                  allAnnotations={allAnnotations}
-                />
-              ) : beingEdited ? (
-                <EditMessage
-                  editing={editing}
-                  pending={pending}
-                  onSave={() => void replies.saveEdit(message.id, editing.text)}
-                />
-              ) : (
-                <UserMessageBody
-                  content={message.content}
-                  annotations={message.annotations as FloatingAnnotation[]}
-                />
-              )}
-            </div>
-            {beingEdited ? null : (
-              <MessageActions
-                role={message.role}
-                status={message.status}
-                content={message.content}
-                time={{
-                  label: formatMessageTime(message.createdAt),
-                  iso: new Date(message.createdAt).toISOString(),
-                }}
-                latest={latest}
-                copied={copiedId === message.id}
-                disabled={replies.running}
-                pending={pending}
-                // Beside a page being studied, a drill would take the learner away from it.
-                drillHref={
-                  !embedded && chat.projectId
-                    ? `/projects/${chat.projectId}/practice/drill`
-                    : undefined
-                }
-                onCopy={() => void copy(message)}
-                onEdit={() => {
-                  editing.begin(message.id, message.content)
-                  onEditing()
-                }}
-                onContinue={() => void replies.continueReply(message.id)}
-                onQuiz={() => void replies.send({ message: QUIZ_ME_MESSAGE })}
-                onBranch={() => void replies.branchFrom(message.id)}
-              />
-            )}
-          </article>
+            message={message}
+            chatId={chat.id}
+            embedded={embedded}
+            latest={latest}
+            running={replies.running}
+            pending={actionId === message.id}
+            copied={copiedId === message.id}
+            editText={editing.messageId === message.id ? editing.text : undefined}
+            attachments={attachmentsSentWith(message, chat)}
+            // Beside a page being studied, a drill would take the learner away from it.
+            drillHref={
+              !embedded && chat.projectId
+                ? `/projects/${chat.projectId}/practice/drill`
+                : undefined
+            }
+            reply={
+              message.role === "assistant" ? replyFacts(message, latest) : undefined
+            }
+            actions={actions}
+          />
         )
       })}
     </div>

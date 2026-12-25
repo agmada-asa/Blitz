@@ -4,6 +4,7 @@ import { v } from "convex/values"
 import type { Doc, Id } from "./_generated/dataModel"
 import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
+import type { ChatCitation, CitationLink } from "../lib/citations"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { teachRedoStyleField } from "./teachFields"
 
@@ -12,8 +13,29 @@ const MAX_READ_ATTACHMENTS = 400
 
 /** Maximum idle time before a stranded running turn can be replaced. */
 export const STALE_TURN_MS = 2 * 60 * 1_000
+/**
+ * How far a running chat's `updatedAt` may trail its reply's writes. Moving it
+ * re-runs every query that reads the chat list, so a streamed write leaves it
+ * alone until it is this old. Judge a quiet turn with `turnIsStale`.
+ */
+export const CHAT_HEARTBEAT_MS = 15_000
 /** How long a Compact now request holds the chat before a new turn may start anyway. */
 export const COMPACTION_LEASE_MS = 5 * 60 * 1_000
+
+/**
+ * Whether a running turn has been quiet for `STALE_TURN_MS`, so counts as dead.
+ * The reply's own row is read too, because the chat's `updatedAt` can trail its
+ * last write by `CHAT_HEARTBEAT_MS`.
+ *
+ * @param reply - The running reply, when it still exists.
+ */
+export function turnIsStale(
+  chat: Pick<Doc<"workspaceChats">, "updatedAt">,
+  reply: Pick<Doc<"workspaceChatMessages">, "updatedAt"> | null,
+  now: number
+): boolean {
+  return Math.max(chat.updatedAt, reply?.updatedAt ?? 0) <= now - STALE_TURN_MS
+}
 
 /** Validator shared by card, file, link, and project context records. */
 const attachmentInput = v.object({
@@ -148,4 +170,65 @@ export function titleForMessage(message: string): string {
   return firstLine.length <= 64
     ? firstLine
     : `${firstLine.slice(0, 63).trimEnd()}…`
+}
+
+/**
+ * Cuts a reply's saved citation manifest down to what a reader can draw. A
+ * manifest holds every passage offered to the model, about a kilobyte each, and
+ * few are cited; a transcript is re-sent on every streamed write. Opening a
+ * citation loads its passage by id (`chatCitations.read`).
+ *
+ * @param content The reply's Markdown, whole or still streaming.
+ * @param citations The reply's saved manifest.
+ * @returns The manifest entries `content` links to as `citation:ID`, in manifest
+ *   order and without passage text, and whether the whole manifest spans more
+ *   than one file, which makes a citation chip name its file.
+ */
+export function linkedCitations(content: string, citations: readonly ChatCitation[]) {
+  // Every id holds underscores, which a model may escape as Markdown. The renderer
+  // unescapes a link before resolving it, so the escaped form counts here too.
+  const linked = new Set(
+    Array.from(content.matchAll(/citation:((?:[a-zA-Z0-9]|\\?[_-])+)/g), (match) =>
+      match[1].replaceAll("\\", "")
+    )
+  )
+  return {
+    citations: citations
+      .filter((citation) => linked.has(citation.id))
+      .map(({ id, filename, label }): CitationLink => ({ id, filename, label })),
+    citationsSpanFiles: citations.some(
+      (citation) => citation.filename !== citations[0].filename
+    ),
+  }
+}
+
+/**
+ * Shapes one saved message for a browser reading a transcript.
+ *
+ * @param message The stored row.
+ * @returns The message with absent fields made explicit and its citations cut
+ *   to the linked ones (see `linkedCitations`).
+ */
+export function messageView(message: Doc<"workspaceChatMessages">) {
+  return {
+    id: message._id,
+    clientMessageId: message.clientMessageId ?? null,
+    role: message.role,
+    content: message.content,
+    thought: message.thought ?? null,
+    durationMs: message.durationMs ?? null,
+    status: message.status,
+    agentApproval: message.agentApproval,
+    agentRequests: message.agentRequests ?? [],
+    providerEvents: message.providerEvents ?? [],
+    ...linkedCitations(message.content, message.citations ?? []),
+    annotations: message.annotations ?? [],
+    steeringNotes: message.steeringNotes ?? [],
+    notices: message.notices ?? [],
+    redoStyle: message.redoStyle ?? null,
+    replacesMessageId: message.replacesMessageId ?? null,
+    redoSectionId: message.redoSectionId ?? null,
+    continuedWith: message.continuedWith ?? null,
+    createdAt: message.createdAt,
+  }
 }

@@ -168,6 +168,7 @@ async function main(): Promise<void> {
       failure: failure ?? null,
       outlineSections: outline?.sections.length ?? 0,
       quizzes: reply ? findQuizBlocks(reply.content).length : 0,
+      // Passages the reply links to; `get` leaves out the rest of its manifest.
       citations: reply?.citations.length ?? 0,
       replyCharacters: reply?.content.length ?? 0,
     }

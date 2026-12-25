@@ -29,9 +29,9 @@ import {
   persistedChatProvider,
   providerSelection,
   recentAttachments,
-  STALE_TURN_MS,
   startTurnFields,
   titleForMessage,
+  turnIsStale,
 } from "./chatFields"
 
 /** Maximum earlier transcript text returned when a Codex thread needs recovery. */
@@ -174,13 +174,9 @@ async function recoverStaleTurn(
   chat: Chat,
   now: number
 ): Promise<void> {
-  if (
-    chat.status !== "running" ||
-    !chat.activeMessageId ||
-    chat.updatedAt > now - STALE_TURN_MS
-  )
-    return
+  if (chat.status !== "running" || !chat.activeMessageId) return
   const active = await ctx.db.get(chat.activeMessageId)
+  if (!turnIsStale(chat, active, now)) return
   if (active && active.status === "running") {
     const approval = active.agentApproval
     const terminal = approval

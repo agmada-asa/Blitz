@@ -177,13 +177,14 @@ export function useChatPages({
     [embedded, projectId, units]
   )
 
-  return {
-    /**
-     * Finds the page a block in one reply draws.
-     *
-     * @param onAsk - Sends a page's question, when the chat is free to take one.
-     */
-    find: (
+  /**
+   * Finds the page a block in one reply draws. It changes only when what it finds
+   * can, so a reply holding it isn't redrawn by anything else.
+   *
+   * @param onAsk - Sends a page's question, when the chat is free to take one.
+   */
+  const findPage = useCallback(
+    (
       messageId: string,
       block: VizBlock | VizUpdateBlock,
       onAsk?: (text: string, asking: AskingPage) => void
@@ -204,6 +205,11 @@ export function useChatPages({
           : {}),
       }
     },
+    [find, projectId, study, hrefFor]
+  )
+
+  return {
+    find: findPage,
 
     /** The pages that will go with the next message, for the composer to show. */
     attachments: attachments(reports),
