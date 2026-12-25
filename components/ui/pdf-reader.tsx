@@ -107,9 +107,12 @@ export function PdfReader({
   }
 
   // Track container width while ignoring 0-width rects when hidden in inactive tabs
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = containerRef.current
     if (!node) return
+    // Read at once: a cached page can open before the observer's first report,
+    // and the pages would then grow after the reader had scrolled to one.
+    if (node.clientWidth > 0) setWidth(node.clientWidth)
     const observer = new ResizeObserver(([entry]) => {
       const nextWidth = Math.floor(entry.contentRect.width)
       if (nextWidth > 0) {
