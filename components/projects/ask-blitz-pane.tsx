@@ -20,7 +20,6 @@ import {
   type LearningChatCard,
   type LearningSidePaneTab,
 } from "@/components/projects/learning-side-pane"
-import { useSidePaneParts } from "@/components/projects/side-pane-parts"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import type { Id } from "@/convex/_generated/dataModel"
 import { usePaneWidth } from "@/hooks/use-pane-width"
@@ -323,8 +322,6 @@ export function AskBlitzLayout({
   children: ReactNode
 }) {
   const { open } = ask
-  // Asked for before the pane is opened, so it is normally there by then.
-  useSidePaneParts()
   const paneWidth = usePaneWidth(PANE_WIDTH_KEY)
   const layoutRef = useRef<HTMLDivElement>(null)
   const started = open ? ask.chats[open.subject.key] : undefined

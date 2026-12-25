@@ -5,8 +5,12 @@
 import { useSyncExternalStore } from "react"
 
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
-import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
-import { SidePanePartMissing, useSidePaneParts, type SidePaneParts } from "@/components/projects/side-pane-parts"
+import { ChatWorkspace } from "@/components/chat/chat-workspace"
+import {
+  SourceReader,
+  type LearningSourceSelection,
+  type SourceSelection,
+} from "@/components/chat/source-pane"
 import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
 import { SidePanel } from "@/components/ui/side-panel"
@@ -79,8 +83,6 @@ type LearningSidePaneProps = {
   onClose: () => void
   /** Opens chat citations in the Source tab. */
   onOpenSource: (selection: SourceSelection) => void
-  /** The chat and reader, from a page that already has them. */
-  parts?: SidePaneParts
 }
 
 /** Subscribes to the desktop breakpoint used by the learning workspace. */
@@ -113,16 +115,12 @@ export function LearningSidePane({
   onCloseTab,
   onClose,
   onOpenSource,
-  parts,
 }: LearningSidePaneProps) {
   const desktop = useSyncExternalStore(
     subscribeDesktop,
     getDesktopSnapshot,
     getServerSnapshot
   )
-  const late = useSidePaneParts()
-  const loaded = parts ?? late.loaded
-  const { failed } = late
   // A lone chat has nothing to switch to, so its title row carries the close button.
   const chatOnly = chatOpen && !sourceSelection
   /** What the chat is about, unless it is a lesson's side chat. */
@@ -159,18 +157,14 @@ export function LearningSidePane({
           forceMount
           className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
         >
-          {loaded ? (
-            <loaded.SourceReader
-              key={
-                "kind" in sourceSelection
-                  ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`
-                  : `${sourceSelection.messageId}:${sourceSelection.citationId}`
-              }
-              selection={sourceSelection}
-            />
-          ) : (
-            <SidePanePartMissing failed={failed} />
-          )}
+          <SourceReader
+            key={
+              "kind" in sourceSelection
+                ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`
+                : `${sourceSelection.messageId}:${sourceSelection.citationId}`
+            }
+            selection={sourceSelection}
+          />
         </TabsContent>
       ) : null}
       {chatOpen && (chatCard || chatPassage || chatLesson) ? (
@@ -179,29 +173,24 @@ export function LearningSidePane({
           forceMount
           className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
         >
-          {loaded ? (
-            <loaded.ChatWorkspace
-              key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
-              // A saved chat already holds its card or passage, and either always starts a new chat.
-              initialCard={subject?.chatId ? undefined : chatCard}
-              initialPrompt={subject?.prompt}
-              initialPassage={subject?.chatId ? undefined : chatPassage}
-              initialChatId={subject ? subject.chatId : lessonChatId}
-              lesson={chatLesson}
-              cardChatStarting={subject?.starting}
-              onCardChatStarting={subject?.onChatStarting}
-              onCardChatStarted={subject?.onChatStarted}
-              onChatDeleted={subject?.onChatDeleted}
-              onDraftEdited={subject?.onDraftEdited}
-              embedded
-              showing={chatOnly || activeTab === "chat"}
-              onOpenSource={onOpenSource}
-              onClose={chatOnly ? onCloseTab : undefined}
-            />
-          ) : (
-            // The chat brings its own close button; until then this is the only one.
-            <SidePanePartMissing failed={failed} onClose={chatOnly ? onCloseTab : undefined} />
-          )}
+          <ChatWorkspace
+            key={chatCard?.id ?? chatPassage?.id ?? "lesson"}
+            // A saved chat already holds its card or passage, and either always starts a new chat.
+            initialCard={subject?.chatId ? undefined : chatCard}
+            initialPrompt={subject?.prompt}
+            initialPassage={subject?.chatId ? undefined : chatPassage}
+            initialChatId={subject ? subject.chatId : lessonChatId}
+            lesson={chatLesson}
+            cardChatStarting={subject?.starting}
+            onCardChatStarting={subject?.onChatStarting}
+            onCardChatStarted={subject?.onChatStarted}
+            onChatDeleted={subject?.onChatDeleted}
+            onDraftEdited={subject?.onDraftEdited}
+            embedded
+            showing={chatOnly || activeTab === "chat"}
+            onOpenSource={onOpenSource}
+            onClose={chatOnly ? onCloseTab : undefined}
+          />
         </TabsContent>
       ) : null}
     </Tabs>

@@ -10,8 +10,7 @@ import { useMutation } from "convex/react"
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 
 import type { LessonVoice } from "@/components/chat/chat-context"
-import { ChatWorkspace } from "@/components/chat/chat-workspace"
-import { SourceReader, type LearningSourceSelection, type SourceSelection } from "@/components/chat/source-pane"
+import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
 import type { LessonChat } from "@/components/learn/use-lesson-progress"
 import {
   LearningSidePane,
@@ -234,8 +233,6 @@ export function LessonSidePanel({
         className="hidden lg:block"
       />
       <LearningSidePane
-        // A lesson needs these anyway, so it doesn't wait for them.
-        parts={{ ChatWorkspace, SourceReader }}
         sourceSelection={source}
         chatOpen={chatOpen}
         chatLesson={{
