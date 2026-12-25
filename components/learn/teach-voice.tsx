@@ -33,6 +33,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
+import { warmSpeechVoice } from "@/lib/client/speech-playback"
 import { VoiceConnection } from "@/lib/client/voice-connection"
 import { DEFAULT_VOICE } from "@/lib/voices"
 import {
@@ -127,13 +128,14 @@ export type ReplyReaderState = "idle" | "loading" | "playing" | "error"
  * @param enabled - The learner's "Read replies aloud" choice.
  * @param messages - The Teach chat's messages, oldest first.
  * @param outline - The unit outline, for section titles.
- * @returns The reader's state, its last error, and a stop control.
+ * @returns The reader's state, its last error, a stop control, and `warm`, which loads the voice
+ * ahead of the first reply.
  */
 export function useReplyReader(
   enabled: boolean,
   messages: readonly VoiceMessage[],
   outline: TeachOutline | null
-): { state: ReplyReaderState; error: string; stop: () => void } {
+): { state: ReplyReaderState; error: string; stop: () => void; warm: () => void } {
   const savedSettings = useQuery(api.audioSettings.get)
   const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_VOICE
   const [state, setState] = useState<ReplyReaderState>("idle")
@@ -168,6 +170,8 @@ export function useReplyReader(
       streamId.current = last.id
       const release = claimReadAloud(() => current.stop())
       controller.signal.addEventListener("abort", () => { current.stop(); release() }, { once: true })
+      // The first sentence may be a while: have the voice loaded by then.
+      if (last.status === "running") warmSpeechVoice(voiceId)
     }
     stream.current?.update(spokenReplyText(last.content, outline), last.status !== "running")
     if (last.status !== "running") {
@@ -179,7 +183,9 @@ export function useReplyReader(
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 
-  return { state, error, stop }
+  const warm = useCallback(() => warmSpeechVoice(voiceId), [voiceId])
+
+  return { state, error, stop, warm }
 }
 
 /**
@@ -192,7 +198,7 @@ export function ReadRepliesToggle({
 }: {
   enabled: boolean
   onChange: (enabled: boolean) => void
-  reader: { state: ReplyReaderState; error: string; stop: () => void }
+  reader: { state: ReplyReaderState; error: string; stop: () => void; warm: () => void }
 }) {
   const speech = useSpeech()
   const reading = reader.state === "loading" || reader.state === "playing"
@@ -202,7 +208,11 @@ export function ReadRepliesToggle({
       <DropdownMenuSwitchItem
         checked={enabled}
         onCheckedChange={(checked) => {
-          if (checked) return speech.whenReady(() => onChange(true))
+          if (checked)
+            return speech.whenReady(() => {
+              onChange(true)
+              reader.warm()
+            })
           reader.stop()
           onChange(false)
         }}

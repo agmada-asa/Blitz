@@ -63,6 +63,7 @@ type FakeChild = EventEmitter & {
   pid: number
   command: string
   args: string[]
+  env: NodeJS.ProcessEnv
   kill: () => void
 }
 
@@ -75,11 +76,12 @@ function harness(options: Record<string, unknown> = {}) {
   const manager = new ServiceManager({
     cwd: process.cwd(),
     port: 43210,
-    spawnProcess: (command: string, args: string[]) => {
+    spawnProcess: (command: string, args: string[], spawnOptions: object) => {
       const child = new EventEmitter() as FakeChild
       child.pid = children.length + 1
       child.command = command
       child.args = args
+      child.env = (spawnOptions as { env: NodeJS.ProcessEnv }).env
       child.kill = () => child.emit("exit", 0, null)
       child.once("exit", () => byPid.delete(child.pid))
       children.push(child)
@@ -142,6 +144,29 @@ test("starts Convex and Next, checks both, then starts voice and background work
   assert.equal(manager.snapshot().worker.state, "running")
   assert.equal(manager.snapshot().voice.state, "running")
   await manager.stop()
+})
+
+test("launches a production Convex without file polling, keeping development and a user's value", async () => {
+  for (const [production, set, expected] of [
+    [true, undefined, "false"],
+    [true, "true", "true"],
+    [false, undefined, undefined],
+    [false, "0", "0"],
+  ] as const) {
+    const { manager, children } = harness({
+      production,
+      environment: set === undefined ? {} : { CHOKIDAR_USEPOLLING: set },
+    })
+    await manager.start()
+    assert.equal(children[0].env.CHOKIDAR_USEPOLLING, expected)
+    // A restarted Convex keeps it, and no other service gets the override.
+    children[0].emit("exit", 1, null)
+    await settle()
+    assert.equal(children.at(-1)?.env.CHOKIDAR_USEPOLLING, expected)
+    for (const child of children.slice(1, -1))
+      assert.equal(child.env.CHOKIDAR_USEPOLLING, set)
+    await manager.stop()
+  }
 })
 
 test("keeps restarting a crashing worker without stopping other services", async () => {

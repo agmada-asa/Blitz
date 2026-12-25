@@ -16,7 +16,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { VoiceBolt, type BoltState } from "@/components/voice/voice-bolt"
 import { VoiceConnection } from "@/lib/client/voice-connection"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
-import { duckSpeech, speechOutputLevel, unlockSpeech } from "@/lib/client/speech-playback"
+import { duckSpeech, speechOutputLevel, unlockSpeech, warmSpeechVoice } from "@/lib/client/speech-playback"
 import { DEFAULT_VOICE } from "@/lib/voices"
 import { cn } from "@/lib/utils"
 
@@ -232,6 +232,8 @@ export function useVoiceSession({ onStart, onTurn, onInterrupt, reply, busy, rea
   const start = useCallback(() => {
     setError(""); setPhase("starting"); setHeard(""); setSpeaking(""); setCut(null)
     unlockSpeech()
+    // The voice unloads when idle. Loading it now overlaps the learner talking and the reply being written.
+    warmSpeechVoice(settings?.narratorVoiceId ?? DEFAULT_VOICE)
     callbacks.current.onStart?.()
     readingId.current = readOnStart ? "" : reply?.id ?? ""
     const generation = ++session.current
@@ -288,7 +290,7 @@ export function useVoiceSession({ onStart, onTurn, onInterrupt, reply, busy, rea
         if (generation === session.current) { stop(); setError(startError(caught)) }
       }
     })()
-  }, [readOnStart, reply?.id, reply?.text, sendTurn, stop, stopReading, resume])
+  }, [readOnStart, reply?.id, reply?.text, sendTurn, stop, stopReading, resume, settings])
 
   const mute = useCallback((value: boolean) => {
     setMuted(value); connection.current?.mute(value)

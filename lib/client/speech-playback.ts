@@ -81,6 +81,18 @@ function cancelPreparation(): void {
   preparation = undefined
 }
 
+/**
+ * Asks the computer running Blitz to start loading a voice, for when speech is about to be needed: a
+ * voice conversation or reading replies aloud has started. Returns at once, and a failure is silent.
+ */
+export function warmSpeechVoice(voiceId: string): void {
+  void fetch("/api/audio/speech?warm=1", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ voiceId }),
+  }).catch(() => undefined)
+}
+
 /** Quietly prepares one opening; callers release it when content changes or disappears. */
 export function prepareSpeechOpening(
   text: string,

@@ -178,6 +178,12 @@ export interface RunProviderTextTurnRequest {
   readonly seed?: PortableTranscript
   /** Whether this turn should use a disposable session. */
   readonly ephemeral?: boolean
+  /**
+   * Tells a new Codex thread the names of the learner's own MCP tools, which
+   * waits for every one of their servers to start. Defaults to on for chats and
+   * off for `ephemeral` turns. Without it the model can still search for them.
+   */
+  readonly listMcpTools?: boolean
   /** Hosted search mode for providers that support it. */
   readonly webSearchMode?: "cached" | "indexed" | "live" | "disabled"
   /** Sandbox policy for the selected provider. */
@@ -267,9 +273,10 @@ function withTimeout<T>(operation: Promise<T>, ms: number): Promise<T> {
 /**
  * Codex thread settings for a turn: Blitz's approval policy and sandbox,
  * hosted search, the workspace-only write rules, and MCP tool names listed for
- * the model, then the caller's overrides on top. Blitz sets no MCP servers of
- * its own, so the names come from the user's Codex config, which the app-server
- * loads for every thread; with none configured the listing is skipped.
+ * the model where the turn may want them, then the caller's overrides on top.
+ * Blitz sets no MCP servers of its own, so the names come from the user's Codex
+ * config, which the app-server loads for every thread; with none configured the
+ * listing is skipped.
  */
 export function codexThreadOptions(
   request: RunProviderTextTurnRequest,
@@ -284,7 +291,7 @@ export function codexThreadOptions(
   return {
     approvalPolicy,
     sandbox,
-    listMcpTools: true,
+    listMcpTools: request.listMcpTools ?? !request.ephemeral,
     ...(request.ephemeral === undefined
       ? {}
       : { ephemeral: request.ephemeral }),

@@ -13,6 +13,7 @@ In `lib/server/providers/`:
 | `run-text-turn.ts` | `runProviderTextTurn`, the entry point. Turns Blitz's access settings into each provider's thread options, checks the model, and drops options a provider lacks (`supportedTurnRequest`) |
 | `engine-turn.ts` | One turn on an engine: deadline, cancellation, output limits, which text is the reply and which is thought, failure copy and cleanup |
 | `registry.ts` | The list of providers, and each one's install and sign-in check |
+| `availability-checks.ts` | [Sharing a running check](#shared-setup-checks) between `/api/providers` requests |
 | `command.ts` | Finds each provider's command: `BLITZ_<PROVIDER>_COMMAND`, or the usual one on `PATH` |
 | `engines.ts` | Creates each engine, and maps availability and model catalogues into Blitz's shapes |
 | `runtime-compat.ts` | Blitz's own version floors for OpenCode and Antigravity |
@@ -85,7 +86,7 @@ Only Codex has an operating-system sandbox that can limit writes to the project.
 
 **Background work** always runs restricted, whatever is saved. Claude Code loads no settings, skills, plugins, hooks, MCP servers or tools. OpenCode denies every tool, though it still loads the learner's plugins. Antigravity runs sandboxed. Research turns keep only web search and page fetch.
 
-**Codex** gets an explicit approval policy and sandbox on start and resume. Threads that can write also set `sandbox_workspace_write`, so writes stay in the workspace with no network and no shared temporary folders. Project agents send `approvalsReviewer: "user"`, so approvals always reach the learner rather than Codex's own reviewer.
+**Codex** gets an explicit approval policy and sandbox on start and resume. Threads that can write also set `sandbox_workspace_write`, so writes stay in the workspace with no network and no shared temporary folders. Project agents send `approvalsReviewer: "user"`, so approvals always reach the learner rather than Codex's own reviewer. A chat's new thread is told the names of the learner's own MCP tools (`listMcpTools`), which waits for every one of their servers to start. Lessons and background work skip that, because they don't use those tools.
 
 **Claude Code** chats load the learner's own user-level setup, including their MCP servers, with hooks off. Project and local settings aren't loaded, because an agent could have written them.
 
@@ -98,6 +99,12 @@ Only Codex has an operating-system sandbox that can limit writes to the project.
 ## Sign-in
 
 Every engine uses the sign-in already on this computer. An API key works as well as a subscription (`requireSubscription: false`), and turns on [spending limits](ai-model-settings.md#spending-limits) for Claude Code's background work.
+
+## Shared setup checks
+
+A setup check starts every provider's CLI, so requests to `GET /api/providers` that arrive together share one check per provider (`lib/server/providers/availability-checks.ts`). Opening **Settings > AI** sends several at once.
+
+No finished answer is kept, so a sign-in or sign-out made anywhere shows on the next request. A running check can be joined for 5 seconds after it starts, and connecting or disconnecting from Settings stops that provider's running check being joined.
 
 ## Structured replies
 

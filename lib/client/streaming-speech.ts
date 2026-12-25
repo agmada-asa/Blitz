@@ -3,6 +3,39 @@ import { pieceEnd, speakablePieces } from "../speech-pieces.ts"
 import { spokenMarkdownText } from "../spoken-markdown.ts"
 import { playSpeechSections, type PlaybackMonitor } from "./speech-playback.ts"
 
+/**
+ * Cuts the next stretch of a reply into the pieces the player asks to have spoken.
+ *
+ * @param pending Markdown not cut yet.
+ * @param complete Whether the reply has finished, so what's left is spoken without a sentence end.
+ * @returns How much of `pending` was used and its pieces, none for a stretch with nothing to say,
+ * such as a code block; null while a sentence is still being written.
+ */
+function cutSpeech(pending: string, complete: boolean): { end: number; pieces: string[] } | null {
+  const boundary = pieceEnd(pending)
+  const end = boundary >= 0 ? boundary : complete ? pending.length : 0
+  if (!end) return null
+  const words = spokenMarkdownText(pending.slice(0, end))
+  // Whole sentences keep Kokoro's intonation intact; only overlong ones are split, at a clause.
+  return { end, pieces: words.trim() ? speakablePieces(words) : [] }
+}
+
+/**
+ * The first piece {@link StreamingSpeech} will ask for when it reads `text` from the start. Read
+ * aloud prepares it ahead of the click, and only that exact text is found in the cache.
+ *
+ * @returns Undefined while there is nothing to say yet.
+ */
+export function openingPiece(text: string, complete: boolean): string | undefined {
+  let consumed = 0
+  for (;;) {
+    const cut = cutSpeech(text.slice(consumed), complete)
+    if (!cut) return undefined
+    if (cut.pieces.length) return cut.pieces[0]
+    consumed += cut.end
+  }
+}
+
 /** One growing reply. Unread text may change; rewriting consumed text stops playback. */
 export class StreamingSpeech {
   private text = ""
@@ -60,15 +93,10 @@ export class StreamingSpeech {
     if (!text.startsWith(this.text.slice(0, this.consumed))) { this.stop(); return }
     this.text = text
     while (!this.controller.signal.aborted) {
-      const pending = text.slice(this.consumed)
-      const boundary = pieceEnd(pending)
-      const end = boundary >= 0 ? boundary : complete ? pending.length : 0
-      if (!end) break
-      this.consumed += end
-      const words = spokenMarkdownText(pending.slice(0, end))
-      if (!words.trim()) continue
-      // Whole sentences keep Kokoro's intonation intact; only overlong ones are split, at a clause.
-      for (const piece of speakablePieces(words)) {
+      const cut = cutSpeech(text.slice(this.consumed), complete)
+      if (!cut) break
+      this.consumed += cut.end
+      for (const piece of cut.pieces) {
         if (this.skip > 0) { this.skip--; this.played++ } else this.queue.push(piece)
       }
     }

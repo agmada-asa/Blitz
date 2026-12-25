@@ -16,7 +16,8 @@ import { projectAgentInstructions } from "./project-agent.ts"
 import type { RunProviderTextTurnRequest } from "./providers/run-text-turn.ts"
 
 /**
- * Returns the sandbox, approval policy, and instructions for a Teach turn.
+ * Returns the sandbox, approval policy, and instructions for a Teach turn, and
+ * skips listing the learner's own MCP tools, which a lesson has no use for.
  *
  * @param providerId - The session's provider.
  * @param workspaceDirectory - The unit's project folder.
@@ -26,11 +27,12 @@ export function teachTurnSettings(
   workspaceDirectory: string
 ): Pick<
   RunProviderTextTurnRequest,
-  "sandbox" | "approvalPolicy" | "developerInstructions"
+  "sandbox" | "approvalPolicy" | "developerInstructions" | "listMcpTools"
 > {
   return {
     sandbox: "read-only",
     approvalPolicy: "never",
+    listMcpTools: false,
     developerInstructions: projectAgentInstructions(
       workspaceDirectory,
       "",

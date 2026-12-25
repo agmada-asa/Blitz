@@ -71,6 +71,7 @@ Heart speaks for a lifelike voice that was chosen on another computer and can't 
 - **Starting** may take up to ten minutes, or 20 for Whisper, which covers a first download.
 - **Each request** has two minutes, starting once the worker is ready. A timeout kills the worker, and the next request waits for it to exit before starting another. A failed request leaves it running, and is never retried by itself.
 - **Idle** workers stop after ten minutes.
+- **Ahead of need**: starting a voice conversation or voice lesson, turning on **Read replies aloud**, or a reply starting to be written while it's on begins loading Kokoro (`POST /api/audio/speech?warm=1`), so the first sentence doesn't wait for it. Opening a page doesn't, and nothing is loaded while a lifelike voice will speak or speech isn't set up.
 - **Exit**: Node kills its workers as it exits, and each one checks its parent every second, in case the server was killed outright.
 - **Threads**: numerical libraries get two, to keep heat down. That limits threads, not total CPU use.
 
@@ -78,9 +79,9 @@ After switching branches under `npm run dev`, restart the whole launcher so its 
 
 ## Read aloud
 
-`POST /api/audio/speech` takes up to 12,000 characters, or 120 for a preparation request. Recordings split their text into short pieces and call `synthesizeToFile` for each.
+`POST /api/audio/speech` takes up to 12,000 characters, or 360 for a preparation request. Recordings split their text into short pieces and call `synthesizeToFile` for each.
 
-**Starting quickly.** A finished reply is cut into an opening of at most 120 characters, a second section as short, then sections of up to 360, at sentence or word boundaries (`lib/speech-text.ts`). The visible lesson or newest reply has its opening made ahead of time, after 250 ms. Older replies prepare on hover or focus. Preparing never plays anything, sends nothing off the computer, and is dropped when the content or the learner moves on. Text that wasn't prepared or cached still has to be spoken first.
+**Starting quickly.** A reply is spoken a sentence at a time, in the pieces described in [voice](voice.md#how-a-reply-is-spoken). The newest chat reply has its first piece made ahead of time, 250 ms after it comes into view. Older replies and lesson sections prepare on hover or focus. What's prepared is exactly what playback asks for first (`openingPiece` in `lib/client/streaming-speech.ts`). Preparing never plays anything, sends nothing off the computer, and is dropped when the content or the learner moves on. Text that wasn't prepared or cached still has to be spoken first.
 
 **Priority.** The queue serves playback first, then recordings, then preparation. The same text and voice share one synthesis. Work nobody wants any more is removed unless it has started, so playback can still wait for one recording piece to finish.
 
