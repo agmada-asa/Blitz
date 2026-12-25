@@ -86,7 +86,7 @@ Only Codex has an operating-system sandbox that can limit writes to the project.
 
 **Background work** always runs restricted, whatever is saved. Claude Code loads no settings, skills, plugins, hooks, MCP servers or tools. OpenCode denies every tool, though it still loads the learner's plugins. Antigravity runs sandboxed. Research turns keep only web search and page fetch.
 
-**Codex** gets an explicit approval policy and sandbox on start and resume. Threads that can write also set `sandbox_workspace_write`, so writes stay in the workspace with no network and no shared temporary folders. Project agents send `approvalsReviewer: "user"`, so approvals always reach the learner rather than Codex's own reviewer.
+**Codex** gets an explicit approval policy and sandbox on start and resume. Threads that can write also set `sandbox_workspace_write`, so writes stay in the workspace with no network and no shared temporary folders. Project agents send `approvalsReviewer: "user"`, so approvals always reach the learner rather than Codex's own reviewer. A chat's new thread is told the names of the learner's own MCP tools (`listMcpTools`), which waits for every one of their servers to start. Lessons and background work skip that, because they don't use those tools.
 
 **Claude Code** chats load the learner's own user-level setup, including their MCP servers, with hooks off. Project and local settings aren't loaded, because an agent could have written them.
 
