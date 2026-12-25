@@ -19,6 +19,7 @@ import {
   buildQuestionBankPrompt,
   createQuestionCollector,
   DEFAULT_BANK_BATCH,
+  MAX_BANK_BATCH,
   parseQuestionBank,
   parseRecaps,
   questionBankSchema,
@@ -282,7 +283,11 @@ export async function runQuestionBank(
       generationId,
       rejectedCount: rejected,
       recaps,
-      questions: questions.filter((question) => !early.has(question)).map(quizPayload),
+      // One save takes a batch at most; a second reply can bring more than was missing.
+      questions: questions
+        .filter((question) => !early.has(question))
+        .slice(0, MAX_BANK_BATCH)
+        .map(quizPayload),
     })
     await client.mutation(api.practice.finishGeneration, { generationId })
   } catch (error) {

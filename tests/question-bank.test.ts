@@ -626,6 +626,21 @@ test("questions two failed saves held back are saved at the end, with their reca
   }
 })
 
+test("held back questions and a long second reply are cut to one batch, not refused", async () => {
+  const long = bank(Array.from({ length: 30 }, (_, index) => choice(index + 6)))
+  const result = await runClaudeSaving(
+    async (apply, call) => {
+      if (call <= 2) throw new Error("fetch failed")
+      return apply()
+    },
+    replies(BROKEN_AFTER_FIVE),
+    structured(long)
+  )
+  assert.equal(result.run?.status, "completed")
+  assert.equal(result.questions.length, 30)
+  assert.ok(result.questions.some((item) => item.question === "Question 1: which is right?"))
+})
+
 test("a run whose saves all fail says so instead of finishing with nothing", async () => {
   const full = bank(Array.from({ length: 15 }, (_, index) => choice(index + 1)))
   const result = await runClaudeSaving(async () => {
