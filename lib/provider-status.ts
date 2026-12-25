@@ -6,12 +6,6 @@
 
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 
-/**
- * Response header of `GET /api/providers` saying where the answer came from:
- * `checked` just now, `cached`, or `stale` with a refresh running behind it.
- */
-export const PROVIDER_CHECK_HEADER = "x-provider-check"
-
 /** A provider's status in a couple of words, and how it should read. */
 export type ProviderStatus = {
   label: "Connected" | "Sign in needed" | "Not installed" | "Update needed" | "Couldn’t check"

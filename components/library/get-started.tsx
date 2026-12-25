@@ -9,9 +9,9 @@ import { PageLead, PageTitle } from "@/components/page-container"
 import { PathMarker, type PathState } from "@/components/progress/progress-path"
 import { Button } from "@/components/ui/button"
 import { AI_PROVIDER_OPTIONS } from "@/lib/ai-model-settings"
-import { readProviders } from "@/lib/client/read-providers"
 import { openImport } from "@/lib/client/share"
 import { hasConnectedProvider } from "@/lib/provider-status"
+import type { ProviderAvailability } from "@/lib/server/providers/types"
 
 /** Where agents are connected. */
 const AI_SETTINGS = "/settings?tab=ai"
@@ -24,16 +24,16 @@ function useConnectedAgents(): string[] | null {
   const [names, setNames] = useState<string[] | null>(null)
   useEffect(() => {
     const controller = new AbortController()
-    readProviders(
-      (providers) =>
+    fetch("/api/providers", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return
+        const providers = (await response.json()) as ProviderAvailability[]
         setNames(
           AI_PROVIDER_OPTIONS.filter((option) =>
             hasConnectedProvider(providers.filter((provider) => provider.providerId === option.id))
           ).map((option) => option.label)
-        ),
-      // With none connected, the learner may have just signed one in.
-      { signal: controller.signal, recheck: (providers) => !hasConnectedProvider(providers) }
-    )
+        )
+      })
       // The step still links to Settings, which says what went wrong.
       .catch(() => {})
     return () => controller.abort()

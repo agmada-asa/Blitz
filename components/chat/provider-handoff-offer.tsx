@@ -20,9 +20,9 @@ import { Button } from "@/components/ui/button"
 import {
   handoffCandidates,
   providerLabel,
+  type HandoffAvailability,
   type HandoffReason,
 } from "@/lib/provider-handoff"
-import { readProviders } from "@/lib/client/read-providers"
 import type { AiProviderId } from "@/lib/ai-model-settings"
 
 /** What the offer knows about the other providers while it checks them. */
@@ -43,21 +43,20 @@ function useHandoffCandidates(currentProviderId: string): Candidates {
   })
   useEffect(() => {
     const controller = new AbortController()
-    readProviders(
-      (providers) =>
+    fetch("/api/providers", { cache: "no-store", signal: controller.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("Provider check failed")
+        return response.json() as Promise<HandoffAvailability[]>
+      })
+      .then((providers) =>
         setCandidates({
           state: "ready",
           providers: handoffCandidates(currentProviderId, providers),
-        }),
-      {
-        signal: controller.signal,
-        // With nowhere to move the chat, the learner may have just signed in.
-        recheck: (providers) =>
-          !handoffCandidates(currentProviderId, providers).length,
-      }
-    ).catch(() => {
-      if (!controller.signal.aborted) setCandidates({ state: "failed" })
-    })
+        })
+      )
+      .catch(() => {
+        if (!controller.signal.aborted) setCandidates({ state: "failed" })
+      })
     return () => controller.abort()
   }, [currentProviderId])
   return candidates

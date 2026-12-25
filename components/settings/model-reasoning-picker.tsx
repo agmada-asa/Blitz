@@ -53,7 +53,6 @@ import {
   type AiTask,
 } from "@/lib/ai-model-settings"
 import { saveProviderModels } from "@/lib/client/provider-model-cache"
-import { readProviders } from "@/lib/client/read-providers"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { cn } from "@/lib/utils"
 
@@ -237,16 +236,19 @@ export function ModelReasoningPicker({
   // Probe provider health for setup guidance
   useEffect(() => {
     const controller = new AbortController()
-    readProviders(
-      (providers) => {
+    fetch("/api/providers", { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Provider check failed")
+        return response.json() as Promise<ProviderAvailability[]>
+      })
+      .then((providers) => {
         setAvailability(providers)
         setAvailabilityError(false)
         saveProviderModels(providers)
-      },
-      { signal: controller.signal }
-    ).catch(() => {
-      if (!controller.signal.aborted) setAvailabilityError(true)
-    })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAvailabilityError(true)
+      })
     return () => controller.abort()
   }, [probe])
 
