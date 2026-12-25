@@ -2,6 +2,7 @@
 
 import type { ConvexHttpClient } from "convex/browser"
 import { serverConvexClient } from "./convex.ts"
+import { readReviewFeedPage } from "./review-feed.ts"
 
 import { api } from "../../convex/_generated/api.js"
 import type { Id } from "../../convex/_generated/dataModel.js"
@@ -260,7 +261,7 @@ export async function fetchLearningFeed(input: {
     : undefined
   const cursor = decodeFeedCursor(input.cursor)
   try {
-    const result = await convexClient().query(api.practice.feed, {
+    const result = await readReviewFeedPage(convexClient(), {
       projectId,
       seen: cursor.seen,
       position: cursor.position,

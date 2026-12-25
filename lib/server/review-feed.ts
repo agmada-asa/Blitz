@@ -1,0 +1,85 @@
+/**
+ * Reads one page of the Review feed from Convex in parts: the started units,
+ * then each module's ranking data, then the chosen cards. One query holding
+ * every question would pass Convex's 16 MB read limit on a large account, and
+ * it could not be cached, because it takes the session and the clock. The
+ * ranking reads take neither, so later pages read only what changed.
+ */
+
+import type { ConvexHttpClient } from "convex/browser"
+
+import { api } from "../../convex/_generated/api.js"
+import type { Id } from "../../convex/_generated/dataModel.js"
+import { planFeedPage, type FeedUnitRanking } from "../feed-plan.ts"
+import type { FeedCard, FeedResponse } from "../learning/client-contracts.ts"
+
+/** Module reads in flight at once, to leave the backend room for other queries. */
+const MODULE_READS_AT_ONCE = 8
+
+/** One page as `practice.feed` returned it, before the route adds its cursor. */
+export type ReviewFeedPage = Pick<FeedResponse, "cards" | "projects" | "topics"> & {
+  hasMaterial: boolean
+}
+
+/** What to read a page for; the fields mean what they do in `practice.feed`. */
+export type ReviewFeedRequest = {
+  projectId?: Id<"projects">
+  seen: string[]
+  position: number
+  limit: number
+  now: number
+}
+
+/**
+ * Makes one attempt at a page.
+ * @returns The page, and whether a chosen item was gone by the time it was read.
+ */
+async function readOnce(
+  client: ConvexHttpClient,
+  { projectId, seen, position, limit, now }: ReviewFeedRequest
+): Promise<{ page: ReviewFeedPage; stale: boolean }> {
+  const { units, projects } = await client.query(api.practice.feedModules, { projectId })
+  const moduleIds = [...new Set(units.map((unit) => unit.projectId))]
+  const byUnit = new Map<string, FeedUnitRanking>()
+  for (let start = 0; start < moduleIds.length; start += MODULE_READS_AT_ONCE) {
+    const modules = await Promise.all(
+      moduleIds
+        .slice(start, start + MODULE_READS_AT_ONCE)
+        .map((id) => client.query(api.practice.feedCandidates, { projectId: id }))
+    )
+    for (const ranking of modules.flat()) byUnit.set(ranking.unitId, ranking)
+  }
+  // Modules are read one by one, but ties are broken in the order of all units.
+  const ranked = units.flatMap((unit) => byUnit.get(unit.id) ?? [])
+  const { itemIds, hasMaterial } = planFeedPage(ranked, seen, now, limit)
+  const read = itemIds.length ? await client.query(api.practice.feedCards, { ids: itemIds }) : []
+  const cards = read
+    .filter((card) => card !== null)
+    .map((card, index) => ({ ...card, key: `${card.id}:${position + index}` }) as FeedCard)
+
+  const titles = new Map(projects.map((project) => [project.id, project.title]))
+  const studied = new Set(
+    units.filter((unit) => byUnit.has(unit.id)).map((unit) => String(unit.projectId))
+  )
+  return {
+    page: {
+      cards,
+      projects: [...studied].map((id) => ({ id, title: titles.get(id) ?? "" })),
+      topics: [],
+      hasMaterial,
+    },
+    stale: cards.length < itemIds.length,
+  }
+}
+
+/**
+ * Returns one page of the Review feed. When an item is deleted between being
+ * chosen and being read, the page is chosen again from the newer data.
+ */
+export async function readReviewFeedPage(
+  client: ConvexHttpClient,
+  request: ReviewFeedRequest
+): Promise<ReviewFeedPage> {
+  const first = await readOnce(client, request)
+  return first.stale ? (await readOnce(client, request)).page : first.page
+}

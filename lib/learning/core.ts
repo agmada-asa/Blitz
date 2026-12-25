@@ -1,7 +1,7 @@
 /**
  * Defines Blitz's portable learning contracts and the small deterministic
  * rules used to evaluate answers and update concept review state. Review
- * cards are chosen by `practice.feed` and `lib/drill.ts`, not here.
+ * cards are chosen by `lib/feed-plan.ts` and `lib/drill.ts`, not here.
  *
  * This module only works with plain data. It can be imported by the browser
  * or a server adapter without bringing in a framework or a persistence client.

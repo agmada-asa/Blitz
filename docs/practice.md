@@ -145,7 +145,7 @@ so a paper's answers are never shown before it is taken.
 
 ## Review feed
 
-`GET /api/learning/feed` serves `practice.feed`: questions and recaps from
+`GET /api/learning/feed` serves questions and recaps from
 units the learner has started (a Teach outline exists or a question was
 answered), in drill order, with a recap placed before a question on a concept
 that is not strong yet (at most one recap per two questions). Archived modules
@@ -153,6 +153,16 @@ are left out of the mixed feed. The cursor holds the latest 300 item IDs
 shown and a count of all cards shown, which keys each card so a repeat in a
 later round is a new card; when everything has been shown, a new round begins
 that still skips the most recent eight. The feed never ends.
+
+A page is read in parts, because every question of a large account is more
+than one Convex query may read (16 MB). `lib/server/review-feed.ts` asks
+`practice.feedModules` for the started units, `practice.feedCandidates` for
+each module's ranking data, ranks them with `planFeedPage`
+(`lib/feed-plan.ts`) and reads the chosen cards with `practice.feedCards`. The
+ranking reads take no clock or session state, so Convex answers them from its
+cache until that module changes. One module is still read whole, which allows
+it roughly 12,000 items. `practice.feed` is the earlier single query, kept for
+a server from the previous release.
 
 `/review` (`components/feed/feed.tsx`) shows one card at a time on the
 [question screen](#the-question-screen). It loads 20 at a time and fetches

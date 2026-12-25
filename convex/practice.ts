@@ -29,6 +29,7 @@ import {
   type ConceptStrength,
   type DrillCandidate,
 } from "../lib/drill"
+import type { FeedUnitRanking } from "../lib/feed-plan"
 
 /** A generation run older than this is treated as abandoned. */
 const GENERATION_LEASE_MS = 10 * 60 * 1000
@@ -845,5 +846,120 @@ export const feed = query({
       topics: [] as Array<{ id: string; projectId: string; title: string }>,
       hasMaterial: questions.length > 0,
     }
+  },
+})
+
+/**
+ * The first of three reads that serve one Review page without reading every
+ * question in one query, which Convex caps at 16 MB: this one, then
+ * `feedCandidates` for each module, then `feedCards` for the chosen items.
+ * `lib/server/review-feed.ts` joins them. `feed` above does the same in one
+ * query and stays for a server from the previous release.
+ *
+ * @returns The started units whose material belongs in the feed, in the order
+ *   ties are broken, and the titles of the modules they belong to.
+ */
+export const feedModules = query({
+  args: { projectId: v.optional(v.id("projects")) },
+  handler: async (ctx, { projectId }) => {
+    const allUnits = projectId
+      ? await ctx.db
+          .query("units")
+          .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
+          .collect()
+      : await ctx.db.query("units").collect()
+    // Archived modules leave the mixed feed; filtering to one still shows it.
+    const projects = projectId
+      ? [await ctx.db.get(projectId)].filter((project) => project !== null)
+      : await ctx.db.query("projects").collect()
+    const archived = new Set(
+      projects
+        .filter((project) => !projectId && project.archivedAt !== undefined)
+        .map((project) => String(project._id))
+    )
+    return {
+      projects: projects.map((project) => ({ id: String(project._id), title: project.title })),
+      units: allUnits
+        .filter((unit) => unit.startedAt && !archived.has(String(unit.projectId)))
+        .map((unit) => ({ id: String(unit._id), projectId: unit.projectId, title: unit.title })),
+    }
+  },
+})
+
+/**
+ * Returns what ranking needs from one module's started units. It takes no
+ * clock or session state, so Convex answers from its cache until the module's
+ * units, items or reviews change.
+ *
+ * @returns One entry for each started unit that has material.
+ */
+export const feedCandidates = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const units = await ctx.db
+      .query("units")
+      .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
+      .collect()
+    const reviews = await reviewsByConcept(ctx, projectId)
+    const result: FeedUnitRanking[] = []
+    for (const unit of units) {
+      if (!unit.startedAt) continue
+      const items = (
+        await ctx.db
+          .query("learningItems")
+          .withIndex("by_unit", (q) => q.eq("unitId", unit._id))
+          .collect()
+      ).filter((item) => !item.archivedAt)
+      if (!items.length) continue
+      const ranking: FeedUnitRanking = { unitId: String(unit._id), questions: [], recaps: [] }
+      for (const item of items) {
+        const conceptId = String(item.conceptId)
+        if (item.type === "explain") {
+          ranking.recaps.push({ itemId: String(item._id), conceptId })
+          continue
+        }
+        if (!isPracticeQuestion(item)) continue
+        const review = reviews.get(conceptId)
+        ranking.questions.push({
+          itemId: String(item._id),
+          conceptId,
+          createdAt: item.createdAt,
+          ...(item.lastOutcome
+            ? { lastOutcome: item.lastOutcome, lastAnsweredAt: item.lastAnsweredAt }
+            : {}),
+          strength: conceptStrength(historyOf(review)),
+          ...(review && review.attemptCount > 0 ? { conceptDueAt: review.dueAt } : {}),
+        })
+      }
+      result.push(ranking)
+    }
+    return result
+  },
+})
+
+/**
+ * Returns the chosen Review cards, without their keys or answer keys.
+ *
+ * @param ids Item IDs in page order.
+ * @returns One entry per ID; null for an item deleted or archived since it was chosen.
+ */
+export const feedCards = query({
+  args: { ids: v.array(v.string()) },
+  handler: async (ctx, { ids }) => {
+    const unitTitles = new Map<string, string>()
+    const cards = []
+    for (const id of ids) {
+      const itemId = ctx.db.normalizeId("learningItems", id)
+      const item = itemId ? await ctx.db.get(itemId) : null
+      if (!item || item.archivedAt) {
+        cards.push(null)
+        continue
+      }
+      const unitKey = String(item.unitId)
+      if (!unitTitles.has(unitKey))
+        unitTitles.set(unitKey, (item.unitId && (await ctx.db.get(item.unitId))?.title) || "")
+      cards.push(feedCard(item, unitTitles.get(unitKey)!))
+    }
+    return cards
   },
 })
