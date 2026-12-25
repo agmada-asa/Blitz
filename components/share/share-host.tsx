@@ -5,14 +5,14 @@
  * `openShare` and `openImport`, and the Mac app opens a file by loading a page
  * with `?import=` in its address.
  *
- * This is on every route, so the dialogs are downloaded apart from it: when the
- * page is quiet, or when one is first asked for.
+ * This is on every route, so the dialogs are downloaded apart from it, as soon
+ * as the page is on screen, and asked for again until they arrive.
  */
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { useLazyModule, usePreloadWhenIdle } from "@/hooks/use-lazy-module"
+import { useLazyModule } from "@/hooks/use-lazy-module"
 import { lazyModule } from "@/lib/client/lazy-module"
 import {
   dropOpenedShare,
@@ -44,10 +44,8 @@ export function ShareHost() {
   const [shown, setShown] = useState<Shown | null>(null)
   const picker = useRef<HTMLInputElement>(null)
   const close = () => setShown(null)
-  usePreloadWhenIdle(shareDialogs)
-  usePreloadWhenIdle(importDialogs)
-  const sharing = useLazyModule(shareDialogs, shown?.dialog === "share")
-  const importing = useLazyModule(importDialogs, shown !== null && shown.dialog !== "share")
+  const sharing = useLazyModule(shareDialogs)
+  const importing = useLazyModule(importDialogs)
   /** The code for the dialog that is wanted. */
   const wanted = shown?.dialog === "share" ? sharing : importing
 
@@ -114,7 +112,6 @@ export function ShareHost() {
       ) : (
         <WaitingDialog
           failed={wanted.failed}
-          onRetry={wanted.retry}
           onClose={() => {
             if (shown.dialog === "import") dropOpenedShare(shown.opened.token)
             close()
@@ -126,14 +123,16 @@ export function ShareHost() {
 }
 
 /** Stands in for a dialog whose code is still on its way, or didn't arrive. */
-function WaitingDialog({ failed, onRetry, onClose }: { failed: boolean; onRetry: () => void; onClose: () => void }) {
+function WaitingDialog({ failed, onClose }: { failed: boolean; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent onOpenAutoFocus={(event) => event.preventDefault()}>
         <DialogHeader>
           <DialogTitle className="pr-8">{failed ? "This couldn't open" : "Opening…"}</DialogTitle>
           <DialogDescription role={failed ? "alert" : "status"}>
-            {failed ? "Check that Blitz is still running, then try again." : "This takes a moment on a slow connection."}
+            {failed
+              ? "It will try again when Blitz can be reached. If it doesn't, reload the page."
+              : "This takes a moment on a slow connection."}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -141,8 +140,8 @@ function WaitingDialog({ failed, onRetry, onClose }: { failed: boolean; onRetry:
             Cancel
           </Button>
           {failed ? (
-            <Button variant="brand" onClick={onRetry}>
-              Try again
+            <Button variant="brand" onClick={() => window.location.reload()}>
+              Reload page
             </Button>
           ) : null}
         </DialogFooter>
