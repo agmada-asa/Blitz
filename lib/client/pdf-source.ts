@@ -61,6 +61,8 @@ export async function openPdfSource(
     stallMs = STALL_MS,
   }: { signal: AbortSignal; onDropped: () => void; stallMs?: number }
 ): Promise<{ source: DocumentInitParameters; drawn: () => void }> {
+  // The reader was closed before its first request: ask for nothing.
+  if (signal.aborted) throw new Error(PDF_DROPPED_MESSAGE)
   // Follows the caller's signal by hand: `AbortSignal.any` is missing on older phones.
   const requests = new AbortController()
   let closed = false
@@ -73,7 +75,6 @@ export async function openPdfSource(
     requests.abort()
   }
   signal.addEventListener("abort", close, { once: true })
-  if (signal.aborted) close()
 
   /**
    * Restarts the time limit, shared by all requests so that one waiting its turn
@@ -98,6 +99,30 @@ export async function openPdfSource(
       pending -= 1
       alive()
     }
+  }
+
+  /**
+   * Reads a whole response body, noting each arrival, so that a slow download is
+   * given up only when it stops and not for taking long.
+   */
+  async function receiveAll(response: Response): Promise<Uint8Array> {
+    const parts: Uint8Array[] = []
+    let size = 0
+    const reader = response.body!.getReader()
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      parts.push(value)
+      size += value.byteLength
+      alive()
+    }
+    const bytes = new Uint8Array(size)
+    let at = 0
+    for (const part of parts) {
+      bytes.set(part, at)
+      at += part.byteLength
+    }
+    return bytes
   }
 
   /** Reads exactly `length` bytes of a response body, noting each arrival. */
@@ -136,7 +161,7 @@ export async function openPdfSource(
       response.headers.get("accept-ranges") !== "bytes" ||
       response.headers.has("content-encoding")
     )
-      return { whole: new Uint8Array(await response.arrayBuffer()) }
+      return { whole: await receiveAll(response) }
     const head = await receive(response, RANGE_CHUNK_BYTES)
     first.abort()
     return { head, length, etag }

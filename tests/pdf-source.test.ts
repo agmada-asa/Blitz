@@ -236,6 +236,45 @@ for (const fault of ["cut", "stall", "replace"] as const) {
   })
 }
 
+test("a slow download that keeps arriving is waited for, and one that stops is not", async () => {
+  const stand = globalThis.fetch
+  /** Sends ten bytes, one every 20 ms, ending or falling silent after `count`. */
+  const trickle = (count: number) => async (_input: unknown, init?: RequestInit) =>
+    // No size header, as for a file attached to a chat.
+    new Response(
+      new ReadableStream({
+        async start(controller) {
+          init!.signal!.addEventListener("abort", () => controller.error(new Error("aborted")))
+          for (let sent = 0; sent < count; sent += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            controller.enqueue(new Uint8Array([sent]))
+          }
+          if (count === 10) controller.close()
+        },
+      })
+    )
+  try {
+    globalThis.fetch = trickle(10) as typeof fetch
+    const { source } = await open(() => assert.fail("nothing was dropped"), 100)
+    assert.deepEqual([...(source.data as Uint8Array)], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    globalThis.fetch = trickle(4) as typeof fetch
+    await assert.rejects(open(() => {}, 100), { message: PDF_DROPPED_MESSAGE })
+  } finally {
+    globalThis.fetch = stand
+  }
+})
+
+test("a reader closed before its first request asks for nothing", async () => {
+  serve(balanced)
+  await assert.rejects(
+    openPdfSource(pdfjs, "http://localhost/book.pdf", {
+      signal: AbortSignal.abort(),
+      onDropped: () => assert.fail("a closed reader is not told"),
+    })
+  )
+  assert.equal(server.requests, 0)
+})
+
 test("a first request that stalls gives up with the same message", async () => {
   serve(balanced, "stall", 0)
   await assert.rejects(open(() => {}, 50), { message: PDF_DROPPED_MESSAGE })
