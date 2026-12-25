@@ -74,13 +74,11 @@ function createEarlySaver(
   const collector = createQuestionCollector()
   const rawRecaps: unknown[] = []
   const waiting: QuizBlock[] = []
-  /** Writes a batch with the recaps its concepts have. */
-  const save = (batch: QuizBlock[]) => {
+  const texts: string[] = []
+  /** The recaps read so far for the concepts these questions are on. */
+  const recapsFor = (batch: QuizBlock[]) => {
     const concepts = new Set(batch.map((question) => conceptName(question.concept)))
-    return persist(
-      batch,
-      parseRecaps(rawRecaps).filter((recap) => concepts.has(conceptName(recap.concept)))
-    )
+    return parseRecaps(rawRecaps).filter((recap) => concepts.has(conceptName(recap.concept)))
   }
   const saved = new Set<string>()
   let writing: Promise<void> | undefined
@@ -91,7 +89,7 @@ function createEarlySaver(
     while (!stopped && waiting.length) {
       const batch = waiting.splice(0)
       try {
-        await save(batch)
+        await persist(batch, recapsFor(batch))
         for (const question of batch) saved.add(questionKey(question))
       } catch (error) {
         stopped = true
@@ -111,7 +109,9 @@ function createEarlySaver(
       rawRecaps.push(...readRecaps(event.delta))
       for (const raw of read(event.delta)) {
         const question = collector.add(raw)
-        if (question) waiting.push(question)
+        if (!question) continue
+        waiting.push(question)
+        texts.push(question.question)
       }
       if (!stopped && waiting.length) writing ??= write()
     },
@@ -123,10 +123,18 @@ function createEarlySaver(
     },
     /** Whether this question has already been saved. */
     has: (question: QuizBlock): boolean => saved.has(questionKey(question)),
-    /** After a failed turn, saves what was completed but not yet written. Never throws. */
-    async rescue(): Promise<void> {
+    /** The text of every question completed so far, saved or not, newest first. */
+    texts: (): string[] => [...texts].reverse(),
+    /**
+     * After a failed turn, saves what was completed but not yet written. Never throws.
+     * @returns The questions that still could not be saved, with their recaps.
+     */
+    async rescue(): Promise<{ questions: QuizBlock[]; recaps: ConceptRecap[] }> {
       await writing
-      if (waiting.length) await save(waiting.splice(0)).catch(() => undefined)
+      // Early saving may have stopped at a failure; this is one more try.
+      stopped = false
+      await write()
+      return { questions: [...waiting], recaps: recapsFor(waiting) }
     },
   }
 }
@@ -238,7 +246,7 @@ export async function runQuestionBank(
       bank = readBank(result)
     } catch (error) {
       if (!claude) throw error
-      await early.rescue()
+      const unsaved = await early.rescue()
       const missing = bankBatchSize(count) - early.count()
       console.warn("Practice reply could not be read; asking again with the schema", {
         message: error instanceof Error ? error.message : "Unknown error",
@@ -247,10 +255,26 @@ export async function runQuestionBank(
       // Nothing missing means only the end of the reply was spoiled.
       if (missing <= 0) bank = { questions: [], recaps: [], rejected: 0 }
       else {
-        // Read again, so the prompt lists what this run has already saved.
+        // Read again, for what the unit holds now. This run's own questions go
+        // first, because the prompt lists only so many.
         const again = await client.query(api.practice.generationContext, { unitId })
         if (!again) throw error
-        bank = readBank(await ask(again, missing, { schema: true }))
+        const existingQuestions = [...new Set([...early.texts(), ...again.existingQuestions])]
+        bank = readBank(await ask({ ...again, existingQuestions }, missing, { schema: true }))
+      }
+      // What could not be saved is in no reply that will be read, so it goes in here.
+      const held = new Set(unsaved.questions.map(questionKey))
+      const recapped = new Set(unsaved.recaps.map((recap) => conceptName(recap.concept)))
+      bank = {
+        ...bank,
+        questions: [
+          ...unsaved.questions,
+          ...bank.questions.filter((question) => !held.has(questionKey(question))),
+        ],
+        recaps: [
+          ...unsaved.recaps,
+          ...bank.recaps.filter((recap) => !recapped.has(conceptName(recap.concept))),
+        ],
       }
     }
     const { questions, recaps, rejected } = bank

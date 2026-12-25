@@ -515,6 +515,14 @@ test("Claude Code writes the reply as text, so its questions are saved as they a
  * ask beyond the list fails the test.
  */
 async function runClaude(...asks: Array<(turn: FakeTurn) => void | Promise<void>>) {
+  return runClaudeSaving(undefined, ...asks)
+}
+
+/** `runClaude` with a say in how each save goes, as `runBank` has. */
+async function runClaudeSaving(
+  save: Parameters<typeof runBank>[1],
+  ...asks: Array<(turn: FakeTurn) => void | Promise<void>>
+) {
   const engine = new FakeEngine("claude", (turn) => {
     const script = asks[engine.runs.length - 1]
     assert.ok(script, "asked more often than expected")
@@ -523,7 +531,7 @@ async function runClaude(...asks: Array<(turn: FakeTurn) => void | Promise<void>
   const provider = process.env.BLITZ_REPLY_PROVIDER
   process.env.BLITZ_REPLY_PROVIDER = "claude-code"
   try {
-    return { ...(await runBank(() => {}, undefined, {}, engine)), engine }
+    return { ...(await runBank(() => {}, save, {}, engine)), engine }
   } finally {
     if (provider === undefined) delete process.env.BLITZ_REPLY_PROVIDER
     else process.env.BLITZ_REPLY_PROVIDER = provider
@@ -594,6 +602,44 @@ test("two unreadable Claude replies fail the run and keep what the first finishe
   assert.equal(result.run?.createdCount, 5)
   assert.equal(result.run?.status, "failed")
   assert.equal(result.run?.error, "The questions came back in the wrong format. Try again.")
+})
+
+test("questions two failed saves held back are saved at the end, with their recaps", async () => {
+  const full = bank(Array.from({ length: 15 }, (_, index) => choice(index + 1)))
+  for (const [asks, kept] of [
+    // The whole batch streamed, so nothing is asked again.
+    [[replies(`${full.slice(0, -1)},"}`)], 15],
+    // Five streamed; the second reply repeats them.
+    [[replies(BROKEN_AFTER_FIVE), structured(SEVEN)], 7],
+  ] as const) {
+    const result = await runClaudeSaving(
+      async (apply, call) => {
+        if (call <= 2) throw new Error("fetch failed")
+        return apply()
+      },
+      ...asks
+    )
+    assert.equal(result.questions.length, kept)
+    assert.equal(result.run?.createdCount, kept)
+    assert.equal(result.recaps.length, 2)
+    assert.equal(result.run?.status, "completed")
+  }
+})
+
+test("a run whose saves all fail says so instead of finishing with nothing", async () => {
+  const full = bank(Array.from({ length: 15 }, (_, index) => choice(index + 1)))
+  const result = await runClaudeSaving(async () => {
+    throw new Error("fetch failed")
+  }, replies(`${full.slice(0, -1)},"}`))
+  assert.equal(result.questions.length, 0)
+  assert.equal(result.run?.status, "failed")
+})
+
+test("the second ask lists this run's own questions first", async () => {
+  const result = await runClaude(replies(BROKEN_AFTER_FIVE), structured(SEVEN))
+  const input = result.engine.runs[1]!.input
+  const text = typeof input === "string" ? input : input.text
+  assert.match(text, /existing questions:\n- Question 5: which is right\?\n- Question 4:/)
 })
 
 test("a stop during the second ask keeps what the first finished", async () => {
