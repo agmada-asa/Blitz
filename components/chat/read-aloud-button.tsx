@@ -12,12 +12,8 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { DEFAULT_VOICE } from "@/lib/voices"
 import { spokenMarkdownText } from "@/lib/spoken-markdown"
-import { splitSpeechText } from "@/lib/speech-text"
-import { StreamingSpeech } from "@/lib/client/streaming-speech"
-import { unlockSpeech } from "@/lib/client/speech-playback"
-import {
-  prepareSpeechOpening,
-} from "@/lib/client/speech-playback"
+import { openingPiece, StreamingSpeech } from "@/lib/client/streaming-speech"
+import { prepareSpeechOpening, unlockSpeech } from "@/lib/client/speech-playback"
 
 /** Current local playback state for one readable item. */
 type PlaybackState = "idle" | "loading" | "playing" | "error"
@@ -58,10 +54,9 @@ export function ReadAloudButton({
   const speech = useSpeech()
   const savedSettings = useQuery(api.audioSettings.get)
   const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_VOICE
-  const chunks = useMemo(
-    () => splitSpeechText(spokenMarkdownText(text)),
-    [text]
-  )
+  const speakable = useMemo(() => Boolean(spokenMarkdownText(text).trim()), [text])
+  // Exactly what playback asks for first, so that preparing it is what saves the wait.
+  const opening = useMemo(() => openingPiece(text, !streaming), [text, streaming])
   const [state, setState] = useState<PlaybackState>("idle")
   const [error, setError] = useState("")
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -87,17 +82,17 @@ export function ReadAloudButton({
 
   /** Prepares only the opening, using the same text and voice as foreground playback. */
   const prepareOpening = useCallback(() => {
-    if (!speech.ready || savedSettings === undefined || !chunks[0]) return
-    const key = JSON.stringify([voiceId, chunks[0]])
+    if (!speech.ready || savedSettings === undefined || !opening) return
+    const key = JSON.stringify([voiceId, opening])
     if (preparationKeyRef.current === key) return
     releasePreparationRef.current?.()
     preparationKeyRef.current = key
-    const release = prepareSpeechOpening(chunks[0], voiceId)
+    const release = prepareSpeechOpening(opening, voiceId)
     releasePreparationRef.current = () => {
       release()
       preparationKeyRef.current = undefined
     }
-  }, [chunks, savedSettings, speech.ready, voiceId])
+  }, [opening, savedSettings, speech.ready, voiceId])
 
   useEffect(() => {
     if (!prepare || savedSettings === undefined) return
@@ -136,7 +131,7 @@ export function ReadAloudButton({
 
   /** Requests short WAV sections and plays each as soon as it is ready. */
   async function startPlayback() {
-    if (!chunks.length) return
+    if (!speakable) return
     activeReadAloudStop?.stop()
     setError("")
     setState("loading")
@@ -199,7 +194,7 @@ export function ReadAloudButton({
         onFocus={prepareOpening}
         onPointerLeave={() => releasePreparationRef.current?.()}
         onBlur={() => releasePreparationRef.current?.()}
-        disabled={!chunks.length}
+        disabled={!speakable}
         onClick={togglePlayback}
       >
         {state === "loading" ? (
