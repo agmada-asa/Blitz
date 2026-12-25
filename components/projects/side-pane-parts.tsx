@@ -3,18 +3,24 @@
 /**
  * The chat and source reader inside the learning side panel, downloaded apart
  * from the pages that can open it: they are large and most visits never open the
- * panel. A page asks for them as soon as it is on screen, so they are normally
+ * panel. A lesson is the exception and brings them with it, since downloading
+ * them late made it slower to appear. Other pages ask for them as soon as it is on screen, so they are normally
  * there before the panel is opened. The panel itself loads with the page, so
  * its tabs, close button and focus work while they are still on their way.
  */
 
 import { useLayoutEffect, useRef } from "react"
 
+import type { ChatWorkspace } from "@/components/chat/chat-workspace"
+import type { SourceReader } from "@/components/chat/source-pane"
 import { Button } from "@/components/ui/button"
 import { useLazyModule } from "@/hooks/use-lazy-module"
 import { lazyModule } from "@/lib/client/lazy-module"
 
 /** The panel's large parts. */
+export type SidePaneParts = { ChatWorkspace: typeof ChatWorkspace; SourceReader: typeof SourceReader }
+
+/** Those parts, downloaded on their own. */
 const sidePaneParts = lazyModule(() =>
   Promise.all([import("@/components/chat/chat-workspace"), import("@/components/chat/source-pane")]).then(
     ([chat, source]) => ({ ChatWorkspace: chat.ChatWorkspace, SourceReader: source.SourceReader })

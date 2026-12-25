@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react"
 
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
-import { SidePanePartMissing, useSidePaneParts } from "@/components/projects/side-pane-parts"
+import { SidePanePartMissing, useSidePaneParts, type SidePaneParts } from "@/components/projects/side-pane-parts"
 import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
 import { SidePanel } from "@/components/ui/side-panel"
@@ -79,6 +79,8 @@ type LearningSidePaneProps = {
   onClose: () => void
   /** Opens chat citations in the Source tab. */
   onOpenSource: (selection: SourceSelection) => void
+  /** The chat and reader, from a page that already has them. */
+  parts?: SidePaneParts
 }
 
 /** Subscribes to the desktop breakpoint used by the learning workspace. */
@@ -111,13 +113,16 @@ export function LearningSidePane({
   onCloseTab,
   onClose,
   onOpenSource,
+  parts,
 }: LearningSidePaneProps) {
   const desktop = useSyncExternalStore(
     subscribeDesktop,
     getDesktopSnapshot,
     getServerSnapshot
   )
-  const { loaded, failed } = useSidePaneParts()
+  const late = useSidePaneParts()
+  const loaded = parts ?? late.loaded
+  const { failed } = late
   // A lone chat has nothing to switch to, so its title row carries the close button.
   const chatOnly = chatOpen && !sourceSelection
   /** What the chat is about, unless it is a lesson's side chat. */
