@@ -34,11 +34,18 @@ function fakeEngine(name: string) {
     killNow: () => undefined,
   }
 }
+/** How often Kokoro was asked to load, and whether it can. */
+const loads = { count: 0, fail: false }
+/** An engine that only counts being loaded. */
+const warm = async () => {
+  loads.count += 1
+  if (loads.fail) throw new Error("no voice")
+}
 /** The voices' shared state, filled before the module reads it. */
 const { SpeechQueue } = await import("../lib/server/speech-queue.ts")
 Object.assign(globalThis, {
   __blitzSpeech: {
-    kokoro: fakeEngine("kokoro"),
+    kokoro: { ...fakeEngine("kokoro"), warm },
     chatterbox: fakeEngine("chatterbox"),
     queue: new SpeechQueue(),
     readAloudCacheMaintenance: Promise.resolve(),
@@ -148,4 +155,22 @@ test("a failed download is said plainly, stops a recording, and can be tried aga
   installPython(0)
   await downloadLifelike()
   assert.deepEqual(lifelikeStatus(), { state: "ready" })
+})
+
+test("warming loads Kokoro only when it's the engine that will speak, and downloads nothing", async () => {
+  const { warmVoice } = await load()
+  loads.count = 0
+  installPython(0)
+  // A lifelike voice that isn't here yet is stood in for by Heart, so Kokoro is what to load.
+  await warmVoice("young")
+  await warmVoice("af_bella")
+  assert.equal(loads.count, 2)
+  assert.equal(existsSync(downloads), false)
+  installModel()
+  await warmVoice("young")
+  assert.equal(loads.count, 2)
+  loads.fail = true
+  await assert.rejects(warmVoice("af_heart"), { message: "no voice" })
+  loads.fail = false
+  assert.deepEqual(spoken, [])
 })

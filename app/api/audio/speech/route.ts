@@ -1,4 +1,8 @@
-/** Exposes bounded, same-origin text-to-speech in the local voices. */
+/**
+ * Exposes bounded, same-origin text-to-speech in the local voices. `POST` returns a WAV of the text;
+ * `POST ?warm=1` with only a `voiceId` starts loading that voice for speech that is about to be asked
+ * for, and answers at once.
+ */
 
 import { isVoiceId, SPOKEN_VOICE_HEADER } from "@/lib/voices"
 import { SPEECH_OPENING_CHARS } from "@/lib/speech-text"
@@ -6,7 +10,9 @@ import {
   SPEECH_MAX_TEXT_LENGTH,
   SpeechUnavailableError,
   synthesizeWav,
+  warmVoice,
 } from "@/lib/server/speech"
+import { speechStatus } from "@/lib/server/speech-setup"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 
 /** Runs local model inference in the Node.js process environment. */
@@ -68,6 +74,13 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
   const body = input as Record<string, unknown>
+  if (new URL(request.url).searchParams.get("warm") === "1") {
+    // Never while speech is missing or being set up: loading then could start a download.
+    if (isVoiceId(body.voiceId) && (await speechStatus()).setup === "ready")
+      // Not awaited. A load that fails stays silent, and the speech asked for next tries again.
+      void warmVoice(body.voiceId).catch(() => undefined)
+    return new Response(null, { status: 204 })
+  }
   if (
     typeof body.text !== "string" ||
     !body.text.trim() ||

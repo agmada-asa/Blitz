@@ -154,6 +154,18 @@ export async function loadDefaultVoice(): Promise<void> {
   await kokoro.warm()
 }
 
+/**
+ * Loads Kokoro ahead of speech that is about to be asked for, when it's the engine that will speak
+ * `voiceId`. A lifelike voice that is here speaks for itself, so nothing is loaded for it, and this
+ * never starts a lifelike download. A load already under way is joined.
+ * @throws WorkerError when Kokoro can't load; the request for speech that follows reports it.
+ */
+export async function warmVoice(voiceId: VoiceId): Promise<void> {
+  if (!canSpeak) return
+  if (isLifelike(voiceId) && canSpeakLifelike && lifelikeStatus().state === "ready") return
+  await kokoro.warm()
+}
+
 /** Ends the voices' processes, so the next request starts one in the Python environment there now. */
 export async function stopSpeech(): Promise<void> {
   await Promise.all([kokoro.stop(), chatterbox.stop()])
