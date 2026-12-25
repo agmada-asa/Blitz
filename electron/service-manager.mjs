@@ -410,14 +410,29 @@ export class ServiceManager {
       const releaseArgs = this.production
         ? ["--typecheck", "disable", "--codegen", "disable"]
         : []
-      this.define("convex", "node", [
-        CONVEX_CLI,
-        "dev",
-        "--tail-logs",
-        "disable",
-        ...releaseArgs,
-        ...portArgs,
-      ])
+      // The CLI watches its files with a bundled chokidar that has no fsevents,
+      // so on macOS it stats each one 10 times a second for as long as Blitz
+      // runs. A production stack turns that off; a value the user set wins.
+      // Development keeps polling: `fs.watch` loses a file imported from outside
+      // `convex/` once an editor or `git` replaces it, so edits would not push.
+      this.define(
+        "convex",
+        "node",
+        [
+          CONVEX_CLI,
+          "dev",
+          "--tail-logs",
+          "disable",
+          ...releaseArgs,
+          ...portArgs,
+        ],
+        this.production
+          ? {
+              ...environment,
+              CHOKIDAR_USEPOLLING: environment.CHOKIDAR_USEPOLLING ?? "false",
+            }
+          : undefined
+      )
     }
     // Next runs directly in the group this supervisor records, not through a
     // launcher such as `scripts/dev.mjs` that would move it into a group of
@@ -667,9 +682,12 @@ export class ServiceManager {
     }
   }
 
-  /** Records how to launch one named service so restarts reuse the same command. */
-  define(name, command, args) {
-    this.definitions.set(name, { command, args })
+  /**
+   * Records how to launch one named service so restarts reuse the same command.
+   * `env` replaces the shared service environment for this service only.
+   */
+  define(name, command, args, env) {
+    this.definitions.set(name, { command, args, env })
   }
 
   /** Spawns one defined service and schedules a backoff restart if it exits unexpectedly. */
@@ -679,7 +697,7 @@ export class ServiceManager {
     if (!definition) return
     const child = this.spawnProcess(definition.command, definition.args, {
       cwd: this.cwd,
-      env: this.environment,
+      env: definition.env ?? this.environment,
       stdio: this.stdio,
       detached: process.platform !== "win32",
       // Without it the Windows app, which has no console, opens one per service.
