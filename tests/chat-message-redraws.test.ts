@@ -396,7 +396,7 @@ test("every prop of a message draws it again when it changes, and none when rebu
     findPage: () => undefined,
     labProjects: [],
     defaultLabProjectId: "p1",
-    failure: { reason: "aborted", problem: undefined, providerId: "codex" } as Reply["failure"],
+    failure: { reason: "aborted", problem: null, providerId: "codex" } as Reply["failure"],
   }
   // Activity and pages are only there on some replies, so they are asked for by name.
   const view = mount("row")
