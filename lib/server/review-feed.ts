@@ -13,8 +13,12 @@ import type { Id } from "../../convex/_generated/dataModel.js"
 import { planFeedPage, type FeedUnitRanking } from "../feed-plan.ts"
 import type { FeedCard, FeedResponse } from "../learning/client-contracts.ts"
 
-/** Module reads in flight at once, to leave the backend room for other queries. */
-const MODULE_READS_AT_ONCE = 8
+/**
+ * Module reads in flight at once, to leave the backend room for other queries.
+ * With 60 modules, eight at once more than doubled another screen's query time
+ * while a page loaded; four costs the page little and the other screen less.
+ */
+const MODULE_READS_AT_ONCE = 4
 
 /** One page as `practice.feed` returned it, before the route adds its cursor. */
 export type ReviewFeedPage = Pick<FeedResponse, "cards" | "projects" | "topics"> & {
