@@ -1,7 +1,8 @@
 /**
  * Decides how the PDF reader gets a file's bytes. A small file is downloaded
  * whole; a large one is read in byte ranges as PDF.js asks for them, so opening
- * a page of a long document does not wait for the rest.
+ * a page of a long document does not wait for the rest. Nothing is kept by the
+ * browser: the server answers `no-store`, so every open passes its access check.
  */
 import type {
   DocumentInitParameters,
@@ -9,8 +10,9 @@ import type {
 } from "pdfjs-dist/types/src/display/api"
 
 /**
- * Files up to this size are downloaded whole: ranges cost a round trip for
- * every part of the document, which a small file does not earn back.
+ * Files up to this size are downloaded whole, in one request: ranges cost a
+ * round trip for every part of the document, which a small file does not earn
+ * back.
  */
 export const WHOLE_DOWNLOAD_BYTES = 2 * 1024 * 1024
 
@@ -18,130 +20,193 @@ export const WHOLE_DOWNLOAD_BYTES = 2 * 1024 * 1024
 export const RANGE_CHUNK_BYTES = 256 * 1024
 
 /**
- * Some documents make PDF.js walk every page, one small range and round trip at
- * a time, forwards or backwards. After this many ranges, the rest are fetched in
- * blocks, which is several times fewer trips.
+ * Some documents make PDF.js walk every page before showing one, a small range
+ * and a round trip at a time. After this many ranges with no page drawn yet,
+ * everything not already held is fetched at once.
  */
-export const SINGLE_RANGES = 16
+export const RANGES_BEFORE_WHOLE = 8
 
-/** The size of those blocks. */
-export const BLOCK_BYTES = 1024 * 1024
+/** How long every request may go without a byte arriving before giving up. */
+export const STALL_MS = 30_000
 
-/** Shown when a request for part of the file fails. */
+/** Shown when the file stops arriving. */
 export const PDF_DROPPED_MESSAGE =
   "The connection dropped while loading this PDF. Reload it to try again."
 
+/** Shown when the server will not send the file. */
+const PDF_FAILED_MESSAGE =
+  "PDF could not be loaded. Read the Passage tab or try again."
+
 /**
  * Starts downloading a PDF and returns what `getDocument` should read it from.
- *
- * The first request asks for the opening bytes, so it names the file's size and
- * current version. The browser revalidates it, which runs the server's access
- * check, and later spans of that same version are read from the browser's cache
- * without asking again. (A HEAD request would empty that cache.)
  *
  * PDF.js is never told that a range failed and would wait for it forever, so
  * `onDropped` must destroy the loading task and offer a reload.
  *
  * @param pdfjs The loaded PDF.js module.
  * @param options.signal Aborts every request, including later ranges.
- * @param options.onDropped Called when a later range request fails or the file changed.
+ * @param options.onDropped Called when a later range fails, stalls or comes from
+ * a file that has since changed.
+ * @param options.stallMs Replaces `STALL_MS` in tests.
+ * @returns The `source` for `getDocument`, and `drawn`, to call once a page is
+ * on screen.
  * @throws When the file cannot be opened.
  */
 export async function openPdfSource(
   pdfjs: { PDFDataRangeTransport: typeof PDFDataRangeTransport },
   url: string,
-  { signal, onDropped }: { signal: AbortSignal; onDropped: () => void }
-): Promise<DocumentInitParameters> {
-  const failed = "PDF could not be loaded. Read the Passage tab or try again."
+  {
+    signal,
+    onDropped,
+    stallMs = STALL_MS,
+  }: { signal: AbortSignal; onDropped: () => void; stallMs?: number }
+): Promise<{ source: DocumentInitParameters; drawn: () => void }> {
   // Follows the caller's signal by hand: `AbortSignal.any` is missing on older phones.
-  const ranges = new AbortController()
-  const requests = ranges.signal
-  signal.addEventListener("abort", () => ranges.abort(), { once: true })
-  if (signal.aborted) ranges.abort()
-  const first = await fetch(url, {
-    headers: { range: `bytes=0-${RANGE_CHUNK_BYTES - 1}` },
-    signal: requests,
-  })
-  // A server that ignores ranges has already sent the whole file.
-  if (first.status === 200)
-    return { data: new Uint8Array(await first.arrayBuffer()) }
-  const length = Number(first.headers.get("content-range")?.split("/")[1])
-  const etag = first.headers.get("etag")
-  if (first.status !== 206 || !etag || !length) throw new Error(failed)
-  const head = new Uint8Array(await first.arrayBuffer())
+  const requests = new AbortController()
+  let closed = false
+  let pending = 0
+  let watchdog: ReturnType<typeof setTimeout> | undefined
+  /** Cancels whatever is in flight and reports nothing more. */
+  function close() {
+    closed = true
+    clearTimeout(watchdog)
+    requests.abort()
+  }
+  signal.addEventListener("abort", close, { once: true })
+  if (signal.aborted) close()
 
   /**
-   * Reads one span, from the browser's cache when it holds this version,
-   * refusing bytes from any other.
+   * Restarts the time limit, shared by all requests so that one waiting its turn
+   * behind another is not mistaken for a stall.
    */
-  async function read(begin: number, end: number): Promise<Uint8Array> {
-    for (const cache of ["force-cache", "reload"] as const) {
-      const response = await fetch(url, {
-        cache,
-        headers: { range: `bytes=${begin}-${end - 1}` },
-        signal: requests,
-      })
-      if (response.status === 206 && response.headers.get("etag") === etag) {
-        const bytes = new Uint8Array(await response.arrayBuffer())
-        if (bytes.byteLength !== end - begin) break
-        return bytes
-      }
-      await response.body?.cancel()
+  function alive() {
+    clearTimeout(watchdog)
+    if (pending) watchdog = setTimeout(() => requests.abort(), stallMs)
+  }
+
+  /** Runs one request under the time limit, reporting any failure in plain words. */
+  async function limited<T>(run: () => Promise<T>): Promise<T> {
+    pending += 1
+    alive()
+    try {
+      return await run()
+    } catch (error) {
+      throw error instanceof Error && error.message === PDF_FAILED_MESSAGE
+        ? error
+        : new Error(PDF_DROPPED_MESSAGE)
+    } finally {
+      pending -= 1
+      alive()
     }
-    throw new Error(failed)
   }
 
-  if (length <= WHOLE_DOWNLOAD_BYTES) {
-    const data = new Uint8Array(length)
-    data.set(head)
-    if (length > head.byteLength)
-      data.set(await read(head.byteLength, length), head.byteLength)
-    return { data }
+  /** Reads exactly `length` bytes of a response body, noting each arrival. */
+  async function receive(
+    response: Response,
+    length: number
+  ): Promise<Uint8Array> {
+    const bytes = new Uint8Array(length)
+    const reader = response.body!.getReader()
+    let filled = 0
+    while (filled < length) {
+      const { value, done } = await reader.read()
+      if (done) throw new Error("The file ended early.")
+      const part = value.subarray(0, length - filled)
+      bytes.set(part, filled)
+      filled += part.byteLength
+      alive()
+    }
+    void reader.cancel().catch(() => undefined)
+    return bytes
   }
 
-  const transport = new pdfjs.PDFDataRangeTransport(length, null)
+  // Ends the first request once a large file has shown its size and first bytes.
+  const first = new AbortController()
+  requests.signal.addEventListener("abort", () => first.abort(), { once: true })
+  const opening = await limited(async () => {
+    const response = await fetch(url, { signal: first.signal })
+    if (!response.ok) throw new Error(PDF_FAILED_MESSAGE)
+    alive()
+    const length = Number(response.headers.get("content-length"))
+    const etag = response.headers.get("etag")
+    if (
+      !(length > WHOLE_DOWNLOAD_BYTES) ||
+      !etag ||
+      response.headers.get("accept-ranges") !== "bytes" ||
+      response.headers.has("content-encoding")
+    )
+      return { whole: new Uint8Array(await response.arrayBuffer()) }
+    const head = await receive(response, RANGE_CHUNK_BYTES)
+    first.abort()
+    return { head, length, etag }
+  })
+  if (opening.whole) return { source: { data: opening.whole }, drawn() {} }
+  const { head, length, etag } = opening
+
+  /** Fetches one span, refusing bytes from a file that is no longer the same. */
+  function range(begin: number, end: number): Promise<Uint8Array> {
+    return limited(async () => {
+      const response = await fetch(url, {
+        headers: { range: `bytes=${begin}-${end - 1}` },
+        signal: requests.signal,
+      })
+      if (response.status !== 206 || response.headers.get("etag") !== etag)
+        throw new Error(PDF_FAILED_MESSAGE)
+      return receive(response, end - begin)
+    })
+  }
+
+  /** Spans asked for so far, to tell what is still missing. */
+  const held: [number, number][] = [[0, head.byteLength]]
+  let rest: { from: number; bytes: Promise<Uint8Array> } | undefined
   let asked = 0
-  const blocks = new Map<number, Promise<Uint8Array>>()
-  /** One block of the file, fetched once however many spans fall in it. */
-  function block(index: number): Promise<Uint8Array> {
-    const found =
-      blocks.get(index) ??
-      read(index * BLOCK_BYTES, Math.min((index + 1) * BLOCK_BYTES, length))
-    blocks.set(index, found)
-    return found
+  let drawn = false
+  /** Fetches, once, the one span covering everything not asked for yet. */
+  function fetchRest(): { from: number; bytes: Promise<Uint8Array> } {
+    let from = 0
+    let to = length
+    for (const [begin, end] of held.sort((a, b) => a[0] - b[0]))
+      if (begin <= from) from = Math.max(from, end)
+    for (const [begin, end] of held.sort((a, b) => b[1] - a[1]))
+      if (end >= to) to = Math.min(to, begin)
+    return { from, bytes: range(from, Math.max(to, from + 1)) }
   }
-  /** Reads one span for PDF.js, by itself or out of the blocks around it. */
+  /** Reads one span for PDF.js, by itself or out of the rest of the file. */
   async function span(begin: number, end: number): Promise<Uint8Array> {
     // The opening bytes are already here.
     if (end <= head.byteLength) return head.slice(begin, end)
-    if (++asked <= SINGLE_RANGES) return read(begin, end)
-    const bytes = new Uint8Array(end - begin)
-    const first = Math.floor(begin / BLOCK_BYTES)
-    for (let index = first; index * BLOCK_BYTES < end; index += 1) {
-      const from = index * BLOCK_BYTES
-      const part = await block(index)
-      bytes.set(
-        part.subarray(Math.max(0, begin - from), end - from),
-        Math.max(0, from - begin)
-      )
+    if (!rest && !drawn && ++asked > RANGES_BEFORE_WHOLE) rest = fetchRest()
+    if (rest && begin >= rest.from) {
+      const bytes = await rest.bytes
+      if (end - rest.from <= bytes.byteLength)
+        return bytes.slice(begin - rest.from, end - rest.from)
     }
-    return bytes
+    held.push([begin, end])
+    return range(begin, end)
   }
+
+  const transport = new pdfjs.PDFDataRangeTransport(length, null)
   /** Hands PDF.js one span. */
   transport.requestDataRange = async (begin: number, end: number) => {
     try {
       const bytes = await span(begin, end)
-      if (!requests.aborted) transport.onDataRange(begin, bytes)
+      if (!closed) transport.onDataRange(begin, bytes)
     } catch {
-      if (!requests.aborted) onDropped()
+      if (!closed) onDropped()
     }
   }
   /** Cancels the ranges still in flight when the document is destroyed. */
-  transport.abort = () => ranges.abort()
+  transport.abort = close
   return {
-    range: transport,
-    rangeChunkSize: RANGE_CHUNK_BYTES,
-    disableAutoFetch: true,
-    disableStream: true,
+    source: {
+      range: transport,
+      rangeChunkSize: RANGE_CHUNK_BYTES,
+      disableAutoFetch: true,
+      disableStream: true,
+    },
+    /** Ends the watch for a document being read page by page. */
+    drawn() {
+      drawn = true
+    },
   }
 }

@@ -1,7 +1,8 @@
 /**
  * Holds the PDF reader's saving: opening one page of a long document with the
- * real PDF.js must fetch a small part of it, and a failed range must be
- * reported, because PDF.js would otherwise wait for it forever.
+ * real PDF.js must fetch a small part of it, and a file that fails, stalls or
+ * changes part way must be reported, because PDF.js would otherwise wait for it
+ * forever.
  */
 import assert from "node:assert/strict"
 import { randomFillSync } from "node:crypto"
@@ -9,7 +10,12 @@ import { after, before, test } from "node:test"
 
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs"
 
-import { openPdfSource } from "../lib/client/pdf-source.ts"
+import {
+  openPdfSource,
+  PDF_DROPPED_MESSAGE,
+  RANGE_CHUNK_BYTES,
+  RANGES_BEFORE_WHOLE,
+} from "../lib/client/pdf-source.ts"
 
 /** A PDF of `pages` incompressible pages under a page tree of the given fanout. */
 function syntheticPdf(pages: number, imageSide: number, fanout = 8): Buffer {
@@ -97,29 +103,45 @@ function syntheticPdf(pages: number, imageSide: number, fanout = 8): Buffer {
   return Buffer.concat(parts)
 }
 
-/** What the stand-in server holds and has sent. */
-const server = { file: Buffer.alloc(0), sent: 0, requests: 0, cut: false }
+/** What the stand-in server holds, has sent and should do wrong. */
+const server = {
+  file: Buffer.alloc(0),
+  sent: 0,
+  requests: 0,
+  /** The longest range asked for. */
+  longest: 0,
+  /** Applies to every request after this many. */
+  after: Infinity,
+  fault: "none" as "none" | "cut" | "stall" | "replace",
+}
 const realFetch = globalThis.fetch
 
 before(() => {
   globalThis.fetch = async (_input, init) => {
     server.requests += 1
+    const fault = server.requests > server.after ? server.fault : "none"
+    if (fault === "cut") throw new TypeError("network error")
+    if (fault === "stall")
+      return new Promise<Response>((_, reject) => {
+        init!.signal!.addEventListener("abort", () =>
+          reject(new DOMException("aborted", "AbortError"))
+        )
+      })
+    const headers: Record<string, string> = {
+      etag: fault === "replace" ? '"two"' : '"one"',
+      "accept-ranges": "bytes",
+    }
     const range = /^bytes=(\d+)-(\d+)$/.exec(
       new Headers(init?.headers).get("range") ?? ""
     )
-    assert.ok(range, "every request asks for a range")
-    if (server.cut && server.requests > 1) throw new TypeError("network error")
-    const start = Number(range[1])
-    const end = Math.min(Number(range[2]), server.file.length - 1)
-    const body = server.file.subarray(start, end + 1)
-    server.sent += body.length
-    return new Response(new Uint8Array(body), {
-      status: 206,
-      headers: {
-        etag: '"one"',
-        "content-range": `bytes ${start}-${end}/${server.file.length}`,
-      },
-    })
+    const start = range ? Number(range[1]) : 0
+    const end = range ? Number(range[2]) + 1 : server.file.length
+    const body = new Uint8Array(server.file.subarray(start, end))
+    // The first, whole request is abandoned once a large file shows its size.
+    if (range) server.longest = Math.max(server.longest, body.length)
+    if (range) server.sent += body.length
+    else headers["content-length"] = String(body.length)
+    return new Response(body, { status: range ? 206 : 200, headers })
   }
 })
 
@@ -127,69 +149,93 @@ after(() => {
   globalThis.fetch = realFetch
 })
 
-/** Resets the stand-in server to hold one file. */
-function serve(file: Buffer, cut = false) {
-  Object.assign(server, { file, sent: 0, requests: 0, cut })
+/** Resets the stand-in server to hold one file, optionally failing later on. */
+function serve(
+  file: Buffer,
+  fault: typeof server.fault = "none",
+  after = Infinity
+) {
+  Object.assign(server, { file, sent: 0, longest: 0, requests: 0, fault, after })
 }
 
-/** Opens one page as the reader does and reads everything needed to draw it. */
-async function openPage(number: number, onDropped: () => void) {
-  const task = pdfjs.getDocument(
-    await openPdfSource(pdfjs, "http://localhost/book.pdf", {
-      signal: new AbortController().signal,
-      onDropped,
-    })
-  )
+/** Starts a download as the reader does. */
+function open(onDropped: () => void, stallMs?: number) {
+  return openPdfSource(pdfjs, "http://localhost/book.pdf", {
+    signal: new AbortController().signal,
+    onDropped,
+    stallMs,
+  })
+}
+
+/** Opens one page and reads everything needed to draw it. */
+async function openPage(number: number) {
+  const { source, drawn } = await open(() => assert.fail("nothing was dropped"))
+  const task = pdfjs.getDocument(source)
   const document = await task.promise
   await (await document.getPage(number)).getOperatorList()
-  return task
+  drawn()
+  return { task, document }
 }
 
+const balanced = syntheticPdf(300, 180)
+
 test("opening page 200 of a large document fetches a small part of it", async () => {
-  const file = syntheticPdf(300, 180)
-  serve(file)
-  const task = await openPage(200, () => assert.fail("nothing was dropped"))
+  serve(balanced)
+  const { task } = await openPage(200)
   await task.destroy()
   assert.ok(
-    server.sent < file.length / 4,
-    `${server.sent} of ${file.length} bytes in ${server.requests} requests`
+    server.sent < balanced.length / 4,
+    `${server.sent} of ${balanced.length} bytes in ${server.requests} requests`
   )
 })
 
-test("a flat page tree does not cost a round trip for every range", async () => {
-  // All pages under one node: PDF.js reads each of them, so blocks must take over.
-  const file = syntheticPdf(300, 300, 300)
-  serve(file)
-  const task = await openPage(200, () => assert.fail("nothing was dropped"))
+test("a flat page tree soon fetches the rest at once", async () => {
+  // All pages under one node, so PDF.js reads every one before showing any.
+  const flat = syntheticPdf(300, 300, 300)
+  serve(flat)
+  const { task } = await openPage(200)
   await task.destroy()
-  assert.ok(server.requests < 50, `${server.requests} requests`)
+  // The first request, the single ranges, then the rest.
+  assert.ok(
+    server.requests <= RANGES_BEFORE_WHOLE + 3,
+    `${server.requests} requests`
+  )
+  assert.ok(server.sent < flat.length * 1.05, `${server.sent} bytes`)
 })
 
-test("a small document arrives whole", async () => {
+test("once a page is on screen, later ones are still read by range", async () => {
+  serve(balanced)
+  const { task, document } = await openPage(1)
+  for (let number = 20; number <= 300; number += 20)
+    await (await document.getPage(number)).getOperatorList()
+  await task.destroy()
+  assert.ok(server.requests > RANGES_BEFORE_WHOLE + 3)
+  // Not the rest of the file in one go.
+  assert.ok(server.longest <= 2 * RANGE_CHUNK_BYTES, `${server.longest} bytes`)
+})
+
+test("a small document takes one request, as before", async () => {
   const file = syntheticPdf(8, 300)
   serve(file)
-  const source = await openPdfSource(pdfjs, "http://localhost/small.pdf", {
-    signal: new AbortController().signal,
-    onDropped: () => assert.fail("nothing was dropped"),
-  })
+  const { source } = await open(() => assert.fail("nothing was dropped"))
   assert.deepEqual(Buffer.from(source.data as Uint8Array), file)
-  assert.equal(server.requests, 2)
+  assert.equal(server.requests, 1)
 })
 
-test("a range that fails is reported instead of leaving the page waiting", async () => {
-  serve(syntheticPdf(300, 180), true)
-  const controller = new AbortController()
-  let task: ReturnType<typeof pdfjs.getDocument> | undefined
-  const dropped = new Promise<string>((resolve) => {
-    void openPdfSource(pdfjs, "http://localhost/book.pdf", {
-      signal: controller.signal,
-      onDropped: () => resolve("dropped"),
-    }).then((source) => {
-      task = pdfjs.getDocument(source)
-      task.promise.catch(() => undefined)
-    })
+for (const fault of ["cut", "stall", "replace"] as const) {
+  test(`a later range that ${fault === "cut" ? "fails" : fault === "stall" ? "stalls" : "is of a replaced file"} is reported`, async () => {
+    serve(balanced, fault, 1)
+    let report = () => {}
+    const dropped = new Promise<void>((resolve) => (report = resolve))
+    const { source } = await open(report, 50)
+    const task = pdfjs.getDocument(source)
+    task.promise.catch(() => undefined)
+    await dropped
+    await task.destroy()
   })
-  assert.equal(await dropped, "dropped")
-  controller.abort()
-  await task?.destroy()
+}
+
+test("a first request that stalls gives up with the same message", async () => {
+  serve(balanced, "stall", 0)
+  await assert.rejects(open(() => {}, 50), { message: PDF_DROPPED_MESSAGE })
 })
