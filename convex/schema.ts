@@ -1013,6 +1013,9 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_chat_createdAt", ["chatId", "createdAt"])
+    // Splits a chat's saved messages from the reply being written, so reading
+    // one (`workspaceChats.transcript`) never depends on writes to the other.
+    .index("by_chat_status", ["chatId", "status"])
     .index("by_clientMessageId", ["clientMessageId"]),
 
   /** Context items introduced by one message in a general Codex thread. */

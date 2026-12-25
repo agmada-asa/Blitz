@@ -49,6 +49,7 @@ import { useChatVoice, useLessonQuestions } from "@/components/chat/use-chat-voi
 import { useFollowLatest } from "@/components/chat/use-follow-latest"
 import { useLiveReply } from "@/components/chat/use-live-reply"
 import { useMarkRead } from "@/components/chat/use-mark-read"
+import { useSavedChat } from "@/components/chat/use-saved-chat"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -214,7 +215,7 @@ export function ChatWorkspace({
     showing,
   })
   const { chatId } = view
-  const chat = useQuery(api.workspaceChats.get, chatId ? { chatId } : "skip")
+  const chat = useSavedChat(chatId)
   const deletedChatId = chat === null ? chatId : undefined
   // Covers a chat deleted in another tab or on the Chat page too, when this panel reopens it.
   useEffect(() => {

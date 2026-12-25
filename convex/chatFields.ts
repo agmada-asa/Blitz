@@ -13,8 +13,29 @@ const MAX_READ_ATTACHMENTS = 400
 
 /** Maximum idle time before a stranded running turn can be replaced. */
 export const STALE_TURN_MS = 2 * 60 * 1_000
+/**
+ * How far a running chat's `updatedAt` may trail its reply's writes. Moving it
+ * re-runs every query that reads the chat list, so a streamed write leaves it
+ * alone until it is this old. Judge a quiet turn with `turnIsStale`.
+ */
+export const CHAT_HEARTBEAT_MS = 15_000
 /** How long a Compact now request holds the chat before a new turn may start anyway. */
 export const COMPACTION_LEASE_MS = 5 * 60 * 1_000
+
+/**
+ * Whether a running turn has been quiet for `STALE_TURN_MS`, so counts as dead.
+ * The reply's own row is read too, because the chat's `updatedAt` can trail its
+ * last write by `CHAT_HEARTBEAT_MS`.
+ *
+ * @param reply - The running reply, when it still exists.
+ */
+export function turnIsStale(
+  chat: Pick<Doc<"workspaceChats">, "updatedAt">,
+  reply: Pick<Doc<"workspaceChatMessages">, "updatedAt"> | null,
+  now: number
+): boolean {
+  return Math.max(chat.updatedAt, reply?.updatedAt ?? 0) <= now - STALE_TURN_MS
+}
 
 /** Validator shared by card, file, link, and project context records. */
 const attachmentInput = v.object({

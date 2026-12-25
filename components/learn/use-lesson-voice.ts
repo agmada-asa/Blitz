@@ -7,15 +7,14 @@
  * from the sentence it was stopped at.
  */
 
-import { useQuery } from "convex/react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
+import { useSavedChat } from "@/components/chat/use-saved-chat"
 import type { LessonVoice } from "@/components/chat/chat-context"
 import type { LessonSidePanelState } from "@/components/learn/lesson-side-panel"
 import { spokenReplyText } from "@/components/learn/teach-voice"
 import type { LessonChat } from "@/components/learn/use-lesson-progress"
 import { useVoiceSession, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
-import { api } from "@/convex/_generated/api"
 import { TEACH_QUICK_REPLIES, type TeachOutline } from "@/lib/teach"
 
 /**
@@ -62,10 +61,7 @@ export function useLessonVoice({
   /** The side chat had been open before voice asked something, so it stays open afterwards. */
   const keepSideChat = useRef(false)
   // The answer is read from the saved side chat, so it carries on if the panel is closed meanwhile.
-  const sideChat = useQuery(
-    api.workspaceChats.get,
-    ask?.before && chat?.teachSideChatId ? { chatId: chat.teachSideChatId } : "skip"
-  )
+  const sideChat = useSavedChat(ask?.before ? chat?.teachSideChatId : undefined)
   const sideAnswer = ask?.before
     ? sideChat?.messages.find((message) => message.role === "assistant" && !ask.before?.includes(message.id))
     : undefined

@@ -6,6 +6,7 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server"
 import type { Doc, Id, TableNames } from "./_generated/dataModel"
 import { ConvexError, v } from "convex/values"
@@ -21,13 +22,14 @@ import { addTurnNotice } from "../lib/turn-notices"
 import { branchedVizVersions, vizAttachmentPage, vizPages } from "../lib/viz-pages"
 import {
   boundedText,
+  CHAT_HEARTBEAT_MS,
   COMPACTION_LEASE_MS,
   messageView,
   persistedChatProvider,
   providerSelection,
-  STALE_TURN_MS,
   startTurnFields,
   titleForMessage,
+  turnIsStale,
 } from "./chatFields"
 import { startChatTurn } from "./chatTurns"
 import {
@@ -417,7 +419,7 @@ export function deletionPlan(
  *
  * A turn counts as unbound until its reply records a provider turn ID, and
  * while the chat has no saved thread or still waits on a branch's fork or a
- * handoff, which `bindTurn` clears. A turn idle for `STALE_TURN_MS` is
+ * handoff, which `bindTurn` clears. A turn that `turnIsStale` is
  * treated as dead, so a chat stranded before its bind can still be deleted.
  */
 async function awaitingThreadBind(
@@ -428,13 +430,13 @@ async function awaitingThreadBind(
   if (
     chat.status !== "running" ||
     !chat.activeMessageId ||
-    chat.updatedAt <= now - STALE_TURN_MS ||
     // Other runtimes' threads are never tidied, so there is nothing to wait for.
     (chat.providerId !== undefined && !TIDY_PROVIDERS.has(chat.providerId))
   )
     return false
   const active = await ctx.db.get(chat.activeMessageId)
-  if (!active || active.status !== "running") return false
+  if (!active || active.status !== "running" || turnIsStale(chat, active, now))
+    return false
   const turnBound =
     active.providerTurnId !== undefined || active.codexTurnId !== undefined
   const threadSaved = Boolean(chat.providerSessionId || chat.codexThreadId)
@@ -690,7 +692,66 @@ export const prewarmTarget = query({
   },
 })
 
-/** Loads one saved transcript and attachment metadata without returning source text. */
+/** Shapes a chat, the given messages and its attachment metadata for a reader. */
+async function chatView(
+  ctx: Pick<QueryCtx, "db">,
+  chat: Doc<"workspaceChats">,
+  messages: Doc<"workspaceChatMessages">[]
+) {
+  const attachments = await ctx.db
+    .query("workspaceChatAttachments")
+    .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
+    .order("asc")
+    .collect()
+  return {
+    id: chat._id,
+    projectId: chat.projectId,
+    purpose: chat.purpose ?? null,
+    // A side chat the learner deleted leaves nothing to reopen.
+    teachSideChatId:
+      chat.teachSideChatId && (await ctx.db.get(chat.teachSideChatId))
+        ? chat.teachSideChatId
+        : null,
+    title: chat.title,
+    providerId: chat.providerId ?? "codex",
+    providerInstanceId: chat.providerInstanceId ?? null,
+    providerSessionId: chat.providerSessionId ?? chat.codexThreadId ?? null,
+    status: chat.status,
+    isUnread: chat.isUnread ?? false,
+    isArchived: chat.isArchived ?? false,
+    agentAutonomy: chat.agentAutonomy ?? "approval",
+    agentInstructions: chat.agentInstructions ?? "",
+    workingProjectId: chat.workingProjectId,
+    // The composer sends this back with every message, so it must be the saved choice.
+    agentPlanFirst: chat.agentPlanFirst === true,
+    lastError: chat.lastError ?? null,
+    lastErrorReason: chat.lastErrorReason ?? null,
+    lastErrorDetail: chat.lastErrorDetail ?? null,
+    contextUsage: chat.contextUsage ?? null,
+    contextCompactions: chat.contextCompactions ?? [],
+    compactingSince: chat.compactingSince ?? null,
+    teachUpdates: chat.teachUpdates ?? [],
+    messages: messages.map(messageView),
+    attachments: attachments.map((attachment) => ({
+      id: attachment._id,
+      clientMessageId: attachment.clientMessageId ?? null,
+      documentId: attachment.documentId,
+      kind: attachment.kind,
+      label: attachment.label,
+      ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
+      ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
+      ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
+      url: attachment.url ?? null,
+    })),
+  }
+}
+
+/**
+ * Loads one saved transcript and attachment metadata without returning source
+ * text. Every write to a running reply re-runs it, so a browser subscribes to
+ * `transcript` and `liveReply` instead; the MCP server, scripts and tabs opened
+ * before an update read this.
+ */
 export const get = query({
   args: { chatId: v.id("workspaceChats") },
   handler: async (ctx, { chatId }) => {
@@ -701,52 +762,50 @@ export const get = query({
       .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
       .order("asc")
       .collect()
-    const attachments = await ctx.db
-      .query("workspaceChatAttachments")
-      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-      .order("asc")
+    return chatView(ctx, chat, messages)
+  },
+})
+
+/**
+ * `get` without the reply being written, which `liveReply` returns, so saving
+ * that reply neither re-runs this nor resends the transcript. It must not read
+ * that message: its index range stops short of `running`, which sorts after the
+ * other statuses.
+ */
+export const transcript = query({
+  args: { chatId: v.id("workspaceChats") },
+  handler: async (ctx, { chatId }) => {
+    const chat = await ctx.db.get(chatId)
+    if (!chat) return null
+    const messages = await ctx.db
+      .query("workspaceChatMessages")
+      .withIndex("by_chat_status", (index) =>
+        index.eq("chatId", chatId).lt("status", "running")
+      )
       .collect()
-    return {
-      id: chat._id,
-      projectId: chat.projectId,
-      purpose: chat.purpose ?? null,
-      // A side chat the learner deleted leaves nothing to reopen.
-      teachSideChatId:
-        chat.teachSideChatId && (await ctx.db.get(chat.teachSideChatId))
-          ? chat.teachSideChatId
-          : null,
-      title: chat.title,
-      providerId: chat.providerId ?? "codex",
-      providerInstanceId: chat.providerInstanceId ?? null,
-      providerSessionId: chat.providerSessionId ?? chat.codexThreadId ?? null,
-      status: chat.status,
-      isUnread: chat.isUnread ?? false,
-      isArchived: chat.isArchived ?? false,
-      agentAutonomy: chat.agentAutonomy ?? "approval",
-      agentInstructions: chat.agentInstructions ?? "",
-      workingProjectId: chat.workingProjectId,
-      // The composer sends this back with every message, so it must be the saved choice.
-      agentPlanFirst: chat.agentPlanFirst === true,
-      lastError: chat.lastError ?? null,
-      lastErrorReason: chat.lastErrorReason ?? null,
-      lastErrorDetail: chat.lastErrorDetail ?? null,
-      contextUsage: chat.contextUsage ?? null,
-      contextCompactions: chat.contextCompactions ?? [],
-      compactingSince: chat.compactingSince ?? null,
-      teachUpdates: chat.teachUpdates ?? [],
-      messages: messages.map(messageView),
-      attachments: attachments.map((attachment) => ({
-        id: attachment._id,
-        clientMessageId: attachment.clientMessageId ?? null,
-        documentId: attachment.documentId,
-        kind: attachment.kind,
-        label: attachment.label,
-        ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
-        ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
-        ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
-        url: attachment.url ?? null,
-      })),
-    }
+    // The index groups by status; put them back in the order `get` reads them.
+    messages.sort(
+      (a, b) => a.createdAt - b.createdAt || a._creationTime - b._creationTime
+    )
+    return chatView(ctx, chat, messages)
+  },
+})
+
+/**
+ * The messages `transcript` leaves out: the reply being written, if any. A
+ * browser keeps this subscribed while the chat is open, so both change in the
+ * same update when a turn starts or ends.
+ */
+export const liveReply = query({
+  args: { chatId: v.id("workspaceChats") },
+  handler: async (ctx, { chatId }) => {
+    const messages = await ctx.db
+      .query("workspaceChatMessages")
+      .withIndex("by_chat_status", (index) =>
+        index.eq("chatId", chatId).eq("status", "running")
+      )
+      .collect()
+    return messages.map(messageView)
   },
 })
 
@@ -1081,7 +1140,9 @@ export const progress = mutation({
       ...(args.thought !== undefined ? { thought: args.thought } : {}),
       updatedAt: now,
     })
-    await ctx.db.patch(chat._id, { updatedAt: now })
+    // Not every write: that would re-run the chat list and all that reads it.
+    if (now - chat.updatedAt > CHAT_HEARTBEAT_MS)
+      await ctx.db.patch(chat._id, { updatedAt: now })
   },
 })
 
