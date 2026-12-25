@@ -356,7 +356,8 @@ export function questionKey(block: QuizBlock): string {
  * @param idPrefix Start of each question's id, followed by its position.
  * @returns `add`, which takes the next element of the `questions` array and
  * returns the question, or null when it is invalid, a repeat or past
- * `MAX_BANK_BATCH`; and `rejected`, the number dropped so far.
+ * `MAX_BANK_BATCH`; `rejected`, the number dropped so far; and `accepted`, the
+ * number returned.
  */
 export function createQuestionCollector(idPrefix = "b") {
   const seen = new Set<string>()
@@ -386,6 +387,7 @@ export function createQuestionCollector(idPrefix = "b") {
       return parsed.block
     },
     rejected: () => rejected,
+    accepted: () => position - rejected,
   }
 }
 

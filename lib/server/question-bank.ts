@@ -15,6 +15,7 @@ import type { Id } from "../../convex/_generated/dataModel.js"
 import { resolveAiTaskSelection } from "../ai-model-settings.ts"
 import { quizPayload, type QuizBlock } from "../interactive-blocks.ts"
 import {
+  bankBatchSize,
   buildQuestionBankPrompt,
   createQuestionCollector,
   DEFAULT_BANK_BATCH,
@@ -23,6 +24,7 @@ import {
   questionBankSchema,
   questionKey,
   type ConceptRecap,
+  type ParsedQuestionBank,
 } from "../practice.ts"
 import { createBankArrayReader } from "../question-stream.ts"
 import { loadSavedAiModelSettings } from "./ai-model-settings.ts"
@@ -113,6 +115,8 @@ function createEarlySaver(
       }
       if (!stopped && waiting.length) writing ??= write()
     },
+    /** Valid questions the streamed reply has completed so far. */
+    count: (): number => collector.accepted(),
     /** Waits for the write in flight. */
     async settle(): Promise<void> {
       await writing
@@ -136,10 +140,30 @@ export type QuestionBankOptions = {
 }
 
 /**
+ * Validates a finished reply, throwing when it gives nothing to save: no
+ * readable JSON, or no valid question.
+ */
+function readBank(reply: Parameters<typeof parseQuestionBank>[0]): ParsedQuestionBank {
+  const bank = parseQuestionBank(reply)
+  // Say whether the reply was empty or every question failed validation, so
+  // the server log tells a model shortcut apart from a parser mismatch.
+  if (!bank.questions.length)
+    throw new Error(
+      bank.rejected
+        ? `No valid questions in JSON: all ${bank.rejected} failed validation`
+        : "No valid questions in JSON: the reply held none"
+    )
+  return bank
+}
+
+/**
  * Writes one batch of practice questions and concept recaps for a unit and
  * saves the valid ones: each question, with its concept's recap, as soon as the
  * streamed reply completes it, then the rest from the finished reply. Providers that
- * send no reply text while working save everything at the end. Never throws:
+ * send no reply text while working save everything at the end. Claude Code
+ * writes without a reply schema so that its text streams; if that reply
+ * finishes but can't be read, it is asked once more, with the schema, for the
+ * questions still missing. A turn that fails is never repeated. Never throws:
  * failures are recorded on the run with a learner-facing message, and
  * questions saved before a failure stay.
  * @param unitId Unit whose material the questions cover.
@@ -173,42 +197,63 @@ export async function runQuestionBank(
       modelEnvironmentFallback: process.env.BLITZ_CODEX_MODEL,
       effortEnvironmentFallback: process.env.BLITZ_CODEX_EFFORT,
     })
-    const result = await runProviderTextTurn(
-      {
-        providerId: selection.providerId,
-        model: selection.model,
-        ...(selection.effort === undefined ? {} : { effort: selection.effort }),
-        workspaceDirectory: directory,
-        prompt: buildQuestionBankPrompt({ ...context, count }),
-        ephemeral: true,
-        webSearchMode: "disabled",
-        sandbox: "read-only",
-        approvalPolicy: "never",
-        timeoutMs: options.timeoutMs ?? GENERATION_TIMEOUT_MS,
-        // Claude Code returns a schema-checked reply through a tool call, whose
-        // text does not stream here, so nothing could be saved until the end.
-        // Without a schema it writes the JSON as text, as OpenCode and
-        // Antigravity do, and `parseQuestionBank` still checks every question.
-        ...(selection.providerId === "claude-code"
-          ? {}
-          : {
-              outputSchema: questionBankSchema(count, {
-                fullBatch: selection.providerId === "codex",
-              }),
-            }),
-      },
-      { ...options.turn, onEvent: early.onEvent }
-    )
-    await early.settle()
-    const { questions, recaps, rejected } = parseQuestionBank(result)
-    // Say whether the reply was empty or every question failed validation, so
-    // the server log tells a model shortcut apart from a parser mismatch.
-    if (!questions.length)
-      throw new Error(
-        rejected
-          ? `No valid questions in JSON: all ${rejected} failed validation`
-          : "No valid questions in JSON: the reply held none"
+    const claude = selection.providerId === "claude-code"
+    // One deadline for the run, kept inside the lease `practice.ts` gives it.
+    const deadline = Date.now() + (options.timeoutMs ?? GENERATION_TIMEOUT_MS)
+    /** Runs one provider turn asking for `wanted` questions, under the background caps. */
+    const ask = (
+      material: typeof context,
+      wanted: number,
+      { schema, onEvent }: { schema: boolean; onEvent?: (event: CardChatEvent) => void }
+    ) =>
+      runProviderTextTurn(
+        {
+          providerId: selection.providerId,
+          model: selection.model,
+          ...(selection.effort === undefined ? {} : { effort: selection.effort }),
+          workspaceDirectory: directory,
+          prompt: buildQuestionBankPrompt({ ...material, count: wanted }),
+          ephemeral: true,
+          webSearchMode: "disabled",
+          sandbox: "read-only",
+          approvalPolicy: "never",
+          timeoutMs: Math.max(1, deadline - Date.now()),
+          ...(schema
+            ? {
+                outputSchema: questionBankSchema(wanted, {
+                  fullBatch: selection.providerId === "codex",
+                }),
+              }
+            : {}),
+        },
+        { ...options.turn, onEvent }
       )
+    // Claude Code returns a schema-checked reply through a tool call, whose text
+    // does not stream here, so nothing could be saved until the end. Without a
+    // schema it writes the JSON as text, as OpenCode and Antigravity do.
+    const result = await ask(context, count, { schema: !claude, onEvent: early.onEvent })
+    await early.settle()
+    let bank: ParsedQuestionBank
+    try {
+      bank = readBank(result)
+    } catch (error) {
+      if (!claude) throw error
+      await early.rescue()
+      const missing = bankBatchSize(count) - early.count()
+      console.warn("Practice reply could not be read; asking again with the schema", {
+        message: error instanceof Error ? error.message : "Unknown error",
+        missing,
+      })
+      // Nothing missing means only the end of the reply was spoiled.
+      if (missing <= 0) bank = { questions: [], recaps: [], rejected: 0 }
+      else {
+        // Read again, so the prompt lists what this run has already saved.
+        const again = await client.query(api.practice.generationContext, { unitId })
+        if (!again) throw error
+        bank = readBank(await ask(again, missing, { schema: true }))
+      }
+    }
+    const { questions, recaps, rejected } = bank
     await client.mutation(api.practice.saveGeneratedQuestions, {
       generationId,
       rejectedCount: rejected,
