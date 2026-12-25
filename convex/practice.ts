@@ -905,12 +905,16 @@ export const feedModules = query({
   },
 })
 
+/** Most of a unit's questions or recaps in one list: a Convex value's lists hold at most 8,192. */
+const RANKING_PART = 8_000
+
 /**
  * Returns what ranking needs from one module's started units. It takes no
  * clock or session state, so Convex answers from its cache until the module's
  * units, items or reviews change.
  *
- * @returns One entry for each started unit that has material.
+ * @returns One entry for each started unit that has material, or several in a
+ *   row, to be joined, for a unit with more than one list can hold.
  */
 export const feedCandidates = query({
   args: { projectId: v.id("projects") },
@@ -950,7 +954,13 @@ export const feedCandidates = query({
           ...(review && review.attemptCount > 0 ? { conceptDueAt: review.dueAt } : {}),
         })
       }
-      result.push(ranking)
+      const { unitId, questions, recaps } = ranking
+      for (let at = 0; at === 0 || at < Math.max(questions.length, recaps.length); at += RANKING_PART)
+        result.push({
+          unitId,
+          questions: questions.slice(at, at + RANKING_PART),
+          recaps: recaps.slice(at, at + RANKING_PART),
+        })
     }
     return result
   },

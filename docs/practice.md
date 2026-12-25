@@ -182,7 +182,9 @@ each module's ranking data, ranks them with `planFeedPage`
 ranking reads take no clock or session state, so Convex answers them from its
 cache until that module changes. One module is still read whole, which allows
 it roughly 12,000 items. `practice.feed` is the earlier single query, kept for
-a server from the previous release.
+a server from the previous release, and for the moment after an update when the
+database has only that release's functions. Other screens show **Finishing an
+update…** and try again by themselves in that moment (`app/error.tsx`).
 
 `/review` (`components/feed/feed.tsx`) shows one card at a time on the
 [question screen](#the-question-screen). It loads 20 at a time and fetches

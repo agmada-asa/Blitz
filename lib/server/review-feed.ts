@@ -10,6 +10,7 @@ import type { ConvexHttpClient } from "convex/browser"
 
 import { api } from "../../convex/_generated/api.js"
 import type { Id } from "../../convex/_generated/dataModel.js"
+import { isMissingFunctionError } from "../convex-errors.ts"
 import { planFeedPage, type FeedUnitRanking } from "../feed-plan.ts"
 import type { FeedCard, FeedResponse } from "../learning/client-contracts.ts"
 
@@ -51,7 +52,15 @@ async function readOnce(
         .slice(start, start + MODULE_READS_AT_ONCE)
         .map((id) => client.query(api.practice.feedCandidates, { projectId: id }))
     )
-    for (const ranking of modules.flat()) byUnit.set(ranking.unitId, ranking)
+    for (const part of modules.flat()) {
+      // A very large unit comes in several parts.
+      const held = byUnit.get(part.unitId)
+      byUnit.set(part.unitId, {
+        unitId: part.unitId,
+        questions: held ? held.questions.concat(part.questions) : part.questions,
+        recaps: held ? held.recaps.concat(part.recaps) : part.recaps,
+      })
+    }
   }
   // Modules are read one by one, but ties are broken in the order of all units.
   const ranked = units.flatMap((unit) => byUnit.get(unit.id) ?? [])
@@ -78,12 +87,19 @@ async function readOnce(
 
 /**
  * Returns one page of the Review feed. When an item is deleted between being
- * chosen and being read, the page is chosen again from the newer data.
+ * chosen and being read, the page is chosen again from the newer data. For a
+ * moment after an update the database can still have only the previous
+ * version's functions; the page then comes from the single query it does have.
  */
 export async function readReviewFeedPage(
   client: ConvexHttpClient,
   request: ReviewFeedRequest
 ): Promise<ReviewFeedPage> {
-  const first = await readOnce(client, request)
-  return first.stale ? (await readOnce(client, request)).page : first.page
+  try {
+    const first = await readOnce(client, request)
+    return first.stale ? (await readOnce(client, request)).page : first.page
+  } catch (error) {
+    if (!isMissingFunctionError(error)) throw error
+    return (await client.query(api.practice.feed, request)) as ReviewFeedPage
+  }
 }

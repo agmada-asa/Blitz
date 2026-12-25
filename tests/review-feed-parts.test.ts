@@ -254,6 +254,38 @@ test("an item deleted between ranking and reading is replaced, not dropped", asy
   assert.ok(deleted > 60, `only ${deleted} deletions`)
 })
 
+test("a unit with more questions than one list may hold is read in parts", async () => {
+  const { practice, read } = await load()
+  const db = new MemoryDb()
+  const projectId = db.seed("projects", { title: "Module" })
+  const unitId = db.seed("units", { projectId, title: "Unit", order: 1, startedAt: 1 })
+  const conceptId = db.seed("concepts", {})
+  for (let index = 0; index < 8_300; index += 1)
+    db.seed("learningItems", {
+      projectId, unitId, conceptId, sourceIds: [], title: "Item", body: "", createdAt: index,
+      type: "true-false", question: "Is it?", correctAnswer: true,
+    })
+  const parts = (await practice.feedCandidates._handler({ db }, { projectId })) as Array<{ questions: unknown[] }>
+  assert.deepEqual(parts.map((part) => part.questions.length), [8_000, 300])
+  const request = { seen: [], position: 0, limit: 10, now: 1 }
+  assert.deepEqual(await read(clientFor(db, practice), request), await single(db, practice, request))
+})
+
+test("a database still on the previous version's functions serves the page from its one query", async () => {
+  const { practice, read } = await load()
+  const { db } = account(generator(3))
+  const request = { seen: [], position: 0, limit: 5, now: 1 }
+  const client = (message: string) =>
+    clientFor(db, practice, (name) => {
+      if (name !== "feed") throw new Error(message)
+    })
+  assert.deepEqual(
+    await read(client("Could not find public function for 'practice:feedModules'"), request),
+    await single(db, practice, request)
+  )
+  await assert.rejects(read(client("fetch failed"), request), /fetch failed/)
+})
+
 test("ranking reads depend only on the module, so later pages can be cached", async () => {
   const { practice, read } = await load()
   const { db } = account(generator(3))
