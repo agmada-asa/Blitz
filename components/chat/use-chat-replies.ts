@@ -224,6 +224,7 @@ export function useChatReplies({
     // A note on a paused reply can't bring anything new to read, so this is a message of its own.
     !composer.mentions.length &&
     !composer.annotations.written.length &&
+    !lesson?.quote &&
     !sendsWithoutText(composer.files.attachments)
       ? latest
       : undefined
@@ -645,12 +646,12 @@ export function useChatReplies({
 
   /**
    * Pauses the in-flight reply and continues with the learner's steering notes. Notes that mention
-   * something wait for the reply instead, since they can't bring anything new to read into it, and
-   * so do files and annotations with no text.
+   * something or quote the lesson wait for the reply instead, since they can't bring anything new to
+   * read into it, and so do files and annotations with no text.
    */
   const steer = async (): Promise<void> => {
     const notes = composer.text.trim()
-    if (composer.mentions.length || !notes) return queueDraft()
+    if (composer.mentions.length || lesson?.quote || !notes) return queueDraft()
     const message = runningMessage()
     if (!chatId || !message) return
     composer.dictation.cancel()

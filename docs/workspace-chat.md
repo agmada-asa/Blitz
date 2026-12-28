@@ -25,7 +25,7 @@ Selecting words in a reply and typing opens a note on them that starts with what
 
 Annotations, files, links and a study card can be sent with no text. A project can't, since it only says where to look. `sendsWithoutText` decides this in the browser, and the request parser and `startTurn` check it again. The message is saved empty, and the prompt asks for a response to what is attached. Where a saved conversation is rebuilt or a stopped request is sent again, `lib/chat-request-text.ts` gives such a message words. A new chat started this way is named after its first attachment until its title is written.
 
-As with a mention, files or annotations added after a paused reply are sent as a message of their own. Behind a running reply, they wait their turn when there is no text.
+As with a mention, files, annotations or a passage quoted from a lesson after a paused reply are sent as a message of their own. Behind a running reply, a quoted passage always waits its turn, and files and annotations do when there is no text.
 
 ### Mentions
 

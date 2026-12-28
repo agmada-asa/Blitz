@@ -337,8 +337,8 @@ function SendButtons({
       )
     return (
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {/* A message that mentions something, or has no text, can only go next; see `steer`. */}
-        {composer.mentions.length || !text ? null : (
+        {/* A message that mentions something, quotes the lesson or has no text can only go next; see `steer`. */}
+        {composer.mentions.length || lesson?.quote || !text ? null : (
           <Button
             type="button"
             size="pill"
