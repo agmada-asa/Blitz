@@ -5,6 +5,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -41,6 +42,28 @@ interface FloatingAnnotationChipProps {
   onDelete?: (id: string) => void
 }
 
+/**
+ * Decides whether a card opened under its marker should open above it instead:
+ * when its lower half is covered, as by the message box, or off screen, and the
+ * scrolling area has room above.
+ *
+ * @param card The card, laid out under its marker.
+ */
+function belongsAbove(card: HTMLElement): boolean {
+  const box = card.getBoundingClientRect()
+  const covered = [0.5, 0.75, 0.95].some(
+    (share) =>
+      !card.contains(
+        document.elementFromPoint(box.left + box.width / 2, box.top + box.height * share)
+      )
+  )
+  if (!covered) return false
+  let scroller = card.parentElement
+  while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
+    scroller = scroller.parentElement
+  return box.top - box.height > (scroller?.getBoundingClientRect().top ?? 0) + 24
+}
+
 /** Renders a floating numbered chip that expands into a small textarea card or read-only bubble. */
 export function FloatingAnnotationChip({
   annotation,
@@ -55,6 +78,14 @@ export function FloatingAnnotationChip({
   const [draftNote, setDraftNote] = useState(annotation.note)
   const [prevPropNote, setPrevPropNote] = useState(annotation.note)
   const cardRef = useRef<HTMLDivElement>(null)
+  const [opensAbove, setOpensAbove] = useState(false)
+
+  // Placed before it is painted, and only as it opens, so it doesn't jump while in use.
+  useLayoutEffect(() => {
+    if (!isExpanded || !cardRef.current) return
+    setOpensAbove(belongsAbove(cardRef.current))
+    return () => setOpensAbove(false)
+  }, [isExpanded])
 
   if (prevPropNote !== annotation.note) {
     setPrevPropNote(annotation.note)
@@ -190,7 +221,10 @@ export function FloatingAnnotationChip({
           ref={cardRef}
           role="dialog"
           aria-label={`Annotation ${annotation.number}`}
-          className="pointer-events-auto absolute top-3 left-[clamp(0px,var(--annotation-left),calc(100%_-_var(--annotation-width)))] w-(--annotation-width) rounded-xl border border-border bg-card p-3 text-xs text-card-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none"
+          className={cn(
+            "pointer-events-auto absolute left-[clamp(0px,var(--annotation-left),calc(100%_-_var(--annotation-width)))] w-(--annotation-width) rounded-xl border border-border bg-card p-3 text-xs text-card-foreground shadow-xl animate-in fade-in-0 zoom-in-95 duration-150 motion-reduce:animate-none",
+            opensAbove ? "bottom-3" : "top-3"
+          )}
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-border/60 pb-1.5">
