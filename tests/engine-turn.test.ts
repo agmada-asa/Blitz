@@ -506,9 +506,14 @@ test("forwards Codex sandbox, instructions, search, and images through the route
     // Codex threads list the MCP tools the user's config adds, so the model needn't search for them.
     assert.equal(options.codex?.listMcpTools, true)
     assert.equal(options.codex?.config?.web_search, "live")
+    // Writes stay offline; a shell needs a temporary folder even for a heredoc.
+    assert.equal(
+      options.codex?.config?.["sandbox_workspace_write.network_access"],
+      sandbox === "workspace-write" ? false : undefined
+    )
     assert.equal(
       options.codex?.config?.["sandbox_workspace_write.exclude_slash_tmp"],
-      sandbox === "workspace-write" ? true : undefined
+      sandbox === "workspace-write" ? false : undefined
     )
     assert.match(options.instructions ?? "", /project rules/)
     assert.match(

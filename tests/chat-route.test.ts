@@ -352,7 +352,9 @@ test("streams a new chat's reply, saves it, and names the chat", async () => {
   assert.equal(request.sandbox, "read-only")
   assert.equal(request.approvalPolicy, "on-request")
   assert.equal(request.workspaceDirectory, join(directory, "chats", CHAT))
-  assert.equal(request.developerInstructions, `Work in ${join(directory, "chats", CHAT)}.`)
+  assert.ok(
+    request.developerInstructions?.startsWith(`Work in ${join(directory, "chats", CHAT)}.`)
+  )
   // A request that says nothing about access goes by what the chat has saved.
   assert.equal(request.access, "ask")
   assert.equal(harness.agentSessions[0].access, "ask")

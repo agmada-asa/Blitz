@@ -346,6 +346,11 @@ test("a chat's thread runs with its level, or Ask first where the provider lacks
       additionalInstructions: "",
       workingProjectId: undefined,
     })
+    // Only Codex, at a level that can ask, needs telling that its sandbox isn't final.
+    assert.equal(
+      /escalated permissions/.test(thread.developerInstructions ?? ""),
+      providerId === "codex" && ["ask", "edits", "auto"].includes(access)
+    )
     return [thread.access, thread.sandbox, thread.approvalPolicy]
   }
   assert.deepEqual(policy("codex", "plan"), ["plan", "read-only", "on-request"])

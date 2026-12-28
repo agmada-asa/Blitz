@@ -99,13 +99,14 @@ import type {
 const CATALOG_TIMEOUT_MS = 5_000
 
 /**
- * Codex settings for workspace-write turns: writes stay inside the workspace,
- * with no network and no shared temporary directories.
+ * Codex settings for workspace-write turns: writes stay inside the workspace
+ * and the temporary folders, with no network. Shells and most tools need
+ * somewhere temporary: without one, even writing a file with a heredoc fails.
  */
 const WORKSPACE_WRITE_CONFIG = {
   "sandbox_workspace_write.network_access": false,
-  "sandbox_workspace_write.exclude_slash_tmp": true,
-  "sandbox_workspace_write.exclude_tmpdir_env_var": true,
+  "sandbox_workspace_write.exclude_slash_tmp": false,
+  "sandbox_workspace_write.exclude_tmpdir_env_var": false,
 } as const
 
 /**

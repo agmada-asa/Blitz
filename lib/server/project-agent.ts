@@ -111,7 +111,7 @@ export function projectAgentInstructions(
  * Maps an access level to an explicit Codex policy without relying on machine
  * defaults. Approvals come to the learner, except in Auto, where Codex's own
  * reviewer answers them. Workspace-write turns are kept inside the project,
- * without network or shared temporary directories, by the provider router.
+ * apart from temporary folders, and without network, by the provider router.
  */
 export function projectAgentRuntimePolicy(
   access: ChatAccess

@@ -93,6 +93,14 @@ export async function applySpokenModel(selection: {
   }
 }
 
+/**
+ * Tells Codex that it can ask to go past its sandbox. It is told what the
+ * sandbox allows, and without this it takes that as final: it says a file
+ * can't be written, rather than asking the learner to allow it.
+ */
+const ASK_PAST_SANDBOX =
+  "Your sandbox is where you start, not the limit of what the user can have you do. When their request needs a file change, command or network access that it blocks, ask for approval through the runtime: propose the change with your file editing tool, or run the command with escalated permissions and a short reason. Never say that something can't be done here until you have asked and been refused."
+
 /** Whether a chat's agent can build labs: it needs full access to a project's folder. */
 export function mayBuildLabs(
   access: ChatAccess | undefined,
@@ -129,12 +137,17 @@ export function chatThreadSettings(options: {
       providerId === "codex" ? projectAgentRuntimePolicy(access).sandbox : undefined,
     // Every level but Full access can ask; what it asks about is up to the level.
     approvalPolicy: access === "full" ? "full-access" : "on-request",
-    developerInstructions: projectAgentInstructions(
-      options.workspaceDirectory,
-      options.additionalInstructions,
-      providerId === "codex",
-      mayBuildLabs(access, options.workingProjectId) ? "build" : "offer"
-    ),
+    developerInstructions: [
+      projectAgentInstructions(
+        options.workspaceDirectory,
+        options.additionalInstructions,
+        providerId === "codex",
+        mayBuildLabs(access, options.workingProjectId) ? "build" : "offer"
+      ),
+      ...(providerId === "codex" && access !== "plan" && access !== "full"
+        ? [ASK_PAST_SANDBOX]
+        : []),
+    ].join("\n\n"),
   }
 }
 
