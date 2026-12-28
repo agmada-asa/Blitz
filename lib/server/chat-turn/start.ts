@@ -115,6 +115,7 @@ export async function loadTurnContext(
         const saved = { ...attachment }
         // Only this turn needs these, and the whole text can be a book.
         delete saved.fullText
+        delete saved.fullTextPartial
         delete saved.chunkIds
         return saved
       }),

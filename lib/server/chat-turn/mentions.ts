@@ -44,8 +44,10 @@ type MentionText = {
   projectId?: Id<"projects">
   /** Writes it in at most `limit` characters, choosing the parts that suit the question. */
   within: (limit: number) => string
-  /** All of it. */
+  /** All of it that is kept in one piece. */
   full: string
+  /** Whether `full` lacks the later part of a file, as it does for a whole book. */
+  partial?: boolean
   /** Passages found past the part of a book kept with it. */
   chunkIds?: Id<"sourceChunks">[]
 }
@@ -138,6 +140,7 @@ async function fileMention(
     projectId: file.projectId,
     within: (limit) => fileWithin(text, limit, question),
     full: text.text,
+    partial: file.partial,
     chunkIds: file.later.map(({ chunkId }) => chunkId),
   }
 }
@@ -206,7 +209,14 @@ async function lessonMention(
         files: lesson.files.map((file, index) => fileWithin(file, rooms[index], question)),
       }).slice(0, limit)
     },
-    full: write({ lesson: lessonText, answers, files: lesson.files.map(({ text }) => text) }),
+    full: write({
+      lesson: lessonText,
+      answers,
+      files: lesson.files.map(({ text, partial }) =>
+        partial ? `${text}\n\n[This file goes on past what is here.]` : text
+      ),
+    }),
+    partial: lesson.files.some(({ partial }) => partial),
     chunkIds: lesson.files.flatMap(({ later }) => later.map(({ chunkId }) => chunkId)),
   }
 }
@@ -370,6 +380,7 @@ export async function withMentions(
         mention: { type: mention.type, id: mention.id },
         ...(found.projectId ? { projectId: found.projectId } : {}),
         ...(found.full.length > text.length ? { fullText: found.full.slice(0, MAX_FULL_TEXT) } : {}),
+        ...(found.partial || found.full.length > MAX_FULL_TEXT ? { fullTextPartial: true } : {}),
         ...(found.chunkIds?.length ? { chunkIds: found.chunkIds } : {}),
       }
     })

@@ -99,6 +99,22 @@ test("a long file sends what suits the question, and the rest for the agent's fo
   assert.deepEqual(attachment.chunkIds, ["c9"])
 })
 
+test("a whole book's file in the agent's folder isn't called its full text", async () => {
+  const text = "Opening words. ".repeat(5_000)
+  /** Writes the prompt once the text has been put in the agent's folder. */
+  const prompt = async (partial: boolean) => {
+    const sent = await withMentions(
+      client({ "chatMentions:file": () => ({ ...file(text), partial }) }),
+      request("@Notes.pdf", [notes])
+    )
+    sent.attachments[0].textWorkspacePath = "attachments/file-s1.txt"
+    return buildWorkspaceChatPrompt(sent, [])
+  }
+  assert.match(await prompt(false), /Full extracted text: attachments/)
+  assert.match(await prompt(true), /Opening part of the extracted text, which stops before the end/)
+  assert.doesNotMatch(await prompt(true), /Full extracted text/)
+})
+
 test("several mentions share the room one message has", async () => {
   const mentions = Array.from({ length: 8 }, (_, index) => ({ ...notes, id: `s${index}`, label: `File ${index}` }))
   const sent = await withMentions(
@@ -260,8 +276,29 @@ test("a lab is read from its own folder, without secrets, links or packages", as
     assert.match(code, /^--- README\.md ---\nHow it works\n\n--- src\/app\.js ---\nconst answer = 42$/)
     assert.equal(work, '--- data/progress.json ---\n{"solved":3}')
     assert.deepEqual(await readLabText(join(root, "missing")), { code: "", work: "" })
+
+    // The folder of saved work can be a link itself.
+    await rm(join(root, "data"), { recursive: true })
+    await symlink(outside, join(root, "data"))
+    assert.equal((await readLabText(root)).work, "")
   } finally {
     await Promise.all([root, outside].map((path) => rm(path, { recursive: true, force: true })))
+  }
+})
+
+test("a lab's files that look like keys or passwords stay on the computer, and its code doesn't", async () => {
+  const root = await mkdtemp(join(tmpdir(), "blitz-lab-keys-"))
+  try {
+    const hidden = ["api-key.txt", "token.json", "authToken.json", "passwords.csv", "service-account.json", "APIKEYS.yml", "keys/prod.txt", "data/tokens.json"]
+    const read = ["tokenizer.js", "tokens.js", "keyboard.json", "data/monkeys.json"]
+    await mkdir(join(root, "keys"))
+    await mkdir(join(root, "data"))
+    await Promise.all([...hidden, ...read].map((path) => writeFile(join(root, path), `inside ${path}`)))
+    const { code, work } = await readLabText(root)
+    for (const path of hidden) assert.ok(!`${code}${work}`.includes(`inside ${path}`), path)
+    for (const path of read) assert.ok(`${code}${work}`.includes(`inside ${path}`), path)
+  } finally {
+    await rm(root, { recursive: true, force: true })
   }
 })
 
@@ -276,8 +313,14 @@ test("a lab's database is read as its latest rows", async (context) => {
     const database = new sqlite.DatabaseSync(join(root, "data", "lab.db"))
     database.exec("CREATE TABLE tries (n INTEGER, note TEXT)")
     for (let index = 1; index <= 25; index += 1) database.exec(`INSERT INTO tries VALUES (${index}, 'try ${index}')`)
+    // One table that can't be read, and a number too big for JavaScript, leave the rest readable.
+    database.exec("CREATE TABLE ids (id INTEGER); INSERT INTO ids VALUES (9007199254740993)")
+    database.exec("CREATE TABLE broken (n TEXT); INSERT INTO broken VALUES ('{')")
+    database.exec("ALTER TABLE broken ADD COLUMN bad AS (json_extract(n, '$'))")
     database.close()
     const { work } = await readLabText(root)
+    assert.match(work, /Table ids, 1 rows:\n\{"id":"9007199254740993"\}/)
+    assert.doesNotMatch(work, /broken/)
     assert.match(work, /Table tries, 25 rows, latest:\n\{"n":6,"note":"try 6"\}/)
     assert.match(work, /"try 25"\}$/)
   } finally {

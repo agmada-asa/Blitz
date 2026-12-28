@@ -54,10 +54,18 @@ async function laterPassages(
 
 /** Shapes one file for the prompt. */
 async function fileText(ctx: Pick<QueryCtx, "db">, source: Doc<"sources">, question: string) {
+  const last = await ctx.db
+    .query("sourceChunks")
+    .withIndex("by_source_ordinal", (q) => q.eq("sourceId", source._id))
+    .order("desc")
+    .first()
+  /** Whether the row keeps only the start of the file, as it does for a whole book. */
+  const partial = Boolean(last && last.endOffset > source.extractedText.length)
   return {
     filename: source.filename,
     text: source.extractedText,
-    later: await laterPassages(ctx, source, question),
+    partial,
+    later: partial ? await laterPassages(ctx, source, question) : [],
   }
 }
 

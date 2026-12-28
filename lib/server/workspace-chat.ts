@@ -62,6 +62,8 @@ export interface WorkspaceChatInlineAttachment {
   projectId?: Id<"projects">
   /** A mention's whole text when `text` is part of it. It goes in the agent's folder and is never saved with the chat. */
   fullText?: string
+  /** Whether `fullText` stops before the end, as it does for a whole book. Never saved with the chat. */
+  fullTextPartial?: boolean
   /** Passages found deep in a mentioned book, which the reply may cite. Never saved with the chat. */
   chunkIds?: Id<"sourceChunks">[]
 }
@@ -693,7 +695,11 @@ export function buildWorkspaceChatPrompt(
     }
     if (attachment.textWorkspacePath) {
       lines.push(
-        `Full extracted text: ${attachment.textWorkspacePath} (pages begin with [Page N] markers; search it for headings or terms, then read the matching pages)`
+        `${
+          attachment.fullTextPartial
+            ? "Opening part of the extracted text, which stops before the end, so what isn't in it may still be in the original"
+            : "Full extracted text"
+        }: ${attachment.textWorkspacePath} (pages begin with [Page N] markers; search it for headings or terms, then read the matching pages)`
       )
     }
     if (attachment.text) {
