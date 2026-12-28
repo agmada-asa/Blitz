@@ -5,6 +5,7 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 
+import { newChatAccessDetail } from "@/components/chat/chat-access-level"
 import { SectionHeading } from "@/components/page-container"
 import { ModelReasoningPicker } from "@/components/settings/model-reasoning-picker"
 import { SETTING_SELECT, SettingList, SettingRow } from "@/components/settings/setting-row"
@@ -28,7 +29,6 @@ import {
   type AiModelField,
   type AiModelSettings,
   type AiProviderField,
-  type AiProviderId,
   type AiProviderModelCatalogs,
   type AiReasoningField,
   type AiTask,
@@ -36,10 +36,7 @@ import {
 import {
   CHAT_ACCESS_LABELS,
   CHAT_ACCESS_LEVELS,
-  chatAccessDescription,
-  chatAccessSupported,
   defaultChatAccess,
-  effectiveChatAccess,
   type ChatAccess,
 } from "@/lib/chat-access"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
@@ -93,17 +90,6 @@ const LABS_FOLLOW_CHAT = "Same as Lessons and chat until you choose."
 
 /** The two sections of the form; a failed save is shown in the one that was changed. */
 type FormSection = "models" | "access"
-
-/**
- * Says what new chats may do with the chosen level, or what they start with
- * instead when the agent that answers them doesn't have it.
- */
-function newChatDetail(provider: AiProviderId, access: ChatAccess): string {
-  if (chatAccessSupported(provider, access)) return chatAccessDescription(provider, access)
-  const name = AI_PROVIDER_OPTIONS.find((option) => option.id === provider)?.label ?? provider
-  const instead = CHAT_ACCESS_LABELS[effectiveChatAccess(provider, access)]
-  return `${name} doesn't have ${CHAT_ACCESS_LABELS[access]}, so its chats use ${instead}.`
-}
 
 /** Renders the Models and Access in chat sections once the saved choices have loaded. */
 export function ModelSettingsForm() {
@@ -234,7 +220,7 @@ function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSett
         <SettingList>
           <SettingRow
             title="New chats start with"
-            detail={newChatDetail(resolveAiProvider(draft, "replyProvider"), access)}
+            detail={newChatAccessDetail(resolveAiProvider(draft, "replyProvider"), access)}
             detailId="new-chat-access-detail"
             stack
           >

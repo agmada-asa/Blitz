@@ -206,7 +206,7 @@ Blitz doesn't need an API key. It uses an AI coding agent you already have insta
 
 - **AI agents** shows whether each one is connected, needs you to sign in, needs an update or isn't installed. Choose **Connect** to sign in. Nothing can be taught until one is connected.
 - **Models** sets the model and reasoning for lessons and chat, for labs, for practice questions, and for finding sources. Labs use the lessons and chat model until you pick one for them. Until you pick one for the others, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
-- **Access in chat** sets the access new chats start with, which is Auto until you change it. Lessons and background work never change files.
+- **Access in chat** sets the access new chats start with, which is Auto until you change it here or in the walkthrough. Lessons and background work never change files.
 - If Claude Code uses an API key, a spending limit caps what one background task can use.
 
 ### Your data

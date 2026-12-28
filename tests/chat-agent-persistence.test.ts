@@ -19,6 +19,11 @@ class MemoryDb {
     return id
   }
 
+  /** Saves a new document. */
+  async insert(table: string, fields: Record<string, unknown>): Promise<string> {
+    return this.seed(table, fields)
+  }
+
   /** Reads one seeded document. */
   async get(id: string): Promise<Row | null> {
     return this.rows.find((row) => row._id === id) ?? null
@@ -43,7 +48,7 @@ class MemoryDb {
 }
 
 /** Loads chat agent handlers with the same extension resolver used by persistence tests. */
-async function loadHandlers() {
+async function loadHandlers(module: "chatAgents" | "settings" = "chatAgents") {
   type ResolveContext = { conditions: string[]; parentURL?: string }
   type ResolveResult = { url: string; format?: string }
   type NextResolve = (
@@ -87,7 +92,7 @@ async function loadHandlers() {
   })
   try {
     const loaded =
-      (await import("../convex/chatAgents.ts")) as unknown as Record<
+      (await import(`../convex/${module}.ts`)) as unknown as Record<
         string,
         { _handler: Handler }
       >
@@ -475,6 +480,29 @@ test("changing level keeps the session, except to or from full access", async ()
       access
     )
   }
+})
+
+test("the walkthrough's level changes nothing else in the settings", async () => {
+  const handlers = await loadHandlers("settings")
+  const { DEFAULT_AI_MODEL_SETTINGS } = await import("../lib/ai-model-settings.ts")
+  // On a new installation nothing is saved yet, so the rest stays at its defaults.
+  const db = new MemoryDb()
+  assert.equal(await handlers.get({ db }, {}), null)
+  await handlers.setChatAccess({ db }, { access: "ask" })
+  assert.deepEqual(await handlers.get({ db }, {}), { ...DEFAULT_AI_MODEL_SETTINGS, chatAccess: "ask" })
+
+  const chosen = {
+    ...DEFAULT_AI_MODEL_SETTINGS,
+    replyProvider: "claude-code",
+    replyModel: "claude-haiku-5-5",
+    replyEffort: "low",
+    chatAccess: "full",
+  }
+  const used = new MemoryDb()
+  used.seed("aiModelSettings", chosen)
+  await handlers.setChatAccess({ db: used }, { access: "edits" })
+  assert.deepEqual(await handlers.get({ db: used }, {}), { ...chosen, chatAccess: "edits" })
+  assert.equal(used.rows.length, 1)
 })
 
 test("a chat from before levels goes by its own provider's old setting", async () => {

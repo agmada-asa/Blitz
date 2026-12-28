@@ -11,8 +11,9 @@
  *
  * The agent step checks which AI agents are signed in. When none is, it can
  * take the learner to Settings › AI; the tour then picks up where it
- * left off the next time they open the Library. The full explanation lives in
- * `BLITZ.md`, shown at `/guide`.
+ * left off the next time they open the Library. The access step after it sets
+ * the level new chats start with. The full explanation lives in `BLITZ.md`,
+ * shown at `/guide`.
  */
 
 import Image, { type StaticImageData } from "next/image"
@@ -31,6 +32,7 @@ import {
 } from "react"
 
 import { ProviderIcon } from "@/components/ai/provider-icons"
+import { NewChatAccessChoice } from "@/components/settings/new-chat-access-choice"
 import { CheckCircleIcon, FolderIcon, LayersIcon } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
@@ -67,6 +69,8 @@ type WalkthroughStep = {
   tips?: WalkthroughTip[]
   /** Shows which AI agents are signed in, and offers to connect one. */
   agents?: true
+  /** Lets the learner choose the access level new chats start with. */
+  access?: true
 }
 
 /** The walkthrough's pages, in order. Keep them in step with BLITZ.md. */
@@ -83,6 +87,11 @@ const STEPS: WalkthroughStep[] = [
     title: "Connect your AI agent",
     body: "Blitz teaches with an AI agent you already use, so there's no API key to set up.",
     agents: true,
+  },
+  {
+    title: "Choose your agent's access",
+    body: "What new chats start with. You can change it in any chat, or in Settings › AI.",
+    access: true,
   },
   {
     title: "Add your material",
@@ -325,6 +334,7 @@ function WalkthroughDialog({
           ) : null}
         </DialogHeader>
         {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
+        {current.access ? <NewChatAccessChoice /> : null}
         {current.tips ? (
           <ul className="space-y-4">
             {current.tips.map(({ icon: Icon, title, text }) => (

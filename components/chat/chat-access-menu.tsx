@@ -6,16 +6,10 @@
  * provider doesn't have is shown, but can't be picked.
  */
 
-import {
-  Alert02Icon,
-  ArrowDown01Icon,
-  BubbleChatQuestionIcon,
-  CheckListIcon,
-  PencilEdit02Icon,
-  SecurityCheckIcon,
-} from "@hugeicons/core-free-icons"
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 
+import { ChatAccessIcon } from "@/components/chat/chat-access-level"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,15 +28,6 @@ import {
   type ChatAccess,
 } from "@/lib/chat-access"
 import { cn } from "@/lib/utils"
-
-/** Each level's icon, on the button and in its menu. */
-const ICONS: Readonly<Record<ChatAccess, IconSvgElement>> = {
-  plan: CheckListIcon,
-  ask: BubbleChatQuestionIcon,
-  edits: PencilEdit02Icon,
-  auto: SecurityCheckIcon,
-  full: Alert02Icon,
-}
 
 /**
  * Renders the access button and its menu.
@@ -74,9 +59,8 @@ export function ChatAccessMenu({
           className={cn(className, current === "full" && "text-warning")}
           title={`Access: ${CHAT_ACCESS_LABELS[current]}`}
         >
-          <HugeiconsIcon
-            icon={ICONS[current]}
-            aria-hidden="true"
+          <ChatAccessIcon
+            access={current}
             className={cn("size-4 shrink-0", current !== "full" && "text-muted-foreground")}
           />
           <span className="sr-only">Access: </span>
@@ -105,9 +89,8 @@ export function ChatAccessMenu({
               disabled={!chatAccessSupported(provider, level)}
               className="items-start py-2"
             >
-              <HugeiconsIcon
-                icon={ICONS[level]}
-                aria-hidden="true"
+              <ChatAccessIcon
+                access={level}
                 className={cn(
                   "mt-0.5 size-4.5 shrink-0",
                   level === "full" ? "text-warning" : "text-muted-foreground"

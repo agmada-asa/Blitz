@@ -7,7 +7,9 @@
 import { mutation, query } from "./_generated/server"
 import { v } from "convex/values"
 
+import { chatAccessField } from "./accessFields"
 import {
+  DEFAULT_AI_MODEL_SETTINGS,
   DEFAULT_AI_REASONING_EFFORTS,
   validateAiModelSettings,
   validateAiTaskProviders,
@@ -105,6 +107,30 @@ export const save = mutation({
       })
     }
     return settings
+  },
+})
+
+/**
+ * Saves only the access level new chats start with, for the walkthrough, where
+ * no agent may be connected yet and nothing else is being chosen.
+ */
+export const setChatAccess = mutation({
+  args: { access: chatAccessField },
+  handler: async (ctx, { access }): Promise<null> => {
+    const existing = await ctx.db
+      .query("aiModelSettings")
+      .withIndex("by_scope", (index) => index.eq("scope", GLOBAL_SETTINGS_SCOPE))
+      .unique()
+    const now = Date.now()
+    if (existing) await ctx.db.patch(existing._id, { chatAccess: access, updatedAt: now })
+    else
+      await ctx.db.insert("aiModelSettings", {
+        scope: GLOBAL_SETTINGS_SCOPE,
+        ...DEFAULT_AI_MODEL_SETTINGS,
+        chatAccess: access,
+        updatedAt: now,
+      })
+    return null
   },
 })
 
