@@ -24,6 +24,10 @@ class MemoryDb {
   async get(id: string) {
     return this.rows.find((row) => row._id === id) ?? null
   }
+  /** Accepts an ID of the named table, as test IDs start with their table name. */
+  normalizeId(table: string, id: string) {
+    return id.startsWith(`${table}_`) ? id : null
+  }
   /** Applies a mutation without touching live data. */
   async patch(id: string, data: Record<string, unknown>) {
     Object.assign((await this.get(id))!, data)
@@ -44,6 +48,7 @@ class MemoryDb {
     }
     const chain = {
       first: async (): Promise<Row | null> => (await chain.take(1))[0] ?? null,
+      collect: (): Promise<Row[]> => chain.take(Infinity),
       withIndex: (_name: string, callback: (q: typeof index) => unknown) => {
         callback(index)
         return chain
@@ -555,4 +560,58 @@ test("continuation replays before provider acceptance and resumes after acceptan
   )) as { providerSessionId: string | null; replyPrefix: string }
   assert.equal(resumed.providerSessionId, "session-old")
   assert.equal(resumed.replyPrefix, "Partial answer")
+})
+
+test("a mention is saved with its message, cited from the file itself, and copied to a branch but not an edit", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const projectId = db.seed("projects", { title: "Algorithms" })
+  const unitId = db.seed("units", { projectId, title: "Graphs" })
+  const sourceId = db.seed("sources", {
+    projectId,
+    unitId,
+    filename: "graphs.pdf",
+    extractedText: "[Page 4]\nA tree has no cycles.",
+    createdAt: 1,
+  })
+  const mentions = [
+    { kind: "file", label: "Graphs", text: "THE LESSON", projectId, mention: { type: "lesson", id: unitId } },
+    { kind: "file", label: "Old notes", text: "Kept with the message.", projectId, mention: { type: "file", id: "sources_gone" } },
+  ]
+  const started = (await api.start(
+    { db },
+    { message: "Quiz me on @Graphs", attachments: mentions, clientMessageId: "one", providerId: "codex" }
+  )) as { chatId: string; assistantMessageId: string }
+  const saved = (chatId: string) =>
+    db.rows
+      .filter((row) => row.table === "workspaceChatAttachments" && row.chatId === chatId)
+      .map(({ label, mention }) => ({ label, mention }))
+  assert.deepEqual(saved(started.chatId), mentions.map(({ label, mention }) => ({ label, mention })))
+
+  const citations = (await api.prepare(
+    { db },
+    { chatId: started.chatId, messageId: started.assistantMessageId, question: "trees", chunkIds: [] }
+  )) as Array<{ filename: string; sourceId?: string; page?: number }>
+  // The lesson is cited by its file's page; a file deleted since, by the text saved with the message.
+  assert.deepEqual(
+    citations.map(({ filename, sourceId: cited, page }) => ({ filename, cited, page })),
+    [
+      { filename: "graphs.pdf", cited: sourceId, page: 4 },
+      { filename: "Old notes", cited: undefined, page: undefined },
+    ]
+  )
+
+  await db.patch(started.chatId, { status: "idle" })
+  await db.patch(started.assistantMessageId, { status: "completed", content: "Has a tree cycles?" })
+  const branch = (await api.branch(
+    { db },
+    { chatId: started.chatId, messageId: started.assistantMessageId, includeMessage: true }
+  )) as { chatId: string }
+  assert.deepEqual(saved(branch.chatId), saved(started.chatId))
+  const asked = db.rows.find((row) => row.table === "workspaceChatMessages" && row.role === "user")!
+  const edit = (await api.branch(
+    { db },
+    { chatId: started.chatId, messageId: asked._id, includeMessage: false, editedMessage: "Never mind" }
+  )) as { chatId: string }
+  assert.deepEqual(saved(edit.chatId), [])
 })
