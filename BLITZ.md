@@ -159,7 +159,7 @@ Exams are on a project's Practice tab, under **New exam**.
 
 Chat is a conversation with your AI agent, using your material as evidence.
 
-- The **+** beside the message box adds files or images (images up to 5 MB) or a project. Links you paste are read. What you choose **Ask Blitz** on is attached for you.
+- The **+** beside the message box adds files or images (images up to 5 MB) or a project. More than three files fold into one pill, such as **28 images**: press it to see them or take some off. Once sent, press an image or the pill to look through them. Links you paste are read. What you choose **Ask Blitz** on is attached for you.
 - Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
 - A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.

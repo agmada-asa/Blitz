@@ -17,7 +17,8 @@ import type {
   SavedChatAttachment,
   SavedChatMessage,
 } from "@/components/chat/chat-context"
-import { AttachmentChip, UserMessageBody } from "@/components/chat/chat-message-chips"
+import { AttachmentList, type ListedAttachment } from "@/components/chat/attachment-list"
+import { UserMessageBody } from "@/components/chat/chat-message-chips"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
 import { MessageActions } from "@/components/chat/message-actions"
 import {
@@ -88,26 +89,24 @@ async function writeClipboardText(text: string): Promise<void> {
   if (!copied) throw new Error("Clipboard access is unavailable")
 }
 
-/** Shows something saved with a chat, linking to the file or page it came from. */
-export function SavedAttachmentChip({
-  attachment,
-  chatId,
-}: {
-  attachment: SavedChatAttachment
+/** Describes something saved with a chat for its list, with where its file or page opens. */
+export function savedAttachmentItem(
+  attachment: SavedChatAttachment,
   chatId: Id<"workspaceChats"> | undefined
-}) {
+): ListedAttachment {
   const { documentId, projectId } = attachment
   const file = documentId
     ? `/api/chat/files?documentId=${encodeURIComponent(documentId)}&${projectId ? `projectId=${encodeURIComponent(projectId)}` : `chatId=${encodeURIComponent(chatId ?? "")}`}`
     : undefined
-  return (
-    <AttachmentChip
-      kind={attachment.kind}
-      label={attachment.label}
-      previewUrl={attachment.mimeType?.startsWith("image/") ? file : undefined}
-      href={file ?? attachment.url ?? undefined}
-    />
-  )
+  const href = file ?? attachment.url ?? undefined
+  return {
+    id: attachment.id,
+    kind: attachment.kind,
+    label: attachment.label,
+    previewUrl: attachment.mimeType?.startsWith("image/") ? file : undefined,
+    href,
+    foldable: Boolean(href),
+  }
 }
 
 /** The message being edited in place, if any. */
@@ -462,18 +461,12 @@ export const MessageRow = memo(function MessageRow({
       )}
     >
       {attachments.length ? (
-        <ul
-          aria-label="Attached files and context"
-          className="mb-1.5 flex min-w-0 flex-wrap items-center justify-end gap-1.5"
-        >
-          {attachments.map((attachment) => (
-            <SavedAttachmentChip
-              key={attachment.id}
-              attachment={attachment}
-              chatId={chatId}
-            />
-          ))}
-        </ul>
+        <AttachmentList
+          sent
+          label="Attached files and context"
+          className="mb-1.5 justify-end gap-1.5"
+          items={attachments.map((attachment) => savedAttachmentItem(attachment, chatId))}
+        />
       ) : null}
       <div
         className={cn(
