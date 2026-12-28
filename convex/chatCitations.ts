@@ -10,10 +10,14 @@ import {
 } from "../lib/citations"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { recentAttachments } from "./chatFields"
+import { mentionedSources } from "./chatMentions"
 import { retrieveProjectContext } from "./sourceRetrieval"
 
 /** Most of a chat's files and links a reply can cite, latest first. */
 const MAX_CITED_ATTACHMENTS = 32
+
+/** Most files read through a chat's mentions, so a chat about many lessons stays within what one call may read. */
+const MAX_CITED_MENTION_FILES = 24
 
 /** Registers an extracted upload in its project without enqueueing study generation. */
 export const createDocument = mutation({
@@ -139,6 +143,20 @@ export const prepare = mutation({
           id: `${namespace}_${candidates.length}`,
         })
     }
+    /** The files behind mentioned files and lessons, each file read and listed once. */
+    const mentioned = new Map<Id<"workspaceChatAttachments">, Doc<"sources">[]>()
+    const listed = new Set<Id<"sources">>()
+    for (const { _id, mention } of attachments) {
+      if (listed.size >= MAX_CITED_MENTION_FILES) break
+      const files = await mentionedSources(ctx, mention)
+      // A file deleted since is cited from the text saved with its message.
+      if (!files.length) continue
+      const added = files
+        .filter((source) => !listed.has(source._id))
+        .slice(0, MAX_CITED_MENTION_FILES - listed.size)
+      for (const source of added) listed.add(source._id)
+      mentioned.set(_id, added)
+    }
     for (const attachment of attachments) {
       if (attachment.documentId) {
         const document = await ctx.db.get(attachment.documentId)
@@ -155,6 +173,14 @@ export const prepare = mutation({
       } else if (attachment.kind === "card" && attachment.itemId) {
         // A card's source text is cited through its project's sources, not here.
         continue
+      } else if (mentioned.has(attachment._id)) {
+        // The files themselves, so a citation opens the page it is on.
+        for (const source of mentioned.get(attachment._id)!)
+          add(source.extractedText, {
+            filename: source.filename,
+            projectId: source.projectId,
+            sourceId: source._id,
+          })
       } else if (attachment.text) {
         add(attachment.text, {
           filename: attachment.label,

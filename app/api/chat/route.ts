@@ -11,9 +11,10 @@
  *
  * This file owns the request: its stream, stopping it, saving a failure and
  * cleaning up. The steps of a turn live in `lib/server/chat-turn/`, in the
- * order they run: `start` saves the message and loads what it answers,
- * `workspace` sets up the agent's folder and access, `session` plans the
- * prompt, `run` gets the reply, and `finish` and `teach` save it.
+ * order they run: `mentions` reads what the message names with `@`, `start`
+ * saves the message and loads what it answers, `workspace` sets up the agent's
+ * folder and access, `session` plans the prompt, `run` gets the reply, and
+ * `finish` and `teach` save it.
  */
 
 import type { Id } from "@/convex/_generated/dataModel"
@@ -51,6 +52,7 @@ import {
   saveWorkspaceProgress,
 } from "@/lib/server/chat-turn/functions"
 import { openTurnLabs } from "@/lib/server/chat-turn/labs"
+import { withMentions } from "@/lib/server/chat-turn/mentions"
 import { receivedReply } from "@/lib/server/chat-turn/received"
 import { createAttemptRunner, runReply } from "@/lib/server/chat-turn/run"
 import {
@@ -142,16 +144,17 @@ type TurnRequest = {
  * @throws Any failure, which the caller saves to the reply.
  */
 async function runChatTurn(
-  { input, abort, signal, timeoutMs, send }: TurnRequest,
+  { input: submitted, abort, signal, timeoutMs, send }: TurnRequest,
   open: OpenTurn
 ): Promise<void> {
   const client = convexClient()
-  const received = await receivedReply(client, input)
+  const received = await receivedReply(client, submitted)
   if (received) {
     send({ type: "started", ...received })
     send({ type: "complete", chatId: received.chatId })
     return
   }
+  const input = await withMentions(client, submitted)
   const context = await loadTurnContext(client, input)
   const { ownerProjectId, native, card } = context
   const turn = await startTurn(client, input, context)
@@ -270,6 +273,7 @@ async function runChatTurn(
       answered.card?.projectId,
     ],
     searches: answered.searches,
+    chunkIds: input.attachments.flatMap(({ chunkIds }) => chunkIds ?? []),
   })
   const run = createAttemptRunner({
     input,

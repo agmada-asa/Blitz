@@ -28,6 +28,8 @@ export async function turnCitations(
     teach: TeachContext | null
     projectIds: readonly (Id<"projects"> | undefined)[]
     searches: readonly string[]
+    /** Passages already found in what the message mentions, which come first. */
+    chunkIds?: readonly Id<"sourceChunks">[]
   }
 ): Promise<string> {
   const { teach, searches } = options
@@ -47,11 +49,12 @@ export async function turnCitations(
     chunkIds: teach
       ? teach.citationChunkIds
       : [
-          ...new Set(
-            retrieved.flatMap((result) =>
+          ...new Set([
+            ...(options.chunkIds ?? []),
+            ...retrieved.flatMap((result) =>
               result.results.map((item) => item.citation.chunkId)
-            )
-          ),
+            ),
+          ]),
         ].slice(0, MAX_CITED_CHUNKS),
   })
   return citationPrompt(citations)

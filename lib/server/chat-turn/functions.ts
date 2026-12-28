@@ -7,6 +7,7 @@ import { makeFunctionReference, type FunctionReturnType } from "convex/server"
 
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import type { AiProviderId } from "../../ai-model-settings.ts"
+import type { ChatMention } from "../../chat-mentions.ts"
 import type { ProviderActivityEvent } from "../../provider-activity.ts"
 import type { TeachRedoStyle } from "../../teach.ts"
 import type { TurnNotice } from "../../turn-notices.ts"
@@ -28,6 +29,8 @@ export type PersistedAttachment = {
   itemId?: Id<"learningItems">
   text?: string
   url?: string
+  /** What the message mentions with `@` and this label. */
+  mention?: Pick<ChatMention, "type" | "id">
 }
 
 /** Annotation shape persisted alongside the user message that introduced it. */

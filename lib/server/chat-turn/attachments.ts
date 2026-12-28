@@ -5,7 +5,7 @@
 
 import type { ConvexHttpClient } from "convex/browser"
 import { constants as fileConstants } from "node:fs"
-import { copyFile, mkdir } from "node:fs/promises"
+import { copyFile, mkdir, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
 
@@ -96,7 +96,10 @@ async function findAttachmentDocument(
   return null
 }
 
-/** Copies attached chat documents into the workspace under attachments/ and annotates them with paths. */
+/**
+ * Copies attached chat documents, and the whole text of mentions too long for
+ * the prompt, into the workspace under attachments/ and annotates them with paths.
+ */
 export async function stageWorkspaceAttachments(
   client: ConvexHttpClient,
   workspaceDirectory: string,
@@ -107,6 +110,19 @@ export async function stageWorkspaceAttachments(
   let dirCreated = false
 
   for (const attachment of attachments) {
+    if (attachment.mention && attachment.fullText) {
+      const { type, id } = attachment.mention
+      const name = `${type}-${safeSourceFilename(id)}.txt`
+      try {
+        await mkdir(attachmentsDir, { recursive: true })
+        await writeFile(join(attachmentsDir, name), attachment.fullText)
+        attachment.textWorkspacePath = join("attachments", name)
+      } catch (error) {
+        // The prompt still has the parts that suit the question.
+        console.warn("A mention's whole text could not be put in the chat's folder", error)
+      }
+      continue
+    }
     if (!attachment.documentId) continue
     const document = await findAttachmentDocument(client, attachment, owners)
     if (!document) continue

@@ -741,6 +741,7 @@ async function chatView(
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
       ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
       ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
+      ...(attachment.mention ? { mention: attachment.mention } : {}),
       url: attachment.url ?? null,
     })),
   }
@@ -953,7 +954,9 @@ export const branch = mutation({
       )
       const belongsToEditedMessage =
         !args.includeMessage &&
-        attachment.clientMessageId === target.clientMessageId
+        attachment.clientMessageId === target.clientMessageId &&
+        // The edited message is sent with the mentions still in its text.
+        !attachment.mention
       if (!branchClientMessageId && !belongsToEditedMessage) continue
       let documentId = attachment.documentId
       if (documentId) {
@@ -989,6 +992,7 @@ export const branch = mutation({
         ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
         ...(attachment.text ? { text: attachment.text } : {}),
         ...(attachment.url ? { url: attachment.url } : {}),
+        ...(attachment.mention ? { mention: attachment.mention } : {}),
         createdAt: now,
       })
     }
