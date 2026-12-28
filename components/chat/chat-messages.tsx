@@ -456,10 +456,12 @@ export const MessageRow = memo(function MessageRow({
   const beingEdited = editText !== undefined
   return (
     <article
+      // Found by `use-message-markers`, which jumps between the learner's messages.
+      data-sent-message={fromLearner ? message.id : undefined}
       className={cn(
         "group leading-relaxed",
         fromLearner
-          ? "ml-auto flex max-w-[88%] flex-col items-end text-base sm:max-w-[78%]"
+          ? "ml-auto flex max-w-[88%] flex-col items-end text-base outline-none sm:max-w-[78%]"
           : cn(
               "mr-auto w-full min-w-0 text-base",
               !embedded && "text-[17px] md:text-lg md:leading-[1.68]"
@@ -475,6 +477,7 @@ export const MessageRow = memo(function MessageRow({
         />
       ) : null}
       <div
+        data-message-bubble={fromLearner || undefined}
         className={cn(
           fromLearner && "rounded-[18px] bg-muted px-4 py-3 font-medium",
           beingEdited && "w-full",

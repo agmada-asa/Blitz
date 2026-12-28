@@ -6,8 +6,8 @@
  * data is always valid for the checkout's schema, and `scripts/smoke-start.mjs`
  * fails in CI when a change breaks it. The module covers the states most screens
  * need: a lesson part way through and its refresher cards, a unit not started, an
- * empty unit, weak and strong topics, reviews due, a marked mock exam and an
- * ordinary chat.
+ * empty unit, weak and strong topics, reviews due, a marked mock exam, an
+ * ordinary chat and one long enough to get lost in.
  */
 
 import { createHash, randomUUID } from "node:crypto"
@@ -159,6 +159,16 @@ const EXAM = [
     awarded: 2,
     feedback: "Right about the headers. Name what each layer's unit is called to get the other two marks.",
   },
+]
+
+/** The long chat's messages and replies: short, long and lower case questions, maths and a table. */
+const LONG_CHAT = [
+  ["Can you explain why TCP needs a three-way handshake and not two?", "Both sides have to prove two things: that they can send, and that they can receive. Two messages only prove that for one of them.\n\n1. **SYN.** The client sends its starting sequence number.\n2. **SYN-ACK.** The server acknowledges it and sends its own.\n3. **ACK.** The client acknowledges the server's number.\n\nAfter two messages the client knows the path works both ways, but the server doesn't know whether its reply arrived. The third message tells it."],
+  ["ok so what happens if the ACK gets lost", "Usually nothing you'd notice. Acknowledgements are cumulative, so the next one covers for the one that went missing.\n\nIf it was the last one, nothing follows to cover for it. The sender's timer runs out and it sends the segment again. The receiver throws away the bytes it already has and acknowledges them again."],
+  ["Can you do a worked example of slow start with a threshold of 8 and a loss at round 7? I want to see the window at every step, for Tahoe and for Reno, because the past paper asked for both", "Start with a window of 1 segment and a threshold of 8. The loss is spotted by three duplicate acknowledgements in round 7.\n\n| Round | Tahoe | Reno |\n| --- | --- | --- |\n| 1 | 1 | 1 |\n| 2 | 2 | 2 |\n| 3 | 4 | 4 |\n| 4 | 8 | 8 |\n| 5 | 9 | 9 |\n| 6 | 10 | 10 |\n| 7 (loss) | 11 | 11 |\n| 8 | 1 | 5 |\n| 9 | 2 | 6 |\n| 10 | 4 | 7 |\n\nThe window doubles until it reaches the threshold, then grows by one each round. After the loss the new threshold is half of 11, rounded down to 5. Tahoe goes back to 1 and Reno carries on from 5."],
+  ["If $W$ is 64 KB and the round trip is 100 ms, what throughput do I get?", "The sender can have one full window in flight per round trip, so throughput is $W / RTT$.\n\n$64 \\times 1024 \\times 8 = 524288$ bits, and over $0.1$ seconds that is about **5.2 Mbps**. The link's own rate doesn't matter if it is faster than that."],
+  ["When would you use UDP instead?", "When late data is worse than missing data, or when the exchange is too small to be worth a handshake.\n\n- **Voice and video calls.** A word that arrives a second late is no use.\n- **DNS lookups.** One question and one answer.\n- **Games.** The next position replaces the one that was lost."],
+  ["Does DNS always use UDP?", "No. It normally starts with UDP, and uses TCP when the answer is too big or when copying a whole zone between servers."],
 ]
 
 /** Wraps text in a fenced block, as the tutor's replies do. */
@@ -335,6 +345,10 @@ export async function seedSampleModule(url) {
     "What's the difference between transmission and propagation delay?",
     "**Transmission delay** is how long it takes to put the whole packet on the link, so it depends on the packet's size and the link's rate. **Propagation delay** is how long one bit takes to reach the other end, so it depends on the distance.\n\nOn a long, fast link, propagation delay is usually the bigger one."
   )
+  let longChatId
+  for (const [message, reply] of LONG_CHAT)
+    longChatId = (await addTurn(mutate, longChatId ? { chatId: longChatId } : { projectId }, message, reply)).chatId
+  await mutate("workspaceChats:rename", { chatId: longChatId, title: "TCP revision" })
 
   return {
     library: "/",
@@ -351,6 +365,7 @@ export async function seedSampleModule(url) {
     sources: `/projects/${projectId}/sources`,
     review: "/review",
     chat: `/chat?chatId=${chat.chatId}`,
+    longchat: `/chat?chatId=${longChatId}`,
     settings: "/settings",
   }
 }

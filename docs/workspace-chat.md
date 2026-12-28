@@ -74,6 +74,12 @@ When a chat with a working project finishes, Blitz refreshes the project's artif
 
 The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
 
+### Jumping between messages
+
+A chat with at least four of the learner's messages marks each one (`lib/client/message-markers.ts`). Where the chat is wide enough to have space beside its messages, the marks are ticks down its right edge, with a list on hover. Anywhere narrower, such as a phone or a side pane, the chat's **⋯** menu has **Your messages** instead. Both are drawn in `components/chat/message-markers.tsx`.
+
+`components/chat/use-message-markers.ts` finds the messages by the `data-sent-message` attribute on their rows and works out which one is being read. The jump itself belongs to `use-follow-latest.ts`, which must not pull the learner back to a reply still being written.
+
 ### Deleting a chat
 
 `workspaceChats.remove` deletes the chat with its messages, attachments and page states in one transaction. Its upload records, which can hold a lot of text, go afterwards in scheduled steps (`workspaceChats.purgeChatUploads`), and the worker's `threads` loop deletes its provider thread. Project deletion uses the same plan.

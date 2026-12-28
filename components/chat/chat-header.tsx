@@ -7,6 +7,7 @@ import {
   CheckUnread01Icon,
   Delete02Icon,
   Download01Icon,
+  LeftToRightListBulletIcon,
   Menu01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
@@ -37,12 +38,15 @@ function ChatActionsMenu({
   chat,
   listed,
   management,
+  onShowMessages,
   onExport,
 }: {
   chat: SavedChat
   /** The chat's row in the list, whose pin and unread state are the most current. */
   listed: ChatHistoryItem | undefined
   management: ChatManagement
+  /** Lists the learner's messages to jump to, when the chat is long and has no ticks for it. */
+  onShowMessages: (() => void) | undefined
   onExport: () => void
 }) {
   const unread = listed?.isUnread ?? chat.isUnread
@@ -60,6 +64,12 @@ function ChatActionsMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {onShowMessages ? (
+          <DropdownMenuItem onSelect={onShowMessages}>
+            <HugeiconsIcon icon={LeftToRightListBulletIcon} size={15} aria-hidden="true" />
+            Your messages
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => management.openRename(chat.id)}>
           <HugeiconsIcon icon={PencilEdit02Icon} size={15} aria-hidden="true" />
           Rename
@@ -103,6 +113,7 @@ function ChatActionsMenu({
  * @param props.context - Cards and projects the chat holds, named under its title.
  * @param props.lessonProjectId - Project whose lesson the chat's card came from, to go back to.
  * @param props.newChatPage - Whether the Chat page shows a chat that hasn't been started.
+ * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
  * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
  */
 export function ChatHeader({
@@ -116,6 +127,7 @@ export function ChatHeader({
   newChatDisabled,
   onOpenHistory,
   onNewChat,
+  onShowMessages,
   onExport,
   onClose,
 }: {
@@ -129,6 +141,7 @@ export function ChatHeader({
   newChatDisabled: boolean
   onOpenHistory: () => void
   onNewChat: () => void
+  onShowMessages: (() => void) | undefined
   onExport: () => void
   onClose?: () => void
 }) {
@@ -186,6 +199,7 @@ export function ChatHeader({
               chat={chat}
               listed={listed}
               management={management}
+              onShowMessages={onShowMessages}
               onExport={onExport}
             />
           ) : null}

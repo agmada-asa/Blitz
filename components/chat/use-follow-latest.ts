@@ -38,6 +38,10 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
   const lastTopRef = useRef(0)
   /** Whether the chat is out of sight, when it can't be scrolled. */
   const hiddenRef = useRef(false)
+  /** Where a jump to a message set off from, while it is still moving. Until it lands, neither new content nor passing the end may take over. */
+  const jumpFromRef = useRef<number>(undefined)
+  /** Whether a jump went to somewhere short of the end, which is being read even if the end is close. */
+  const heldRef = useRef(false)
   const empty = count === 0
 
   /** Notes where the reader is, without moving them. */
@@ -46,11 +50,15 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     // Out of sight, as behind a panel's other tab, there is no position to read.
     if (!scroller?.clientHeight) return
     const movedUp = scroller.scrollTop < lastTopRef.current
+    const movedDown = scroller.scrollTop > lastTopRef.current
     lastTopRef.current = scroller.scrollTop
     const away = distanceFromEnd(scroller) > NEAR_END
     setScrolledUp(away)
-    // A chat that is still loading has no end to be at yet.
-    if (empty) return
+    // A chat that is still loading has no end to be at yet, and a jump isn't reading until it lands.
+    if (empty || jumpFromRef.current !== undefined) return
+    // Where a jump landed, only going on towards the end is asking to follow it.
+    if (heldRef.current && !away && !movedDown) return
+    heldRef.current = false
     // While a reply is written, only moving up is leaving: on the way down, new content can keep the end
     // out of reach. A finished chat isn't followed, so there anywhere but the end is somewhere being read.
     if (!away) followingRef.current = true
@@ -61,7 +69,11 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
-    if (followingRef.current || distanceFromEnd(scroller) <= NEAR_END)
+    if (
+      jumpFromRef.current === undefined &&
+      !heldRef.current &&
+      (followingRef.current || distanceFromEnd(scroller) <= NEAR_END)
+    )
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" })
     onScroll()
   }, [count, latest, onScroll])
@@ -74,7 +86,11 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     const observer = new ResizeObserver(() => {
       const wasHidden = hiddenRef.current
       hiddenRef.current = !scroller.clientHeight
-      if (hiddenRef.current) return
+      if (hiddenRef.current) {
+        // A jump stops there without saying so.
+        jumpFromRef.current = undefined
+        return
+      }
       if (followingRef.current && (writing || wasHidden))
         scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" })
       onScroll()
@@ -88,6 +104,8 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
   /** Goes to the end and follows from there, bringing in a message that hasn't been drawn yet. */
   const follow = useCallback((behavior: ScrollBehavior): void => {
     followingRef.current = true
+    jumpFromRef.current = undefined
+    heldRef.current = false
     const scroller = scrollerRef.current
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior })
     setScrolledUp(false)
@@ -97,6 +115,47 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     scrollerRef,
     scrolledUp,
     onScroll,
+    /** Notes that a jump has landed, or that the reader took over from it. */
+    onScrollEnd: useCallback((): void => {
+      const scroller = scrollerRef.current
+      const from = jumpFromRef.current
+      if (!scroller || from === undefined) return
+      // Following a reply scrolls too, and the end of that can be reported just after a jump sets off.
+      if (Math.abs(scroller.scrollTop - from) < 1) return
+      jumpFromRef.current = undefined
+      if (distanceFromEnd(scroller) < 1) heldRef.current = false
+      onScroll()
+    }, [onScroll]),
+    /** Whether a jump is still moving. */
+    isJumping: useCallback((): boolean => jumpFromRef.current !== undefined, []),
+    /**
+     * Scrolls to a place in the conversation, even while a reply is written. Unless that is the end,
+     * following stops until the reader goes on towards it.
+     *
+     * @param top - Where to put the top of the screen, in pixels from the conversation's start.
+     * @returns Where that will be, which is short of `top` when the conversation ends first.
+     */
+    jumpTo: useCallback((top: number): number => {
+      const scroller = scrollerRef.current
+      if (!scroller) return 0
+      const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+      const target = Math.round(Math.min(Math.max(top, 0), end))
+      heldRef.current = end - target >= 1
+      if (heldRef.current) followingRef.current = false
+      // Nothing moves when it is already there, so nothing would report landing either.
+      if (Math.abs(scroller.scrollTop - target) < 1) {
+        jumpFromRef.current = undefined
+        return target
+      }
+      followingRef.current = false
+      // Older Safari never reports where scrolling ends, so there a jump is immediate.
+      const reported = "onscrollend" in scroller
+      jumpFromRef.current = reported ? scroller.scrollTop : undefined
+      const smooth =
+        reported && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      scroller.scrollTo({ top: target, behavior: smooth ? "smooth" : "auto" })
+      return target
+    }, []),
     /** Stops following when a click in a message opened something, such as a thought trace, that is now being read. */
     onMessageClick: useCallback((): void => {
       window.requestAnimationFrame(() => {
@@ -109,6 +168,8 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     /** Forgets the last chat's position, so the next one opens where chats do. */
     stopFollowing: useCallback((): void => {
       followingRef.current = false
+      jumpFromRef.current = undefined
+      heldRef.current = false
     }, []),
     /** Moves the conversation to its latest content and restores automatic following. */
     scrollToLatest: useCallback((): void => follow("smooth"), [follow]),

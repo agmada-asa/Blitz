@@ -124,6 +124,22 @@
   animation: combo-chip-in 300ms ease-out;
 }
 
+/* A message lights up when the learner jumps to it, for long enough that a far one is still lit when it
+   arrives; see components/chat/use-message-markers.ts. */
+@keyframes message-landed {
+  0%,
+  60% {
+    background-color: color-mix(in oklab, var(--brand) 32%, var(--muted));
+  }
+  100% {
+    background-color: var(--muted);
+  }
+}
+
+.message-landed {
+  animation: message-landed 2000ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .answer-pulse,
   .answer-shake,
@@ -197,11 +213,12 @@
   .markdown-diagram-canvas *, .markdown-diagram-canvas *::before, .markdown-diagram-canvas *::after { animation: none !important; transition: none !important; }
 }
 .chat-markdown blockquote { border-left: 2px solid var(--brand); padding-left: 12px; }
-.chat-markdown hr { border-color: #ffffff26; }
+/* Lines mix in the text's colour, so they show in light and dark, and in a message's bubble. */
+.chat-markdown hr { border-color: color-mix(in srgb, currentColor 15%, transparent); }
 .markdown-table { position: relative; overflow-x: auto; max-width: 100%; padding-top: 28px; }
 .markdown-table-copy { position: absolute; top: 0; right: 0; }
 .chat-markdown table { border-collapse: collapse; font-size: .9em; }
-.chat-markdown th, .chat-markdown td { padding: 8px 12px; border: 1px solid #ffffff26; text-align: left; min-width: 110px; }
+.chat-markdown th, .chat-markdown td { padding: 8px 12px; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); text-align: left; min-width: 110px; }
 @media (hover: none) {
   .markdown-copy-button, .markdown-table-copy { opacity: 1; }
 }

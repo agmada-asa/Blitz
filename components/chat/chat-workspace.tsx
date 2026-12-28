@@ -10,8 +10,9 @@
  * `use-chat-composer` (the unsent message), `use-chat-agent-settings` (what the
  * agent may work on), `use-live-reply` and `use-chat-replies` (sending, and the
  * replies being written), `use-chat-pages` (interactive pages in replies),
- * `use-chat-voice` (voice and lesson questions), `chat-header`,
- * `chat-messages` and `chat-composer`.
+ * `use-chat-voice` (voice and lesson questions), `use-message-markers` (jumping
+ * between the learner's messages), `chat-header`, `chat-messages` and
+ * `chat-composer`.
  */
 
 import { useMutation, useQuery } from "convex/react"
@@ -24,6 +25,7 @@ import type {
   ChatCard,
   ChatLessonContext,
   ChatPassage,
+  SavedChat,
   SavedChatAttachment,
 } from "@/components/chat/chat-context"
 import { ChatHeader } from "@/components/chat/chat-header"
@@ -38,6 +40,7 @@ import {
 import { ChatMessages, useMessageEditing } from "@/components/chat/chat-messages"
 import { AttachProjectDialog, DropOverlay } from "@/components/chat/composer-attachments"
 import { ExportChatDialog } from "@/components/chat/export-chat-dialog"
+import { MessageTicks, SentMessagesDialog } from "@/components/chat/message-markers"
 import { SourcePane, type SourceSelection } from "@/components/chat/source-pane"
 import { useChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { projectAttachment, useChatComposer } from "@/components/chat/use-chat-composer"
@@ -49,6 +52,7 @@ import { useChatVoice, useLessonQuestions } from "@/components/chat/use-chat-voi
 import { useFollowLatest } from "@/components/chat/use-follow-latest"
 import { useLiveReply } from "@/components/chat/use-live-reply"
 import { useMarkRead } from "@/components/chat/use-mark-read"
+import { useMessageMarkers } from "@/components/chat/use-message-markers"
 import { useSavedChat } from "@/components/chat/use-saved-chat"
 import { Button } from "@/components/ui/button"
 import {
@@ -76,6 +80,9 @@ const NEW_CHAT_SUGGESTIONS = [
 function listCoversChat(embedded: boolean): boolean {
   return !embedded && window.matchMedia("(max-width: 767px)").matches
 }
+
+/** Stands in for the messages of a chat that has none, as one list so what is worked out from it is kept. */
+const NO_MESSAGES: SavedChat["messages"] = []
 
 /** Initial conversation or study context, with optional embedded panel behavior. */
 type ChatWorkspaceProps = {
@@ -249,20 +256,36 @@ export function ChatWorkspace({
   const pages = useChatPages({ chat, chatId, projectId: homeProjectId, embedded })
   const live = useLiveReply({ chatId, chat, onError: setError })
   const editing = useMessageEditing()
-  const messages = chat?.messages ?? []
+  const messages = chat?.messages ?? NO_MESSAGES
   const {
     scrollerRef,
     scrolledUp,
     onScroll,
+    onScrollEnd,
     onMessageClick,
     followSent,
     stopFollowing,
     scrollToLatest,
+    jumpTo,
+    isJumping,
   } = useFollowLatest(
     messages.length,
     messages.at(-1)?.content,
     messages.at(-1)?.status === "running"
   )
+  const { markers, hasRoom, reading, jump } = useMessageMarkers(messages, {
+    scrollerRef,
+    jumpTo,
+    isJumping,
+  })
+  /** The chat whose messages are listed in a dialog, and the one being read when it was opened. */
+  const [messagesDialog, setMessagesDialog] = useState<{
+    chatId: typeof chatId
+    readingId: string | undefined
+  }>()
+  // Another chat took its place, or it was deleted elsewhere: its list goes with it.
+  if (messagesDialog && (messagesDialog.chatId !== chatId || !markers.length))
+    setMessagesDialog(undefined)
 
   /** Marks a chat read as it is opened, whoever marked it unread. */
   const markRead = (opened: Id<"workspaceChats">): void => {
@@ -420,6 +443,9 @@ export function ChatWorkspace({
     setHistoryOpen(true)
   }
 
+  /** Lists the learner's messages in this chat, to jump to one. */
+  const showMessages = (): void => setMessagesDialog({ chatId, readingId: reading() })
+
   const saved = chat?.attachments ?? []
   /** Everything the chat is about: what the next message carries, then what earlier ones did. */
   const context = [...composer.files.attachments, ...saved]
@@ -488,14 +514,27 @@ export function ChatWorkspace({
           newChatDisabled={composer.files.uploading}
           onOpenHistory={openHistory}
           onNewChat={startNewChat}
+          onShowMessages={markers.length && !hasRoom ? showMessages : undefined}
           onExport={() => setExportDialogOpen(true)}
           onClose={onClose}
         />
+
+        {markers.length && hasRoom ? (
+          <MessageTicks
+            // Another chat starts with its list closed.
+            key={chatId}
+            markers={markers}
+            scrollerRef={scrollerRef}
+            reading={reading}
+            onJump={jump}
+          />
+        ) : null}
 
         {/* The composer sticks to the bottom of this scroller, so messages pass behind it. */}
         <div
           ref={scrollerRef}
           onScroll={onScroll}
+          onScrollEnd={onScrollEnd}
           className="flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
           <section
@@ -632,6 +671,17 @@ export function ChatWorkspace({
         onOpenChange={setExportDialogOpen}
         title={chat?.title}
         messages={messages}
+      />
+
+      <SentMessagesDialog
+        open={messagesDialog !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setMessagesDialog(undefined)
+        }}
+        markers={markers}
+        readingId={messagesDialog?.readingId}
+        container={pane}
+        onJump={jump}
       />
 
       <ArchivedChatsDialog
