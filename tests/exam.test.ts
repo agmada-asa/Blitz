@@ -199,6 +199,12 @@ test("many unit files don't cut an attached file short", () => {
   assert.equal(long.split("@").length - 1, 140_000)
   assert.match(long, /week79\.pdf \(unit: Week 1\) \[TRUNCATED\]\nuuuu/)
   assert.ok(long.length < 230_000)
+  // Nothing is cut when it all fits.
+  const fits = buildMockExamPrompt({
+    ...request,
+    sources: [{ ...attachment, text: "@".repeat(180_000) }, { ...unitFiles[0], text: "u".repeat(10_000) }],
+  })
+  assert.doesNotMatch(fits, /TRUNCATED/)
 })
 
 test("mock guidance is trimmed, optional when blank, and rejected over its limit", () => {

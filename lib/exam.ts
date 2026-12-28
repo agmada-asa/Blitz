@@ -48,7 +48,7 @@ export const PAST_PAPER_TEXT_BUDGET = 160_000
 /** Characters of unit material placed in a mock exam prompt, shared fairly across sources. */
 export const MOCK_SOURCE_BUDGET = 200_000
 
-/** Most of that budget files attached to the request take before the units' files share what is left. */
+/** What files attached to the request can take of that budget when the units' files would fill the rest. */
 const MOCK_ATTACHED_BUDGET = 140_000
 
 /** Characters of learner answers placed in one grading prompt, shared fairly across answers. */
@@ -357,9 +357,10 @@ export function buildMockExamPrompt(input: MockExamPromptInput): string {
   const attached = input.sources.filter((source) => source.attached)
   const unitSources = input.sources.filter((source) => !source.attached)
   // Attached files are what the paper is about, so many unit files don't cut them short.
+  const unitChars = unitSources.reduce((sum, source) => sum + source.text.length, 0)
   const attachedText = budgetSources(
     attached,
-    unitSources.length ? MOCK_ATTACHED_BUDGET : MOCK_SOURCE_BUDGET
+    Math.max(MOCK_ATTACHED_BUDGET, MOCK_SOURCE_BUDGET - unitChars)
   )
   const attachedChars = attachedText.reduce((sum, source) => sum + source.text.length, 0)
   const material = [
