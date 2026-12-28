@@ -144,6 +144,40 @@ test("mock prompt follows explicit counts and types over its default blueprint",
   assert.match(prompt, /about 1 choice questions/)
 })
 
+test("a mock with no fixed length takes it from the instructions, or lasts an hour", () => {
+  const request = { moduleTitle: "Algorithms", units, sources: [], weakConcepts: [], examples: [] }
+  const asked = buildMockExamPrompt({
+    ...request,
+    generationGuidance: "10 quick multiple choice questions in 10 minutes.",
+  })
+  assert.match(asked, /Take the paper's length from the learner's instructions/)
+  assert.match(asked, /or 60 minutes when they give none/)
+  assert.match(asked, /10 quick multiple choice questions in 10 minutes/)
+  assert.doesNotMatch(asked, /The paper is 60 minutes long/)
+
+  assert.match(buildMockExamPrompt(request), /The paper is 60 minutes long/)
+  assert.match(
+    buildMockExamPrompt({ ...request, minutes: 30, generationGuidance: "Only trees" }),
+    /The paper is 30 minutes long/
+  )
+})
+
+test("a mock names the files attached to its request", () => {
+  const prompt = buildMockExamPrompt({
+    moduleTitle: "Algorithms",
+    units,
+    sources: [
+      { filename: "revision.pdf", unitTitle: "none", text: "Heaps in brief.", attached: true },
+      { filename: "week2.pdf", unitTitle: "Week 2: Sorting", text: "Merge sort splits the array." },
+    ],
+    weakConcepts: [],
+    examples: [],
+  })
+  assert.match(prompt, /attached this file for this paper, so draw on it first: revision\.pdf\./)
+  assert.match(prompt, /Heaps in brief/)
+  assert.match(prompt, /Merge sort splits the array/)
+})
+
 test("mock guidance is trimmed, optional when blank, and rejected over its limit", () => {
   assert.equal(validateMockExamGuidance(undefined), undefined)
   assert.equal(validateMockExamGuidance("  \n  "), undefined)
@@ -298,7 +332,7 @@ test("past paper answers cannot claim solutions that were never uploaded", () =>
   assert.equal(parsed.durationMinutes, undefined)
 })
 
-test("mock papers need explanations, ignore stated details, and are bounded", () => {
+test("mock papers need explanations, keep a length in range, and are bounded", () => {
   const parsed = parseExamPaper(
     JSON.stringify({
       title: "Sorting and recurrences",
@@ -313,7 +347,7 @@ test("mock papers need explanations, ignore stated details, and are bounded", ()
   assert.equal(parsed.rejected, 1)
   assert.equal(parsed.questions.length, 1)
   assert.equal(parsed.questions[0].answerSource, undefined)
-  assert.equal(parsed.durationMinutes, undefined)
+  assert.equal(parsed.durationMinutes, 60)
 
   const many = parseExamPaper(
     JSON.stringify({

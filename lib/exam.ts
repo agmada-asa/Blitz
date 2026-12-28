@@ -30,9 +30,11 @@ import { replyObject, type ModelReply } from "./practice.ts"
 import { budgetSources } from "./teach.ts"
 import {
   clampMarks,
+  DEFAULT_EXAM_MINUTES,
   EXAM_LIMITS,
   EXAM_MARK_RANGE,
   MAX_PAPER_QUESTIONS,
+  MAX_STYLE_EXAMPLES,
   MAX_WRITTEN_ANSWER_CHARS,
   validateMockExamGuidance,
   type ExamQuestionType,
@@ -49,8 +51,8 @@ export const MOCK_SOURCE_BUDGET = 200_000
 /** Characters of learner answers placed in one grading prompt, shared fairly across answers. */
 export const GRADING_ANSWER_BUDGET = 60_000
 
-/** Past papers whose questions are shown to the model as style examples for a mock. */
-export const MAX_STYLE_EXAMPLES = 2
+/** Longest mock the learner's instructions can ask for, in minutes; its questions all come from one reply. */
+const MAX_ASKED_MINUTES = 180
 
 /** Where a past paper question's answer came from. */
 export type AnswerSource = "solutions" | "inferred"
@@ -311,13 +313,14 @@ export function mockBlueprint(minutes: number, examples: ExamStyleExample[]): Mo
 /** Inputs for writing a mock paper. */
 export type MockExamPromptInput = {
   moduleTitle: string
-  minutes: number
-  /** Optional learner instructions for the paper, with explicit counts and types taking priority over defaults. */
+  /** Fixed length. Without it, the reply gives the length the instructions ask for, or the usual one. */
+  minutes?: number
+  /** Optional learner instructions for the paper, with explicit lengths, counts and types taking priority over defaults. */
   generationGuidance?: string
   /** Selected units, keyed U1, U2, … */
   units: ExamUnitOption[]
-  /** Extracted text of the selected units' sources, with the unit each belongs to. */
-  sources: Array<ExamSourceText & { unitTitle: string }>
+  /** Extracted text of the selected units' sources, with the unit each belongs to, and of files `attached` to the request. */
+  sources: Array<ExamSourceText & { unitTitle: string; attached?: boolean }>
   /** Concepts the learner keeps getting wrong in the selected units. */
   weakConcepts: string[]
   /** Up to two ready past papers from the module. */
@@ -344,8 +347,11 @@ function styleExample(example: ExamStyleExample, index: number): string {
  */
 export function buildMockExamPrompt(input: MockExamPromptInput): string {
   const examples = input.examples.slice(0, MAX_STYLE_EXAMPLES)
-  const plan = mockBlueprint(input.minutes, examples)
+  const plan = mockBlueprint(input.minutes ?? DEFAULT_EXAM_MINUTES, examples)
   const guidance = validateMockExamGuidance(input.generationGuidance)
+  // Only a request in the learner's own words can ask for a length, so without one it is fixed.
+  const askedLength = guidance !== undefined && input.minutes === undefined
+  const attached = input.sources.filter((source) => source.attached)
   const material = budgetSources(input.sources, MOCK_SOURCE_BUDGET).map(
     (source) =>
       `SOURCE: ${source.filename} (unit: ${source.unitTitle})${source.truncated ? " [TRUNCATED]" : ""}\n${source.text}`
@@ -355,7 +361,9 @@ export function buildMockExamPrompt(input: MockExamPromptInput): string {
     examples.length
       ? "Match the style, difficulty, question types, and marks of the EXAMPLE PAPERS below, but write entirely new questions; never copy or lightly reword an example question."
       : "The module has no past papers yet, so write a typical university exam paper: mostly single-choice and multiple-answer questions, a few true-false, and a few written questions that ask for an explanation, a calculation, code, or a short proof.",
-    guidance
+    askedLength
+      ? `Take the paper's length from the learner's instructions below: the time they give, from ${EXAM_LIMITS.minDurationMinutes} to ${MAX_ASKED_MINUTES} minutes, or ${plan.minutes} minutes when they give none. Set "durationMinutes" to it. A paper of ${plan.minutes} minutes has about ${plan.choiceQuestions} choice questions worth about ${plan.choiceMarks} mark${plan.choiceMarks === 1 ? "" : "s"} each and ${plan.writtenQuestions} written question${plan.writtenQuestions === 1 ? "" : "s"} worth about ${plan.writtenMarks} marks each, about ${plan.totalMarks} marks in total; scale that to the length unless the learner gives a different count or question type. Put choice questions first, then written ones, and spread questions across all the units below.`
+      : guidance
       ? `The paper is ${plan.minutes} minutes long. Unless the learner gives a different count or question type, write about ${plan.choiceQuestions} choice questions worth about ${plan.choiceMarks} mark${plan.choiceMarks === 1 ? "" : "s"} each and ${plan.writtenQuestions} written question${plan.writtenQuestions === 1 ? "" : "s"} worth about ${plan.writtenMarks} marks each, about ${plan.totalMarks} marks in total. Put choice questions first, then written ones, and spread questions across all the units below.`
       : `The paper is ${plan.minutes} minutes long. Write about ${plan.choiceQuestions} choice questions worth about ${plan.choiceMarks} mark${plan.choiceMarks === 1 ? "" : "s"} each and ${plan.writtenQuestions} written question${plan.writtenQuestions === 1 ? "" : "s"} worth about ${plan.writtenMarks} marks each, about ${plan.totalMarks} marks in total. Put choice questions first, then written ones, and spread questions across all the units below.`,
     guidance
@@ -370,8 +378,11 @@ export function buildMockExamPrompt(input: MockExamPromptInput): string {
         ? `The student keeps getting these concepts wrong; favor them when choosing question content. Do not add questions beyond an explicitly requested count: ${input.weakConcepts.slice(0, 30).join("; ")}.`
         : `The student keeps getting these concepts wrong; give each more questions than other concepts, from new angles: ${input.weakConcepts.slice(0, 30).join("; ")}.`
       : "",
+    attached.length
+      ? `The learner attached ${attached.length === 1 ? "this file" : "these files"} for this paper, so draw on ${attached.length === 1 ? "it" : "them"} first: ${attached.map((source) => source.filename.slice(0, 200)).join("; ")}.`
+      : "",
     "Base every question on the unit material below. Distractors must be plausible to someone who half-understands the idea: typical errors, off-by-one results, confused terms. Never use joke options or 'all of the above'. Each question must stand alone without referring to 'the lecture' or 'the slides'.",
-    'Reply with only one JSON object and nothing else: {"title":"…","questions":[QUESTION, ...]}. The title names the paper in a few words, such as the topics it covers.',
+    `Reply with only one JSON object and nothing else: {"title":"…","durationMinutes":${plan.minutes},"questions":[QUESTION, ...]}. The title names the paper in a few words, such as the topics it covers. durationMinutes is the paper's length.`,
     questionShapes(),
     "Number the questions 1, 2, 3, … in order.",
     `MODULE: ${input.moduleTitle}`,
@@ -425,7 +436,11 @@ export function examPaperSchema(kind: "past" | "mock"): JsonSchema {
         totalMarks: nullable(NUMBER),
         questions: arrayOf(examQuestionSchema(true)),
       })
-    : strictObject({ title: STRING, questions: arrayOf(examQuestionSchema(false)) })
+    : strictObject({
+        title: STRING,
+        durationMinutes: nullable(INTEGER),
+        questions: arrayOf(examQuestionSchema(false)),
+      })
 }
 
 /** Reply shape a marking turn asks for, matching `buildExamGradingPrompt`. */
@@ -628,7 +643,8 @@ export function parseExamPaper(reply: ModelReply, options: ExamPaperParseOptions
   const statedTotalMarks = readWhole(value.totalMarks, 1, EXAM_LIMITS.maxStatedTotalMarks)
   return {
     ...(title ? { title } : {}),
-    ...(options.kind === "past" && durationMinutes ? { durationMinutes } : {}),
+    // A mock's length is used only when none was fixed; see `exam.savePaper`.
+    ...(durationMinutes ? { durationMinutes } : {}),
     ...(options.kind === "past" && statedTotalMarks ? { statedTotalMarks } : {}),
     questions,
     rejected,

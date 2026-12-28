@@ -39,7 +39,9 @@ import {
   EXAM_LIMITS,
   EXAM_MARK_RANGE,
   isChoiceType,
+  MAX_MOCK_SOURCES,
   MAX_PAPER_QUESTIONS,
+  MAX_STYLE_EXAMPLES,
   MAX_WRITTEN_ANSWER_CHARS,
   MOCK_EXAM_MINUTES,
   optionIdMap,
@@ -63,9 +65,6 @@ const MAX_ATTEMPTS_READ = 100
 
 /** Most units a mock paper may cover. */
 const MAX_MOCK_UNITS = 40
-
-/** Ready past papers shown to the model as style examples for a mock. */
-const MAX_STYLE_EXAMPLES = 2
 
 /** A stored exam question. */
 type ExamQuestionDoc = Doc<"examPapers">["questions"][number]
@@ -343,9 +342,11 @@ export const createPastPaper = mutation({
 })
 
 /**
- * Records a mock paper for the chosen units, length, and optional bounded
- * instructions, then starts writing it. Only one mock is written per module
- * at a time.
+ * Records a mock paper for the chosen units, attached files and optional
+ * bounded instructions, then starts writing it. Only one mock is written per
+ * module at a time.
+ * @param attachedSourceIds Module sources to draw on besides the units' own.
+ * @param minutes Fixed length. Without it, the length comes from the instructions.
  * @param generationGuidance Optional learner instructions, trimmed and capped at 1,000 characters.
  * @returns The paper ID, and the run's `runStartedAt` when the caller should start a run.
  */
@@ -353,18 +354,29 @@ export const createMockPaper = mutation({
   args: {
     projectId: v.id("projects"),
     unitIds: v.array(v.id("units")),
-    minutes: v.number(),
+    attachedSourceIds: v.optional(v.array(v.id("sources"))),
+    minutes: v.optional(v.number()),
     generationGuidance: v.optional(v.string()),
   },
-  handler: async (ctx, { projectId, unitIds, minutes, generationGuidance: rawGuidance }) => {
-    if (!(MOCK_EXAM_MINUTES as readonly number[]).includes(minutes))
+  handler: async (
+    ctx,
+    { projectId, unitIds, attachedSourceIds, minutes, generationGuidance: rawGuidance }
+  ) => {
+    if (minutes !== undefined && !(MOCK_EXAM_MINUTES as readonly number[]).includes(minutes))
       throw new Error("Choose 30, 60, or 90 minutes")
     const generationGuidance = validateMockExamGuidance(rawGuidance)
     const unique = [...new Set(unitIds)]
-    if (!unique.length || unique.length > MAX_MOCK_UNITS) throw new Error("Choose at least one unit")
+    const attached = [...new Set(attachedSourceIds)]
+    if ((!unique.length && !attached.length) || unique.length > MAX_MOCK_UNITS)
+      throw new Error("Choose at least one unit")
+    if (attached.length > MAX_MOCK_SOURCES) throw new Error("Too many files")
     for (const unitId of unique) {
       const unit = await ctx.db.get(unitId)
       if (!unit || unit.projectId !== projectId) throw new Error("Unit not found")
+    }
+    for (const sourceId of attached) {
+      const source = await ctx.db.get(sourceId)
+      if (!source || source.projectId !== projectId) throw new Error("File not found")
     }
     const now = Date.now()
     const papers = await ctx.db
@@ -380,7 +392,8 @@ export const createMockPaper = mutation({
       title: `Mock exam ${mocks.length + 1}`,
       status: "processing",
       unitIds: unique,
-      durationMinutes: minutes,
+      ...(attached.length ? { attachedSourceIds: attached } : {}),
+      ...(minutes === undefined ? {} : { durationMinutes: minutes }),
       ...(generationGuidance ? { generationGuidance } : {}),
       questions: [],
       runStartedAt: now,
@@ -441,10 +454,11 @@ function pastPaperDocument(source: Doc<"sources">) {
 /**
  * Supplies the server run with what its prompt needs. For a past paper: the
  * paper and solutions text and the module's units with their concept names.
- * For a mock: the selected units' material and concepts, weak concepts,
- * optional saved format instructions, and up to two ready past papers as
- * style examples. Units are keyed U1, U2, … so the model can name one;
- * `unitIds` maps keys back. Server-only.
+ * For a mock: the attached files, the selected units' material and concepts,
+ * weak concepts, optional saved instructions, and up to two ready past papers
+ * as style examples. `minutes` is null when no length was fixed. Units are
+ * keyed U1, U2, … so the model can name one; `unitIds` maps keys back.
+ * Server-only.
  */
 export const paperContext = query({
   args: { paperId: v.id("examPapers") },
@@ -497,8 +511,20 @@ export const paperContext = query({
     }
     // A file shared across several chosen units is sent once, labelled with
     // all of them, so it doesn't take several slices of the prompt budget.
-    const sources: { filename: string; unitTitle: string; text: string }[] = []
+    const sources: { filename: string; unitTitle: string; text: string; attached?: boolean }[] = []
     const entryBySource = new Map<string, { titles: string[]; index: number }>()
+    // Files attached to the request come first. One since deleted is left out.
+    for (const sourceId of paper.attachedSourceIds ?? []) {
+      const source = await ctx.db.get(sourceId)
+      if (!source?.extractedText.trim()) continue
+      entryBySource.set(source._id, { titles: [], index: sources.length })
+      sources.push({
+        filename: source.filename,
+        unitTitle: "none",
+        text: source.extractedText.slice(0, MAX_CONTEXT_SOURCE_TEXT),
+        attached: true,
+      })
+    }
     // One batched read, so a file shared across the chosen units is loaded once.
     const entriesByUnit = await unitSourceEntries(
       ctx,
@@ -552,7 +578,7 @@ export const paperContext = query({
       kind: "mock" as const,
       paper: null,
       solutions: null,
-      minutes: paper.durationMinutes ?? DEFAULT_EXAM_MINUTES,
+      minutes: paper.durationMinutes ?? null,
       ...(paper.generationGuidance ? { generationGuidance: paper.generationGuidance } : {}),
       sources,
       weakConcepts,
@@ -703,11 +729,13 @@ export const savePaper = mutation({
         if (!unit || unit.projectId !== paper.projectId) delete question.unitId
       }
     const now = Date.now()
-    const paperSources = [paper.sourceId, paper.solutionsSourceId].filter(
-      (id): id is Id<"sources"> => Boolean(id)
-    )
+    const paperSources = [
+      paper.sourceId,
+      paper.solutionsSourceId,
+      ...(paper.attachedSourceIds ?? []),
+    ].filter((id): id is Id<"sources"> => Boolean(id))
     const unitSources = new Map<string, Id<"sources">[]>()
-    /** Sources an item cites: the paper itself, or the unit's material for a mock. */
+    /** Sources an item cites: the paper itself, or for a mock, the unit's material, or the attached files outside any unit. */
     const sourcesFor = async (unitId: Id<"units"> | undefined) => {
       if (paper.kind === "past" || !unitId) return paperSources
       const key = String(unitId)
@@ -752,14 +780,16 @@ export const savePaper = mutation({
       })
     }
     const title = args.title ? bounded(args.title, EXAM_LIMITS.titleChars) : ""
-    const duration =
-      paper.kind === "past" &&
+    const read =
       args.durationMinutes !== undefined &&
       Number.isInteger(args.durationMinutes) &&
       args.durationMinutes >= EXAM_LIMITS.minDurationMinutes &&
       args.durationMinutes <= EXAM_LIMITS.maxDurationMinutes
         ? args.durationMinutes
         : undefined
+    // A mock keeps a length fixed when it was asked for, and always ends up with one.
+    const duration =
+      paper.kind === "past" ? read : paper.durationMinutes ?? read ?? DEFAULT_EXAM_MINUTES
     const stated =
       args.statedTotalMarks !== undefined &&
       Number.isInteger(args.statedTotalMarks) &&

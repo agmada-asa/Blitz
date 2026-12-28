@@ -17,8 +17,14 @@ export type ExamQuestionType = "single-choice" | "multiple-answer" | "true-false
 /** Most questions one paper may hold; extra questions are dropped and counted. */
 export const MAX_PAPER_QUESTIONS = 60
 
-/** Mock exam lengths the learner can choose, in minutes. */
+/** Lengths a caller can fix for a mock exam, in minutes. Without one, the paper's length comes from its instructions. */
 export const MOCK_EXAM_MINUTES = [30, 60, 90] as const
+
+/** Past papers whose questions are shown to the model as style examples for a mock. */
+export const MAX_STYLE_EXAMPLES = 2
+
+/** Most files one mock exam can be given besides its units' material. */
+export const MAX_MOCK_SOURCES = 10
 
 /** Maximum characters stored and sent as optional mock exam instructions. */
 export const MAX_MOCK_GUIDANCE_CHARS = 1_000
