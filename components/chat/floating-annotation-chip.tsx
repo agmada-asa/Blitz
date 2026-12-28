@@ -14,6 +14,7 @@ import { Delete02Icon, Tick02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
+import { QuotedPassage } from "@/components/ui/markdown"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
@@ -216,7 +217,7 @@ export function FloatingAnnotationChip({
 
           {annotation.selectedText ? (
             <blockquote className="mt-2.5 max-h-20 overflow-y-auto rounded bg-muted/40 p-2 text-muted-foreground italic border-l-2 border-brand/60 text-[11px] leading-relaxed wrap-anywhere">
-              &ldquo;{annotation.selectedText}&rdquo;
+              <QuotedPassage text={annotation.selectedText} marks />
             </blockquote>
           ) : null}
 

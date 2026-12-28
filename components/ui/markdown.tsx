@@ -273,7 +273,7 @@ function AnnotationLink({
         </div>
         {annotation.selectedText ? (
           <blockquote className="mt-2.5 max-h-24 overflow-y-auto rounded bg-muted/40 p-2 text-muted-foreground italic border-l-2 border-brand/60 text-[11px] leading-relaxed">
-            &ldquo;{annotation.selectedText}&rdquo;
+            <QuotedPassage text={annotation.selectedText} marks />
           </blockquote>
         ) : null}
         <div className="mt-2 text-foreground leading-relaxed whitespace-pre-wrap">
@@ -663,3 +663,17 @@ export const Markdown = memo(function Markdown({
     </div>
   )
 })
+
+/**
+ * Shows a passage quoted from a lesson or a reply. Quotes keep their maths as
+ * TeX, so those are drawn; anything else stays literal, because a quoted line
+ * of code isn't Markdown.
+ *
+ * @param text - The quote.
+ * @param marks - Puts quotation marks around a literal quote. Drawn ones go
+ * without, since their paragraphs would leave the marks on lines of their own.
+ */
+export function QuotedPassage({ text, marks = false }: { text: string; marks?: boolean }) {
+  if (text.includes("$")) return <Markdown text={text} />
+  return marks ? <>&ldquo;{text}&rdquo;</> : <>{text}</>
+}
