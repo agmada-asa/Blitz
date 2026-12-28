@@ -35,8 +35,8 @@ export function attachedCard(
 }
 
 /**
- * Builds the request body for one turn. Cards and projects go by ID, since the
- * server reads them itself; files and links go with their text.
+ * Builds the request body for one turn. Cards, projects and mentions go by ID,
+ * since the server reads them itself; files and links go with their text.
  *
  * @param clientMessageId - New ID for this send, which stops it being saved twice.
  */
@@ -58,7 +58,21 @@ export function chatTurnBody(turn: ChatTurn, clientMessageId: string) {
         ? [attachment.projectId]
         : []
     ),
+    // The server reads what is mentioned itself, as it is when the message arrives.
+    mentions: turn.attachments.flatMap(({ mention }) =>
+      mention
+        ? [
+            {
+              type: mention.type,
+              id: mention.id,
+              label: mention.label,
+              ...(mention.projectId ? { projectId: mention.projectId } : {}),
+            },
+          ]
+        : []
+    ),
     attachments: turn.attachments.flatMap((attachment) =>
+      !attachment.mention &&
       attachment.kind !== "project" &&
       attachment.kind !== "card" &&
       (attachment.text || attachment.documentId)

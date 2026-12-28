@@ -10,7 +10,11 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
   useSyncExternalStore,
+  type ComponentProps,
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
@@ -39,6 +43,13 @@ import {
   COMPOSER_TEXT,
   type DraftAttachment,
 } from "@/components/chat/composer-attachments"
+import { MentionedDraft } from "@/components/chat/mention-parts"
+import {
+  MentionList,
+  mentionRowId,
+  useMentionPicker,
+  type MentionPicker,
+} from "@/components/chat/mention-picker"
 import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { MAX_MESSAGE_LENGTH, type ChatDraft } from "@/components/chat/use-chat-composer"
@@ -51,6 +62,7 @@ import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
@@ -109,6 +121,8 @@ type ChatComposerProps = {
   onScrollToLatest: () => void
   onAttachProject: () => void
   error: string
+  /** Shows a failure, or clears the last one with "". */
+  onError: (message: string) => void
 }
 
 /** One line over the composer about what happens next, with a way out of it. */
@@ -334,17 +348,20 @@ function SendButtons({
       )
     return (
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        <Button
-          type="button"
-          size="pill"
-          variant="ghost"
-          className="px-4 hover:bg-foreground/10 dark:hover:bg-foreground/10"
-          disabled={busy}
-          onClick={() => void replies.steer()}
-          title="Stop this reply and send now"
-        >
-          Send now
-        </Button>
+        {/* A message that mentions something can only go next; see `steer`. */}
+        {composer.mentions.length ? null : (
+          <Button
+            type="button"
+            size="pill"
+            variant="ghost"
+            className="px-4 hover:bg-foreground/10 dark:hover:bg-foreground/10"
+            disabled={busy}
+            onClick={() => void replies.steer()}
+            title="Stop this reply and send now"
+          >
+            Send now
+          </Button>
+        )}
         <Button
           type="button"
           variant="brand"
@@ -397,6 +414,74 @@ function SendButtons({
 }
 
 /**
+ * The text field. Once the text mentions something, it is drawn by a copy of
+ * itself underneath, where names can be marked, and the field's own text turns
+ * clear. It stays a plain field all the same, so undo, dictation, spelling and
+ * input methods work as they do anywhere.
+ */
+function MessageField({
+  inputRef,
+  composer,
+  picker,
+  disabled,
+  ...props
+}: Pick<ChatComposerProps, "inputRef" | "composer"> & { picker: MentionPicker } & Omit<
+    ComponentProps<typeof Textarea>,
+    "ref" | "value"
+  >) {
+  const { text, mentions } = composer
+  const drawn = useRef<HTMLDivElement>(null)
+  const marked = mentions.length > 0
+  /** Keeps the copy on the same lines as the field, which may have scrolled before there was a copy. */
+  const follow = useCallback((): void => {
+    if (drawn.current && inputRef.current) drawn.current.scrollTop = inputRef.current.scrollTop
+  }, [inputRef])
+  useLayoutEffect(follow, [follow, text, marked])
+
+  return (
+    <div className="relative">
+      {marked ? (
+        <div
+          ref={drawn}
+          aria-hidden="true"
+          className={cn(
+            COMPOSER_TEXT,
+            "pointer-events-none absolute inset-0 overflow-hidden wrap-break-word whitespace-pre-wrap",
+            disabled && "opacity-50"
+          )}
+        >
+          <MentionedDraft text={text} mentions={mentions} />
+        </div>
+      ) : null}
+      <Textarea
+        ref={inputRef}
+        value={text}
+        maxLength={MAX_MESSAGE_LENGTH}
+        rows={1}
+        disabled={disabled}
+        aria-autocomplete="list"
+        aria-controls={picker.open && picker.found.length ? picker.listId : undefined}
+        aria-activedescendant={
+          picker.open && picker.found.length
+            ? mentionRowId(picker.listId, picker.active)
+            : undefined
+        }
+        className={cn(
+          COMPOSER_TEXT,
+          "relative max-h-40",
+          // A scroll bar would leave the field narrower than its copy, and a solid selection would hide it.
+          marked &&
+            "[scrollbar-width:none] text-transparent caret-foreground selection:bg-brand/30 selection:text-transparent"
+        )}
+        onScroll={follow}
+        onSelect={(event) => picker.onSelect(event.currentTarget)}
+        {...props}
+      />
+    </div>
+  )
+}
+
+/**
  * Renders the composer stuck to the bottom of the conversation, with the
  * agent's requests, the queued follow-up and the voice bar over it.
  */
@@ -422,6 +507,7 @@ export function ChatComposer({
   onScrollToLatest,
   onAttachProject,
   error,
+  onError,
 }: ChatComposerProps) {
   const isMac = useSyncExternalStore(
     subscribeToPlatform,
@@ -432,9 +518,19 @@ export function ChatComposer({
   const { continuable, running, streaming } = replies
   const { queued } = view
   const voiceOn = voice.phase !== "off"
+  const boxRef = useRef<HTMLDivElement>(null)
+  const picker = useMentionPicker({
+    inputRef,
+    composer,
+    chatId: view.chatId,
+    projectId: homeProjectId,
+    queued: (queued?.attachments ?? []).flatMap(({ mention }) => mention ?? []),
+    onError,
+  })
 
   /** Sends on Enter, queues while running, or hot-steers with ⌘Enter / Ctrl+Enter. */
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (picker.onKeyDown(event)) return
     if (event.key !== "Enter" || event.shiftKey || event.altKey) return
     event.preventDefault()
     const text = composer.text.trim()
@@ -520,7 +616,12 @@ export function ChatComposer({
             }}
           />
         ) : null}
+        <Popover open={picker.open} onOpenChange={(open) => !open && picker.close()}>
+          <PopoverAnchor virtualRef={boxRef} />
+          <MentionList picker={picker} anchorRef={boxRef} />
+        </Popover>
         <div
+          ref={boxRef}
           className={cn(
             COMPOSER_BOX,
             files.dragging && "ring-2 ring-brand",
@@ -547,13 +648,12 @@ export function ChatComposer({
             </div>
           ) : null}
           {/* File drops bubble to the chat pane's single drop handler. */}
-          <Textarea
-            ref={inputRef}
+          <MessageField
+            inputRef={inputRef}
+            composer={composer}
+            picker={picker}
             aria-label="Message Blitz"
             autoFocus={embedded}
-            value={composer.text}
-            maxLength={MAX_MESSAGE_LENGTH}
-            rows={1}
             disabled={files.uploading || savingSettings || Boolean(view.actionId)}
             placeholder={
               streaming
@@ -566,11 +666,11 @@ export function ChatComposer({
                     ? "Ask about this, or just press Enter"
                     : "Message Blitz"
             }
-            className={cn(COMPOSER_TEXT, "max-h-40")}
             onChange={(event) => {
               if (!composer.text.trim() && event.target.value.trim())
                 replies.openAgent(false)
               composer.write(event.target.value)
+              picker.onChange(event.target)
             }}
             onPaste={(event) => files.paste(event, running)}
             onKeyDown={handleKeyDown}
@@ -579,6 +679,7 @@ export function ChatComposer({
             <div className="flex min-w-0 flex-1 items-center">
               <AddToMessageMenu
                 disabled={running || Boolean(continuable)}
+                onMention={picker.start}
                 onFiles={(chosen) => void files.chooseFiles(chosen)}
                 onProject={onAttachProject}
               />

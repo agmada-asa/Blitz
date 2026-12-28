@@ -59,6 +59,11 @@ type CitationOptions = {
   citationsSpanFiles?: boolean
   onCitation?: (citation: CitationLink) => void
   annotations?: readonly ChatAnnotation[]
+  /**
+   * Draws a run of plain text, outside code, maths and links, in place of the text itself.
+   * Pass the same function each time, since a new one draws everything again.
+   */
+  plainText?: (text: string) => ReactNode
 }
 
 /** Options accepted by `Markdown`. */
@@ -284,7 +289,11 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
   return tokens.map((token, key) => {
     const children =
       "tokens" in token && token.tokens
-        ? inline(token.tokens ?? [], options)
+        ? inline(
+            token.tokens ?? [],
+            // What replaces plain text can be a link, which can't go inside another.
+            token.type === "link" ? { ...options, plainText: undefined } : options
+          )
         : markdownText("text" in token ? token.text : token.raw)
     switch (token.type) {
       case "math":
@@ -395,6 +404,14 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
           <span key={key}>{children}</span>
         )
       }
+      case "text":
+        return (
+          <span key={key}>
+            {options.plainText && typeof children === "string"
+              ? options.plainText(children)
+              : children}
+          </span>
+        )
       default:
         return <span key={key}>{children}</span>
     }

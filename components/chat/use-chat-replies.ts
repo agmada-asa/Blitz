@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type RefObject } from "react"
 import type { ChatLessonContext, SavedChat } from "@/components/chat/chat-context"
 import { attachedCard, chatTurnBody } from "@/components/chat/chat-turn-request"
 import type { DraftAttachment } from "@/components/chat/composer-attachments"
+import { mentionAttachment, mentionedBy } from "@/components/chat/draft-mentions"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import type { ChatDraft } from "@/components/chat/use-chat-composer"
@@ -24,6 +25,7 @@ import type { LiveReply } from "@/components/chat/use-live-reply"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { newChatFolderId } from "@/lib/chat-folder"
+import { mentionsIn } from "@/lib/chat-mentions"
 import { openChats } from "@/lib/client/chat-presence"
 import { openChatAgent } from "@/lib/client/open-chat-agent"
 import { canSendWatched, combineQueued } from "@/lib/client/queued-chat-messages"
@@ -214,7 +216,9 @@ export function useChatReplies({
     latest?.role === "assistant" &&
     latest.status === "failed" &&
     Boolean(latest.content) &&
-    dismissedId !== latest.id
+    dismissedId !== latest.id &&
+    // A note on a paused reply can't bring anything new to read, so this is a message of its own.
+    !composer.mentions.length
       ? latest
       : undefined
   // Only a reply streaming into the visible chat makes this composer busy.
@@ -318,7 +322,7 @@ export function useChatReplies({
           ? [...notes, ...lessonQuoteAnnotation(lesson?.quote, message, notes)]
           : []),
       attachments: [
-        ...(options.attachments ?? (fromComposer ? composer.files.attachments : [])),
+        ...(options.attachments ?? (fromComposer ? composer.carried : [])),
         ...(options.continuationOf
           ? []
           : lessonSectionAttachment(lesson?.section, chat)),
@@ -346,6 +350,7 @@ export function useChatReplies({
     // Text typed since the follow-up was queued is a message of its own.
     if (!options.fromQueue) {
       composer.setText("")
+      composer.clearMentions()
       // The panel holds on to a first message itself until its chat is saved.
       if (!startsCardChat) composer.keep("")
     }
@@ -451,8 +456,9 @@ export function useChatReplies({
       // A rejected first turn has not saved its context for a retry.
       // Pages go with the next message by themselves.
       composer.files.setAttachments(
-        attachments.filter(({ id }) => !id.startsWith(VIZ_ATTACHMENT_PREFIX))
+        attachments.filter(({ id, mention }) => !mention && !id.startsWith(VIZ_ATTACHMENT_PREFIX))
       )
+      for (const { mention } of attachments) if (mention) composer.addMention(mention)
       composer.setText((current) =>
         options.fromQueue && current.trim() ? `${typed}\n\n${current}` : typed
       )
@@ -548,7 +554,7 @@ export function useChatReplies({
   /** Queues the draft message and attachments to send automatically once the active response completes. */
   const queueDraft = (): void => {
     const { message, annotations } = gather({})
-    const { attachments } = composer.files
+    const attachments = composer.carried
     if (!message && !attachments.length && !annotations.length) return
     composer.dictation.cancel()
     if (lesson?.quote) lesson.onQuoteCleared()
@@ -566,6 +572,7 @@ export function useChatReplies({
       })
     )
     composer.write("")
+    composer.clearMentions()
     composer.files.setAttachments([])
     composer.annotations.clear()
   }
@@ -617,8 +624,12 @@ export function useChatReplies({
     }
   }
 
-  /** Pauses the in-flight reply and continues with the learner's steering notes. */
+  /**
+   * Pauses the in-flight reply and continues with the learner's steering notes. Notes that mention
+   * something wait for the reply instead, since they can't bring anything new to read into it.
+   */
   const steer = async (): Promise<void> => {
+    if (composer.mentions.length) return queueDraft()
     const message = runningMessage()
     const notes = composer.text.trim()
     if (!chatId || !message || !notes) return
@@ -699,7 +710,13 @@ export function useChatReplies({
     ): Promise<void> => {
       const message = text.trim()
       if (!message) return
-      const attachments = pages.takeAttachments({ before: messageId })
+      const original = chat?.messages.find(({ id }) => id === messageId)
+      const mentioned = original && chat ? mentionedBy(original, chat) : []
+      const attachments = [
+        ...pages.takeAttachments({ before: messageId }),
+        // Read again, since what they point at may have changed. A name edited out is left behind.
+        ...mentionsIn(message, mentioned).map(mentionAttachment),
+      ]
       await branch(
         messageId,
         { includeMessage: false, editedMessage: message },

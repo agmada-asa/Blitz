@@ -10,7 +10,7 @@
  * `AddToMessageMenu` and `AttachProjectDialog` are the controls. The box's own
  * look is shared as class names, since what goes in it differs.
  */
-import { File01Icon, Folder01Icon, PlusIcon } from "@hugeicons/core-free-icons"
+import { AtIcon, File01Icon, Folder01Icon, PlusIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
   useRef,
@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import type { Id } from "@/convex/_generated/dataModel"
+import type { ChatMention } from "@/lib/chat-mentions"
 import {
   clipboardImageFiles,
   droppedFiles,
@@ -75,6 +76,8 @@ export type DraftAttachment = {
   previewUrl?: string
   text?: string
   url?: string
+  /** Set on something the chat's message mentions with `@`, which shows in its text. */
+  mention?: ChatMention
 }
 
 /** What `useComposerAttachments` returns. */
@@ -243,21 +246,26 @@ export function DropOverlay({ message = "Drop files to attach" }: { message?: st
   )
 }
 
-/** The + button, which adds a file, an image or a project. */
+/** The + button, which adds a file, an image or a project, and in chat a mention. */
 export function AddToMessageMenu({
   disabled,
   label = "Add to this message",
+  onMention,
   onFiles,
   onProject,
 }: {
   disabled: boolean
   /** Accessible name of the button. */
   label?: string
+  /** Starts a mention in the text, where the box has them. It takes the cursor there itself. */
+  onMention?: () => void
   onFiles: (files: File[]) => void
   /** Opens the list of projects. */
   onProject: () => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  /** Whether a mention was chosen, which has to wait for the menu to let go of the focus. */
+  const mentioning = useRef(false)
   return (
     <>
       {/* Not `sr-only`: `Input` keeps its full width under it, which pushes a phone's page wider than its screen. */}
@@ -288,7 +296,27 @@ export function AddToMessageMenu({
             <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start">
+        <DropdownMenuContent
+          side="top"
+          align="start"
+          onCloseAutoFocus={(event) => {
+            if (!mentioning.current) return
+            mentioning.current = false
+            // The cursor goes to the text rather than back to the button.
+            event.preventDefault()
+            onMention?.()
+          }}
+        >
+          {onMention ? (
+            <DropdownMenuItem
+              onSelect={() => {
+                mentioning.current = true
+              }}
+            >
+              <HugeiconsIcon icon={AtIcon} aria-hidden="true" />
+              Mention a lesson, file or lab
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={() => input.current?.click()}>
             <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
             File or image
