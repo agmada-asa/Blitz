@@ -1,12 +1,18 @@
 /**
- * Reads quotable passages out of a rendered lesson: the sentence or component
- * at a point on screen, or a selection, as text with its maths written in TeX.
+ * Reads quotable passages out of a rendered lesson or chat reply: the sentence
+ * or component at a point on screen, or a selection, as text with its maths
+ * written in TeX. Chat annotations use it too, to find a saved quote again.
  * Also paints the highlight that shows which passage the Ask Blitz control
  * would quote, through the CSS Custom Highlight API, so the lesson's markup is
  * never changed. Browsers without that API simply show no highlight.
  */
 
-import { findPhrase, normalizePassage, sentenceBoundsAt } from "../lesson-passage.ts"
+import {
+  findPhrase,
+  findQuote,
+  normalizePassage,
+  sentenceBoundsAt,
+} from "../lesson-passage.ts"
 
 /** A passage the learner can ask about, located in the lesson. */
 export type LessonPassage = {
@@ -122,6 +128,113 @@ function rangeOverText(pieces: TextPiece[], start: number, end: number): Range |
   return range
 }
 
+/** Returns the formula a node is drawn in, if any. */
+function formulaAround(node: Node): Element | null {
+  const element = node instanceof Element ? node : node.parentElement
+  return element?.closest(".katex") ?? null
+}
+
+/**
+ * Reads a selected range as a quote. A formula has no TeX for a part of it, so
+ * one the range starts or ends in is taken whole.
+ *
+ * @param range The selected range, which is left as it is.
+ * @returns The quote, empty when nothing readable is selected, and the range it covers.
+ */
+export function quoteFromRange(range: Range): { text: string; range: Range } {
+  const whole = range.cloneRange()
+  const first = formulaAround(range.startContainer)
+  const last = formulaAround(range.endContainer)
+  if (first) whole.setStartBefore(first)
+  if (last) whole.setEndAfter(last)
+  return { text: normalizePassage(readPieces(whole.cloneContents()).text), range: whole }
+}
+
+/**
+ * Reads text the way the browser copies a selection: both of KaTeX's drawn
+ * forms of a formula, but not the TeX hidden beside them. Quotes saved before
+ * maths was kept as TeX look like this.
+ */
+function readDrawnPieces(root: Node): { text: string; pieces: TextPiece[] } {
+  let text = ""
+  const pieces: TextPiece[] = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text
+    if (node.parentElement?.closest("annotation")) continue
+    pieces.push({ kind: "text", node, start: text.length, length: node.data.length })
+    text += node.data
+  }
+  return { text, pieces }
+}
+
+/**
+ * Finds where a saved quote is in the content it came from.
+ *
+ * @param root The element holding the rendered content.
+ * @param quote The quote, with its maths as TeX or as the browser copied it.
+ * @returns The range it covers, or null when the content doesn't hold it.
+ */
+export function rangeOfQuote(root: Element, quote: string): Range | null {
+  const readings = [readPieces(root), readDrawnPieces(root)]
+  // A whole match in either reading is surer than an opening in the first.
+  for (const byOpening of [false, true]) {
+    for (const { text, pieces } of readings) {
+      const found = findQuote(text, quote, byOpening)
+      if (found) return rangeOverText(pieces, found.start, found.end)
+    }
+  }
+  return null
+}
+
+/**
+ * Measures a formula as one box per line it is drawn on. KaTeX draws each part
+ * in its own box and hides a second copy for screen readers, so the browser's
+ * own boxes for it are many, uneven, and partly beside the formula.
+ */
+function formulaRects(formula: Element): DOMRect[] {
+  const lines: DOMRect[] = []
+  for (const part of formula.querySelectorAll(".katex-html > *")) {
+    const rect = part.getBoundingClientRect()
+    const line = lines.at(-1)
+    if (!line || rect.top >= line.bottom || rect.bottom <= line.top) {
+      lines.push(rect)
+      continue
+    }
+    const left = Math.min(line.left, rect.left)
+    const top = Math.min(line.top, rect.top)
+    lines[lines.length - 1] = new DOMRect(
+      left,
+      top,
+      Math.max(line.right, rect.right) - left,
+      Math.max(line.bottom, rect.bottom) - top
+    )
+  }
+  return lines
+}
+
+/**
+ * Measures what a quote's range covers on screen, for drawing over it.
+ *
+ * @param root The element holding the rendered content.
+ * @param range A range within it.
+ * @returns Boxes over the text and formulas, in reading order and viewport pixels.
+ */
+export function rectsOfQuote(root: Element, range: Range): DOMRect[] {
+  return readPieces(root)
+    .pieces.flatMap((piece) => {
+      if (piece.kind === "math")
+        return range.intersectsNode(piece.element) ? formulaRects(piece.element) : []
+      if (!range.intersectsNode(piece.node)) return []
+      const part = document.createRange()
+      part.selectNodeContents(piece.node)
+      if (range.startContainer === piece.node) part.setStart(piece.node, range.startOffset)
+      if (range.endContainer === piece.node) part.setEnd(piece.node, range.endOffset)
+      return Array.from(part.getClientRects())
+    })
+    .filter((rect) => rect.width > 0 && rect.height > 0)
+}
+
 /**
  * Finds the passage at a point: the whole component there, otherwise the
  * sentence of prose on that line.
@@ -188,22 +301,22 @@ export function passageAtPoint(lesson: Element, x: number, y: number): LessonPas
 export function selectedPassage(lesson: Element): LessonPassage | null {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || !selection.rangeCount) return null
-  const range = selection.getRangeAt(0)
+  const selected = selection.getRangeAt(0)
   const start =
-    range.startContainer instanceof Element
-      ? range.startContainer
-      : range.startContainer.parentElement
+    selected.startContainer instanceof Element
+      ? selected.startContainer
+      : selected.startContainer.parentElement
   if (!start || !lesson.contains(start)) return null
   const messageId = start.closest("[data-message-id]")?.getAttribute("data-message-id")
   if (!messageId) return null
-  const text = normalizePassage(readPieces(range.cloneContents()).text)
+  const { text, range } = quoteFromRange(selected)
   if (text.length < 2) return null
   const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0)
   const last = rects.at(-1)
   return {
     messageId,
     text,
-    range: range.cloneRange(),
+    range,
     lineCenter: last ? last.top + last.height / 2 : 0,
   }
 }
