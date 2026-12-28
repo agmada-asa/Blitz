@@ -317,6 +317,9 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
         return <code key={key}>{token.text}</code>
       case "br":
         return <br key={key} />
+      case "checkbox":
+        // The list item draws its own box.
+        return null
       case "image": {
         const src = markdownImageSrc(token.href)
         return src ? (
@@ -589,10 +592,14 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
             start={token.ordered ? Number(token.start) : undefined}
           >
             {(token.items as Tokens.ListItem[]).map((item, index) => (
-              <li key={index}>
+              <li key={index} className={item.task ? "markdown-task" : undefined}>
                 {item.task ? (
-                  <span aria-label={item.checked ? "Completed" : "Incomplete"}>
-                    {item.checked ? "☑ " : "☐ "}
+                  <span
+                    role="img"
+                    aria-label={item.checked ? "Completed" : "Incomplete"}
+                    className="markdown-task-box"
+                  >
+                    {item.checked ? "☑" : "☐"}
                   </span>
                 ) : null}
                 {blocks(item.tokens, options)}

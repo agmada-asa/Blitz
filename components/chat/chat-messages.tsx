@@ -21,6 +21,7 @@ import { AttachmentList, type ListedAttachment } from "@/components/chat/attachm
 import { UserMessageBody } from "@/components/chat/chat-message-chips"
 import { mentionedBy } from "@/components/chat/draft-mentions"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
+import { MarkdownField } from "@/components/chat/markdown-field"
 import { MessageActions } from "@/components/chat/message-actions"
 import {
   ContinuedWithNote,
@@ -40,7 +41,6 @@ import {
   type InteractiveBlocksContextValue,
 } from "@/components/ui/interactive-blocks"
 import { type ChatAnnotation } from "@/components/ui/markdown"
-import { Textarea } from "@/components/ui/textarea"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import type { AgentRequest } from "@/lib/agent-request"
@@ -379,12 +379,15 @@ function ReplyBody({
 /** The learner's message as it is edited, sent again from a branch of the chat. */
 function EditMessage({
   text,
+  mentions,
   pending,
   onChange,
   onCancel,
   onSave,
 }: {
   text: string
+  /** What the message was sent mentioning. Names still in the text are sent with it again. */
+  mentions: readonly ChatMention[]
   pending: boolean
   onChange: (text: string) => void
   onCancel: () => void
@@ -392,16 +395,19 @@ function EditMessage({
 }) {
   return (
     <div className="space-y-2">
-      <Textarea
-        aria-label="Edit message"
-        autoFocus
-        maxLength={4_000}
-        rows={3}
-        value={text}
-        disabled={pending}
-        className="max-h-48 min-w-[min(28rem,70vw)] resize-y rounded-xl border-0 bg-background text-base font-normal md:text-base"
-        onChange={(event) => onChange(event.target.value)}
-      />
+      <div className="rounded-xl bg-background dark:bg-input/30">
+        <MarkdownField
+          aria-label="Edit message"
+          autoFocus
+          maxLength={4_000}
+          rows={3}
+          value={text}
+          mentions={mentions}
+          disabled={pending}
+          className="max-h-48 min-w-[min(28rem,70vw)] resize-y rounded-xl border-0 px-2.5 py-2 text-base font-normal md:text-base"
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </div>
       <div className="flex justify-end gap-2">
         <Button
           type="button"
@@ -496,6 +502,7 @@ export const MessageRow = memo(function MessageRow({
         ) : beingEdited ? (
           <EditMessage
             text={editText}
+            mentions={mentions}
             pending={pending}
             onChange={actions.setEditText}
             onCancel={actions.cancelEdit}

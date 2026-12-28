@@ -10,8 +10,6 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import {
-  useCallback,
-  useLayoutEffect,
   useRef,
   useSyncExternalStore,
   type ComponentProps,
@@ -41,7 +39,7 @@ import {
   UploadStatus,
   type DraftAttachment,
 } from "@/components/chat/composer-attachments"
-import { MentionedDraft } from "@/components/chat/mention-parts"
+import { MarkdownField } from "@/components/chat/markdown-field"
 import {
   MentionList,
   mentionRowId,
@@ -65,7 +63,6 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
-import { Textarea } from "@/components/ui/textarea"
 import {
   TalkButton,
   VoiceBar,
@@ -73,6 +70,7 @@ import {
   type VoiceSession,
 } from "@/components/voice/voice-conversation"
 import type { Id } from "@/convex/_generated/dataModel"
+import { draftInWords } from "@/lib/markdown-draft"
 import { cn } from "@/lib/utils"
 
 /** Subscribes to platform changes (static across browser runtime). */
@@ -401,71 +399,29 @@ function SendButtons({
   )
 }
 
-/**
- * The text field. Once the text mentions something, it is drawn by a copy of
- * itself underneath, where names can be marked, and the field's own text turns
- * clear. It stays a plain field all the same, so undo, dictation, spelling and
- * input methods work as they do anywhere.
- */
+/** The text field, with the list of things to mention tied to it. */
 function MessageField({
-  inputRef,
   composer,
   picker,
-  disabled,
   ...props
-}: Pick<ChatComposerProps, "inputRef" | "composer"> & { picker: MentionPicker } & Omit<
-    ComponentProps<typeof Textarea>,
-    "ref" | "value"
+}: Pick<ChatComposerProps, "composer"> & { picker: MentionPicker } & Omit<
+    ComponentProps<typeof MarkdownField>,
+    "value" | "mentions" | "maxLength" | "className"
   >) {
-  const { text, mentions } = composer
-  const drawn = useRef<HTMLDivElement>(null)
-  const marked = mentions.length > 0
-  /** Keeps the copy on the same lines as the field, which may have scrolled before there was a copy. */
-  const follow = useCallback((): void => {
-    if (drawn.current && inputRef.current) drawn.current.scrollTop = inputRef.current.scrollTop
-  }, [inputRef])
-  useLayoutEffect(follow, [follow, text, marked])
-
+  const listed = picker.open && picker.found.length > 0
   return (
-    <div className="relative">
-      {marked ? (
-        <div
-          ref={drawn}
-          aria-hidden="true"
-          className={cn(
-            COMPOSER_TEXT,
-            "pointer-events-none absolute inset-0 overflow-hidden wrap-break-word whitespace-pre-wrap",
-            disabled && "opacity-50"
-          )}
-        >
-          <MentionedDraft text={text} mentions={mentions} />
-        </div>
-      ) : null}
-      <Textarea
-        ref={inputRef}
-        value={text}
-        maxLength={MAX_MESSAGE_LENGTH}
-        rows={1}
-        disabled={disabled}
-        aria-autocomplete="list"
-        aria-controls={picker.open && picker.found.length ? picker.listId : undefined}
-        aria-activedescendant={
-          picker.open && picker.found.length
-            ? mentionRowId(picker.listId, picker.active)
-            : undefined
-        }
-        className={cn(
-          COMPOSER_TEXT,
-          "relative max-h-40",
-          // A scroll bar would leave the field narrower than its copy, and a solid selection would hide it.
-          marked &&
-            "[scrollbar-width:none] text-transparent caret-foreground selection:bg-brand/30 selection:text-transparent"
-        )}
-        onScroll={follow}
-        onSelect={(event) => picker.onSelect(event.currentTarget)}
-        {...props}
-      />
-    </div>
+    <MarkdownField
+      value={composer.text}
+      mentions={composer.mentions}
+      maxLength={MAX_MESSAGE_LENGTH}
+      rows={1}
+      aria-autocomplete="list"
+      aria-controls={listed ? picker.listId : undefined}
+      aria-activedescendant={listed ? mentionRowId(picker.listId, picker.active) : undefined}
+      className={cn(COMPOSER_TEXT, "max-h-40")}
+      onSelect={(event) => picker.onSelect(event.currentTarget)}
+      {...props}
+    />
   )
 }
 
@@ -506,12 +462,13 @@ export function ChatComposer({
   const { queued } = view
   const voiceOn = voice.phase !== "off"
   const boxRef = useRef<HTMLDivElement>(null)
+  const queuedMentions = (queued?.attachments ?? []).flatMap(({ mention }) => mention ?? [])
   const picker = useMentionPicker({
     inputRef,
     composer,
     chatId: view.chatId,
     projectId: homeProjectId,
-    queued: (queued?.attachments ?? []).flatMap(({ mention }) => mention ?? []),
+    queued: queuedMentions,
     onError,
   })
 
@@ -568,7 +525,7 @@ export function ChatComposer({
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="shrink-0 text-muted-foreground">Next:</span>
               <span className="truncate text-foreground">
-                {queued.message ||
+                {draftInWords(queued.message, queuedMentions) ||
                   (queued.attachments.length
                     ? `${queued.attachments.length} ${queued.attachments.length === 1 ? "attachment" : "attachments"}`
                     : "Queued message")}
