@@ -23,6 +23,7 @@ import type {
   WorkspaceChatInlineAttachment,
   WorkspaceChatRequest,
 } from "../workspace-chat.ts"
+import { fitImages, type ImageSource } from "./fit-images.ts"
 
 /** Project and chat that may own a turn's saved documents. */
 export type AttachmentOwners = {
@@ -30,13 +31,13 @@ export type AttachmentOwners = {
   chatId?: Id<"workspaceChats">
 }
 
-/** Most image bytes one turn hands a provider natively, across all its images. */
-const MAX_TURN_IMAGE_BYTES = 20_000_000
-
 /** Images a turn hands the provider natively, and which documents they came from. */
 export type NativeImages = {
   images: ProviderImageAttachment[]
-  bytes: number
+  /** The originals of this turn's images, to fit again beside earlier ones. */
+  sources: ImageSource<Id<"chatDocuments">>[]
+  /** Names of images the provider can't be shown, which the learner is told. */
+  leftOut: Map<Id<"chatDocuments">, string>
   documentIds: Set<Id<"chatDocuments">>
 }
 
@@ -209,14 +210,14 @@ function isStoredImageMimeType(
 /**
  * Fills in this turn's uploaded files from their saved documents. Each file's
  * text replaces what the browser sent, within a shared 96,000-character budget
- * (24,000 per file), and images small enough are also read for the provider to
- * see natively.
+ * (24,000 per file), and images are also read for the provider to see natively,
+ * made smaller when they are too large for one request.
  *
  * @param client - Convex client for the personal deployment.
  * @param attachments - The request's attachments; file entries are updated in place.
  * @param owners - Project and chat that may own the saved documents.
- * @returns The native images, their total size, and every uploaded document
- *   this turn sent, so replayed history does not add them twice.
+ * @returns The native images, any that can't be shown, and every uploaded
+ *   document this turn sent, so replayed history does not add them twice.
  * @throws When a file is missing or not owned by this chat, or an image's storage is unavailable.
  */
 export async function resolveSubmittedAttachments(
@@ -224,8 +225,8 @@ export async function resolveSubmittedAttachments(
   attachments: WorkspaceChatRequest["attachments"],
   owners: AttachmentOwners
 ): Promise<NativeImages> {
-  const images: ProviderImageAttachment[] = []
-  let imageBytes = 0
+  const sources: NativeImages["sources"] = []
+  const leftOut: NativeImages["leftOut"] = new Map()
   let attachmentBudget = Math.max(
     0,
     96_000 -
@@ -238,36 +239,33 @@ export async function resolveSubmittedAttachments(
     if (!document)
       throw new Error("Attached file was not found or is not owned by this chat")
     attachment.label = document.filename
-    if (
-      document.sizeBytes <= MAX_CHAT_IMAGE_BYTES &&
-      imageBytes + document.sizeBytes <= MAX_TURN_IMAGE_BYTES &&
-      isStoredImageMimeType(document.mimeType)
-    ) {
+    if (isStoredImageMimeType(document.mimeType)) {
       attachment.mimeType = document.mimeType
       const storageId =
         document.projectId ??
         (document.ownerToken ? chatStorageId(document.ownerToken) : null)
       if (!storageId) throw new Error("Attached file storage is unavailable")
-      const bytes = await readProjectFileBytes(
-        storageId,
-        document.relativeKey,
-        MAX_CHAT_IMAGE_BYTES
-      )
-      imageBytes += bytes.byteLength
-      images.push({
-        type: "image",
-        mimeType: document.mimeType,
-        data: Buffer.from(bytes).toString("base64"),
-        name: document.filename,
-      })
+      if (document.sizeBytes > MAX_CHAT_IMAGE_BYTES)
+        leftOut.set(document._id, document.filename)
+      else
+        sources.push({
+          id: document._id,
+          name: document.filename,
+          sizeBytes: document.sizeBytes,
+          read: () =>
+            readProjectFileBytes(storageId, document.relativeKey, MAX_CHAT_IMAGE_BYTES),
+        })
     }
     attachment.text = document.text.slice(0, Math.min(24_000, attachmentBudget))
     if (!attachment.text) attachment.text = `[Attached file: ${document.filename}]`
     attachmentBudget = Math.max(0, attachmentBudget - attachment.text.length)
   }
+  const fitted = await fitImages(sources)
+  for (const { id, name } of fitted.leftOut) leftOut.set(id, name)
   return {
-    images,
-    bytes: imageBytes,
+    images: fitted.images.map(({ image }) => image),
+    sources,
+    leftOut,
     documentIds: new Set(
       attachments
         .map((attachment) => attachment.documentId)
@@ -277,8 +275,8 @@ export async function resolveSubmittedAttachments(
 }
 
 /**
- * Adds images from earlier turns to `native`, within the same size limits. When
- * they don't all fit, the newest are kept.
+ * Adds images from earlier turns to `native`, all made to fit one request
+ * together. Should even that not be enough, this turn's and then the newest are kept.
  * Only needed when a provider session is rebuilt, because a new session does
  * not have the images an old one was shown.
  *
@@ -293,7 +291,8 @@ export async function appendReplayImages(
   owners: AttachmentOwners,
   native: NativeImages
 ): Promise<void> {
-  const earlier: ProviderImageAttachment[] = []
+  /** The earlier images' originals, newest first. */
+  const earlier: NativeImages["sources"] = []
   for (const attachment of [...attachments].reverse()) {
     if (
       !attachment.documentId ||
@@ -304,30 +303,33 @@ export async function appendReplayImages(
     // Either may own it: an image sent before the chat joined its project still belongs to the chat.
     const document = await findAttachmentDocument(client, attachment, owners)
     if (!document) continue
-    if (
-      document.sizeBytes > MAX_CHAT_IMAGE_BYTES ||
-      native.bytes + document.sizeBytes > MAX_TURN_IMAGE_BYTES
-    )
-      continue
     const storageId =
       document.projectId ??
       (document.ownerToken ? chatStorageId(document.ownerToken) : null)
     if (!storageId) continue
-    const bytes = await readProjectFileBytes(
-      storageId,
-      document.relativeKey,
-      MAX_CHAT_IMAGE_BYTES
-    ).catch(() => null)
-    // Its file has gone since. The rest of the conversation can still go on.
-    if (!bytes) continue
-    native.bytes += bytes.byteLength
     native.documentIds.add(attachment.documentId)
-    earlier.push({
-      type: "image",
-      mimeType: attachment.mimeType,
-      data: Buffer.from(bytes).toString("base64"),
-      name: document.filename,
-    })
+    if (document.sizeBytes > MAX_CHAT_IMAGE_BYTES)
+      native.leftOut.set(attachment.documentId, document.filename)
+    else
+      earlier.push({
+        id: attachment.documentId,
+        name: document.filename,
+        sizeBytes: document.sizeBytes,
+        // Null when its file has gone since. The rest of the conversation can still go on.
+        read: () =>
+          readProjectFileBytes(storageId, document.relativeKey, MAX_CHAT_IMAGE_BYTES).catch(
+            () => null
+          ),
+      })
   }
-  native.images.push(...earlier.reverse())
+  if (!earlier.length) return
+  const fitted = await fitImages([...native.sources, ...earlier])
+  for (const { id, name } of fitted.leftOut) native.leftOut.set(id, name)
+  const current = new Set(native.sources.map(({ id }) => id))
+  const ordered = [
+    ...fitted.images.filter(({ id }) => current.has(id)),
+    ...fitted.images.filter(({ id }) => !current.has(id)).reverse(),
+  ]
+  // In place, because the session's plan already holds this list.
+  native.images.splice(0, native.images.length, ...ordered.map(({ image }) => image))
 }

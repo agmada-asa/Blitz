@@ -130,6 +130,8 @@ after(async () => {
 
 const CHAT = "chat-1"
 const REPLY = "reply-1"
+/** The bytes every PNG starts with, which is all Blitz reads of a small one. */
+const PNG = [137, 80, 78, 71, 13, 10, 26, 10]
 
 /** What `workspaceChats:startTurn` returns for an ordinary next turn. */
 function startedTurn(overrides: Record<string, unknown> = {}) {
@@ -616,7 +618,7 @@ test("a spoken Codex turn moves to the newest fast model, unless the chat is on 
 
 test("an uploaded image is shown to the provider natively and copied into the chat folder", async () => {
   const token = "t".repeat(40)
-  const png = new Uint8Array([137, 80, 78, 71])
+  const png = new Uint8Array(PNG)
   const stored = join(directory, "stored-diagram.png")
   await writeFile(stored, png)
   harness.handlers["chatCitations:getDocument"] = (args) =>
@@ -659,6 +661,49 @@ test("an uploaded image is shown to the provider natively and copied into the ch
   assert.equal(saved.label, "diagram.png")
   assert.equal(saved.mimeType, "image/png")
   await access(join(directory, "chats", CHAT, "attachments", "doc-1-diagram.png"))
+})
+
+test("an image that can't be shown is named to the learner and the model", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const stored = join(directory, "unseen.png")
+  await writeFile(stored, "not an image")
+  harness.handlers["chatCitations:getDocument"] = (args) => ({
+    _id: args.documentId,
+    filename: `${args.documentId}.png`,
+    mimeType: "image/png",
+    // The last is larger than Blitz reads.
+    sizeBytes: args.documentId === "huge" ? 60_000_000 : PNG.length,
+    ownerToken: token,
+    relativeKey: `uploads/${args.documentId}.png`,
+    text: "",
+  })
+  for (const [id, bytes] of [["good", PNG], ["damaged", [1, 2, 3, 4]], ["huge", PNG]] as const) {
+    harness.files.set(`${chatStorageId(token)}/uploads/${id}.png`, new Uint8Array(bytes))
+    harness.filePaths.set(`${chatStorageId(token)}/uploads/${id}.png`, stored)
+  }
+  harness.attempts = [replies("I can see one of them.")]
+
+  const { events } = await post(
+    message({
+      attachments: ["good", "damaged", "huge"].map((documentId) => ({
+        kind: "file",
+        label: "upload",
+        documentId,
+        ownerToken: token,
+      })),
+    })
+  )
+
+  assert.equal(events.at(-1)?.type, "complete")
+  const [request] = harness.requests
+  assert.deepEqual(request.attachments?.map(({ name }) => name), ["good.png"])
+  assert.match(request.prompt, /could not be shown to you: \["huge\.png","damaged\.png"\]/)
+  const notice = { kind: "unseen-images", message: "huge.png, damaged.png" }
+  assert.deepEqual(events.filter(({ type }) => type === "notice"), [{ type: "notice", notice }])
+  assert.deepEqual(calls("workspaceChats:addNotice"), [
+    { chatId: CHAT, messageId: REPLY, notice },
+  ])
 })
 
 test("a file the chat does not own stops the turn before it starts", async () => {
@@ -1106,7 +1151,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
 
   // The file can be copied for the agent, but its image data can't be loaded.
   const stored = join(directory, "carried-diagram.png")
-  await writeFile(stored, new Uint8Array([137, 80, 78, 71]))
+  await writeFile(stored, new Uint8Array(PNG))
   harness.filePaths.set(`${chatStorageId(token)}/uploads/diagram.png`, stored)
   harness.attempts = [replies("A cache.")]
   const unread = await post(message({ message: undefined, continuationOf: REPLY }))
@@ -1116,7 +1161,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
   // The model takes no images.
   harness.files.set(
     `${chatStorageId(token)}/uploads/diagram.png`,
-    new Uint8Array([137, 80, 78, 71])
+    new Uint8Array(PNG)
   )
   harness.requests.length = 0
   harness.attempts = [
@@ -1135,7 +1180,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
 test("earlier files are sent again whoever owns them, without one that has gone", async () => {
   const token = "t".repeat(40)
   const { chatStorageId } = await import("../lib/server/source-files.ts")
-  const png = new Uint8Array([137, 80, 78, 71])
+  const png = new Uint8Array(PNG)
   const stored = join(directory, "earlier.png")
   await writeFile(stored, png)
   harness.files.set(`${chatStorageId(token)}/uploads/here.png`, png)

@@ -5,8 +5,9 @@
  * configuration and deprecation messages, refusals, denied tools, and safety
  * checks. Only the three that explain why a reply stopped short are shown,
  * beside the reply they belong to; the rest go to the server log so the chat
- * never fills with runtime noise. This module is pure so the server, Convex,
- * and the chat and Teach screens agree on the same rules and wording.
+ * never fills with runtime noise. Blitz adds one of its own, for images the
+ * model couldn't be shown. This module is pure so the server, Convex, and the
+ * chat and Teach screens agree on the same rules and wording.
  */
 
 /** The notice kinds a learner sees. Every other kind stays in the server log. */
@@ -14,6 +15,7 @@ export const SHOWN_NOTICE_KINDS = [
   "refusal",
   "permission-denied",
   "moderation",
+  "unseen-images",
 ] as const
 
 /** A notice kind shown beside a reply. */
@@ -22,7 +24,7 @@ export type TurnNoticeKind = (typeof SHOWN_NOTICE_KINDS)[number]
 /** One notice saved on an assistant message. */
 export type TurnNotice = {
   kind: TurnNoticeKind
-  /** The runtime's own sentence, bounded; shown as supporting detail. */
+  /** The runtime's own sentence, or the unseen images' names; bounded, and shown as supporting detail. */
   message: string
   /** Why the runtime decided this, when it said (a rule name, a reason). */
   details?: string
@@ -64,6 +66,30 @@ export function shownTurnNotice(
     kind: kind as TurnNoticeKind,
     message: text,
     ...(reason && reason !== text ? { details: reason } : {}),
+  }
+}
+
+/** Longest file name written out in full in a notice. */
+const MAX_NOTICE_NAME = 60
+
+/**
+ * Builds the notice for images the model couldn't be shown, naming as many as
+ * fit and counting the rest.
+ *
+ * @param names - The images' file names; at least one.
+ */
+export function unseenImagesNotice(names: readonly string[]): TurnNotice {
+  const shown: string[] = []
+  for (const name of names) {
+    const short = name.length > MAX_NOTICE_NAME ? `${name.slice(0, MAX_NOTICE_NAME - 1)}…` : name
+    // Leaves room for the count of the rest.
+    if ([...shown, short].join(", ").length > MAX_NOTICE_MESSAGE - 20) break
+    shown.push(short)
+  }
+  const more = names.length - shown.length
+  return {
+    kind: "unseen-images",
+    message: `${shown.join(", ")}${more ? ` and ${more} more` : ""}`,
   }
 }
 
@@ -120,6 +146,11 @@ export function turnNoticeCopy(
       return {
         title: "A safety check limited this reply.",
         detail: "Some of the reply may have been held back. Try rephrasing the request.",
+      }
+    case "unseen-images":
+      return {
+        title: "Some images couldn't be shown to the model.",
+        detail: `${runtime}. Attach them again in a new message, or take new screenshots of them.`,
       }
   }
 }

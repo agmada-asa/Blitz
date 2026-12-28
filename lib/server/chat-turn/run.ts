@@ -8,6 +8,7 @@ import type { PortableTranscript } from "agent-engines"
 
 import type { AiApprovalPolicy } from "../../ai-model-settings.ts"
 import type { ProviderThreadFeatures } from "../../provider-thread-features.ts"
+import { unseenImagesNotice } from "../../turn-notices.ts"
 import { CardChatError, type CardChatResult } from "../card-chat.ts"
 import type { createChatAgentSession } from "../chat-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
@@ -72,9 +73,20 @@ export function createAttemptRunner(options: {
   const { input, selection, features, workspace, teach, agentSession, events } = options
   const { workspaceDirectory } = workspace
   const { providerId } = selection
+  const { leftOut } = options.native
+  /** Images the learner has been told about, so a retry doesn't tell them again. */
+  const told = new Set<string>()
   return async (prompt, attempt = {}) => {
     events.startAttempt()
     const images = attempt.images ?? options.native.images
+    const untold = [...leftOut].filter(([id]) => !told.has(id))
+    if (untold.length) events.notify(unseenImagesNotice(untold.map(([, name]) => name)))
+    for (const [id] of untold) told.add(id)
+    /** Tells the model which attached images it isn't shown, so it can't answer as if it saw them. */
+    const withUnseen = (text: string): string =>
+      leftOut.size && !attempt.carryOn
+        ? `${text}\n\nThese attached images could not be shown to you: ${JSON.stringify([...leftOut.values()])}. If you need one, try opening it from attachments/. If you can't, say which ones you couldn't see.`
+        : text
     const codexModelCatalog =
       providerId === "codex"
         ? await getCodexModelCatalog({ requestTimeoutMs: 5_000 }).catch(
@@ -86,7 +98,9 @@ export function createAttemptRunner(options: {
       {
         providerId,
         workspaceDirectory,
-        prompt: input.spoken ? spokenPrompt(prompt, teach, input.voiceNote) : prompt,
+        prompt: input.spoken
+          ? spokenPrompt(withUnseen(prompt), teach, input.voiceNote)
+          : withUnseen(prompt),
         ...(images.length ? { attachments: images } : {}),
         ...(attempt.threadId ? { threadId: attempt.threadId } : {}),
         ...(attempt.seed ? { seed: attempt.seed } : {}),
@@ -118,7 +132,9 @@ export function createAttemptRunner(options: {
             }
           : {}),
         ...(attempt.compactFirst ? { compactFirst: true } : {}),
-        ...(attempt.compactedPrompt ? { compactedPrompt: attempt.compactedPrompt } : {}),
+        ...(attempt.compactedPrompt
+          ? { compactedPrompt: withUnseen(attempt.compactedPrompt) }
+          : {}),
         ...(attempt.rewindBeforeTurnId
           ? { rewindBeforeTurnId: attempt.rewindBeforeTurnId }
           : {}),

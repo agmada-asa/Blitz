@@ -1,7 +1,8 @@
 /**
  * Shows why a reply stopped short: a tool its access setting blocked, a
- * refusal, or a safety check. Used above chat and Teach replies, so a short
- * answer explains itself instead of looking half-finished.
+ * refusal, a safety check, or images the model couldn't be shown. Used above
+ * chat and Teach replies, so a short answer explains itself instead of looking
+ * half-finished.
  */
 
 import { turnNoticeCopy, type TurnNotice } from "@/lib/turn-notices"
