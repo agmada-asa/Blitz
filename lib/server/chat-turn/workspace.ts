@@ -55,8 +55,8 @@ export async function prepareTurnWorkspace(
   const workspaceDirectory = projectId
     ? (await prepareProjectAgentWorkspace(projectId)).projectDirectory
     : await chatWorkspaceDirectory(chatFolderId)
-  for (const attachments of [input.attachments, turn.replayContext.attachments])
-    if (attachments.length)
-      await stageWorkspaceAttachments(client, workspaceDirectory, attachments, owners)
+  await stageWorkspaceAttachments(client, workspaceDirectory, input.attachments, owners)
+  const earlier = turn.replayContext.attachments
+  await stageWorkspaceAttachments(client, workspaceDirectory, earlier, owners, true)
   return { ...settings, resetContext, chatFolderId, workspaceDirectory }
 }

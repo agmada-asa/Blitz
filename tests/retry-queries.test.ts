@@ -91,6 +91,29 @@ test("a failure that lasts through every try is shown, and a later answer clears
   assert.equal(fake.watch().localQueryResult(), "back")
 })
 
+test("a query that recovers during the wait isn't asked again", async () => {
+  const fake = fakeClient([1])
+  const stop = fake.watch().onUpdate(() => {})
+  fake.give("first")
+  fake.give(busy())
+  fake.give("second")
+  await settle()
+  assert.equal(fake.subscriptions(), 1)
+  assert.equal(fake.watch().localQueryResult(), "second")
+  stop()
+})
+
+test("a page opened on a failure left behind reads as loading, then asks again", async () => {
+  const fake = fakeClient([1])
+  fake.give(busy())
+  assert.equal(fake.watch().localQueryResult(), undefined)
+  const stop = fake.watch().onUpdate(() => {})
+  fake.give(busy())
+  await settle()
+  assert.equal(fake.subscriptions(), 2)
+  stop()
+})
+
 test("any other failure is shown at once and not asked again", async () => {
   const fake = fakeClient([1])
   fake.watch().onUpdate(() => {})

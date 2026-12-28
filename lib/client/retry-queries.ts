@@ -55,13 +55,14 @@ export function retryBusyQueries(
   /** Subscribes a query, and handles each thing it answers until it is stopped. */
   const ask = (entry: Asked, watch: Watch): void => {
     entry.stop = watch.onUpdate(() => {
+      // Convex may have answered again by itself, so an older wait has nothing left to do.
+      clearTimeout(entry.timer)
       try {
         entry.last = watch.localQueryResult()
         entry.tries = 0
         entry.gaveUp = false
       } catch (error) {
         if (isDatabaseBusyError(error) && entry.tries < delays.length) {
-          clearTimeout(entry.timer)
           entry.timer = setTimeout(() => {
             // Convex runs a query again only for a new subscription.
             entry.stop()
@@ -88,10 +89,12 @@ export function retryBusyQueries(
         try {
           const answer = watch.localQueryResult()
           // Between two tries the client has no answer of its own.
-          return answer === undefined && entry?.tries ? entry.last : answer
+          return answer === undefined ? entry?.last : answer
         } catch (error) {
-          if (!entry || entry.gaveUp || !isDatabaseBusyError(error)) throw error
-          return entry.last
+          if (entry?.gaveUp || !isDatabaseBusyError(error)) throw error
+          // Without an entry this is a failure left from an earlier visit, and
+          // reads as loading: the page is about to subscribe, which asks again.
+          return entry?.last
         }
       },
       onUpdate: (callback: () => void) => {
