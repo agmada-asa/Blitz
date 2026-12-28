@@ -5,7 +5,7 @@
  */
 
 import assert from "node:assert/strict"
-import test, { mock } from "node:test"
+import test, { type TestContext } from "node:test"
 import { ConvexReactClient } from "convex/react"
 import { makeFunctionReference } from "convex/server"
 
@@ -91,6 +91,17 @@ const getProject = makeFunctionReference<"query">("projects:getProject")
 const transcript = makeFunctionReference<"query">("workspaceChats:transcript")
 const overview = makeFunctionReference<"query">("practice:overview")
 
+/**
+ * Keeps a client's queries until the test ends, however it ends: one left
+ * subscribed holds a timer that would keep this file's process running.
+ * Returns what undoes it sooner.
+ */
+function keep(t: TestContext, ...args: Parameters<typeof keepRecentQueries>) {
+  const restore = keepRecentQueries(...args)
+  t.after(restore)
+  return restore
+}
+
 /** Uses a query as a mounted component does; returns what unmounting calls. */
 function use(
   fake: ReturnType<typeof fakeClient>,
@@ -109,7 +120,7 @@ function read(
   return fake.client.watchQuery(query, args).localQueryResult()
 }
 
-test("only page views are kept: nothing that fills a form, shows settings or counts every answer", () => {
+test("only page views are kept: nothing that fills a form, shows settings or counts every answer", (t) => {
   assert.deepEqual([...KEPT_QUERIES].sort(), [
     "exam:listPapers",
     "practice:overview",
@@ -126,7 +137,7 @@ test("only page views are kept: nothing that fills a form, shows settings or cou
     "workspaceChats:transcript",
   ])
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client)
+  keep(t, fake.client)
   for (const name of [
     "progress:today",
     "settings:get",
@@ -138,13 +149,12 @@ test("only page views are kept: nothing that fills a form, shows settings or cou
     use(fake, query, {})()
     assert.equal(fake.subscribed(query), false, name)
   }
-  restore()
 })
 
-test("a kept query stays live after its page is left, then expires", () => {
-  mock.timers.enable({ apis: ["setTimeout"] })
+test("a kept query stays live after its page is left, then expires", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client, { keepMs: 1000 })
+  keep(t, fake.client, { keepMs: 1000 })
   const args = { projectId: "a" }
   const leave = use(fake, getProject, args)
   fake.answer(getProject, args, "first")
@@ -156,36 +166,32 @@ test("a kept query stays live after its page is left, then expires", () => {
   fake.answer(getProject, args, null)
   assert.equal(read(fake, getProject, args), null)
 
-  mock.timers.tick(999)
+  t.mock.timers.tick(999)
   assert.equal(fake.subscribed(getProject, args), true)
-  mock.timers.tick(1)
+  t.mock.timers.tick(1)
   assert.equal(fake.subscribed(getProject, args), false)
-  mock.timers.reset()
-  restore()
 })
 
-test("leaving and coming back at once keeps one subscription and restarts the clock", () => {
-  mock.timers.enable({ apis: ["setTimeout"] })
+test("leaving and coming back at once keeps one subscription and restarts the clock", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client, { keepMs: 1000 })
+  keep(t, fake.client, { keepMs: 1000 })
   const args = { projectId: "a" }
   const first = use(fake, getProject, args)
   first()
   const second = use(fake, getProject, args)
   // Calling an old unsubscribe again must not release the newer user.
   first()
-  mock.timers.tick(5000)
+  t.mock.timers.tick(5000)
   assert.equal(fake.subscribed(getProject, args), true)
   second()
-  mock.timers.tick(1000)
+  t.mock.timers.tick(1000)
   assert.equal(fake.size(), 0)
-  mock.timers.reset()
-  restore()
 })
 
-test("only so many unused queries are kept, and fewer chat transcripts", () => {
+test("only so many unused queries are kept, and fewer chat transcripts", (t) => {
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client, { limit: 5, transcripts: 2 })
+  keep(t, fake.client, { limit: 5, transcripts: 2 })
   const onScreen = use(fake, getProject, { projectId: "open" })
   for (let page = 0; page < 45; page += 1)
     use(fake, getProject, { projectId: `${page}` })()
@@ -198,13 +204,12 @@ test("only so many unused queries are kept, and fewer chat transcripts", () => {
   assert.equal(fake.subscribed(transcript, { chatId: "x" }), false)
   assert.equal(fake.subscribed(transcript, { chatId: "y" }), true)
   assert.equal(fake.size(), 5)
-  restore()
 })
 
-test("a hidden tab drops what is unused and keeps nothing new", () => {
+test("a hidden tab drops what is unused and keeps nothing new", (t) => {
   const fake = fakeClient()
   const page = fakePage()
-  const restore = keepRecentQueries(fake.client, { page: page.page })
+  keep(t, fake.client, { page: page.page })
   use(fake, getProject, { projectId: "left" })()
   const onScreen = use(fake, getProject, { projectId: "open" })
   page.set("hidden")
@@ -212,12 +217,11 @@ test("a hidden tab drops what is unused and keeps nothing new", () => {
   assert.equal(fake.subscribed(getProject, { projectId: "open" }), true)
   onScreen()
   assert.equal(fake.size(), 0)
-  restore()
 })
 
-test("a failed query is dropped, so coming back asks again", () => {
+test("a failed query is dropped, so coming back asks again", (t) => {
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client)
+  keep(t, fake.client)
   const args = { projectId: "gone" }
   use(fake, getProject, args)()
   fake.answer(getProject, args, new Error("deleted"))
@@ -227,12 +231,11 @@ test("a failed query is dropped, so coming back asks again", () => {
   fake.answer(getProject, args, new Error("deleted"))
   leave()
   assert.equal(fake.size(), 0)
-  restore()
 })
 
-test("the previous minute shows only until the new one answers, then is dropped", () => {
+test("the previous minute shows only until the new one answers, then is dropped", (t) => {
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client)
+  keep(t, fake.client)
   const before = { projectId: "a", now: 60_000 }
   const after = { projectId: "a", now: 120_000 }
   const leave = use(fake, overview, before)
@@ -247,22 +250,24 @@ test("the previous minute shows only until the new one answers, then is dropped"
   fake.answer(overview, after, "new")
   assert.equal(read(fake, overview, after), "new")
   assert.equal(fake.subscribed(overview, before), false)
-  restore()
 })
 
-test("undoing it drops what is unused and restores the client", () => {
+test("undoing it drops what is unused and restores the client", (t) => {
   const fake = fakeClient()
   const original = fake.client.watchQuery
-  const restore = keepRecentQueries(fake.client)
+  const restore = keep(t, fake.client)
   use(fake, getProject, { projectId: "a" })()
   restore()
   assert.equal(fake.size(), 0)
   assert.equal(fake.client.watchQuery, original)
 })
 
-test("on the real client a kept query is not unsubscribed from the server when its page is left", async () => {
+test("on the real client a kept query is not unsubscribed from the server when its page is left", async (t) => {
   type Change = { type: string; udfPath?: string; queryId: number }
   const sent: Change[] = []
+  let opened = () => {}
+  /** Settles once the client has been told its socket is open. */
+  const open = new Promise<void>((resolve) => (opened = resolve))
   /** A socket that opens at once and records the subscription changes sent. */
   class Socket {
     onopen?: () => void
@@ -271,7 +276,10 @@ test("on the real client a kept query is not unsubscribed from the server when i
     onerror?: () => void
     /** Opens on the next turn, as a real socket does. */
     constructor() {
-      setImmediate(() => this.onopen?.())
+      setImmediate(() => {
+        this.onopen?.()
+        opened()
+      })
     }
     /** Keeps the query changes of each message. */
     send(data: string) {
@@ -286,10 +294,14 @@ test("on the real client a kept query is not unsubscribed from the server when i
     webSocketConstructor: Socket as unknown as typeof WebSocket,
     logger: false,
   })
-  const restore = keepRecentQueries(client)
-  // The client connects on first use; wait for the socket to open.
+  const restore = keep(t, client)
+  // Runs after `keep` lets its queries go, which needs the client. Left open,
+  // the client would reconnect for ever and this file's process never exit.
+  t.after(() => client.close())
+  // The client connects on first use. Changes made before the socket is open
+  // aren't sent one by one, so wait for it to open, not for a length of time.
   client.connectionState()
-  await new Promise((done) => setTimeout(done, 20))
+  await open
 
   const today = makeFunctionReference<"query">("progress:today")
   client.watchQuery(getProject, { projectId: "a" }).onUpdate(() => {})()
@@ -300,14 +312,13 @@ test("on the real client a kept query is not unsubscribed from the server when i
   restore()
   assert.equal(sent.at(-1)?.type, "Remove")
   assert.equal(sent.at(-1)?.queryId, sent[0].queryId)
-  await client.close()
 })
 
-test("a chat with a reply being written is not kept", () => {
+test("a chat with a reply being written is not kept", (t) => {
   const liveReply = makeFunctionReference<"query">("workspaceChats:liveReply")
   const quizzes = makeFunctionReference<"query">("teach:answeredQuizzes")
   const fake = fakeClient()
-  const restore = keepRecentQueries(fake.client)
+  keep(t, fake.client)
   const args = { chatId: "c" }
   /** Opens a chat as a lesson does; returns what leaving it calls, in order. */
   const open = () => {
@@ -334,5 +345,4 @@ test("a chat with a reply being written is not kept", () => {
   assert.equal(kept(), 3)
   fake.answer(liveReply, args, [{ id: "n" }])
   assert.equal(kept(), 0)
-  restore()
 })

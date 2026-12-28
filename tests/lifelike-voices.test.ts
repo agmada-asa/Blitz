@@ -21,6 +21,8 @@ const model = join(folder, "hub", "models--mlx-community--chatterbox-turbo-8bit"
 const marker = join(model, "blitz-ready")
 const python = join(folder, "venv", "bin", "python3")
 const downloads = join(folder, "downloads")
+/** While this file exists, a download that has started doesn't finish. */
+const held = join(folder, "held")
 
 /** What each engine was asked to say, in order. */
 const spoken: string[] = []
@@ -81,10 +83,13 @@ async function load() {
   }
 }
 
-/** Puts a Python in place that notes each download, then ends with `code`. */
+/** Puts a Python in place that notes each download, then ends with `code`. It doesn't finish one while `held` is there. */
 function installPython(code: number): void {
   mkdirSync(join(folder, "venv", "bin"), { recursive: true })
-  writeFileSync(python, `#!/bin/sh\nsleep 0.1\necho "$4" >> "${downloads}"\nexit ${code}\n`)
+  writeFileSync(
+    python,
+    `#!/bin/sh\nwhile [ -e "${held}" ]; do sleep 0.01; done\necho "$4" >> "${downloads}"\nexit ${code}\n`
+  )
   chmodSync(python, 0o755)
 }
 
@@ -115,9 +120,16 @@ test("each voice is spoken by its own engine, with only Kokoro's words respelt",
   ])
 })
 
-test("reading aloud uses Heart until the voice has downloaded, and downloads it once", async () => {
+test("reading aloud uses Heart until the voice has downloaded, and downloads it once", async (t) => {
   const { synthesizeWav, downloadLifelike, lifelikeStatus } = await load()
   installPython(0)
+  // Held until both replies are checked, however long they take.
+  writeFileSync(held, "")
+  t.after(async () => {
+    // A check that fails while it's held must not leave the download running into the next test.
+    rmSync(held, { force: true })
+    if (lifelikeStatus().state === "downloading") await downloadLifelike().catch(() => undefined)
+  })
   const replies = await Promise.all([
     synthesizeWav({ text: "One.", voiceId: "young" }),
     synthesizeWav({ text: "Two.", voiceId: "american" }),
@@ -126,6 +138,7 @@ test("reading aloud uses Heart until the voice has downloaded, and downloads it 
   assert.deepEqual(replies.map((reply) => reply.voiceId), ["af_heart", "af_heart"])
   assert.deepEqual(spoken.sort(), ["kokoro af_heart: One.", "kokoro af_heart: Two."])
   assert.deepEqual(lifelikeStatus(), { state: "downloading" })
+  rmSync(held)
   await downloadLifelike()
   assert.deepEqual(lifelikeStatus(), { state: "ready" })
   assert.equal(readFileSync(downloads, "utf8"), "mlx-community/chatterbox-turbo-8bit\n")
