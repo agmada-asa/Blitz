@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type RefObject } from "react"
 import type { ChatLessonContext, SavedChat } from "@/components/chat/chat-context"
 import { attachedCard, chatTurnBody } from "@/components/chat/chat-turn-request"
 import type { DraftAttachment } from "@/components/chat/composer-attachments"
-import { mentionAttachment, mentionedBy } from "@/components/chat/draft-mentions"
+import { mentionAttachment, mentionedBy, rememberDraft } from "@/components/chat/draft-mentions"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import type { ChatDraft } from "@/components/chat/use-chat-composer"
@@ -536,7 +536,11 @@ export function useChatReplies({
         }
       } finally {
         track(inFlightRef.current.filter((item) => item !== reply))
-        if (startsCardChat && !started) onCardChatStarting?.(false)
+        if (startsCardChat && !started) {
+          // The panel offers the text again even if this pane has closed, so what it mentions is kept for it.
+          if (fromComposer) rememberDraft({}, composer.text, composer.mentions)
+          onCardChatStarting?.(false)
+        }
       }
       return completed
     }
