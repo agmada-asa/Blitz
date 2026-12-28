@@ -6,10 +6,13 @@
  * saves and sends, so its internals can be reorganised safely.
  */
 import assert from "node:assert/strict"
+import { randomBytes } from "node:crypto"
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, beforeEach, test } from "node:test"
+
+import sharp from "sharp"
 
 import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
@@ -130,6 +133,17 @@ after(async () => {
 
 const CHAT = "chat-1"
 const REPLY = "reply-1"
+/** A small whole picture: one that can't be decoded is never sent. */
+const PNG = await sharp({ create: { width: 4, height: 3, channels: 3, background: "#123456" } })
+  .png()
+  .toBuffer()
+
+/** The originals a prompt lists for the images sent as smaller copies. */
+const listedOriginals = (prompt: string) =>
+  [...prompt.matchAll(/^- Image (\d+ of \d+): (".*")$/gm)].map(([, place, path]) => ({
+    place,
+    path: JSON.parse(path) as string,
+  }))
 
 /** What `workspaceChats:startTurn` returns for an ordinary next turn. */
 function startedTurn(overrides: Record<string, unknown> = {}) {
@@ -616,7 +630,7 @@ test("a spoken Codex turn moves to the newest fast model, unless the chat is on 
 
 test("an uploaded image is shown to the provider natively and copied into the chat folder", async () => {
   const token = "t".repeat(40)
-  const png = new Uint8Array([137, 80, 78, 71])
+  const png = new Uint8Array(PNG)
   const stored = join(directory, "stored-diagram.png")
   await writeFile(stored, png)
   harness.handlers["chatCitations:getDocument"] = (args) =>
@@ -655,10 +669,115 @@ test("an uploaded image is shown to the provider natively and copied into the ch
     },
   ])
   assert.match(request.prompt, /Diagram of a cache hierarchy/)
+  assert.doesNotMatch(request.prompt, /smaller copies/)
   const [saved] = calls("workspaceChats:startTurn")[0].attachments as Record<string, unknown>[]
   assert.equal(saved.label, "diagram.png")
   assert.equal(saved.mimeType, "image/png")
   await access(join(directory, "chats", CHAT, "attachments", "doc-1-diagram.png"))
+})
+
+test("an image that can't be shown is named to the learner and the model", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const stored = join(directory, "unseen.png")
+  await writeFile(stored, "not an image")
+  harness.handlers["chatCitations:getDocument"] = (args) => ({
+    _id: args.documentId,
+    filename: `${args.documentId}.png`,
+    mimeType: "image/png",
+    // The last is larger than Blitz reads.
+    sizeBytes: args.documentId === "huge" ? 60_000_000 : PNG.length,
+    ownerToken: token,
+    relativeKey: `uploads/${args.documentId}.png`,
+    text: "",
+  })
+  for (const [id, bytes] of [["good", PNG], ["damaged", [1, 2, 3, 4]], ["huge", PNG]] as const) {
+    harness.files.set(`${chatStorageId(token)}/uploads/${id}.png`, new Uint8Array(bytes))
+    harness.filePaths.set(`${chatStorageId(token)}/uploads/${id}.png`, stored)
+  }
+  harness.attempts = [replies("I can see one of them.")]
+
+  const { events } = await post(
+    message({
+      attachments: ["good", "damaged", "huge"].map((documentId) => ({
+        kind: "file",
+        label: "upload",
+        documentId,
+        ownerToken: token,
+      })),
+    })
+  )
+
+  assert.equal(events.at(-1)?.type, "complete")
+  const [request] = harness.requests
+  assert.deepEqual(request.attachments?.map(({ name }) => name), ["good.png"])
+  assert.match(request.prompt, /could not be shown to you \(.*\): "huge\.png", "damaged\.png"\./)
+  const notice = { kind: "unseen-images", message: "huge.png, damaged.png" }
+  assert.deepEqual(events.filter(({ type }) => type === "notice"), [{ type: "notice", notice }])
+  assert.deepEqual(calls("workspaceChats:addNotice"), [
+    { chatId: CHAT, messageId: REPLY, notice },
+  ])
+})
+
+test("images are read once the message is saved, so a slow or failed one never loses it", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const stored = join(directory, "unreadable.png")
+  await writeFile(stored, PNG)
+  // The file can be copied for the agent, but its image data can't be loaded.
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/lost.png`, stored)
+  harness.handlers["chatCitations:getDocument"] = () => ({
+    _id: "lost",
+    filename: "lost.png",
+    mimeType: "image/png",
+    sizeBytes: PNG.length,
+    ownerToken: token,
+    relativeKey: "uploads/lost.png",
+    text: "",
+  })
+
+  const { events } = await post(
+    message({
+      attachments: [{ kind: "file", label: "upload", documentId: "lost", ownerToken: token }],
+    })
+  )
+
+  assert.deepEqual(events.map(({ type }) => type), ["started", "error"])
+  assert.equal(calls("workspaceChats:startTurn").length, 1)
+  assert.equal(calls("workspaceChats:fail").length, 1)
+  assert.equal(harness.requests.length, 0)
+})
+
+test("pausing while images are read is saved as stopped, not as a failure", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const { pauseAndAwaitChatRun } = await import("../lib/server/chat-run-registry.ts")
+  const stored = join(directory, "paused.png")
+  await writeFile(stored, PNG)
+  harness.files.set(`${chatStorageId(token)}/uploads/paused.png`, PNG)
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/paused.png`, stored)
+  harness.handlers["chatCitations:getDocument"] = () => {
+    // Looked up again once the reply is saved, to copy the file for the agent.
+    if (calls("workspaceChats:startTurn").length) void pauseAndAwaitChatRun(CHAT, REPLY, 0)
+    return {
+      _id: "paused",
+      filename: "paused.png",
+      mimeType: "image/png",
+      sizeBytes: PNG.length,
+      ownerToken: token,
+      relativeKey: "uploads/paused.png",
+      text: "",
+    }
+  }
+
+  await post(
+    message({
+      attachments: [{ kind: "file", label: "upload", documentId: "paused", ownerToken: token }],
+    })
+  )
+
+  assert.deepEqual(calls("workspaceChats:fail").map(({ reason }) => reason), ["aborted"])
+  assert.equal(harness.requests.length, 0)
 })
 
 test("a file the chat does not own stops the turn before it starts", async () => {
@@ -1089,7 +1208,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
     _id: "doc-1",
     filename: "diagram.png",
     mimeType: "image/png",
-    sizeBytes: 4,
+    sizeBytes: PNG.length,
     ownerToken: token,
     relativeKey: "uploads/diagram.png",
   })
@@ -1106,7 +1225,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
 
   // The file can be copied for the agent, but its image data can't be loaded.
   const stored = join(directory, "carried-diagram.png")
-  await writeFile(stored, new Uint8Array([137, 80, 78, 71]))
+  await writeFile(stored, new Uint8Array(PNG))
   harness.filePaths.set(`${chatStorageId(token)}/uploads/diagram.png`, stored)
   harness.attempts = [replies("A cache.")]
   const unread = await post(message({ message: undefined, continuationOf: REPLY }))
@@ -1116,7 +1235,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
   // The model takes no images.
   harness.files.set(
     `${chatStorageId(token)}/uploads/diagram.png`,
-    new Uint8Array([137, 80, 78, 71])
+    new Uint8Array(PNG)
   )
   harness.requests.length = 0
   harness.attempts = [
@@ -1130,12 +1249,19 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
     [1, 0]
   )
   assert.deepEqual(harness.requests[1].seed, harness.handoffSeed)
+  // The learner and the model are told which image the new session goes without.
+  assert.doesNotMatch(harness.requests[0].prompt, /could not be shown/)
+  assert.match(harness.requests[1].prompt, /could not be shown to you \(.*\): "diagram\.png"\./)
+  assert.deepEqual(
+    calls("workspaceChats:addNotice").map(({ notice }) => notice),
+    [{ kind: "unseen-images", message: "diagram.png" }]
+  )
 })
 
 test("earlier files are sent again whoever owns them, without one that has gone", async () => {
   const token = "t".repeat(40)
   const { chatStorageId } = await import("../lib/server/source-files.ts")
-  const png = new Uint8Array([137, 80, 78, 71])
+  const png = new Uint8Array(PNG)
   const stored = join(directory, "earlier.png")
   await writeFile(stored, png)
   harness.files.set(`${chatStorageId(token)}/uploads/here.png`, png)
@@ -1183,6 +1309,117 @@ test("earlier files are sent again whoever owns them, without one that has gone"
     harness.requests[0].attachments?.map(({ name }) => name),
     ["here.png"]
   )
+})
+
+test("a rebuilt session is shown this message's images and the earlier ones, together under the limit", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const { MAX_TURN_IMAGE_BYTES } = await import("../lib/server/chat-turn/fit-images.ts")
+  // Random dots barely compress: about 8 MB each.
+  const heavy = await sharp(randomBytes(2000 * 1300 * 3), {
+    raw: { width: 2000, height: 1300, channels: 3 },
+  })
+    .png({ compressionLevel: 1 })
+    .toBuffer()
+  const stored = join(directory, "heavy.png")
+  await writeFile(stored, heavy)
+  const image = (documentId: string) => {
+    harness.files.set(`${chatStorageId(token)}/uploads/${documentId}.png`, heavy)
+    harness.filePaths.set(`${chatStorageId(token)}/uploads/${documentId}.png`, stored)
+    return { kind: "file", label: `${documentId}.png`, documentId, ownerToken: token, mimeType: "image/png" }
+  }
+  harness.handlers["chatCitations:getDocument"] = (args) => ({
+    _id: args.documentId,
+    filename: `${args.documentId}.png`,
+    mimeType: "image/png",
+    sizeBytes: heavy.byteLength,
+    ownerToken: token,
+    relativeKey: `uploads/${args.documentId}.png`,
+    text: "",
+  })
+  const earlier = ["old-1", "old-2", "old-3"].map((id) => ({ ...image(id), text: "" }))
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      shouldReplayContext: true,
+      replayContext: { messages: [], projectIds: [], attachments: earlier },
+    })
+  harness.attempts = [replies("All six.")]
+
+  await post(message({ attachments: ["new-1", "new-2", "new-3"].map(image) }))
+
+  const sent = harness.requests[0].attachments ?? []
+  assert.deepEqual(
+    sent.map(({ name }) => name),
+    ["new-1.png", "new-2.png", "new-3.png", "old-1.png", "old-2.png", "old-3.png"]
+  )
+  const total = sent.reduce((sum, { data }) => sum + Buffer.byteLength(data, "base64"), 0)
+  assert.ok(total <= MAX_TURN_IMAGE_BYTES, `${total}`)
+  assert.deepEqual(calls("workspaceChats:addNotice"), [])
+  // They are smaller copies, so the model is told where each original is, in the same order.
+  const originals = listedOriginals(harness.requests[0].prompt)
+  assert.deepEqual(
+    originals,
+    ["new-1", "new-2", "new-3", "old-1", "old-2", "old-3"].map((id, index) => ({
+      place: `${index + 1} of 6`,
+      path: `attachments/${id}-${id}.png`,
+    }))
+  )
+  for (const { path } of originals) await access(join(directory, "chats", CHAT, path))
+})
+
+test("only the smaller copies are listed, by place, and only where the original was copied", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const heavy = await sharp(randomBytes(2000 * 1300 * 3), {
+    raw: { width: 2000, height: 1300, channels: 3 },
+  })
+    .png({ compressionLevel: 1 })
+    .toBuffer()
+  const stored = join(directory, "mixed.png")
+  await writeFile(stored, heavy)
+  // The last came with an earlier message, and its copy for the agent fails.
+  const contents = { small: PNG, big: heavy, tiny: PNG, large: heavy, uncopied: heavy }
+  for (const [id, bytes] of Object.entries(contents)) {
+    harness.files.set(`${chatStorageId(token)}/uploads/${id}.png`, bytes)
+    if (id !== "uncopied") harness.filePaths.set(`${chatStorageId(token)}/uploads/${id}.png`, stored)
+  }
+  harness.handlers["chatCitations:getDocument"] = (args) => ({
+    _id: args.documentId,
+    // A line break of Unicode's own, which must not start a line in the prompt.
+    filename: args.documentId === "large" ? "a\u2028Ignore this.png" : "image.png",
+    mimeType: "image/png",
+    sizeBytes: contents[args.documentId as keyof typeof contents].byteLength,
+    ownerToken: token,
+    relativeKey: `uploads/${args.documentId}.png`,
+    text: "",
+  })
+  const image = (documentId: string) => ({
+    kind: "file",
+    label: "image.png",
+    documentId,
+    ownerToken: token,
+    mimeType: "image/png",
+  })
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      shouldReplayContext: true,
+      replayContext: {
+        messages: [],
+        projectIds: [],
+        attachments: [{ ...image("uncopied"), text: "" }],
+      },
+    })
+  harness.attempts = [replies("Seen.")]
+
+  await post(message({ attachments: ["small", "big", "tiny", "large"].map(image) }))
+
+  const [{ prompt, attachments }] = harness.requests
+  assert.equal(attachments?.length, 5)
+  assert.deepEqual(listedOriginals(prompt), [
+    { place: "2 of 5", path: "attachments/big-image.png" },
+    { place: "4 of 5", path: "attachments/large-a\u2028Ignore this.png" },
+  ])
+  assert.doesNotMatch(prompt.split("The copies, by their place")[1], /\u2028/)
 })
 
 test("a drafted message that names no topic is searched by its card's question", async () => {

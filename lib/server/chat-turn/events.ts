@@ -13,6 +13,7 @@ import {
   type ProviderActivityEvent,
 } from "../../provider-activity.ts"
 import { parseTeachSectionMarker } from "../../teach.ts"
+import type { TurnNotice } from "../../turn-notices.ts"
 import type { CardChatEvent } from "../card-chat.ts"
 import type { createChatProgress } from "../chat-progress.ts"
 import {
@@ -188,16 +189,21 @@ export function createTurnEvents(options: {
     return removal.catch(() => undefined)
   }
 
+  /** Shows a notice beside the reply and saves it there. */
+  const notify = (notice: TurnNotice): void => {
+    send({ type: "notice", notice })
+    track(
+      client.mutation(addTurnNotice, { ...reply, notice }),
+      "Workspace chat could not save a notice"
+    )
+  }
+
   /** Handles one provider event. */
   const onEvent = (event: CardChatEvent): void => {
     const recorded = normalizeProviderActivity(event, activity.events)
     if (recorded) activity.append(recorded)
     if (event.type === "notice") {
-      send({ type: "notice", notice: event.notice })
-      track(
-        client.mutation(addTurnNotice, { ...reply, notice: event.notice }),
-        "Workspace chat could not save a notice"
-      )
+      notify(event.notice)
       return
     }
     if (event.type === "compacted") {
@@ -261,6 +267,7 @@ export function createTurnEvents(options: {
   return {
     state,
     onEvent,
+    notify,
     /** Resets the per-attempt state before the provider is asked again. */
     startAttempt(): void {
       state.accepted = false

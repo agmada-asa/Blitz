@@ -10,12 +10,24 @@ Project sources go through the usual [ingestion](source-ingestion.md). Files att
 | --- | --- |
 | Text and code | Up to 480,000 characters are saved, read from the first 500,000 bytes |
 | PDF, Office, HTML, Markdown | The extracted text. Over 500,000 bytes, a 100,000 character preview is saved, with the full text in a file beside it |
-| Images | The image, up to 5 MB |
+| Images | The image, up to 50 MB, or [a smaller copy](#images) |
 | Anything else | A line naming the file, which the agent can open with its own tools |
 
 A message sends at most 96,000 characters of attachment text. Every file is also copied into the agent's `attachments/` folder, with its paths in the prompt. There's no size limit except for images. A public PDF or PowerPoint link keeps its downloaded original too. Other links keep their text and the address.
 
 Sending a message uses the saved document, never text supplied by the browser. A branch gets its own document records, pointing at the same originals. Deleting a chat removes the records it owned without a project. Project uploads stay until the project is deleted. The files on disk are kept either way.
+
+### Images
+
+Providers limit the size of a request, so `lib/server/chat-turn/fit-images.ts` keeps a turn's images within 14 MB together and 3.7 MB each. That suits the strictest of them: Gemini and Amazon Bedrock take 20 MB a request, counted in base64, which adds a third.
+
+- Images that fit are sent untouched. Otherwise the largest are sent as smaller WebP copies, made with `sharp`, until everything fits. The saved original and the copy in `attachments/` don't change.
+- The model is told which images are smaller copies, by their place in the message, with the path of each original in `attachments/`, so it can open one, or crop it, when it needs finer detail.
+- A copy has at least 1.25 million pixels, unless the original has fewer. Small text in a full-screen Retina screenshot is still readable at that size.
+- Codex is given its images as files in a temporary folder (`lib/server/providers/turn-images.ts`), because agent-engines limits one message to it to 8 MB. The others get them inside the request.
+- When a session is rebuilt, earlier images are fitted together with the new message's.
+- This happens after the message is saved, and stops if the reply is paused.
+- An image that still can't be shown is named in a notice on the reply, and the model is told it hasn't seen it. That covers a damaged image, too many to fit, and earlier images a new provider refuses when a chat moves to it.
 
 ## Choosing and checking passages
 

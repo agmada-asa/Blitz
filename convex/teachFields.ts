@@ -129,12 +129,13 @@ export const providerEventFields = v.object({
   completedAt: v.optional(v.number()),
 })
 
-/** A refusal, denied tool, or safety check saved on the reply it explains. */
+/** A refusal, denied tool, safety check, or list of unseen images, saved on the reply it explains. */
 export const turnNoticeFields = v.object({
   kind: v.union(
     v.literal("refusal"),
     v.literal("permission-denied"),
-    v.literal("moderation")
+    v.literal("moderation"),
+    v.literal("unseen-images")
   ),
   message: v.string(),
   details: v.optional(v.string()),
