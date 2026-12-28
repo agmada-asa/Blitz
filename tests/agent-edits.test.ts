@@ -19,6 +19,11 @@ before(async () => {
   await writeFile(join(root, "outside", "a.md"), "a")
   await symlink(join(root, "outside"), join(folder, "link"))
   await symlink(join(folder, "Sources"), join(folder, "originals"))
+  // Links to files that aren't there yet, which writing through them would make.
+  await symlink("../outside/new.md", join(folder, "dangling.md"))
+  await symlink("Sources/new.md", join(folder, "dangling-original.md"))
+  await symlink("loop.md", join(folder, "loop.md"))
+  await symlink("later.md", join(folder, "dangling-inside.md"))
 })
 
 after(() => rm(root, { recursive: true, force: true }))
@@ -44,7 +49,7 @@ test("finds the paths each runtime names", () => {
 })
 
 test("accepts changes inside the folder, including new files and folders", async () => {
-  for (const path of ["notes.md", "new/deep/notes.md", join(folder, "notes.md"), "Sources.md", "week/Sources/a.md"])
+  for (const path of ["notes.md", "new/deep/notes.md", join(folder, "notes.md"), "Sources.md", "week/Sources/a.md", "week/Labs/a.md", "dangling-inside.md"])
     assert.equal(await accepted(path), true, path)
 })
 
@@ -62,6 +67,21 @@ test("leaves everything else to the learner", async () => {
     "originals/slides.pdf",
     ".blitz/state.json",
     ".BLITZ/state.json",
+    "dangling.md",
+    "dangling-original.md",
+    "loop.md",
+    // Read differently by different runtimes.
+    "~/.zshrc",
+    "~root/a.md",
+    "file:///etc/hosts",
+    "link/../a.md",
+    // Run by something else later: Git, the agents, and Blitz's labs.
+    ".git/hooks/pre-commit",
+    ".claude/settings.json",
+    ".codex/config.toml",
+    "week/.envrc",
+    "Labs/heap/index.html",
+    "labs/heap/index.html",
   ])
     assert.equal(await accepted(path), false, path)
   // A change that names no file can't be checked.

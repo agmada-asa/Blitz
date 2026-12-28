@@ -1042,10 +1042,12 @@ test("a chat's level sets Claude Code's mode, and its originals are asked about 
     const thread = await started(level)
     assert.equal(thread.access, mode)
     assert.deepEqual(thread.claude?.allowedTools, ["WebSearch"])
-    assert.deepEqual(
-      (thread.claude?.extra?.settings as { permissions?: unknown }).permissions,
-      { ask: ["Edit(Sources/**)", "Edit(.blitz/**)"] }
-    )
+    const { ask } = (thread.claude?.extra?.settings as { permissions: { ask: string[] } }).permissions
+    for (const rule of ["Edit(Sources/**)", "Edit(.blitz/**)", "Edit(Labs/**)"])
+      assert.ok(ask.includes(rule), `${level} ${rule}`)
+    // Claude Code would run these as edits; Auto asks only about the folders above.
+    assert.equal(ask.includes("Bash(rm *)"), level !== "auto")
+    assert.equal(ask.includes("Bash(rm *Sources*)"), level === "auto")
   }
   const full = await started("full")
   assert.equal(full.access, "full")

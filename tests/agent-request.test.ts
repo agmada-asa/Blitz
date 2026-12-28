@@ -307,8 +307,20 @@ test("a command can be allowed for the chat only when all of it is in view and i
     { command: "x".repeat(2_001) },
     { action: "file-change" as const },
     { network: { host: "example.com" } as never },
+    { input: { command: "rm -rf build", workdir: "/other" } },
+    { input: { command: "rm -rf build", cwd: ["/repo"] } },
   ])
     assert.equal(reviewedCommand(approval(overrides).request, "/repo"), undefined)
+  assert.equal(reviewedCommand(approval({ input: { workdir: "." } }).request, "/repo"), "rm -rf build")
+})
+
+test("an ACP call's title isn't taken for the command it would run", () => {
+  const raw = { toolCall: { title: "bash", kind: "execute" } }
+  const command = (fields: Partial<Extract<AgentRequest, { kind: "approval" }>>) =>
+    reviewedCommand(approval({ raw, ...fields }).request, "/repo")
+  assert.equal(command({ command: "bash" }), undefined)
+  assert.equal(command({ command: "bash", input: {} }), undefined)
+  assert.equal(command({ command: "npm test", input: { command: "npm test" } }), "npm test")
 })
 
 test("an answer counts as a lasting one only if its request offered that", () => {

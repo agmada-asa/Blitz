@@ -46,6 +46,7 @@ import {
   providerExecutionInstructions,
   resolveProviderExecution,
 } from "../../provider-execution.ts"
+import { LABS_DIRECTORY } from "../../labs/app.ts"
 import { PROJECT_SOURCES_DIRECTORY, PROJECT_STATE_DIRECTORY } from "../project-agent.ts"
 import {
   checkAntigravityInstalled,
@@ -126,18 +127,39 @@ const BLITZ_CLAUDE_SDK_OPTIONS = {
 } as const
 
 /**
- * Claude Code settings for a chat below Full access. The learner's originals
- * and Blitz's own records are asked about even at the levels that accept other
- * edits; a rule to ask wins over both Accept edits and Auto.
+ * A project's folders that are asked about below Full access: the learner's
+ * originals, Blitz's own records, and labs, whose code Blitz runs.
  */
-const CLAUDE_CHAT_SETTINGS = {
-  ...BLITZ_CLAUDE_SETTINGS,
-  permissions: {
-    ask: [
-      `Edit(${PROJECT_SOURCES_DIRECTORY}/**)`,
-      `Edit(${PROJECT_STATE_DIRECTORY}/**)`,
-    ],
-  },
+const CLAUDE_ASKED_FOLDERS = [
+  PROJECT_SOURCES_DIRECTORY,
+  PROJECT_STATE_DIRECTORY,
+  LABS_DIRECTORY,
+] as const
+
+/** Shell commands Claude Code counts as edits, so Accept edits would run them unasked. */
+const CLAUDE_FILE_COMMANDS = ["rm", "rmdir", "mv", "cp", "mkdir", "touch", "sed"] as const
+
+/**
+ * Claude Code settings for a chat below Full access. A rule to ask wins over
+ * both Accept edits and Auto. A rule about editing a folder doesn't cover
+ * deleting it from a shell, so commands have rules of their own: every one that
+ * changes files, or in Auto, which should keep going, those that would remove
+ * one of the folders asked about.
+ */
+function claudeChatSettings(access: Exclude<ChatAccess, "full">) {
+  const commands =
+    access === "auto"
+      ? CLAUDE_ASKED_FOLDERS.flatMap((folder) => [`rm *${folder}*`, `mv *${folder}*`])
+      : CLAUDE_FILE_COMMANDS.map((command) => `${command} *`)
+  return {
+    ...BLITZ_CLAUDE_SETTINGS,
+    permissions: {
+      ask: [
+        ...CLAUDE_ASKED_FOLDERS.map((folder) => `Edit(${folder}/**)`),
+        ...commands.map((command) => `Bash(${command})`),
+      ],
+    },
+  }
 }
 
 /** Claude Code's access for each chat level. Plan is a mode, which hands over to Accept edits once approved. */
@@ -412,7 +434,12 @@ export function claudeThreadSettings(
         ...claude,
         // Searching the web changes nothing, so no level asks about it.
         allowedTools: ["WebSearch"],
-        extra: { ...claude.extra, settings: CLAUDE_CHAT_SETTINGS },
+        extra: {
+          ...claude.extra,
+          ...(request.access === "full"
+            ? {}
+            : { settings: claudeChatSettings(request.access) }),
+        },
       },
     }
   // Claude Code has no OS sandbox, so read-only also removes the write tools.

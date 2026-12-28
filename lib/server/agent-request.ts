@@ -314,6 +314,9 @@ export type ApprovalOffers = {
   command?: boolean
 }
 
+/** Tool input fields that name the folder a command runs in, across the runtimes. */
+const COMMAND_FOLDER_FIELDS = ["cwd", "workdir", "working_directory", "workingDirectory", "Cwd"] as const
+
 /**
  * Returns the command an approval would run, when it can be allowed for the
  * rest of the chat: one that runs in the chat's own folder and isn't about
@@ -326,15 +329,25 @@ export function reviewedCommand(
   directory: string
 ): string | undefined {
   const command = request.command?.trim()
+  const input = record(request.input)
+  const folders = [request.cwd, ...COMMAND_FOLDER_FIELDS.map((field) => input?.[field])]
   if (
     request.action !== "command" ||
     !command ||
     command.length > MAX_ALLOWED_COMMAND_CHARS ||
     request.network ||
-    (request.cwd !== undefined && resolve(request.cwd) !== resolve(directory))
+    folders.some(
+      (folder) =>
+        folder !== undefined &&
+        (typeof folder !== "string" || resolve(directory, folder) !== resolve(directory))
+    )
   )
     return undefined
-  return command
+  // An ACP agent that doesn't say what it would run gives only the call's
+  // title, such as "bash", and allowing that would allow every command.
+  const isAcp = record(request.raw)?.toolCall !== undefined
+  const spelledOut = typeof input?.command === "string" && input.command.trim() === command
+  return isAcp && !spelledOut ? undefined : command
 }
 
 /** Builds an approval's choices: this once, then the one lasting answer it offers, if any. */
