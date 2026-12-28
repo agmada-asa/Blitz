@@ -909,7 +909,7 @@ export const branch = mutation({
       agentSessionFull: chat.agentSessionFull ?? chat.agentAutonomy === "full",
       title:
         !args.includeMessage && targetIndex === 0 && editedMessage
-          ? titleForMessage(editedMessage)
+          ? titleForMessage(editedMessage, sourceAttachments)
           : titleForBranch(chat.title),
       isUnread: false,
       isPinned: false,

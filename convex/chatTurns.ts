@@ -770,7 +770,7 @@ async function answerMessage(
 ) {
   const { args, chat, now, selection, priorMessages } = turn
   const message = args.message.trim()
-  const initialTitle = chat ? undefined : titleForMessage(message)
+  const initialTitle = chat ? undefined : titleForMessage(message, args.attachments)
   const access = args.access ?? (await newChatAccess(ctx))
   const chatId =
     chat?._id ??
