@@ -60,10 +60,10 @@ type CitationOptions = {
   onCitation?: (citation: CitationLink) => void
   annotations?: readonly ChatAnnotation[]
   /**
-   * Draws a run of plain text, outside code, maths and links, in place of the text itself.
-   * Pass the same function each time, since a new one draws everything again.
+   * What the text mentions with `@`, and how one is drawn from its text. Code is left alone, and
+   * inside a link it is plain text. Pass the same object each time, since a new one draws everything again.
    */
-  plainText?: (text: string) => ReactNode
+  mentions?: { named: readonly { label: string }[]; draw: (text: string) => ReactNode }
 }
 
 /** Options accepted by `Markdown`. */
@@ -291,8 +291,8 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
       "tokens" in token && token.tokens
         ? inline(
             token.tokens ?? [],
-            // What replaces plain text can be a link, which can't go inside another.
-            token.type === "link" ? { ...options, plainText: undefined } : options
+            // A mention is a link, which can't go inside another.
+            token.type === "link" ? { ...options, mentions: undefined } : options
           )
         : markdownText("text" in token ? token.text : token.raw)
     switch (token.type) {
@@ -404,14 +404,9 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
           <span key={key}>{children}</span>
         )
       }
-      case "text":
-        return (
-          <span key={key}>
-            {options.plainText && typeof children === "string"
-              ? options.plainText(children)
-              : children}
-          </span>
-        )
+      case "mention":
+        // A name is text as it stands, so `&amp;` in one is not an ampersand.
+        return <span key={key}>{options.mentions ? options.mentions.draw(token.raw) : token.raw}</span>
       default:
         return <span key={key}>{children}</span>
     }
@@ -569,6 +564,7 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
               {blocks(
                 parseMarkdown(token.text.slice(alert[0].length), {
                   math: true,
+                  mentions: options.mentions?.named,
                 }),
                 options
               )}
@@ -659,7 +655,7 @@ export const Markdown = memo(function Markdown({
   const interactive = useInteractiveBlocks()
   return (
     <div className="chat-markdown">
-      {blocks(parseMarkdown(text, { math: true }), {
+      {blocks(parseMarkdown(text, { math: true, mentions: options.mentions?.named }), {
         ...options,
         streaming: streaming ?? interactive.streaming ?? false,
         interactive: true,

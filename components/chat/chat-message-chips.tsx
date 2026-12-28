@@ -256,8 +256,11 @@ export function UserMessageBody({
   annotations: FloatingAnnotation[]
   mentions: readonly ChatMention[]
 }) {
-  const plainText = useMemo(
-    () => (mentions.length ? (text: string) => mentionedText(text, mentions) : undefined),
+  const mentioned = useMemo(
+    () =>
+      mentions.length
+        ? { named: mentions, draw: (text: string) => mentionedText(text, mentions) }
+        : undefined,
     [mentions]
   )
   const quotes = annotations.filter((item) => item.note === content)
@@ -272,7 +275,7 @@ export function UserMessageBody({
           <QuotedPassage text={quote.selectedText} />
         </blockquote>
       ))}
-      {content ? <Markdown text={content} plainText={plainText} /> : null}
+      {content ? <Markdown text={content} mentions={mentioned} /> : null}
       {notes.length ? (
         <div className={cn(content ? "mt-1 flex justify-end" : "flex items-center")}>
           <UserMessageAnnotationsBadge annotations={notes} />
