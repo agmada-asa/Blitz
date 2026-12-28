@@ -1,0 +1,21 @@
+Cursor drift between the field and its drawn copy, on 8423e864 (dx, dy in px)
+phone styles {"same":true,"chars":135,"dx":0.13,"dy":0,"worst":"d / s` ","heights":[112,112,112]}
+mac styles {"same":true,"chars":135,"dx":0.16,"dy":0,"worst":"d / s` ","heights":[64,64,64]}
+phone kerning {"same":true,"chars":92,"dx":0.17,"dy":0,"worst":"*,* *y*","heights":[88,88,88]}
+mac kerning {"same":true,"chars":92,"dx":0.3,"dy":0,"worst":"y*,* *y","heights":[64,64,64]}
+phone wrap {"same":true,"chars":1512,"dx":0.08,"dy":0,"worst":"ong **b","heights":[856,856,856]}
+mac wrap {"same":true,"chars":1512,"dx":0.13,"dy":0,"worst":" over* ","heights":[424,424,424]}
+phone blocks {"same":true,"chars":83,"dx":0.03,"dy":0,"worst":"oted *t","heights":[280,280,280]}
+mac blocks {"same":true,"chars":83,"dx":0.03,"dy":0,"worst":"oted *t","heights":[280,280,280]}
+phone longWord {"same":true,"chars":548,"dx":0.02,"dy":0,"worst":"**x","heights":[448,448,448]}
+mac longWord {"same":true,"chars":548,"dx":0.02,"dy":0,"worst":"**x","heights":[256,256,256]}
+phone trailing {"same":true,"chars":18,"dx":0.05,"dy":0,"worst":" **two*","heights":[112,112,112]}
+phone errors []
+mac trailing {"same":true,"chars":18,"dx":0.05,"dy":0,"worst":" **two*","heights":[112,112,112]}
+mac errors []
+webkit {"dx":0.9,"dy":0.01,"heights":[280,280],"widths":[350,350]}
+webkit list goes on: "\n- one\n- **To**\n- "
+webkit tab nests: " one\n- **To**\n  - "
+firefox {"dx":0,"dy":0,"heights":[280,280],"widths":[350,350]}
+firefox list goes on: "\n- one\n- **To**\n- "
+firefox tab nests: " one\n- **To**\n  - "

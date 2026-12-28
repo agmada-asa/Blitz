@@ -1,0 +1,33 @@
+Keyboard checks on 8423e864
+ok   half typed is drawn as it would send 
+ok   drawn text is the text 
+ok   back to plain 
+ok   edit is drawn 
+ok   full message isn't cut 
+ok   near full keeps the items below 
+ok   enter goes on in edit 
+ok   numbers count up 
+ok   copy scrolls with it 
+ok   tab nests 
+ok   undo tab 
+ok   shift+tab 
+ok   cancel keeps message 
+ok   page errors 
+ok   and back 
+ok   insert renumbers 
+ok   html stays text 
+ok   empty item ends 
+ok   tab leaves plain text 
+ok   newline over a selection 
+ok   tab leaves first item 
+ok   page errors 
+     11 keys in a full message: 324 ms
+ok   page errors 
+ok   picked in a list 
+ok   marked 
+ok   list goes on after it 
+ok   tab picks, not nests 
+ok   mention deleted whole 
+ok   undo brings it back 
+ok   page errors 
+all as expected
