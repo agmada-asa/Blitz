@@ -5,8 +5,9 @@
  */
 
 import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
 import { test } from "node:test"
-import { RuntimeModelUnavailableError, type AgentRequest } from "agent-engines"
+import { RuntimeModelUnavailableError, type AgentRequest, type TurnInput } from "agent-engines"
 
 import {
   CardChatError,
@@ -15,6 +16,7 @@ import {
 } from "../lib/server/card-chat.ts"
 import { runEngineTurn } from "../lib/server/providers/engine-turn.ts"
 import { runProviderTextTurn } from "../lib/server/providers/run-text-turn.ts"
+import { withTurnImages } from "../lib/server/providers/turn-images.ts"
 import type { ProviderModelOption } from "../lib/server/providers/types.ts"
 import { teachTurnSettings } from "../lib/server/teach-turn-settings.ts"
 import { FakeEngine, type FakeTurn } from "./fixtures/fake-engine.ts"
@@ -515,11 +517,41 @@ test("forwards Codex sandbox, instructions, search, and images through the route
       options.instructions ?? "",
       /Execution environment supplied by Blitz/
     )
-    assert.deepEqual(engine.runs[0].input, {
-      text: "Question",
-      images: [{ type: "base64", mediaType: "image/png", data: "aGVsbG8=" }],
-    })
+    const input = engine.runs[0].input as Exclude<TurnInput, string>
+    assert.equal(input.text, "Question")
+    assert.deepEqual(input.images?.map(({ type }) => type), ["path"])
   }
+})
+
+test("Codex reads images from files that last as long as the turn; others get them in the request", async () => {
+  const attachments = (["image/png", "image/webp"] as const).map((mimeType, index) => ({
+    type: "image" as const,
+    mimeType,
+    data: Buffer.from(`image ${index}`).toString("base64"),
+    name: "../same name.png",
+  }))
+  const paths: string[] = []
+  await assert.rejects(
+    withTurnImages("codex", attachments, async (images) => {
+      for (const image of images) {
+        assert.ok(image.type === "path")
+        paths.push(image.path)
+      }
+      assert.deepEqual(
+        await Promise.all(paths.map((path) => readFile(path, "utf8"))),
+        ["image 0", "image 1"]
+      )
+      throw new Error("The turn failed")
+    }),
+    /The turn failed/
+  )
+  assert.equal(paths.length, 2)
+  for (const path of paths) await assert.rejects(readFile(path), { code: "ENOENT" })
+
+  assert.deepEqual(
+    await withTurnImages("claude-code", attachments, async (images) => images),
+    attachments.map(({ mimeType, data }) => ({ type: "base64", mediaType: mimeType, data }))
+  )
 })
 
 test("only chats wait for the learner's own MCP tools to be listed", async () => {

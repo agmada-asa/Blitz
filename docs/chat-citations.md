@@ -23,6 +23,7 @@ Providers limit the size of a request, so `lib/server/chat-turn/fit-images.ts` k
 
 - Images that fit are sent untouched. Otherwise the largest are sent as smaller WebP copies, made with `sharp`, until everything fits. The saved original and the copy in `attachments/` don't change.
 - A copy has at least 1.25 million pixels, unless the original has fewer. Small text in a full-screen Retina screenshot is still readable at that size.
+- Codex is given its images as files in a temporary folder (`lib/server/providers/turn-images.ts`), because agent-engines limits one message to it to 8 MB. The others get them inside the request.
 - When a session is rebuilt, earlier images are fitted together with the new message's.
 - An image that still can't be shown, because it is damaged or there are too many, is named in a notice on the reply, and the model is told it hasn't seen it.
 
