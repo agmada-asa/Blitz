@@ -11,9 +11,9 @@ import {
   type DraftAttachment,
 } from "@/components/chat/composer-attachments"
 import {
+  draftMentions,
   mentionAttachment,
-  rememberedMentions,
-  rememberMention,
+  rememberDraft,
   withMention,
   type DraftMention,
 } from "@/components/chat/draft-mentions"
@@ -143,11 +143,12 @@ export function useChatComposer({
   const annotations = useDraftAnnotations()
   // Kept after a name is deleted, so that undoing that mentions it again. A side pane's text can
   // come from one closed earlier, and so can what it mentions.
-  const [picked, setPicked] = useState<readonly DraftMention[]>(() =>
-    mentionsIn(text, rememberedMentions())
-  )
+  const [picked, setPicked] = useState<readonly DraftMention[]>(() => draftMentions(text))
   /** What the text mentions now. */
   const mentions = useMemo(() => mentionsIn(text, picked), [text, picked])
+  /** Stands for this composer among the unsent messages remembered. */
+  const [draftKey] = useState(() => ({}))
+  useEffect(() => rememberDraft(draftKey, text, mentions), [draftKey, text, mentions])
 
   // A spoken question joins whatever was typed before it, filling in live as it is spoken,
   // ready to edit or send. Each update is the whole dictation so far, so it replaces the last.
@@ -178,10 +179,7 @@ export function useChatComposer({
     files,
     mentions,
     /** Makes a name in the text mean what was picked from the list. */
-    addMention: (mention: DraftMention): void => {
-      rememberMention(mention)
-      setPicked((current) => withMention(current, mention))
-    },
+    addMention: (mention: DraftMention): void => setPicked((current) => withMention(current, mention)),
     /** Forgets what was picked, once its text is sent. */
     clearMentions: (): void => setPicked([]),
     /** Everything that goes with the text: what is attached, then what it mentions. */
