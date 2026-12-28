@@ -22,7 +22,7 @@ Sending a message uses the saved document, never text supplied by the browser. A
 Providers limit the size of a request, so `lib/server/chat-turn/fit-images.ts` keeps a turn's images within 14 MB together and 3.7 MB each. That suits the strictest of them: Gemini and Amazon Bedrock take 20 MB a request, counted in base64, which adds a third.
 
 - Images that fit are sent untouched. Otherwise the largest are sent as smaller WebP copies, made with `sharp`, until everything fits. The saved original and the copy in `attachments/` don't change.
-- The model is told which images are smaller copies, with the path of each original in `attachments/`, so it can open one, or crop it, when it needs finer detail.
+- The model is told which images are smaller copies, by their place in the message, with the path of each original in `attachments/`, so it can open one, or crop it, when it needs finer detail.
 - A copy has at least 1.25 million pixels, unless the original has fewer. Small text in a full-screen Retina screenshot is still readable at that size.
 - Codex is given its images as files in a temporary folder (`lib/server/providers/turn-images.ts`), because agent-engines limits one message to it to 8 MB. The others get them inside the request.
 - When a session is rebuilt, earlier images are fitted together with the new message's.

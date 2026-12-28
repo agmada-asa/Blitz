@@ -38,12 +38,18 @@ export type TurnImage = ProviderImageAttachment & {
   originalPath?: string
 }
 
+/** The saved original of an image to send. */
+type TurnImageSource = ImageSource<Id<"chatDocuments">> & {
+  /** Its path in the agent's folder, once `stageWorkspaceAttachments` has copied it there. */
+  stagedPath: () => string | undefined
+}
+
 /** Images a turn hands the provider natively, and which documents they came from. */
 export type NativeImages = {
   /** What is sent; empty until `fitTurnImages` fills it in. */
   images: TurnImage[]
   /** The originals, this turn's first and then any earlier ones, newest first. */
-  sources: ImageSource<Id<"chatDocuments">>[]
+  sources: TurnImageSource[]
   /** Names of images the provider can't be shown, which the learner is told. */
   leftOut: Map<Id<"chatDocuments">, string>
   documentIds: Set<Id<"chatDocuments">>
@@ -131,11 +137,6 @@ async function findAttachmentDocuments(
   return found
 }
 
-/** Where a saved document is copied to, from the agent's folder. */
-function stagedPath(id: Id<"chatDocuments">, filename: string): string {
-  return join("attachments", `${id}-${safeSourceFilename(filename)}`)
-}
-
 /**
  * Copies attached chat documents, and the whole text of mentions too long for
  * the prompt, into the workspace under attachments/ and annotates them with paths.
@@ -183,14 +184,14 @@ export async function stageWorkspaceAttachments(
         await mkdir(attachmentsDir, { recursive: true })
         dirCreated = true
       }
-      const workspacePath = stagedPath(document._id, document.filename)
-      const targetPath = join(workspaceDirectory, workspacePath)
+      const targetName = `${document._id}-${safeSourceFilename(document.filename)}`
+      const targetPath = join(attachmentsDir, targetName)
 
       if (resolve(sourcePath) !== resolve(targetPath)) {
         // Clone on supporting filesystems so large attachments need no second full copy.
         await copyFile(sourcePath, targetPath, fileConstants.COPYFILE_FICLONE)
       }
-      attachment.workspacePath = workspacePath
+      attachment.workspacePath = join("attachments", targetName)
       attachment.filePath = targetPath
       if (document.textKey) {
         // The inline text is only a preview; give the agent the whole document.
@@ -267,6 +268,7 @@ export async function resolveSubmittedAttachments(
           sizeBytes: document.sizeBytes,
           read: () =>
             readProjectFileBytes(storageId, document.relativeKey, MAX_CHAT_IMAGE_BYTES),
+          stagedPath: () => attachment.workspacePath,
         })
     }
     attachment.text = document.text.slice(0, Math.min(24_000, attachmentBudget))
@@ -300,11 +302,11 @@ export async function fitTurnImages(
   signal: AbortSignal,
   earlier: NativeImages["sources"] = []
 ): Promise<void> {
-  const fitted = await fitImages([...native.sources, ...earlier], signal).catch(
-    (error: unknown) => {
-      throw turnEndedError(error, signal, "The turn ended while its images were read")
-    }
-  )
+  const sources = [...native.sources, ...earlier]
+  const fitted = await fitImages(sources, signal).catch((error: unknown) => {
+    throw turnEndedError(error, signal, "The turn ended while its images were read")
+  })
+  const byId = new Map(sources.map((source) => [source.id, source]))
   for (const { id, name } of fitted.leftOut) native.leftOut.set(id, name)
   const isEarlier = new Set(earlier.map(({ id }) => id))
   const ordered = [
@@ -315,11 +317,12 @@ export async function fitTurnImages(
   native.images.splice(
     0,
     native.images.length,
-    ...ordered.map(({ id, image, smaller }) =>
-      smaller ? { ...image, originalPath: stagedPath(id, image.name) } : image
-    )
+    ...ordered.map(({ id, image, smaller }) => {
+      const originalPath = smaller ? byId.get(id)?.stagedPath() : undefined
+      return originalPath ? { ...image, originalPath } : image
+    })
   )
-  native.sources = [...native.sources, ...earlier]
+  native.sources = sources
 }
 
 /**
@@ -370,6 +373,8 @@ export async function appendReplayImages(
           readProjectFileBytes(storageId, document.relativeKey, MAX_CHAT_IMAGE_BYTES).catch(
             () => null
           ),
+        // Absent when the copy failed, which an earlier file's may.
+        stagedPath: () => attachment.workspacePath,
       })
   }
   if (earlier.length) await fitTurnImages(native, signal, earlier)

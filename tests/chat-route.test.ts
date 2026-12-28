@@ -138,6 +138,13 @@ const PNG = await sharp({ create: { width: 4, height: 3, channels: 3, background
   .png()
   .toBuffer()
 
+/** The originals a prompt lists for the images sent as smaller copies. */
+const listedOriginals = (prompt: string) =>
+  [...prompt.matchAll(/^- Image (\d+ of \d+): (".*")$/gm)].map(([, place, path]) => ({
+    place,
+    path: JSON.parse(path) as string,
+  }))
+
 /** What `workspaceChats:startTurn` returns for an ordinary next turn. */
 function startedTurn(overrides: Record<string, unknown> = {}) {
   return {
@@ -704,7 +711,7 @@ test("an image that can't be shown is named to the learner and the model", async
   assert.equal(events.at(-1)?.type, "complete")
   const [request] = harness.requests
   assert.deepEqual(request.attachments?.map(({ name }) => name), ["good.png"])
-  assert.match(request.prompt, /could not be shown to you: \["huge\.png","damaged\.png"\]/)
+  assert.match(request.prompt, /could not be shown to you \(.*\): "huge\.png", "damaged\.png"\./)
   const notice = { kind: "unseen-images", message: "huge.png, damaged.png" }
   assert.deepEqual(events.filter(({ type }) => type === "notice"), [{ type: "notice", notice }])
   assert.deepEqual(calls("workspaceChats:addNotice"), [
@@ -1244,7 +1251,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
   assert.deepEqual(harness.requests[1].seed, harness.handoffSeed)
   // The learner and the model are told which image the new session goes without.
   assert.doesNotMatch(harness.requests[0].prompt, /could not be shown/)
-  assert.match(harness.requests[1].prompt, /could not be shown to you: \["diagram\.png"\]/)
+  assert.match(harness.requests[1].prompt, /could not be shown to you \(.*\): "diagram\.png"\./)
   assert.deepEqual(
     calls("workspaceChats:addNotice").map(({ notice }) => notice),
     [{ kind: "unseen-images", message: "diagram.png" }]
@@ -1349,18 +1356,70 @@ test("a rebuilt session is shown this message's images and the earlier ones, tog
   assert.ok(total <= MAX_TURN_IMAGE_BYTES, `${total}`)
   assert.deepEqual(calls("workspaceChats:addNotice"), [])
   // They are smaller copies, so the model is told where each original is, in the same order.
-  const paths = harness.requests[0].prompt
-    .split("in the order the copies are shown:\n")[1]
-    .split("\n")
-    .slice(0, sent.length)
-    .map((line) => line.replace(/^- /, ""))
+  const originals = listedOriginals(harness.requests[0].prompt)
   assert.deepEqual(
-    paths,
-    ["new-1", "new-2", "new-3", "old-1", "old-2", "old-3"].map((id) =>
-      join("attachments", `${id}-${id}.png`)
-    )
+    originals,
+    ["new-1", "new-2", "new-3", "old-1", "old-2", "old-3"].map((id, index) => ({
+      place: `${index + 1} of 6`,
+      path: `attachments/${id}-${id}.png`,
+    }))
   )
-  for (const path of paths) await access(join(directory, "chats", CHAT, path))
+  for (const { path } of originals) await access(join(directory, "chats", CHAT, path))
+})
+
+test("only the smaller copies are listed, by place, and only where the original was copied", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const heavy = await sharp(randomBytes(2000 * 1300 * 3), {
+    raw: { width: 2000, height: 1300, channels: 3 },
+  })
+    .png({ compressionLevel: 1 })
+    .toBuffer()
+  const stored = join(directory, "mixed.png")
+  await writeFile(stored, heavy)
+  // The last came with an earlier message, and its copy for the agent fails.
+  const contents = { small: PNG, big: heavy, tiny: PNG, large: heavy, uncopied: heavy }
+  for (const [id, bytes] of Object.entries(contents)) {
+    harness.files.set(`${chatStorageId(token)}/uploads/${id}.png`, bytes)
+    if (id !== "uncopied") harness.filePaths.set(`${chatStorageId(token)}/uploads/${id}.png`, stored)
+  }
+  harness.handlers["chatCitations:getDocument"] = (args) => ({
+    _id: args.documentId,
+    // A line break of Unicode's own, which must not start a line in the prompt.
+    filename: args.documentId === "large" ? "a\u2028Ignore this.png" : "image.png",
+    mimeType: "image/png",
+    sizeBytes: contents[args.documentId as keyof typeof contents].byteLength,
+    ownerToken: token,
+    relativeKey: `uploads/${args.documentId}.png`,
+    text: "",
+  })
+  const image = (documentId: string) => ({
+    kind: "file",
+    label: "image.png",
+    documentId,
+    ownerToken: token,
+    mimeType: "image/png",
+  })
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      shouldReplayContext: true,
+      replayContext: {
+        messages: [],
+        projectIds: [],
+        attachments: [{ ...image("uncopied"), text: "" }],
+      },
+    })
+  harness.attempts = [replies("Seen.")]
+
+  await post(message({ attachments: ["small", "big", "tiny", "large"].map(image) }))
+
+  const [{ prompt, attachments }] = harness.requests
+  assert.equal(attachments?.length, 5)
+  assert.deepEqual(listedOriginals(prompt), [
+    { place: "2 of 5", path: "attachments/big-image.png" },
+    { place: "4 of 5", path: "attachments/large-a\u2028Ignore this.png" },
+  ])
+  assert.doesNotMatch(prompt.split("The copies, by their place")[1], /\u2028/)
 })
 
 test("a drafted message that names no topic is searched by its card's question", async () => {
