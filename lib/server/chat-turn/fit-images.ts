@@ -180,16 +180,21 @@ export async function fitImages<Id extends string>(
 
   /**
    * Makes copies of the images over their share of the room that haven't been
-   * tried at this size.
+   * tried at this size. Those that have can't give more, so what they take is
+   * gone from the room the rest share.
    *
    * @returns Whether there were any.
    */
   const shrinkLargest = async (open: OpenImage, size: CopySize): Promise<boolean> => {
+    const untried = usable().filter((entry) => entry.tried !== size)
+    const taken = usable()
+      .filter((entry) => entry.tried === size)
+      .reduce((total, entry) => total + entry.size, 0)
     const share = Math.min(
       MAX_SENT_IMAGE_BYTES,
-      fairShare(usable().map((entry) => entry.size), MAX_TURN_IMAGE_BYTES)
+      fairShare(untried.map((entry) => entry.size), MAX_TURN_IMAGE_BYTES - taken)
     )
-    const large = usable().filter((entry) => entry.size > share && entry.tried !== size)
+    const large = untried.filter((entry) => entry.size > share)
     await eachFew(large, async (entry) => {
       entry.tried = size
       const original = await entry.source.read()

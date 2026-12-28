@@ -133,9 +133,9 @@ test("a large photo with harmless stray bytes is still sent", async () => {
 })
 
 test("smaller images give way too when the largest can't shrink enough", async () => {
-  // The dense ones stay large at the smallest size, so the light ones, sent as they
-  // are at first, have to shrink for all of them to fit.
-  const light = await noise(700, 230).png({ compressionLevel: 1 }).toBuffer()
+  // The dense ones stay near 0.8 MB at the smallest size. The light ones, under an
+  // even share of the room at 0.44 MB, have to shrink for all of them to fit.
+  const light = await noise(700, 200).png({ compressionLevel: 1 }).toBuffer()
   const sources = [
     ...Array.from({ length: 14 }, (_, index) => source(`dense${index}`, dense)),
     ...Array.from({ length: 14 }, (_, index) => source(`light${index}`, light)),
