@@ -13,6 +13,7 @@ import {
   onPageReturn,
   returnAwareSockets,
 } from "@/lib/client/reconnect-on-return"
+import { retryBusyQueries } from "@/lib/client/retry-queries"
 
 /** Public deployment URL supplied by local or hosted Convex configuration. */
 const configuredConvexUrl = process.env.NEXT_PUBLIC_CONVEX_URL
@@ -26,9 +27,12 @@ const convexUrl = configuredConvexUrl
     )
   : undefined
 const convexClient = convexUrl ? createConvexClient(convexUrl) : null
-// Pages left a moment ago stay subscribed, so going back needs no load.
-if (convexClient && typeof window !== "undefined")
+if (convexClient && typeof window !== "undefined") {
+  // A busy moment must not replace the page. First, so kept queries have it too.
+  retryBusyQueries(convexClient)
+  // Pages left a moment ago stay subscribed, so going back needs no load.
   keepRecentQueries(convexClient)
+}
 
 /**
  * Makes the client. In a browser it also checks the connection each time the
