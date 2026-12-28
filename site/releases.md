@@ -7,6 +7,26 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.4.0 {#v1-4-0}
+
+28 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.4.0)
+
+- **Mention anything with @.** Type `@` in a chat message to bring in a lesson, file, lab, recording, chat or project, such as "explain @Week 3". Blitz reads what you mention, including your answers in a lesson and your work in a lab. Press a name in a sent message to open it.
+- **Choose how much the agent can do.** Every chat now has one of five access levels: **Plan**, **Ask first**, **Accept edits**, **Auto** or **Full access**.
+  - **New chats start on Auto:** the agent keeps going on its own, and a second AI check stops risky actions. If you had chosen to be asked, new chats start on **Ask first**. Change it in **Settings › AI**, or in any chat.
+  - **Your existing chats** can't do any more than they could before.
+  - **Plan and Auto** need Claude Code or Codex. On OpenCode and Antigravity, a chat on either asks first.
+- **Jump between your messages.** In a long chat, ticks down the right side take you back to anything you sent. On a phone or in a narrow window, choose **Your messages** in the chat's **⋯** menu.
+- **See formatting as you type.** Bold, lists, headings, code and maths take shape in the message box, and lists carry on by themselves.
+- **Type to annotate.** Select words in a reply and start typing to write a note on them. In a lesson, that starts a question in Ask Blitz.
+- **Send files or notes on their own.** You no longer need to write a message with them.
+- **Attach lots of images.** The model now sees every image in a large message, and each can be up to 50 MB. If it can't be shown one, the reply says which. More than three files fold into one pill, instead of covering the conversation.
+- **Sending takes you to your message,** wherever you were reading.
+- **Notes on maths stay in place.** A note on text with a formula in it used to drop to the top of the reply.
+- **Speech uses less memory,** and a speech model download that's interrupted carries on instead of starting again.
+
+Once you've used 1.4.0, older versions of Blitz can't open your data.
+
 ## 1.3.0 {#v1-3-0}
 
 25 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.3.0)
