@@ -66,7 +66,20 @@ export const getDocument = query({
     const document = await ctx.db.get(args.documentId)
     if (!document) return null
     if (args.projectId && document.projectId !== args.projectId) return null
-    if (args.chatId && document.chatId !== args.chatId) return null
+    // A project chat's uploads belong to its project, not to the chat, so a
+    // chat can also read a file that was sent in it.
+    const { chatId } = args
+    if (
+      chatId &&
+      document.chatId !== chatId &&
+      !(await ctx.db
+        .query("workspaceChatAttachments")
+        .withIndex("by_document_chat", (index) =>
+          index.eq("documentId", document._id).eq("chatId", chatId)
+        )
+        .first())
+    )
+      return null
     if (args.ownerToken && document.ownerToken !== args.ownerToken) return null
     if (args.ownerToken && document.chatId && document.chatId !== args.chatId)
       return null
