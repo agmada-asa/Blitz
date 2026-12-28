@@ -277,7 +277,8 @@ export async function resolveSubmittedAttachments(
 }
 
 /**
- * Adds images from earlier turns to `native`, within the same size limits.
+ * Adds images from earlier turns to `native`, within the same size limits. When
+ * they don't all fit, the newest are kept.
  * Only needed when a provider session is rebuilt, because a new session does
  * not have the images an old one was shown.
  *
@@ -292,7 +293,8 @@ export async function appendReplayImages(
   owners: AttachmentOwners,
   native: NativeImages
 ): Promise<void> {
-  for (const attachment of attachments) {
+  const earlier: ProviderImageAttachment[] = []
+  for (const attachment of [...attachments].reverse()) {
     if (
       !attachment.documentId ||
       native.documentIds.has(attachment.documentId) ||
@@ -320,11 +322,12 @@ export async function appendReplayImages(
     if (!bytes) continue
     native.bytes += bytes.byteLength
     native.documentIds.add(attachment.documentId)
-    native.images.push({
+    earlier.push({
       type: "image",
       mimeType: attachment.mimeType,
       data: Buffer.from(bytes).toString("base64"),
       name: document.filename,
     })
   }
+  native.images.push(...earlier.reverse())
 }
