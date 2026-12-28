@@ -24,7 +24,7 @@ import {
 } from "@/lib/study-question"
 
 /** Questions asked in one drill. */
-const DRILL_LENGTH = 10
+export const DRILL_LENGTH = 10
 
 /** Which questions a drill draws from. */
 export type DrillScope = {

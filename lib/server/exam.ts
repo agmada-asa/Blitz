@@ -307,7 +307,7 @@ export async function runPaperPreparation(
       reply = await runExamTurn(examPaperSchema("mock"), async () => ({
         prompt: buildMockExamPrompt({
           moduleTitle: context.moduleTitle,
-          minutes: context.minutes ?? 60,
+          ...(context.minutes ? { minutes: context.minutes } : {}),
           ...(context.generationGuidance
             ? { generationGuidance: context.generationGuidance }
             : {}),

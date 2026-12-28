@@ -52,7 +52,6 @@ import type * as vizStates from "../vizStates.js";
 import type * as voiceFields from "../voiceFields.js";
 import type * as walkthrough from "../walkthrough.js";
 import type * as workspaceChats from "../workspaceChats.js";
-import type * as writing from "../writing.js";
 
 import type {
   ApiFromModules,
@@ -105,7 +104,6 @@ declare const fullApi: ApiFromModules<{
   voiceFields: typeof voiceFields;
   walkthrough: typeof walkthrough;
   workspaceChats: typeof workspaceChats;
-  writing: typeof writing;
 }>;
 
 /**

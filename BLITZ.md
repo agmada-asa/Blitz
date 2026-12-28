@@ -18,11 +18,11 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 
 - **Review** brings back questions from all your projects when it's time to see them again.
 - A drill picks questions from one project and favours your weak topics.
-- A timed test gives results at the end. Written answers are compared with a model answer.
+- A mock exam is written to your own request, such as a quick timed test or written questions only.
 
 ## Exams
 
-- Add a past paper, or create a mock exam from the units you choose.
+- Ask for a mock exam, or add a past paper to sit. New mock exams match its style.
 - Your answers are marked against the mark scheme, with the weakest topics first.
 
 ## Ask Blitz
@@ -104,13 +104,12 @@ These tabs sit beside every unit's lesson.
 
 ### Practice
 
-A project's **Practice** tab shows how ready you are, your weak topics and its exams.
+A project's **Practice** tab has two things to do, a **Drill** and a **Mock exam**, then how ready you are and your exams.
 
-- **Start drill** runs 10 questions and favours the topics you get wrong most. You can drill one unit, or your weak topics alone.
-- **Timed test** gives results at the end, not after each question. The questions don't change once the test starts. If a project has only a few, **Keep looking** finds more first.
-- **Questions by unit** shows how many questions each unit has. **Create** writes them for a unit that has none. While they're being written, the unit shows how many there are so far, and you can drill those straight away; the next drill picks up the newer ones. If writing stops part way, the questions already written stay.
-- **Written answers** asks you to explain an idea in your own words, then shows a **model answer** from your material beside yours. It isn't scored.
-- At the end of a test, **Retry incorrect** asks the ones you got wrong again.
+- **Drill** runs 10 questions and favours the topics you get wrong most. Choose the whole project or one unit, then **Start**.
+- A unit with no questions yet shows **Create**, which writes some. While they're being written it shows how many there are so far, and you can drill those straight away; the next drill picks up the newer ones. If writing stops part way, the questions already written stay. **Create 15 more** adds to a unit that has some.
+- **Mock exam** writes a paper from your material to your own request: see [Exams](#exams).
+- At the end of a drill, **Retry incorrect** asks the ones you got wrong again.
 
 Questions are mostly single choice, multiple answers or true and false, with fill-in-the-blank, ordering, matching and code output where they fit. Reading a question or skipping it never counts as answering it.
 
@@ -147,9 +146,11 @@ Labs run on Node.js. On a Mac without it, and in the downloaded Mac app, Blitz g
 
 ### Exams
 
-Exams are on a project's Practice tab, under **New exam**.
+Exams are on a project's Practice tab.
 
-- Add a **past paper** (with its mark scheme if you have one), or create a **mock exam** from chosen units.
+- To get a **mock exam**, say what you want in the box and send it, such as "20 questions on trees in half an hour". **Timed test**, **Written** and **Full paper** start the request for you. Say how long it should last, or it lasts an hour. Choose one unit to base it on, or the whole project. Blitz writes one mock exam at a time.
+- The box works like the one in chat: you can speak instead of typing, and the model's name chooses which model writes questions. **+** attaches files, and so does dropping them on it. They're added to the project's sources when you send it (to the unit you chose, or to no unit for the whole project), and the exam draws on them.
+- **Add past paper** adds a real paper, with its mark scheme if you have one, so you can sit it here. New mock exams then match the style of your two newest past papers.
 - **Edit questions** lets you correct a question, its answer or its marks before you sit it.
 - The timer counts down, answers save as you go, and the paper is submitted when time runs out.
 - Results show your score, each topic with the weakest first, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.

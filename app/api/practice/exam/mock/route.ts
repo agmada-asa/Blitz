@@ -1,5 +1,7 @@
 /**
- * Writes a mock exam paper from a module's chosen units.
+ * Writes a mock exam paper from a module's chosen units and any files attached
+ * to the request, which are module sources already. `minutes` is optional:
+ * without it the length comes from the learner's instructions.
  *
  * The route records the paper and returns at once; the paper is written
  * after the response with `after()`, in the style of the module's past
@@ -11,7 +13,7 @@ import { after } from "next/server"
 
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { MOCK_EXAM_MINUTES, validateMockExamGuidance } from "@/lib/exam-scoring"
+import { MAX_MOCK_SOURCES, MOCK_EXAM_MINUTES, validateMockExamGuidance } from "@/lib/exam-scoring"
 import { serverConvexClient } from "@/lib/server/convex"
 import { requestId, runPaperPreparation } from "@/lib/server/exam"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
@@ -30,10 +32,18 @@ export async function POST(request: Request): Promise<Response> {
   const unitIds = Array.isArray(body?.unitIds)
     ? body.unitIds.slice(0, 40).map(requestId)
     : []
+  const attachedSourceIds = Array.isArray(body?.attachedSourceIds)
+    ? body.attachedSourceIds.map(requestId)
+    : []
   if (!projectId) return Response.json({ error: "Open a project first" }, { status: 400 })
-  if (!unitIds.length || unitIds.some((id) => id === null))
+  if ((!unitIds.length && !attachedSourceIds.length) || unitIds.some((id) => id === null))
     return Response.json({ error: "Choose at least one unit" }, { status: 400 })
-  if (!(MOCK_EXAM_MINUTES as readonly unknown[]).includes(body?.minutes))
+  if (attachedSourceIds.some((id) => id === null))
+    return Response.json({ error: "Attach the files again" }, { status: 400 })
+  if (attachedSourceIds.length > MAX_MOCK_SOURCES)
+    return Response.json({ error: `Attach at most ${MAX_MOCK_SOURCES} files` }, { status: 400 })
+  const minutes = body?.minutes as number | undefined
+  if (minutes !== undefined && !(MOCK_EXAM_MINUTES as readonly unknown[]).includes(minutes))
     return Response.json({ error: "Choose 30, 60, or 90 minutes" }, { status: 400 })
   let generationGuidance: string | undefined
   try {
@@ -50,7 +60,10 @@ export async function POST(request: Request): Promise<Response> {
       {
         projectId: projectId as Id<"projects">,
         unitIds: unitIds as Id<"units">[],
-        minutes: body?.minutes as number,
+        ...(attachedSourceIds.length
+          ? { attachedSourceIds: attachedSourceIds as Id<"sources">[] }
+          : {}),
+        ...(minutes === undefined ? {} : { minutes }),
         ...(generationGuidance ? { generationGuidance } : {}),
       }
     )

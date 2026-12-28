@@ -1,10 +1,10 @@
 "use client"
 
 /**
- * The Exams section of the Practice tab: the project's past papers and mock
+ * The learner's exams on the Practice tab: the project's past papers and mock
  * exams as rows in one list, each with its best score and a menu for reviewing,
- * editing or deleting, plus the New exam dialog that creates a mock exam or adds
- * a past paper.
+ * editing or deleting, plus the button that adds a past paper. Mock exams are
+ * asked for in the panel above it.
  */
 
 import Link from "next/link"
@@ -13,7 +13,7 @@ import type { FunctionReturnType } from "convex/server"
 import { useState } from "react"
 
 import { EmptyNote, PageList, PageRow, SectionHeading } from "@/components/page-container"
-import { NewExamDialog } from "@/components/practice/exam-dialogs"
+import { PastPaperDialog } from "@/components/practice/exam-dialogs"
 import { ExamPaperActions } from "@/components/practice/exam-paper-actions"
 import { projectHref } from "@/components/projects/project-page"
 import { Button } from "@/components/ui/button"
@@ -31,27 +31,23 @@ function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
-/** Renders the Exams section for one project. */
+/** Renders the exams of one project. */
 export function ExamPrep({ projectId }: { projectId: string }) {
   const convexProjectId = projectId as Id<"projects">
   const papers = useQuery(api.exam.listPapers, { projectId: convexProjectId })
-  const units = useQuery(api.units.listForProject, { projectId: convexProjectId })
-  const [creating, setCreating] = useState(false)
-  const unitsWithMaterial = (units?.units ?? [])
-    .filter((unit) => unit.sources.some((source) => source.hasText))
-    .map((unit) => ({ id: String(unit.id), title: unit.title }))
+  const [adding, setAdding] = useState(false)
 
   return (
     <section aria-labelledby="exams-heading">
       <SectionHeading
         id="exams-heading"
         actions={
-          <Button type="button" variant="secondary" size="pill-sm" onClick={() => setCreating(true)}>
-            <AddIcon aria-hidden="true" /> New exam
+          <Button type="button" variant="secondary" size="pill-sm" onClick={() => setAdding(true)}>
+            <AddIcon aria-hidden="true" /> Add past paper
           </Button>
         }
       >
-        Exams
+        Your exams
       </SectionHeading>
 
       {papers === undefined ? (
@@ -63,15 +59,10 @@ export function ExamPrep({ projectId }: { projectId: string }) {
           ))}
         </PageList>
       ) : (
-        <EmptyNote>No exams yet. Create a mock exam from your units, or add a past paper.</EmptyNote>
+        <EmptyNote>No exams yet. Ask for a mock exam above, or add a past paper.</EmptyNote>
       )}
 
-      <NewExamDialog
-        projectId={projectId}
-        units={unitsWithMaterial}
-        open={creating}
-        onOpenChange={setCreating}
-      />
+      <PastPaperDialog projectId={projectId} open={adding} onOpenChange={setAdding} />
     </section>
   )
 }

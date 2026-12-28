@@ -41,7 +41,7 @@ export function LabsHub({ projectId }: { projectId: string }) {
         {composer.dragging ? <DropOverlay message="Drop files to use in this lab" /> : null}
         <PageTitle className="mb-5 text-center md:mb-6">What should Blitz make?</PageTitle>
         <LabRequest
-          projectId={projectId}
+          projectId={id}
           units={units}
           composer={composer}
           error={error}

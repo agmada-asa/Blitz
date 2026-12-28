@@ -1,21 +1,9 @@
-/** Resolves a project route and opens its deliberate written-answer activity. */
+/** Sends the retired written answers route to the project's Practice tab, where it is now a kind of mock exam. */
 
-import { WrittenActivity } from "@/components/projects/written-activity"
+import { redirect } from "next/navigation"
 
-/** Renders written activity for a project and optional topic. */
-export default async function WritePage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>
-  searchParams: Promise<{ topicId?: string }>
-}) {
-  const [{ projectId }, query] = await Promise.all([params, searchParams])
-  return (
-    <WrittenActivity
-      key={`${projectId}:${query.topicId ?? ""}`}
-      projectId={projectId}
-      topicId={query.topicId}
-    />
-  )
+/** Redirects old links to Practice. */
+export default async function WritePage({ params }: { params: Promise<{ projectId: string }> }) {
+  const { projectId } = await params
+  redirect(`/projects/${encodeURIComponent(projectId)}/practice`)
 }

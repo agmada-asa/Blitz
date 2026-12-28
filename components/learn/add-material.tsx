@@ -41,6 +41,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { extractSourceResponse } from "@/lib/client/extract-source"
+import { SOURCE_ACCEPT } from "@/lib/client/upload-source"
 import {
   savedStates,
   statusReads,
@@ -54,10 +55,6 @@ import { cn } from "@/lib/utils"
 
 /** Value of the unit picker that creates a new unit. */
 const NEW_UNIT = "new"
-
-/** Accepted file types, matching what the upload route can extract. */
-const ACCEPT =
-  ".pdf,.pptx,.docx,.txt,.vtt,.srt,.md,.markdown,.html,.htm,.csv,.json,.py,.ts,.tsx,.js,.jsx,.java,.c,.cpp,.h,.go,.rs,.sql,.sh"
 
 /** One body to add: a chosen file, pasted notes, or a fetched link's text. */
 type UploadItem = { file: File; sourceUrl?: string }
@@ -464,7 +461,7 @@ export function AddMaterial({
                 ref={inputRef}
                 type="file"
                 multiple
-                accept={ACCEPT}
+                accept={SOURCE_ACCEPT}
                 className="sr-only"
                 tabIndex={-1}
                 aria-hidden="true"

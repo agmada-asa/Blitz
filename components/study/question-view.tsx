@@ -4,7 +4,7 @@
  * A question and its answer controls, for all seven question types. It holds
  * no state: the screen around it owns the answer and passes the answer key
  * once there is one. `QuestionStep` uses it for questions checked straight
- * away, and the timed test for questions marked at the end.
+ * away.
  */
 
 import { useId, type ReactNode } from "react"

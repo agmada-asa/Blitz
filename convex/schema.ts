@@ -45,7 +45,7 @@ const learningOption = v.object({
   text: v.string(),
 })
 
-/** Immutable prompt snapshot and learner-owned answer state for written practice. */
+/** Immutable prompt snapshot and learner-owned answer state from the retired written practice. */
 const writingActivityItem = v.object({
   itemId: v.id("learningItems"),
   title: v.string(),
@@ -352,9 +352,14 @@ export default defineSchema({
     solutionsSourceId: v.optional(v.id("sources")),
     /** Mock papers: units the paper covers. */
     unitIds: v.optional(v.array(v.id("units"))),
-    /** Mock papers: optional learner guidance for question format, topics, or difficulty, capped at 1,000 characters. */
+    /** Mock papers: module sources attached to the request, which the paper draws on whichever unit they are in. */
+    attachedSourceIds: v.optional(v.array(v.id("sources"))),
+    /** Mock papers: optional learner guidance for length, question format, topics, or difficulty, capped at 1,000 characters. */
     generationGuidance: v.optional(v.string()),
-    /** Time allowed in minutes: stated on a past paper, or chosen for a mock. */
+    /**
+     * Time allowed in minutes: stated on a past paper, or for a mock, fixed
+     * when it was asked for or set from its instructions once it is written.
+     */
     durationMinutes: v.optional(v.number()),
     /** Total marks printed on a past paper, when stated. */
     statedTotalMarks: v.optional(v.number()),

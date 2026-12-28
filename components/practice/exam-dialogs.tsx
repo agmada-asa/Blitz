@@ -1,19 +1,19 @@
 "use client"
 
 /**
- * The New exam dialog on the Practice page, with a tab for each way to get a
- * paper: a mock exam written from chosen units, or a past paper with its mark
- * scheme if there is one. Both start work in the background and close once it
- * has started; the Exams list follows the paper's progress.
+ * The dialog on the Practice page that adds a past paper, with its mark scheme
+ * if there is one. It starts work in the background and closes once that has
+ * started; the exams list follows the paper's progress. The choice of a paper's
+ * length is here too.
  */
 
-import { useId, useRef, useState, type DragEvent, type ReactNode } from "react"
+import { useRef, useState, type DragEvent } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -27,23 +27,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Textarea } from "@/components/ui/textarea"
-import { MAX_MOCK_GUIDANCE_CHARS, MOCK_EXAM_MINUTES } from "@/lib/exam-scoring"
+import { responseError, uploadSource } from "@/lib/client/upload-source"
 import { cn } from "@/lib/utils"
 
 /** File types accepted for a paper or its mark scheme, matching what the upload route can read. */
 const PAPER_ACCEPT = ".pdf,.txt,.md,.markdown"
 
-/** Reads a JSON `error` from a failed response, with a fallback. */
-async function responseError(response: Response | null, fallback: string): Promise<string> {
-  const payload = (await response?.json().catch(() => null)) as { error?: unknown } | null
-  return typeof payload?.error === "string" ? payload.error : fallback
-}
-
 /**
- * Uploads one file as a module source with no unit, so it is stored and
- * read like any source but never taught. A PDF with no text layer, such as a
+ * Uploads a paper or its mark scheme as a source with no unit, so it is stored
+ * and read like any source but never taught. A PDF with no text layer, such as a
  * scan, is kept: question writing reads it from its pages where the chosen
  * provider can.
  * @returns The source ID.
@@ -51,32 +43,16 @@ async function responseError(response: Response | null, fallback: string): Promi
  *   file other than a PDF has no readable text.
  */
 async function uploadPaperFile(projectId: string, file: File): Promise<string> {
-  const response = await fetch("/api/sources/upload", {
-    method: "POST",
-    headers: {
-      "x-blitz-project-id": projectId,
-      "x-blitz-filename": encodeURIComponent(file.name),
-      ...(file.type ? { "content-type": file.type } : {}),
-    },
-    body: file,
-  }).catch(() => null)
-  if (!response?.ok)
-    throw new Error(await responseError(response, `${file.name} couldn't be uploaded. Try again.`))
-  const result = (await response.json().catch(() => null)) as {
-    sourceId?: unknown
-    unsupported?: unknown
-  } | null
+  const result = await uploadSource(projectId, file)
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name)
-  if (result?.unsupported && !isPdf)
+  if (result.status === "unsupported" && !isPdf)
     throw new Error(`${file.name} couldn't be read. Upload a PDF or a text file.`)
-  if (typeof result?.sourceId !== "string")
-    throw new Error(`${file.name} couldn't be uploaded. Try again.`)
   return result.sourceId
 }
 
 /**
- * Lets the learner choose how long a paper lasts. Shared by the New exam
- * dialog and the start page of a past paper that states no time.
+ * Lets the learner choose how long a paper lasts. For the start page
+ * of a past paper that states no time.
  * @param value Selected minutes, as a string.
  */
 export function LengthSelect({
@@ -115,36 +91,18 @@ export function LengthSelect({
   )
 }
 
-/** A unit the learner can include in a mock exam. */
-export type MockUnitOption = { id: string; title: string }
-
-/** What each tab of the dialog needs to finish or get out of the way. */
-type ExamFormProps = {
-  projectId: string
-  /** Stops the dialog closing or changing tab while work is being started. */
-  busy: boolean
-  onBusy: (busy: boolean) => void
-  /** Closes the dialog, from Cancel or once the work has started. */
-  onClose: () => void
-}
-
-/**
- * Renders the New exam dialog.
- * @param units Units that have readable material, which a mock exam can cover.
- */
-export function NewExamDialog({
+/** Renders the dialog that adds a past paper, with its mark scheme if there is one. */
+export function PastPaperDialog({
   projectId,
-  units,
   open,
   onOpenChange,
 }: {
   projectId: string
-  units: readonly MockUnitOption[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  // Stops the dialog closing while the paper is being uploaded.
   const [busy, setBusy] = useState(false)
-  const form = { projectId, busy, onBusy: setBusy, onClose: () => onOpenChange(false) }
   return (
     <Dialog
       open={open}
@@ -152,164 +110,33 @@ export function NewExamDialog({
         if (!busy) onOpenChange(next)
       }}
     >
-      {/* The forms unmount with the content, so each opening starts empty. */}
-      <DialogContent className="sm:max-w-lg" aria-describedby={undefined} showCloseButton={!busy}>
+      {/* The form unmounts with the content, so each opening starts empty. */}
+      <DialogContent className="sm:max-w-lg" showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>New exam</DialogTitle>
+          <DialogTitle>Add a past paper</DialogTitle>
+          <DialogDescription>
+            Sit it here against the clock. New mock exams match its style.
+          </DialogDescription>
         </DialogHeader>
-        <Tabs defaultValue={units.length ? "mock" : "past"} className="min-w-0 gap-5">
-          <TabsList className="h-11 w-full rounded-full">
-            <TabsTrigger value="mock" disabled={busy} className="h-9 flex-1 rounded-full text-[15px]">
-              Mock exam
-            </TabsTrigger>
-            <TabsTrigger value="past" disabled={busy} className="h-9 flex-1 rounded-full text-[15px]">
-              Past paper
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="mock" className="min-w-0">
-            <MockExamForm units={units} {...form} />
-          </TabsContent>
-          <TabsContent value="past" className="min-w-0">
-            <PastPaperForm {...form} />
-          </TabsContent>
-        </Tabs>
+        <PastPaperForm projectId={projectId} busy={busy} onBusy={setBusy} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   )
 }
 
-/** The Cancel button and the tab's own action, with the reason above when it failed. */
-function FormActions({
-  error,
-  busy,
-  onClose,
-  children,
-}: {
-  error: string
-  busy: boolean
-  onClose: () => void
-  children: ReactNode
-}) {
-  return (
-    <>
-      {error ? (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <DialogFooter>
-        <Button variant="secondary" disabled={busy} onClick={onClose}>
-          Cancel
-        </Button>
-        {children}
-      </DialogFooter>
-    </>
-  )
-}
-
-/** Writes a mock exam from chosen units, a length and optional instructions. */
-function MockExamForm({
+/** Uploads a past paper, with its mark scheme when given, and starts reading its questions. */
+function PastPaperForm({
   projectId,
-  units,
   busy,
   onBusy,
   onClose,
-}: ExamFormProps & { units: readonly MockUnitOption[] }) {
-  const id = useId()
-  const [left, setLeft] = useState<readonly string[]>([])
-  const [minutes, setMinutes] = useState("60")
-  const [guidance, setGuidance] = useState("")
-  const [error, setError] = useState("")
-  // Units are left out rather than put in, so one added meanwhile is included.
-  const chosen = units.filter((unit) => !left.includes(unit.id))
-
-  /** Starts writing the exam and closes once it has started. */
-  async function create() {
-    if (!chosen.length || busy) return
-    onBusy(true)
-    setError("")
-    const response = await fetch("/api/practice/exam/mock", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        projectId,
-        unitIds: chosen.map((unit) => unit.id),
-        minutes: Number(minutes),
-        generationGuidance: guidance,
-      }),
-    }).catch(() => null)
-    onBusy(false)
-    if (response?.ok) onClose()
-    else setError(await responseError(response, "The exam couldn't be created. Try again."))
-  }
-
-  if (!units.length)
-    return (
-      <div className="space-y-5">
-        <p className="text-base text-muted-foreground">
-          A mock exam is written from your units. Add material to a unit first.
-        </p>
-        <FormActions error="" busy={false} onClose={onClose}>
-          <Button variant="brand" disabled>
-            Create exam
-          </Button>
-        </FormActions>
-      </div>
-    )
-
-  return (
-    <div className="space-y-5">
-      <fieldset>
-        <legend className="mb-1 text-[15px] font-medium">Units</legend>
-        <ul className="-mx-2 max-h-60 overflow-y-auto">
-          {units.map((unit) => (
-            <li key={unit.id}>
-              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 py-2 hover:bg-muted">
-                <Checkbox
-                  checked={!left.includes(unit.id)}
-                  disabled={busy}
-                  onCheckedChange={(checked) =>
-                    setLeft(checked === true ? left.filter((entry) => entry !== unit.id) : [...left, unit.id])
-                  }
-                />
-                <span className="min-w-0 text-base leading-snug break-words">{unit.title}</span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </fieldset>
-      <LengthSelect
-        id={`${id}-length`}
-        options={MOCK_EXAM_MINUTES}
-        value={minutes}
-        onChange={setMinutes}
-        disabled={busy}
-      />
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-guidance`} className="text-[15px]">
-          Instructions <span className="font-normal text-muted-foreground">Optional</span>
-        </Label>
-        <Textarea
-          id={`${id}-guidance`}
-          value={guidance}
-          onChange={(event) => setGuidance(event.target.value)}
-          placeholder="For example, 5 multiple choice questions and 1 essay"
-          maxLength={MAX_MOCK_GUIDANCE_CHARS}
-          disabled={busy}
-          className="min-h-20 rounded-xl px-3.5 text-base md:text-base"
-        />
-      </div>
-      <FormActions error={error} busy={busy} onClose={onClose}>
-        <Button variant="brand" disabled={!chosen.length || busy} onClick={() => void create()}>
-          {busy ? "Starting…" : "Create exam"}
-        </Button>
-      </FormActions>
-    </div>
-  )
-}
-
-/** Uploads a past paper, with its mark scheme when given, and starts reading its questions. */
-function PastPaperForm({ projectId, busy, onBusy, onClose }: ExamFormProps) {
+}: {
+  projectId: string
+  busy: boolean
+  onBusy: (busy: boolean) => void
+  /** Closes the dialog, from Cancel or once the work has started. */
+  onClose: () => void
+}) {
   const [paper, setPaper] = useState<File | null>(null)
   const [scheme, setScheme] = useState<File | null>(null)
   const [step, setStep] = useState("")
@@ -357,11 +184,19 @@ function PastPaperForm({ projectId, busy, onBusy, onClose }: ExamFormProps) {
           {step}
         </p>
       ) : null}
-      <FormActions error={error} busy={busy} onClose={onClose}>
+      {error ? (
+        <p role="alert" className="text-destructive">
+          {error}
+        </p>
+      ) : null}
+      <DialogFooter>
+        <Button variant="secondary" disabled={busy} onClick={onClose}>
+          Cancel
+        </Button>
         <Button variant="brand" disabled={!paper || busy} onClick={() => void add()}>
           Add paper
         </Button>
-      </FormActions>
+      </DialogFooter>
     </div>
   )
 }

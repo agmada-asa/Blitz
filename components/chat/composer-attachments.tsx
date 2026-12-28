@@ -2,8 +2,8 @@
 
 /**
  * What a message box can take besides text: files, images and projects. The
- * chat's composer and the Labs page's request box share it, so both attach
- * things the same way: from the + menu, by pasting a screenshot or by dropping
+ * chat's composer and the box for asking for a lab or a mock exam share it, so
+ * all attach things the same way: from the + menu, by pasting a screenshot or by dropping
  * files.
  *
  * `useComposerAttachments` keeps what is attached and saves uploads;
@@ -77,6 +77,8 @@ export type DraftAttachment = {
   previewUrl?: string
   text?: string
   url?: string
+  /** The file itself, in a box that keeps files until it is sent. */
+  file?: File
   /** Set on something the chat's message mentions with `@`, which shows in its text. */
   mention?: ChatMention
 }
@@ -107,20 +109,57 @@ export type ComposerAttachments = {
   ) => Pick<HTMLAttributes<HTMLElement>, "onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop">
 }
 
+/** What saving one file gives its attachment. */
+type SavedFile = Pick<DraftAttachment, "label" | "documentId" | "ownerToken" | "mimeType" | "file">
+
+/**
+ * Saves a file with the chat's own, where a message can use it as context.
+ * @throws With a learner-facing message when it couldn't be saved.
+ */
+async function saveChatFile(file: File, projectId: Id<"projects"> | undefined): Promise<SavedFile> {
+  const response = await fetch("/api/chat/files", {
+    method: "POST",
+    headers: {
+      ...(projectId ? { "x-blitz-project-id": projectId } : {}),
+      "x-blitz-filename": encodeURIComponent(file.name),
+      "content-type": file.type || "application/octet-stream",
+    },
+    body: file,
+  })
+  const source = (await response.json()) as {
+    documentId: Id<"chatDocuments">
+    filename: string
+    mimeType?: string
+    ownerToken?: string
+    error?: string
+  }
+  if (!response.ok) throw new Error(source.error || "File could not be attached.")
+  return {
+    label: source.filename,
+    documentId: source.documentId,
+    ...(source.ownerToken ? { ownerToken: source.ownerToken } : {}),
+    ...(source.mimeType ? { mimeType: source.mimeType } : {}),
+  }
+}
+
 /**
  * Keeps what is attached to an unsent message.
  *
  * @param options.initial What the box starts with; read once.
  * @param options.uploadProject The project that owns files added now, or nothing for a chat in none.
+ * @param options.saveFile What to do with a chosen file, for a box whose files aren't a chat's. It throws with a
+ *   learner-facing message to turn one down.
  * @param options.onError Receives why a file couldn't be attached, and an empty string when a new try starts.
  */
 export function useComposerAttachments({
   initial,
   uploadProject,
+  saveFile = saveChatFile,
   onError,
 }: {
   initial?: () => DraftAttachment[]
   uploadProject: (attachments: readonly DraftAttachment[]) => Id<"projects"> | undefined
+  saveFile?: (file: File, projectId: Id<"projects"> | undefined) => Promise<SavedFile>
   onError: (message: string) => void
 }): ComposerAttachments {
   const [attachments, setAttachments] = useState<DraftAttachment[]>(initial ?? [])
@@ -165,32 +204,14 @@ export function useComposerAttachments({
     for (const [done, file] of files.entries()) {
       setProgress({ done, total: files.length })
       try {
-        const response = await fetch("/api/chat/files", {
-          method: "POST",
-          headers: {
-            ...(projectId ? { "x-blitz-project-id": projectId } : {}),
-            "x-blitz-filename": encodeURIComponent(file.name),
-            "content-type": file.type || "application/octet-stream",
-          },
-          body: file,
-        })
-        const source = (await response.json()) as {
-          documentId: Id<"chatDocuments">
-          filename: string
-          mimeType?: string
-          ownerToken?: string
-          error?: string
-        }
-        if (!response.ok) throw new Error(source.error || "File could not be attached.")
+        const { mimeType, ...saved } = await saveFile(file, projectId)
         add({
           id: crypto.randomUUID(),
           kind: "file",
-          label: source.filename,
-          documentId: source.documentId,
-          ...(source.ownerToken ? { ownerToken: source.ownerToken } : {}),
+          ...saved,
           ...(isComposerImageFile(file)
             ? {
-                mimeType: source.mimeType ?? file.type,
+                mimeType: mimeType ?? file.type,
                 previewUrl: URL.createObjectURL(file),
               }
             : {}),
@@ -267,10 +288,14 @@ export function DropOverlay({ message = "Drop files to attach" }: { message?: st
   )
 }
 
-/** The + button, which adds a file, an image or a project, and in chat a mention. */
+/**
+ * The + button, which adds a file, an image or a project, and in chat a
+ * mention. Where only files can be added, it goes straight to choosing them.
+ */
 export function AddToMessageMenu({
   disabled,
   label = "Add to this message",
+  accept,
   onMention,
   onFiles,
   onProject,
@@ -278,15 +303,31 @@ export function AddToMessageMenu({
   disabled: boolean
   /** Accessible name of the button. */
   label?: string
+  /** File types offered, or any without it. */
+  accept?: string
   /** Starts a mention in the text, where the box has them. It takes the cursor there itself. */
   onMention?: () => void
   onFiles: (files: File[]) => void
-  /** Opens the list of projects. */
-  onProject: () => void
+  /** Opens the list of projects, where the box takes them. */
+  onProject?: () => void
 }) {
   const input = useRef<HTMLInputElement>(null)
   /** Whether a mention was chosen, which has to wait for the menu to let go of the focus. */
   const mentioning = useRef(false)
+  const filesOnly = !onMention && !onProject
+  const button = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-pill"
+      className="hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
+      disabled={disabled}
+      aria-label={label}
+      {...(filesOnly ? { onClick: () => input.current?.click() } : {})}
+    >
+      <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
+    </Button>
+  )
   return (
     <>
       {/* Not `sr-only`: `Input` keeps its full width under it, which pushes a phone's page wider than its screen. */}
@@ -295,6 +336,7 @@ export function AddToMessageMenu({
         className="hidden"
         type="file"
         multiple
+        accept={accept}
         tabIndex={-1}
         aria-hidden="true"
         onChange={(event) => {
@@ -304,19 +346,9 @@ export function AddToMessageMenu({
           onFiles(files)
         }}
       />
+      {filesOnly ? button : (
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-pill"
-            className="hover:bg-foreground/10 aria-expanded:bg-foreground/10 dark:hover:bg-foreground/10"
-            disabled={disabled}
-            aria-label={label}
-          >
-            <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
-          </Button>
-        </DropdownMenuTrigger>
+        <DropdownMenuTrigger asChild>{button}</DropdownMenuTrigger>
         <DropdownMenuContent
           side="top"
           align="start"
@@ -342,12 +374,15 @@ export function AddToMessageMenu({
             <HugeiconsIcon icon={File01Icon} aria-hidden="true" />
             File or image
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onProject}>
-            <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
-            Project
-          </DropdownMenuItem>
+          {onProject ? (
+            <DropdownMenuItem onSelect={onProject}>
+              <HugeiconsIcon icon={Folder01Icon} aria-hidden="true" />
+              Project
+            </DropdownMenuItem>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      )}
     </>
   )
 }

@@ -98,6 +98,7 @@ export async function POST(request: Request): Promise<Response> {
     const record = await convex.mutation(api.sources.createOriginalSource, {
       projectId: projectId as never,
       ...(unitId ? { unitId: unitId as never } : {}),
+      ...(request.headers.get("x-blitz-keep-exam-files") === "1" ? { keepExamFiles: true } : {}),
       ...(originalUrl ? { originalUrl } : {}),
       filename: stored.filename,
       kind: format.kind,

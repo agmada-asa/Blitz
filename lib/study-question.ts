@@ -1,5 +1,5 @@
 /**
- * One shape for a question wherever it is asked: a drill, Review, a timed test,
+ * One shape for a question wherever it is asked: a drill, Review,
  * practice questions or a unit's Test tab. Each of those loads questions from a
  * different place and learns the answer key at a different moment, so this
  * turns them all into a `StudyQuestion` and a `CheckedAnswer` for the shared
@@ -92,7 +92,7 @@ export function questionFromCard(card: QuestionFeedCard): StudyQuestion {
   }
 }
 
-/** Turns a timed test or practice question into a question. */
+/** Turns a practice question into a question. */
 export function questionFromSession(question: SessionQuestion, projectId: string): StudyQuestion {
   return {
     itemId: question.itemId,

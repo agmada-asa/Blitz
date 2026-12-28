@@ -5,8 +5,8 @@
  * without leaving chat.
  *
  * The model and reasoning level are one choice for every chat, saved here. The access level belongs
- * to the chat, which owns and saves it. The Labs page uses this too, for the model that makes labs,
- * which has no access level to choose.
+ * to the chat, which owns and saves it. The boxes that ask for a lab or a mock exam use this too, for
+ * the model that makes each, which has no access level to choose.
  */
 
 import { useEffect, useState } from "react"
@@ -29,8 +29,28 @@ import {
 } from "@/lib/ai-model-settings"
 import type { ChatAccess } from "@/lib/chat-access"
 
-/** What the chosen model does: answers in chats and lessons, or makes labs. */
-type PickerTask = "reply" | "lab"
+/** What the chosen model does: answers in chats and lessons, makes labs, or writes practice questions and exams. */
+export type PickerTask = "reply" | "lab" | "cardGeneration"
+
+/** What each task's picker is called. */
+const PICKER_LABELS: Record<PickerTask, string> = {
+  reply: "Reply model",
+  lab: "Lab model",
+  cardGeneration: "Question model",
+}
+
+/** The settings one task's choice is saved in. */
+function choiceFor(
+  task: PickerTask,
+  provider: AiProviderId,
+  model: string,
+  effort: AiReasoningEffort
+): Partial<AiModelSettings> {
+  if (task === "lab") return { labProvider: provider, labModel: model, labEffort: effort }
+  if (task === "cardGeneration")
+    return { cardGenerationProvider: provider, cardGenerationModel: model, cardGenerationEffort: effort }
+  return { replyProvider: provider, replyModel: model, replyEffort: effort }
+}
 
 /** Options that let a parent lock the picker and track in-flight saves. */
 type ReplyModelPickerProps = {
@@ -84,7 +104,7 @@ export function ReplyModelPicker({
   )
 }
 
-/** Names the model the next reply or lab uses, such as "Sonnet 5", for the button that opens its options. */
+/** Names the model a task uses next, such as "Sonnet 5", for the button that opens its options. */
 export function ReplyModelName({ task = "reply" }: { task?: PickerTask }) {
   const savedSettings = useQuery(api.settings.get)
   const cachedModels = useCachedProviderModels()
@@ -160,12 +180,7 @@ function ReplyModelPickerEditor({
     effort: AiReasoningEffort,
     provider: AiProviderId
   ): void => {
-    void persist({
-      ...draft,
-      ...(task === "lab"
-        ? { labProvider: provider, labModel: model, labEffort: effort }
-        : { replyProvider: provider, replyModel: model, replyEffort: effort }),
-    })
+    void persist({ ...draft, ...choiceFor(task, provider, model, effort) })
   }
 
   const current = resolveAiTaskSelection(draft, task)
@@ -181,7 +196,7 @@ function ReplyModelPickerEditor({
         model={current.model}
         reasoning={current.effort}
         disabled={isDisabled}
-        labelPrefix={task === "lab" ? "Lab model" : "Reply model"}
+        labelPrefix={PICKER_LABELS[task]}
         fill
         onChange={selectModelAndReasoning}
       >

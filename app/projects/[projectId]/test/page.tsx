@@ -1,22 +1,9 @@
-/** Resolves a project route and opens its timed test. */
+/** Sends the retired timed test route to the project's Practice tab, where it is now a kind of mock exam. */
 
-import { TimedTest } from "@/components/study-session/timed-test"
+import { redirect } from "next/navigation"
 
-/** Renders a project's timed test with an optional topic filter. */
-export default async function TestPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ projectId: string }>
-  searchParams: Promise<{ topicId?: string }>
-}) {
-  const [{ projectId }, query] = await Promise.all([params, searchParams])
-  // A new project or topic is a new test, so its progress starts afresh.
-  return (
-    <TimedTest
-      key={`${projectId}:${query.topicId ?? ""}`}
-      projectId={projectId}
-      topicId={query.topicId}
-    />
-  )
+/** Redirects old links to Practice. */
+export default async function TestPage({ params }: { params: Promise<{ projectId: string }> }) {
+  const { projectId } = await params
+  redirect(`/projects/${encodeURIComponent(projectId)}/practice`)
 }
