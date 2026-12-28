@@ -80,8 +80,18 @@ async function loadHook() {
 }
 
 const { useFollowLatest: hook, draw, mount } = await loadHook()
+/** Reports a change of size to the hook, as the browser does after laying the page out. */
+let resized = (): void => {}
 Object.assign(globalThis, {
   window: { requestAnimationFrame: (run: () => void) => run() },
+  ResizeObserver: class {
+    /** Keeps the newest observer's callback; the hook has one at a time. */
+    constructor(callback: () => void) {
+      resized = callback
+    }
+    observe() {}
+    disconnect() {}
+  },
 })
 
 /** Opens a conversation of a given height, read from the top as chats open. */
@@ -98,10 +108,11 @@ function openChat(height: number) {
   }
   let count = 4
   let latest = "Reply"
+  let writing = false
   let follow: ReturnType<typeof useFollowLatest>
   /** Draws the conversation as it now is. */
   const render = (): void => {
-    const { result, commit } = draw(() => hook(count, latest))
+    const { result, commit } = draw(() => hook(count, latest, writing))
     follow = result
     follow.scrollerRef.current = scroller as unknown as HTMLDivElement
     commit()
@@ -116,11 +127,27 @@ function openChat(height: number) {
       scroller.scrollTo({ top })
       follow.onScroll()
     },
-    /** Adds messages of this height. */
+    /** Adds a message and the reply started for it, of this height together. */
     add: (tall: number): void => {
       count += 2
+      writing = true
       scroller.scrollHeight += tall
       render()
+    },
+    /** Ends the reply being written. */
+    finish: (): void => {
+      writing = false
+      render()
+    },
+    /** Makes a message taller without changing its text, as thoughts do. */
+    grow: (tall: number): void => {
+      scroller.scrollHeight += tall
+      resized()
+    },
+    /** Puts the chat out of sight, or brings it back. */
+    show: (shown: boolean): void => {
+      scroller.clientHeight = shown ? SCREEN : 0
+      resized()
     },
     /** Grows the reply being written by this height. */
     write: (tall: number): void => {
@@ -206,14 +233,50 @@ test("another chat opens at its top, but one just sent to opens at its end", () 
   assert.equal(chat.fromEnd(), 0)
 })
 
-test("a chat out of sight keeps whether it was being followed", () => {
+test("thoughts are followed as they grow, unless the reader has scrolled up", () => {
   const chat = openChat(3_000)
-  chat.scroll(300)
-  const { scrollHeight } = chat.scroller
-  Object.assign(chat.scroller, { clientHeight: 0, scrollHeight: 0 })
-  chat.follow().onScroll()
-  chat.write(0)
-  Object.assign(chat.scroller, { clientHeight: SCREEN, scrollHeight, scrollTop: 300 })
-  chat.write(400)
-  assert.equal(chat.scroller.scrollTop, 300)
+  chat.follow().followSent()
+  chat.add(200)
+  chat.grow(1_600)
+  assert.equal(chat.fromEnd(), 0)
+
+  // Moving down a little afterwards is still reading, so the reply's first text leaves them there.
+  chat.scroll(3_000)
+  chat.scroll(3_200)
+  chat.grow(400)
+  chat.write(100)
+  assert.equal(chat.scroller.scrollTop, 3_200)
+})
+
+test("something growing in a finished chat doesn't move the reader", () => {
+  const chat = openChat(3_000)
+  chat.follow().followSent()
+  chat.add(200)
+  chat.finish()
+  const { scrollTop } = chat.scroller
+  chat.grow(300)
+  assert.equal(chat.scroller.scrollTop, scrollTop)
+})
+
+test("a chat back in sight shows a message sent meanwhile, or stays where it was", () => {
+  const sent = openChat(3_000)
+  sent.scroll(300)
+  sent.show(false)
+  // Nothing scrolls while out of sight.
+  const { scrollTo } = sent.scroller
+  sent.scroller.scrollTo = () => {}
+  sent.follow().followSent()
+  sent.add(900)
+  sent.finish()
+  sent.scroller.scrollTo = scrollTo
+  sent.show(true)
+  assert.equal(sent.fromEnd(), 0)
+
+  const reading = openChat(3_000)
+  reading.scroll(300)
+  reading.show(false)
+  reading.follow().onScroll()
+  reading.show(true)
+  reading.write(400)
+  assert.equal(reading.scroller.scrollTop, 300)
 })

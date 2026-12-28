@@ -261,7 +261,11 @@ export function ChatWorkspace({
     followSent,
     stopFollowing,
     scrollToLatest,
-  } = useFollowLatest(messages.length, messages.at(-1)?.content)
+  } = useFollowLatest(
+    messages.length,
+    messages.at(-1)?.content,
+    messages.at(-1)?.status === "running"
+  )
 
   /** Marks a chat read as it is opened, whoever marked it unread. */
   const markRead = (opened: Id<"workspaceChats">): void => {

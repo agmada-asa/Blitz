@@ -26,14 +26,18 @@ function distanceFromEnd(scroller: HTMLElement): number {
  *
  * @param count - Messages in the conversation; 0 while it loads or is empty.
  * @param latest - Text of the newest one, which grows as it is written.
- * @returns The scroller's ref and handlers, and ways to start and stop following.
+ * @param writing - Whether the newest one is a reply still being written.
+ * @returns The scroller's ref and handlers, and ways to start and stop following. The
+ *   messages must be the scroller's first child.
  */
-export function useFollowLatest(count: number, latest: string | undefined) {
+export function useFollowLatest(count: number, latest: string | undefined, writing: boolean) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [scrolledUp, setScrolledUp] = useState(false)
   /** Whether new content takes the reader with it. */
   const followingRef = useRef(false)
   const lastTopRef = useRef(0)
+  /** Whether the chat is out of sight, when it can't be scrolled. */
+  const hiddenRef = useRef(false)
   const empty = count === 0
 
   /** Notes where the reader is, without moving them. */
@@ -60,6 +64,25 @@ export function useFollowLatest(count: number, latest: string | undefined) {
       scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" })
     onScroll()
   }, [count, latest, onScroll])
+
+  // Catches what the text above doesn't show: thoughts and tool activity making the reply taller, and
+  // a chat coming back into sight. A finished chat is left alone, as what grows there is being used.
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const observer = new ResizeObserver(() => {
+      const wasHidden = hiddenRef.current
+      hiddenRef.current = !scroller.clientHeight
+      if (hiddenRef.current) return
+      if (followingRef.current && (writing || wasHidden))
+        scroller.scrollTo({ top: scroller.scrollHeight, behavior: "auto" })
+      onScroll()
+    })
+    observer.observe(scroller)
+    // The messages, which grow inside the scroller without resizing it.
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild)
+    return () => observer.disconnect()
+  }, [writing, onScroll])
 
   /** Goes to the end and follows from there, bringing in a message that hasn't been drawn yet. */
   const follow = useCallback((behavior: ScrollBehavior): void => {
