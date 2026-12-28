@@ -19,7 +19,7 @@ import { useMemo, useState } from "react"
 import { type FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
 import { mentionedText } from "@/components/chat/mention-parts"
 import { CancelIcon } from "@/components/ui/icon"
-import { Markdown } from "@/components/ui/markdown"
+import { Markdown, QuotedPassage } from "@/components/ui/markdown"
 import {
   Popover,
   PopoverContent,
@@ -257,7 +257,7 @@ export function AnnotationAttachmentChip({
                       [{num}]
                     </span>
                     <span className="truncate font-normal text-foreground/80 italic">
-                      &ldquo;{ann.selectedText}&rdquo;
+                      &ldquo;<QuotedPassage text={ann.selectedText} />&rdquo;
                     </span>
                   </div>
                   {ann.note ? (
@@ -278,16 +278,6 @@ export function AnnotationAttachmentChip({
       {onRemove ? <RemoveChip label={label} onRemove={onRemove} /> : null}
     </li>
   )
-}
-
-/**
- * Shows a quoted lesson passage. Quotes keep their maths as TeX, so those are
- * drawn; anything else stays literal, because a quoted line of code isn't Markdown.
- *
- * @param text - The quote.
- */
-export function QuotedPassage({ text }: { text: string }) {
-  return text.includes("$") ? <Markdown text={text} /> : <>{text}</>
 }
 
 /**
@@ -394,7 +384,7 @@ function UserMessageAnnotationsBadge({
                     [{num}]
                   </span>
                   <span className="truncate font-normal text-foreground/80 italic">
-                    &ldquo;{ann.selectedText}&rdquo;
+                    &ldquo;<QuotedPassage text={ann.selectedText} />&rdquo;
                   </span>
                 </div>
                 {ann.note ? (

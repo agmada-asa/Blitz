@@ -65,6 +65,33 @@ function mathToken(source: string, block: boolean): MathToken | undefined {
   }
 }
 
+/**
+ * Splits a quoted passage around the formulas in it. A quote isn't Markdown and
+ * may be code, so only formulas between dollars count, which is how quotes keep
+ * them. Two variables side by side, as in `$dir/$file` or `${host}:${port}`,
+ * are code: the text between their dollars ends in what joins them.
+ *
+ * @param text The quote.
+ * @returns The runs of text and the formulas, in order; joined, their sources are `text`.
+ */
+export function splitMath(text: string): (string | MathToken)[] {
+  const parts: (string | MathToken)[] = []
+  let done = 0
+  for (const opener of text.matchAll(/\$/g)) {
+    // A dollar inside the formula just read belongs to it.
+    if (opener.index < done) continue
+    const formula = mathToken(text.slice(opener.index), false)
+    if (!formula) continue
+    const after = text[opener.index + formula.raw.length] ?? ""
+    if (/[/:,.;"=@&|?-]$/.test(formula.text) && /[A-Za-z_{]/.test(after)) continue
+    if (opener.index > done) parts.push(text.slice(done, opener.index))
+    parts.push(formula)
+    done = opener.index + formula.raw.length
+  }
+  if (done < text.length) parts.push(text.slice(done))
+  return parts
+}
+
 /** Builds a tokenizer at either Markdown level without changing code spans or fenced source. */
 function mathExtension(level: "block" | "inline"): TokenizerExtension {
   return {

@@ -30,10 +30,7 @@ import type {
   ChatLessonContext,
   SavedChatAttachment,
 } from "@/components/chat/chat-context"
-import {
-  AnnotationAttachmentChip,
-  QuotedPassage,
-} from "@/components/chat/chat-message-chips"
+import { AnnotationAttachmentChip } from "@/components/chat/chat-message-chips"
 import { savedAttachmentItem } from "@/components/chat/chat-messages"
 import {
   AddToMessageMenu,
@@ -61,6 +58,7 @@ import type { LiveReply } from "@/components/chat/use-live-reply"
 import { DictationButton, DictationStatus } from "@/components/learn/teach-voice"
 import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
+import { QuotedPassage } from "@/components/ui/markdown"
 import {
   Popover,
   PopoverAnchor,

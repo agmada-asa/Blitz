@@ -10,6 +10,7 @@ import {
   markdownImageSrc,
   markdownText,
   parseMarkdown,
+  splitMath,
 } from "@/lib/markdown"
 import { highlightCode } from "@/lib/code-highlight"
 import {
@@ -248,6 +249,7 @@ function AnnotationLink({
         <button
           type="button"
           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-baseline text-xs font-medium text-brand bg-brand/10 hover:bg-brand/20 underline decoration-brand/40 underline-offset-2 transition-colors cursor-pointer"
+          data-quotable
           aria-label={`Annotation ${annotation.number ?? ""}: ${annotation.note.slice(0, 40)}`}
         >
           <HugeiconsIcon icon={QuoteUpIcon} size={12} className="shrink-0" />
@@ -273,7 +275,7 @@ function AnnotationLink({
         </div>
         {annotation.selectedText ? (
           <blockquote className="mt-2.5 max-h-24 overflow-y-auto rounded bg-muted/40 p-2 text-muted-foreground italic border-l-2 border-brand/60 text-[11px] leading-relaxed">
-            &ldquo;{annotation.selectedText}&rdquo;
+            &ldquo;<QuotedPassage text={annotation.selectedText} />&rdquo;
           </blockquote>
         ) : null}
         <div className="mt-2 text-foreground leading-relaxed whitespace-pre-wrap">
@@ -663,3 +665,26 @@ export const Markdown = memo(function Markdown({
     </div>
   )
 })
+
+/** Formulas KaTeX refuses to set within a line of text. */
+const DISPLAY_ONLY_MATH = /\\tag\b|\\begin\{(?:align|alignat|gather|equation|CD)\*?\}/
+
+/**
+ * Shows a passage quoted from a lesson or a reply, inline. Quotes keep their
+ * maths as TeX, so that is drawn; everything else stays literal, because a
+ * quoted line of code isn't Markdown.
+ *
+ * @param text - The quote.
+ */
+export function QuotedPassage({ text }: { text: string }) {
+  return splitMath(text).map((part, index) =>
+    typeof part === "string" ? (
+      part
+    ) : (
+      // KaTeX numbers equations down the page, so a quoted one counts on its own.
+      <span key={index} className="[counter-reset:katexEqnNo]">
+        <MarkdownMath text={part.text} display={DISPLAY_ONLY_MATH.test(part.text)} inline />
+      </span>
+    )
+  )
+}

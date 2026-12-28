@@ -1,12 +1,87 @@
 /**
- * Plain text rules for a passage quoted from a lesson into the side chat:
- * which sentence a position falls in, and how long a quote may be. Kept free
- * of the DOM so the rules can be tested; `lib/client/lesson-passage-dom.ts`
- * applies them to the rendered lesson.
+ * Plain text rules for a passage quoted from a lesson or a chat reply: which
+ * sentence a position falls in, how long a quote may be, and where a saved
+ * quote sits in its text. Kept free of the DOM so the rules can be tested;
+ * `lib/client/lesson-passage-dom.ts` applies them to what is on screen.
  */
 
 /** Most characters of a quoted passage, matching what a saved annotation accepts. */
 export const MAX_PASSAGE_CHARACTERS = 4_000
+
+/** Characters of a quote's opening that are enough to place it when the rest differs. */
+const QUOTE_OPENING_CHARACTERS = 30
+
+/** Shortest quote, without its spaces, that may be placed by its opening alone. */
+const MIN_CHARACTERS_FOR_OPENING = 20
+
+/**
+ * Reduces text to the characters a quote is matched on: no spaces, and plain
+ * letters for styled ones, because a browser copies the `a` of a formula as 𝑎.
+ *
+ * @param text The text to reduce.
+ * @returns The characters, and where each one's original starts and ends.
+ */
+function matchable(text: string): { packed: string; places: { start: number; end: number }[] } {
+  let packed = ""
+  const places: { start: number; end: number }[] = []
+  let start = 0
+  for (const character of text) {
+    const end = start + character.length
+    const plain = character.normalize("NFKC").replace(/\s+/g, "")
+    packed += plain
+    for (let index = 0; index < plain.length; index += 1) places.push({ start, end })
+    start = end
+  }
+  return { packed, places }
+}
+
+/**
+ * Finds a saved quote in the text it came from. Spaces and line breaks are
+ * ignored, because a quote's differ from the page's, and capitals count only
+ * when they tell two places apart.
+ *
+ * @param text The text to look in.
+ * @param quote The quote to find.
+ * @param options.byOpening Whether to settle for a long quote's opening words,
+ *   for one whose end was cut or reads differently.
+ * @param options.accepts Turns down a place the words match but the quote can't
+ *   have come from, so the search goes on.
+ * @returns Where the quote starts and ends in `text`, or null when it isn't there.
+ */
+export function findQuote(
+  text: string,
+  quote: string,
+  {
+    byOpening = false,
+    accepts = () => true,
+  }: { byOpening?: boolean; accepts?: (start: number, end: number) => boolean } = {}
+): { start: number; end: number } | null {
+  const { packed, places } = matchable(text)
+  const target = matchable(quote).packed
+  if (!target) return null
+  if (byOpening && target.length <= MIN_CHARACTERS_FOR_OPENING) return null
+  const wanted = byOpening ? target.slice(0, QUOTE_OPENING_CHARACTERS) : target
+  for (const [within, sought] of [
+    [packed, wanted],
+    [packed.toLowerCase(), wanted.toLowerCase()],
+  ]) {
+    for (let at = within.indexOf(sought); at >= 0; at = within.indexOf(sought, at + 1)) {
+      const last = Math.min(at + target.length, places.length) - 1
+      const { start } = places[at]
+      const { end } = places[last]
+      if (accepts(start, end)) return { start, end }
+    }
+  }
+  return null
+}
+
+/**
+ * Tells whether a quote holds a formula as a browser copies it, in the italic
+ * letters of MathML. Annotations saved before maths was kept as TeX do.
+ */
+export function hasCopiedMath(quote: string): boolean {
+  return /[\u{1D400}-\u{1D7FF}\u210E]/u.test(quote)
+}
 
 /** Most characters of the surrounding lesson section sent with a question. */
 export const MAX_LESSON_SECTION_CHARACTERS = 24_000
