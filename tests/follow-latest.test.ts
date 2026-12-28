@@ -139,6 +139,11 @@ function openChat(height: number) {
       writing = false
       render()
     },
+    /** Carries the last reply on, without a new message. */
+    resume: (): void => {
+      writing = true
+      render()
+    },
     /** Makes a message taller without changing its text, as thoughts do. */
     grow: (tall: number): void => {
       scroller.scrollHeight += tall
@@ -248,14 +253,23 @@ test("thoughts are followed as they grow, unless the reader has scrolled up", ()
   assert.equal(chat.scroller.scrollTop, 3_200)
 })
 
-test("something growing in a finished chat doesn't move the reader", () => {
+test("something growing in a finished chat doesn't move the reader, then or later", () => {
   const chat = openChat(3_000)
   chat.follow().followSent()
   chat.add(200)
   chat.finish()
   const { scrollTop } = chat.scroller
-  chat.grow(300)
+  chat.grow(1_200)
   assert.equal(chat.scroller.scrollTop, scrollTop)
+
+  // Nor when the chat is hidden and shown again, or its last reply is carried on.
+  chat.scroll(scrollTop + 300)
+  chat.show(false)
+  chat.show(true)
+  assert.equal(chat.scroller.scrollTop, scrollTop + 300)
+  chat.resume()
+  chat.write(400)
+  assert.equal(chat.scroller.scrollTop, scrollTop + 300)
 })
 
 test("a chat back in sight shows a message sent meanwhile, or stays where it was", () => {

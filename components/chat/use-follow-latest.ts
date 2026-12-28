@@ -51,10 +51,11 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     setScrolledUp(away)
     // A chat that is still loading has no end to be at yet.
     if (empty) return
-    // Only moving up is leaving. On the way down, new content can keep the end out of reach.
+    // While a reply is written, only moving up is leaving: on the way down, new content can keep the end
+    // out of reach. A finished chat isn't followed, so there anywhere but the end is somewhere being read.
     if (!away) followingRef.current = true
-    else if (movedUp) followingRef.current = false
-  }, [empty])
+    else if (movedUp || !writing) followingRef.current = false
+  }, [empty, writing])
 
   // Before the browser paints, or reports scrolling that the new content itself caused.
   useLayoutEffect(() => {
