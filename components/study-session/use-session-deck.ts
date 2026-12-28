@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * Loads the question deck for a timed test or a set of practice questions, and
+ * Loads the question deck for a set of practice questions, and
  * posts its answers. Decks carry no answer keys: the server returns each one
  * with the scored answer.
  */

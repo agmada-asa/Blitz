@@ -46,7 +46,7 @@ function distinctTopics(questions: readonly ReviewTopic[]): ReviewTopic[] {
  * @param since When the round began; XP is counted from then.
  * @param projectId Counts XP in one project; omit for Review, which mixes them.
  * @param actions The bar's buttons.
- * @param children More detail, such as every question of a timed test.
+ * @param children More detail, shown under the topics.
  */
 export function StudyResults({
   correct,

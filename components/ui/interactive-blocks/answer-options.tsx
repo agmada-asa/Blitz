@@ -2,7 +2,7 @@
 
 /**
  * The answer rows of a choice question: single choice, choose all that apply,
- * and true or false. Lessons, drills, Review, timed tests and results all use
+ * and true or false. Lessons, drills, Review and results all use
  * these rows, so a question looks and behaves the same wherever it is asked.
  *
  * Rows sit on the muted colour, or on `--answer-row` when a parent sets it, as

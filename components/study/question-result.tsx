@@ -2,8 +2,8 @@
 
 /**
  * One marked question in a list of results: its number, topic and mark, opening
- * to the question, the learner's answer and the right one. Timed tests and
- * exams both list their questions this way.
+ * to the question, the learner's answer and the right one. Exams
+ * list their questions this way.
  */
 
 import type { ReactNode } from "react"

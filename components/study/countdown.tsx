@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * The clock of a timed test or exam paper: `useCountdown` counts down to a
+ * The clock of an exam paper: `useCountdown` counts down to a
  * deadline and reports when it passes, and `Countdown` shows the time left in
  * the page's header. Both are based on the deadline rather than on ticks, so a
  * sleeping computer or a background tab never gains time.
