@@ -42,25 +42,45 @@ function matchable(text: string): { packed: string; places: { start: number; end
  *
  * @param text The text to look in.
  * @param quote The quote to find.
- * @param byOpening Whether to settle for a long quote's opening words, for one
- *   whose end was cut or reads differently.
+ * @param options.byOpening Whether to settle for a long quote's opening words,
+ *   for one whose end was cut or reads differently.
+ * @param options.accepts Turns down a place the words match but the quote can't
+ *   have come from, so the search goes on.
  * @returns Where the quote starts and ends in `text`, or null when it isn't there.
  */
 export function findQuote(
   text: string,
   quote: string,
-  byOpening = false
+  {
+    byOpening = false,
+    accepts = () => true,
+  }: { byOpening?: boolean; accepts?: (start: number, end: number) => boolean } = {}
 ): { start: number; end: number } | null {
   const { packed, places } = matchable(text)
   const target = matchable(quote).packed
   if (!target) return null
   if (byOpening && target.length <= MIN_CHARACTERS_FOR_OPENING) return null
   const wanted = byOpening ? target.slice(0, QUOTE_OPENING_CHARACTERS) : target
-  let found = packed.indexOf(wanted)
-  if (found < 0) found = packed.toLowerCase().indexOf(wanted.toLowerCase())
-  if (found < 0) return null
-  const last = Math.min(found + target.length, places.length) - 1
-  return { start: places[found].start, end: places[last].end }
+  for (const [within, sought] of [
+    [packed, wanted],
+    [packed.toLowerCase(), wanted.toLowerCase()],
+  ]) {
+    for (let at = within.indexOf(sought); at >= 0; at = within.indexOf(sought, at + 1)) {
+      const last = Math.min(at + target.length, places.length) - 1
+      const { start } = places[at]
+      const { end } = places[last]
+      if (accepts(start, end)) return { start, end }
+    }
+  }
+  return null
+}
+
+/**
+ * Tells whether a quote holds a formula as a browser copies it, in the italic
+ * letters of MathML. Annotations saved before maths was kept as TeX do.
+ */
+export function hasCopiedMath(quote: string): boolean {
+  return /[\u{1D400}-\u{1D7FF}\u210E]/u.test(quote)
 }
 
 /** Most characters of the surrounding lesson section sent with a question. */

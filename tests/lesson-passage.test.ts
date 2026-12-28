@@ -9,6 +9,7 @@ import test from "node:test"
 import {
   findPhrase,
   findQuote,
+  hasCopiedMath,
   MAX_PASSAGE_CHARACTERS,
   normalizePassage,
   sentenceBoundsAt,
@@ -65,8 +66,8 @@ test("finds the passage a question's topic is about", () => {
 })
 
 /** Reads the part of a text a quote was found at. */
-function quotedIn(text: string, quote: string, byOpening?: boolean): string | null {
-  const found = findQuote(text, quote, byOpening)
+function quotedIn(text: string, quote: string): string | null {
+  const found = findQuote(text, quote)
   return found && text.slice(found.start, found.end)
 }
 
@@ -83,14 +84,23 @@ test("finds a quote with maths whatever its spacing", () => {
 test("finds a formula the browser copied in italic letters", () => {
   assert.equal(quotedIn("So ax2 + b holds.", "𝑎 𝑥 2 + 𝑏"), "ax2 + b")
   assert.equal(quotedIn("So 𝑎𝑥 holds.", "ax"), "𝑎𝑥")
+  assert.ok(hasCopiedMath("over 𝑛 n items"))
+  assert.ok(!hasCopiedMath("over $n$ items"))
+})
+
+test("passes over a match the quote can't have come from", () => {
+  const text = "running over nn items"
+  assert.equal(findQuote(text, "𝑛\nn")?.start, 2)
+  assert.equal(findQuote(text, "𝑛\nn", { accepts: (start) => start > 9 })?.start, 13)
+  assert.equal(findQuote(text, "𝑛\nn", { accepts: () => false }), null)
 })
 
 test("places a long quote by its opening only when asked", () => {
   const text = "A sentence long enough to be recognised by its opening, then more."
   const changed = "A sentence long enough to be recognised by its beginning…"
   assert.equal(findQuote(text, changed), null)
-  assert.equal(findQuote(text, changed, true)?.start, 0)
-  assert.equal(findQuote(text, "A sentence short", true), null)
+  assert.equal(findQuote(text, changed, { byOpening: true })?.start, 0)
+  assert.equal(findQuote(text, "A sentence short", { byOpening: true }), null)
 })
 
 test("cuts a long passage to what a saved annotation accepts", () => {

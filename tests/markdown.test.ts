@@ -38,8 +38,17 @@ test("splits a quote around its maths and leaves the rest literal", () => {
     "[x]",
   ])
   assert.deepEqual(read("$\\text{cost} = \\$5$ each"), ["[\\text{cost} = \\$5]", " each"])
-  for (const literal of ["", "costs $5 and $10 today", "# print\necho $HOME and $PATH"])
-    assert.deepEqual(read(literal), literal ? [literal] : [])
+  assert.deepEqual(read("the $n$th and $k$-means"), ["the ", "[n]", "th and ", "[k]", "-means"])
+  for (const literal of [
+    "costs $5 and $10 today",
+    "# print\necho $HOME and $PATH",
+    "`${host}:${port}`",
+    'cat "$dir/$file"',
+    'find . \\( -name "*.js" -o -name "*.ts" \\)',
+    "arr\\[0\\]",
+  ])
+    assert.deepEqual(read(literal), [literal])
+  assert.deepEqual(read(""), [])
 })
 
 test("Web math preserves LaTeX commands, nested formatting, and display delimiters", () => {

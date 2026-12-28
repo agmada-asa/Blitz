@@ -249,6 +249,7 @@ function AnnotationLink({
         <button
           type="button"
           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 align-baseline text-xs font-medium text-brand bg-brand/10 hover:bg-brand/20 underline decoration-brand/40 underline-offset-2 transition-colors cursor-pointer"
+          data-quotable
           aria-label={`Annotation ${annotation.number ?? ""}: ${annotation.note.slice(0, 40)}`}
         >
           <HugeiconsIcon icon={QuoteUpIcon} size={12} className="shrink-0" />
@@ -665,6 +666,9 @@ export const Markdown = memo(function Markdown({
   )
 })
 
+/** Formulas KaTeX refuses to set within a line of text. */
+const DISPLAY_ONLY_MATH = /\\tag\b|\\begin\{(?:align|alignat|gather|equation|CD)\*?\}/
+
 /**
  * Shows a passage quoted from a lesson or a reply, inline. Quotes keep their
  * maths as TeX, so that is drawn; everything else stays literal, because a
@@ -674,6 +678,13 @@ export const Markdown = memo(function Markdown({
  */
 export function QuotedPassage({ text }: { text: string }) {
   return splitMath(text).map((part, index) =>
-    typeof part === "string" ? part : <MarkdownMath key={index} text={part.text} />
+    typeof part === "string" ? (
+      part
+    ) : (
+      // KaTeX numbers equations down the page, so a quoted one counts on its own.
+      <span key={index} className="[counter-reset:katexEqnNo]">
+        <MarkdownMath text={part.text} display={DISPLAY_ONLY_MATH.test(part.text)} inline />
+      </span>
+    )
   )
 }

@@ -10,6 +10,7 @@
 import {
   findPhrase,
   findQuote,
+  hasCopiedMath,
   normalizePassage,
   sentenceBoundsAt,
 } from "../lesson-passage.ts"
@@ -35,6 +36,13 @@ const COMPONENT_SELECTOR = [
   "table",
 ].join(", ")
 
+/**
+ * Left out of a quote: icon buttons, source chips and hidden text. A link to an
+ * annotation is a button too, but its words are part of the sentence.
+ */
+const UNQUOTED_SELECTOR =
+  'button[aria-label]:not([data-quotable]), .sr-only, [aria-hidden="true"]'
+
 /** Prose quoted one sentence at a time. */
 const PROSE_SELECTOR = "p, li, blockquote, h1, h2, h3, h4, h5, h6"
 
@@ -49,13 +57,15 @@ type TextPiece =
 
 /**
  * Reads the TeX source KaTeX keeps beside what it draws, on one line, since a
- * formula between single dollars can't span several.
+ * formula between single dollars can't span several. Dollars inside it, as in
+ * `\text{if $x>0$}`, become `\(` and `\)`, which mean the same there.
  */
 function mathSource(element: Element): string {
   const source = element
     .querySelector('annotation[encoding="application/x-tex"]')
     ?.textContent?.trim()
     .replace(/\s+/g, " ")
+    .replace(/(?<!\\)\$((?:\\.|[^\\$])*)\$/g, "\\($1\\)")
   return source ? `$${source}$` : ""
 }
 
@@ -83,7 +93,7 @@ function readPieces(root: Node): { text: string; pieces: TextPiece[] } {
       if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) node.childNodes.forEach(visit)
       return
     }
-    if (node.matches('button[aria-label], .sr-only, [aria-hidden="true"]')) return
+    if (node.matches(UNQUOTED_SELECTOR)) return
     if (node.matches(".katex")) {
       const source = mathSource(node)
       pieces.push({ kind: "math", element: node, start: text.length, length: source.length })
@@ -180,11 +190,22 @@ function readDrawnPieces(root: Node): { text: string; pieces: TextPiece[] } {
  * @returns The range it covers, or null when the content doesn't hold it.
  */
 export function rangeOfQuote(root: Element, quote: string): Range | null {
-  const readings = [readPieces(root), readDrawnPieces(root)]
+  const drawn = readDrawnPieces(root)
+  if (hasCopiedMath(quote)) {
+    // A copied `𝑛` reads as `nn`, which is also in "running", so it must touch a formula.
+    const formulas = drawn.pieces.filter(
+      (piece) => piece.kind === "text" && formulaAround(piece.node)
+    )
+    const found = findQuote(drawn.text, quote, {
+      accepts: (start, end) =>
+        formulas.some((piece) => start < piece.start + piece.length && end > piece.start),
+    })
+    if (found) return rangeOverText(drawn.pieces, found.start, found.end)
+  }
   // A whole match in either reading is surer than an opening in the first.
   for (const byOpening of [false, true]) {
-    for (const { text, pieces } of readings) {
-      const found = findQuote(text, quote, byOpening)
+    for (const { text, pieces } of [readPieces(root), drawn]) {
+      const found = findQuote(text, quote, { byOpening })
       if (found) return rangeOverText(pieces, found.start, found.end)
     }
   }
