@@ -57,10 +57,16 @@ export function useMentionPicker({
   onError: (message: string) => void
 }) {
   const listId = useId()
-  const [typed, setTyped] = useState<MentionQuery>()
+  /** The `@` being typed, and the message as it was then. */
+  const [typed, setTyped] = useState<MentionQuery & { text: string }>()
   /** Where the `@` is that Escape closed the list on, which typing on doesn't open again. */
   const [closedAt, setClosedAt] = useState<number>()
   const [activeKey, setActiveKey] = useState<string>()
+  // Typing always comes through `follow`. Text that changed without it was sent, dictated or put back.
+  if (typed && typed.text !== composer.text) {
+    setTyped(undefined)
+    setClosedAt(undefined)
+  }
 
   const wanted = typed !== undefined && typed.start !== closedAt
   const { options, loading, failed, retry } = useMentionOptions(wanted)
@@ -85,8 +91,8 @@ export function useMentionPicker({
   const follow = (field: HTMLTextAreaElement): void => {
     const { value, selectionStart, selectionEnd } = field
     const next = selectionStart === selectionEnd ? mentionQueryAt(value, selectionStart, mentions) : undefined
+    setTyped(next && { ...next, text: value })
     if (next?.start === typed?.start && next?.query === typed?.query) return
-    setTyped(next)
     // What was picked out belonged to the old search.
     setActiveKey(undefined)
     // The next `@`, or this one typed again, opens the list.
@@ -169,12 +175,10 @@ export function useMentionPicker({
       insert(apart ? " @" : "@", selectionStart, selectionEnd)
     },
     /**
-     * Handles a key before the composer does.
+     * Handles a key before the composer does. Don't pass one that an input method is composing with.
      * @returns Whether the key was for the list or a mention, so the composer leaves it.
      */
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
-      // Keys pressed while an input method is composing are for it.
-      if (event.nativeEvent.isComposing) return false
       const field = event.currentTarget
       const plain = !event.metaKey && !event.ctrlKey && !event.altKey
       if (event.key === "Backspace" && plain && field.selectionStart === field.selectionEnd) {
