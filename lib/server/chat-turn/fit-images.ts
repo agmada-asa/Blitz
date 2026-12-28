@@ -7,7 +7,9 @@
  * the text in a screenshot needs to stay readable. The originals are only read.
  */
 
-import { chatImageTypeOf, type ChatImageMimeType } from "../chat-attachments.ts"
+import type { Sharp, SharpOptions } from "sharp"
+
+import { chatImageTypeOf } from "../chat-attachments.ts"
 import type { ProviderImageAttachment } from "../providers/types.ts"
 
 /**
@@ -20,16 +22,21 @@ export const MAX_TURN_IMAGE_BYTES = 14_000_000
 /** Largest single image sent: Claude Code and Amazon Bedrock take 5 MB each, in base64. */
 export const MAX_SENT_IMAGE_BYTES = 3_700_000
 
+/** One size of copy to try. */
+type CopySize = { readonly pixels: number; readonly quality: number }
+
+/** At this size, 11 pt text in a full-screen Retina screenshot is still readable. */
+const SMALLEST: CopySize = { pixels: 1_250_000, quality: 70 }
+
 /**
  * The copies to try, largest first. No model loses detail to the first: Claude
  * looks at 3.75 million pixels of an image at most, and Codex sends 2.56 million.
- * At the last, 11 pt text in a full-screen Retina screenshot is still readable.
  */
-const COPIES = [
+const COPIES: readonly CopySize[] = [
   { pixels: 3_750_000, quality: 85 },
   { pixels: 2_500_000, quality: 80 },
-  { pixels: 1_250_000, quality: 70 },
-] as const
+  SMALLEST,
+]
 
 /** Longest side WebP can store. */
 const MAX_WEBP_SIDE = 16_383
@@ -56,36 +63,41 @@ export type FittedImages<Id extends string = string> = {
   leftOut: { id: Id; name: string }[]
 }
 
-/** Runs `work` on every item, a few at a time. */
-async function eachFew<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
-  const queue = items.values()
-  await Promise.all(
-    Array.from({ length: IMAGES_AT_ONCE }, async () => {
-      for (const item of queue) await work(item)
-    })
-  )
-}
+/** Opens an image; see `loadImageLibrary`. */
+type OpenImage = (bytes: Uint8Array) => Sharp
 
 /**
- * Makes a smaller WebP copy of an image, the right way up. An animation keeps
- * its first frame.
- *
- * @throws When the image can't be decoded, or this computer has no build of the image library.
+ * Loads the image library when it is first needed, so a computer it has no
+ * build for can still chat. Images are then sent as they are, if they fit.
  */
+async function loadImageLibrary(): Promise<OpenImage | undefined> {
+  try {
+    const { default: sharp } = await import("sharp")
+    // Its default also refuses pictures that have harmless flaws but still decode.
+    const options: SharpOptions = { failOn: "error" }
+    return (bytes) => sharp(bytes, options)
+  } catch (error) {
+    console.warn("Chat images can't be made smaller on this computer", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    })
+    return undefined
+  }
+}
+
+/** Makes a smaller WebP copy of an image, the right way up. An animation keeps its first frame. */
 async function smallerCopy(
+  open: OpenImage,
   bytes: Uint8Array,
-  { pixels, quality }: (typeof COPIES)[number]
+  { pixels, quality }: CopySize
 ): Promise<Uint8Array> {
-  // Loaded when needed, so a computer it has no build for can still chat.
-  const { default: sharp } = await import("sharp")
-  const { autoOrient: size } = await sharp(bytes).metadata()
+  const { autoOrient: size } = await open(bytes).metadata()
   const scale = Math.min(
     1,
     // By area, not by side, so a long scrolling screenshot stays readable.
     Math.sqrt(pixels / (size.width * size.height)),
     MAX_WEBP_SIDE / Math.max(size.width, size.height)
   )
-  return sharp(bytes)
+  return open(bytes)
     .autoOrient()
     .resize({
       width: Math.max(1, Math.round(size.width * scale)),
@@ -95,6 +107,18 @@ async function smallerCopy(
     // Without it, coloured text blurs.
     .webp({ quality, smartSubsample: true })
     .toBuffer()
+}
+
+/** Whether a whole image can be read. One that was cut short starts like any other. */
+async function decodes(open: OpenImage, bytes: Uint8Array): Promise<boolean> {
+  return open(bytes)
+    .resize(16, 16)
+    .raw()
+    .toBuffer()
+    .then(
+      () => true,
+      () => false
+    )
 }
 
 /**
@@ -116,81 +140,111 @@ function fairShare(sizes: readonly number[], room: number): number {
  *
  * @param sources - The images, most important first: when even the smallest
  *   copies don't all fit, the later ones are left out.
- * @throws When an original can't be read.
+ * @param signal - Stops the work between images when the turn ends early.
+ * @throws When an original can't be read, or the signal's reason once it aborts.
  */
 export async function fitImages<Id extends string>(
-  sources: readonly ImageSource<Id>[]
+  sources: readonly ImageSource<Id>[],
+  signal?: AbortSignal
 ): Promise<FittedImages<Id>> {
   type Entry = {
     source: ImageSource<Id>
     size: number
     /** What to send; the original until a smaller copy replaces it. */
     copy?: Uint8Array
-    gone?: boolean
-    /** It couldn't be made smaller, so it is only tried once. */
-    fixed?: boolean
+    /** The last size of copy made or tried. */
+    tried?: CopySize
+    /** Set when it can't be sent: its file has gone, or it isn't a whole image. */
+    problem?: "gone" | "damaged"
   }
-  let entries: Entry[] = sources.map((source) => ({ source, size: source.sizeBytes }))
+  const open = sources.length ? await loadImageLibrary() : undefined
+  const entries: Entry[] = sources.map((source) => ({ source, size: source.sizeBytes }))
+  /** The images that can still be sent. */
+  const usable = (): Entry[] => entries.filter(({ problem }) => !problem)
 
-  for (const step of COPIES) {
+  /** Runs `work` on every entry, a few at a time. */
+  const eachFew = async (
+    items: readonly Entry[],
+    work: (entry: Entry) => Promise<void>
+  ): Promise<void> => {
+    const queue = items.values()
+    await Promise.all(
+      Array.from({ length: IMAGES_AT_ONCE }, async () => {
+        for (const entry of queue) {
+          signal?.throwIfAborted()
+          await work(entry)
+        }
+      })
+    )
+  }
+
+  /**
+   * Makes copies of the images over their share of the room that haven't been
+   * tried at this size.
+   *
+   * @returns Whether there were any.
+   */
+  const shrinkLargest = async (open: OpenImage, size: CopySize): Promise<boolean> => {
     const share = Math.min(
       MAX_SENT_IMAGE_BYTES,
-      fairShare(entries.map(({ size }) => size), MAX_TURN_IMAGE_BYTES)
+      fairShare(usable().map((entry) => entry.size), MAX_TURN_IMAGE_BYTES)
     )
-    const large = entries.filter(({ size, fixed }) => size > share && !fixed)
-    if (!large.length) break
+    const large = usable().filter((entry) => entry.size > share && entry.tried !== size)
     await eachFew(large, async (entry) => {
+      entry.tried = size
       const original = await entry.source.read()
       if (!original) {
-        entry.gone = true
+        entry.problem = "gone"
         return
       }
-      const copy = await smallerCopy(original, step).catch((error: unknown) => {
-        console.warn("A chat image could not be made smaller", {
-          message: error instanceof Error ? error.message : "Unknown error",
-        })
-        entry.fixed = true
-        return undefined
-      })
-      if (copy && copy.byteLength < entry.size) {
+      const copy = await smallerCopy(open, original, size).catch(() => undefined)
+      if (!copy) entry.problem = "damaged"
+      else if (copy.byteLength < entry.size) {
         entry.copy = copy
         entry.size = copy.byteLength
       }
     })
-    entries = entries.filter(({ gone }) => !gone)
+    return large.length > 0
   }
 
-  // Originals are read only once they are sure to be sent.
+  if (open) {
+    for (const size of COPIES) await shrinkLargest(open, size)
+    // When the largest stay over their share, the next largest have to give way.
+    while (await shrinkLargest(open, SMALLEST));
+  }
+
+  // Originals are read only once there is room for them.
   let room = MAX_TURN_IMAGE_BYTES
-  const chosen = entries.filter(({ size }) => {
+  const chosen = usable().filter(({ size }) => {
     if (size > MAX_SENT_IMAGE_BYTES || size > room) return false
     room -= size
     return true
   })
-  const sent = new Map<Entry, { data: Uint8Array; mimeType: ChatImageMimeType }>()
+  const sent = new Map<Entry, ProviderImageAttachment>()
   await eachFew(chosen, async (entry) => {
     const data = entry.copy ?? (await entry.source.read())
-    if (!data) entry.gone = true
+    if (!data) {
+      entry.problem = "gone"
+      return
+    }
     // Read from the bytes: a file can be named as another type, which providers refuse.
-    const mimeType = data && chatImageTypeOf(data)
-    if (data && mimeType) sent.set(entry, { data, mimeType })
+    const mimeType = chatImageTypeOf(data)
+    // A provider can refuse the whole message over one damaged image.
+    if (!mimeType || (!entry.copy && open && !(await decodes(open, data)))) return
+    sent.set(entry, {
+      type: "image",
+      mimeType,
+      data: Buffer.from(data).toString("base64"),
+      name: entry.source.name,
+    })
   })
 
   const fitted: FittedImages<Id> = { images: [], leftOut: [] }
   for (const entry of entries) {
     const { id, name } = entry.source
     const image = sent.get(entry)
-    if (image)
-      fitted.images.push({
-        id,
-        image: {
-          type: "image",
-          mimeType: image.mimeType,
-          data: Buffer.from(image.data).toString("base64"),
-          name,
-        },
-      })
-    else if (!entry.gone) fitted.leftOut.push({ id, name })
+    if (image) fitted.images.push({ id, image })
+    else if (entry.problem !== "gone") fitted.leftOut.push({ id, name })
   }
   return fitted
 }

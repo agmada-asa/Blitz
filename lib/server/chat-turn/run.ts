@@ -206,6 +206,8 @@ async function firstAttempt(options: ReplyOptions): Promise<CardChatResult> {
       reason !== "usage-limit"
     ) {
       console.warn("Workspace chat is moving provider without its earlier images")
+      // The next attempt tells the learner and the model about them.
+      for (const { id, name } of plan.earlierImages) native.leftOut.set(id, name)
       return run(prompt, { seed: plan.seed })
     }
     if (!turn.providerSessionId || attempt.accepted || reason !== "transport") throw error

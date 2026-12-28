@@ -71,6 +71,8 @@ type PromptOptions = {
   native: NativeImages
   /** Who owns the chat's uploads, to read earlier images. */
   owners: { ownerProjectId?: Id<"projects">; chatId?: Id<"workspaceChats"> }
+  /** Stops reading earlier images when the turn ends early. */
+  signal: AbortSignal
 }
 
 /** Builds the prompts one turn may need, each only when asked for. */
@@ -95,7 +97,13 @@ export function createTurnPrompts(options: PromptOptions) {
     })
   /** Adds the images earlier turns attached, which a new session has not seen. */
   const addEarlierImages = (images: NativeImages): Promise<void> =>
-    appendReplayImages(client, turn.replayContext.attachments, options.owners, images)
+    appendReplayImages(
+      client,
+      turn.replayContext.attachments,
+      options.owners,
+      images,
+      options.signal
+    )
   let replayed: Promise<string> | undefined
   return {
     /** What the provider is asked, before any material or history. */
@@ -151,6 +159,8 @@ export type SessionPlan = {
   seed: PortableTranscript | undefined
   /** This turn's images, and any earlier ones a seeded session is given too. */
   images: NativeImages["images"]
+  /** The earlier images among them, to name should the session have to go without. */
+  earlierImages: { id: Id<"chatDocuments">; name: string }[]
   /** Whether the session compacts before the turn. */
   compactFirst: boolean
   /** The runtime turn to rewind to before, for a redo. */
@@ -193,6 +203,7 @@ export async function planSession(options: {
     teach && !replay && features.compact && turn.context.compactFirst
   const restate = teach && !replay && !compactFirst && turn.context.restate
   let images = native.images
+  let earlierImages: SessionPlan["earlierImages"] = []
   if (seed) {
     // Images carried to a new provider are extra: one that can't be read,
     // or a model that takes none, must not stop the chat from moving.
@@ -207,6 +218,7 @@ export async function planSession(options: {
         console.warn("Workspace chat could not carry over an earlier image")
       )
     images = carried.images
+    earlierImages = carried.sources.slice(native.sources.length)
   }
   return {
     prompt: seed
@@ -224,6 +236,7 @@ export async function planSession(options: {
     fork,
     seed,
     images,
+    earlierImages,
     compactFirst,
     rewindBeforeTurnId:
       turn.redo && !replay && features.rewind ? turn.redo.beforeTurnId : undefined,

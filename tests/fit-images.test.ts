@@ -39,6 +39,8 @@ const small = await sharp({ create: { width: 40, height: 30, channels: 3, backgr
   .toBuffer()
 /** About 8 MB: twice what one image may be. */
 const heavy = await noise(2000, 1300).png({ compressionLevel: 1 }).toBuffer()
+/** Under the limit for one image, no larger than the smallest copy, and too noisy to compress well. */
+const dense = await noise(1200, 1000).png({ compressionLevel: 1 }).toBuffer()
 
 /** The bytes that would be sent for each image. */
 const sentBytes = ({ images }: Awaited<ReturnType<typeof fitImages>>): Buffer[] =>
@@ -103,6 +105,8 @@ test("images that can't be shown are named, and one whose file has gone is not",
     source("good", small),
     source("damaged", Buffer.from("not an image")),
     source("cut-short", heavy.subarray(0, 5_000_000)),
+    // Small enough to send as it is, so nothing else would notice.
+    source("cut-short-small", dense.subarray(0, dense.byteLength / 2)),
     source("gone", null, 100),
     source("gone-large", null, 9_000_000),
   ])
@@ -111,13 +115,55 @@ test("images that can't be shown are named, and one whose file has gone is not",
   assert.deepEqual(fitted.leftOut, [
     { id: "damaged", name: "damaged.png" },
     { id: "cut-short", name: "cut-short.png" },
+    { id: "cut-short-small", name: "cut-short-small.png" },
   ])
 })
 
+test("a large photo with harmless stray bytes is still sent", async () => {
+  const photo = await noise(2000, 1300)
+    .jpeg({ quality: 100, chromaSubsampling: "4:4:4" })
+    .toBuffer()
+  assert.ok(photo.byteLength > MAX_SENT_IMAGE_BYTES)
+  // Between two parts of the file, where decoders skip them.
+  const flawed = Buffer.concat([photo.subarray(0, 2), Buffer.alloc(40, 7), photo.subarray(2)])
+  await assert.rejects(sharp(flawed, { failOn: "warning" }).raw().toBuffer())
+
+  const fitted = await fitImages([source("photo", flawed)])
+  assert.deepEqual(fitted.images.map(({ id }) => id), ["photo"])
+})
+
+test("smaller images give way too when the largest can't shrink enough", async () => {
+  // The dense ones stay large at the smallest size, so the light ones, sent as they
+  // are at first, have to shrink for all of them to fit.
+  const light = await noise(700, 230).png({ compressionLevel: 1 }).toBuffer()
+  const sources = [
+    ...Array.from({ length: 14 }, (_, index) => source(`dense${index}`, dense)),
+    ...Array.from({ length: 14 }, (_, index) => source(`light${index}`, light)),
+  ]
+  const fitted = await fitImages(sources)
+
+  assert.deepEqual(fitted.leftOut, [])
+  assert.deepEqual(fitted.images.map(({ id }) => id), sources.map(({ id }) => id))
+})
+
+test("a turn that ends early stops the work", async () => {
+  const stop = new AbortController()
+  let reads = 0
+  const sources = Array.from({ length: 12 }, (_, index) => ({
+    ...source(`q${index}`, heavy),
+    read: async () => {
+      if (++reads === 2) stop.abort(new Error("Paused"))
+      return heavy
+    },
+  }))
+
+  await assert.rejects(fitImages(sources, stop.signal), /Paused/)
+  // Only the few already under way.
+  assert.ok(reads <= 4, `${reads}`)
+})
+
 test("when even small copies don't all fit, the first images are kept", async () => {
-  // Already no larger than the smallest copy, and too noisy to compress well.
-  const dense = await noise(1200, 1000).png({ compressionLevel: 1 }).toBuffer()
-  const sources = Array.from({ length: 30 },(_, index) => source(`p${index}`, dense))
+  const sources = Array.from({ length: 30 }, (_, index) => source(`p${index}`, dense))
   const fitted = await fitImages(sources)
 
   const ids = [...fitted.images, ...fitted.leftOut].map(({ id }) => id)

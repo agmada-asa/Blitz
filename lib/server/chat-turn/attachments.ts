@@ -33,8 +33,9 @@ export type AttachmentOwners = {
 
 /** Images a turn hands the provider natively, and which documents they came from. */
 export type NativeImages = {
+  /** What is sent; empty until `fitTurnImages` fills it in. */
   images: ProviderImageAttachment[]
-  /** The originals of this turn's images, to fit again beside earlier ones. */
+  /** The originals, this turn's first and then any earlier ones, newest first. */
   sources: ImageSource<Id<"chatDocuments">>[]
   /** Names of images the provider can't be shown, which the learner is told. */
   leftOut: Map<Id<"chatDocuments">, string>
@@ -210,14 +211,14 @@ function isStoredImageMimeType(
 /**
  * Fills in this turn's uploaded files from their saved documents. Each file's
  * text replaces what the browser sent, within a shared 96,000-character budget
- * (24,000 per file), and images are also read for the provider to see natively,
- * made smaller when they are too large for one request.
+ * (24,000 per file), and images are listed for `fitTurnImages` to read.
  *
  * @param client - Convex client for the personal deployment.
  * @param attachments - The request's attachments; file entries are updated in place.
  * @param owners - Project and chat that may own the saved documents.
- * @returns The native images, any that can't be shown, and every uploaded
- *   document this turn sent, so replayed history does not add them twice.
+ * @returns The native images' originals, any that are too large to read, and
+ *   every uploaded document this turn sent, so replayed history does not add
+ *   them twice.
  * @throws When a file is missing or not owned by this chat, or an image's storage is unavailable.
  */
 export async function resolveSubmittedAttachments(
@@ -260,10 +261,8 @@ export async function resolveSubmittedAttachments(
     if (!attachment.text) attachment.text = `[Attached file: ${document.filename}]`
     attachmentBudget = Math.max(0, attachmentBudget - attachment.text.length)
   }
-  const fitted = await fitImages(sources)
-  for (const { id, name } of fitted.leftOut) leftOut.set(id, name)
   return {
-    images: fitted.images.map(({ image }) => image),
+    images: [],
     sources,
     leftOut,
     documentIds: new Set(
@@ -272,6 +271,33 @@ export async function resolveSubmittedAttachments(
         .filter((id): id is Id<"chatDocuments"> => Boolean(id))
     ),
   }
+}
+
+/**
+ * Reads a turn's images and makes them fit one request. It can take seconds for
+ * a message full of large screenshots, so it runs once the message is saved and
+ * can be paused.
+ *
+ * @param native - The turn's images; what is sent, and what can't be, is updated in place.
+ * @param signal - Stops the work when the turn ends early.
+ * @param earlier - Originals from earlier turns to fit beside them, newest first.
+ * @throws When an image of this message can't be read, or the turn has ended.
+ */
+export async function fitTurnImages(
+  native: NativeImages,
+  signal: AbortSignal,
+  earlier: NativeImages["sources"] = []
+): Promise<void> {
+  const fitted = await fitImages([...native.sources, ...earlier], signal)
+  for (const { id, name } of fitted.leftOut) native.leftOut.set(id, name)
+  const isEarlier = new Set(earlier.map(({ id }) => id))
+  const ordered = [
+    ...fitted.images.filter(({ id }) => !isEarlier.has(id)),
+    ...fitted.images.filter(({ id }) => isEarlier.has(id)).reverse(),
+  ]
+  // In place, because the session's plan already holds this list.
+  native.images.splice(0, native.images.length, ...ordered.map(({ image }) => image))
+  native.sources = [...native.sources, ...earlier]
 }
 
 /**
@@ -284,12 +310,14 @@ export async function resolveSubmittedAttachments(
  * @param attachments - Attachments saved on earlier turns.
  * @param owners - The chat, and its project, that may own them.
  * @param native - This turn's images; updated in place.
+ * @param signal - Stops the work when the turn ends early.
  */
 export async function appendReplayImages(
   client: ConvexHttpClient,
   attachments: readonly WorkspaceChatInlineAttachment[],
   owners: AttachmentOwners,
-  native: NativeImages
+  native: NativeImages,
+  signal: AbortSignal
 ): Promise<void> {
   /** The earlier images' originals, newest first. */
   const earlier: NativeImages["sources"] = []
@@ -322,14 +350,5 @@ export async function appendReplayImages(
           ),
       })
   }
-  if (!earlier.length) return
-  const fitted = await fitImages([...native.sources, ...earlier])
-  for (const { id, name } of fitted.leftOut) native.leftOut.set(id, name)
-  const current = new Set(native.sources.map(({ id }) => id))
-  const ordered = [
-    ...fitted.images.filter(({ id }) => current.has(id)),
-    ...fitted.images.filter(({ id }) => !current.has(id)).reverse(),
-  ]
-  // In place, because the session's plan already holds this list.
-  native.images.splice(0, native.images.length, ...ordered.map(({ image }) => image))
+  if (earlier.length) await fitTurnImages(native, signal, earlier)
 }

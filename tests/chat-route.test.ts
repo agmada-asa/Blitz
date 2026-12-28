@@ -133,8 +133,10 @@ after(async () => {
 
 const CHAT = "chat-1"
 const REPLY = "reply-1"
-/** The bytes every PNG starts with, which is all Blitz reads of a small one. */
-const PNG = [137, 80, 78, 71, 13, 10, 26, 10]
+/** A small whole picture: one that can't be decoded is never sent. */
+const PNG = await sharp({ create: { width: 4, height: 3, channels: 3, background: "#123456" } })
+  .png()
+  .toBuffer()
 
 /** What `workspaceChats:startTurn` returns for an ordinary next turn. */
 function startedTurn(overrides: Record<string, unknown> = {}) {
@@ -709,6 +711,35 @@ test("an image that can't be shown is named to the learner and the model", async
   ])
 })
 
+test("images are read once the message is saved, so a slow or failed one never loses it", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const stored = join(directory, "unreadable.png")
+  await writeFile(stored, PNG)
+  // The file can be copied for the agent, but its image data can't be loaded.
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/lost.png`, stored)
+  harness.handlers["chatCitations:getDocument"] = () => ({
+    _id: "lost",
+    filename: "lost.png",
+    mimeType: "image/png",
+    sizeBytes: PNG.length,
+    ownerToken: token,
+    relativeKey: "uploads/lost.png",
+    text: "",
+  })
+
+  const { events } = await post(
+    message({
+      attachments: [{ kind: "file", label: "upload", documentId: "lost", ownerToken: token }],
+    })
+  )
+
+  assert.deepEqual(events.map(({ type }) => type), ["started", "error"])
+  assert.equal(calls("workspaceChats:startTurn").length, 1)
+  assert.equal(calls("workspaceChats:fail").length, 1)
+  assert.equal(harness.requests.length, 0)
+})
+
 test("a file the chat does not own stops the turn before it starts", async () => {
   harness.handlers["chatCitations:getDocument"] = () => null
 
@@ -1137,7 +1168,7 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
     _id: "doc-1",
     filename: "diagram.png",
     mimeType: "image/png",
-    sizeBytes: 4,
+    sizeBytes: PNG.length,
     ownerToken: token,
     relativeKey: "uploads/diagram.png",
   })
@@ -1178,6 +1209,13 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
     [1, 0]
   )
   assert.deepEqual(harness.requests[1].seed, harness.handoffSeed)
+  // The learner and the model are told which image the new session goes without.
+  assert.doesNotMatch(harness.requests[0].prompt, /could not be shown/)
+  assert.match(harness.requests[1].prompt, /could not be shown to you: \["diagram\.png"\]/)
+  assert.deepEqual(
+    calls("workspaceChats:addNotice").map(({ notice }) => notice),
+    [{ kind: "unseen-images", message: "diagram.png" }]
+  )
 })
 
 test("earlier files are sent again whoever owns them, without one that has gone", async () => {
