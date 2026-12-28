@@ -60,6 +60,12 @@ test("Tab puts an item inside the one above, where Markdown nests it", () => {
   assert.equal(list.type === "list" && list.items.length, 1)
 })
 
+test("everything in an item moves with it, over blank lines too", () => {
+  assert.equal(moveIn("- a\n- b|\n  ```\n  x\n\n  y\n  ```\n- c"), "- a\n  - b|\n    ```\n    x\n\n    y\n    ```\n- c")
+  assert.equal(moveOut("- a\n  - b|\n\n    more"), "- a\n- b|\n\n  more")
+  assert.equal(newLine("8. a|\n9. b\n\n   more"), "8. a\n9. |\n10. b\n\n    more")
+})
+
 test("Shift and Tab take it out again", () => {
   assert.equal(moveOut("- a\n  - b|"), "- a\n- b|")
   assert.equal(moveOut("1. a\n   1. b|\n   2. c\n2. d"), "1. a\n2. b|\n   1. c\n3. d")

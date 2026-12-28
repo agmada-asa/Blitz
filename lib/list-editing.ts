@@ -8,16 +8,13 @@
  * is what puts one list inside another once the message is drawn.
  */
 
-import { draftRuns } from "./markdown-draft.ts"
+import { draftRuns, indentOf } from "./markdown-draft.ts"
 
 /** The text after an edit, and where its cursor goes. */
 export type TextEdit = { text: string; cursor: number }
 
 /** A list item: its indent, marker, number and delimiter, the space after, and a task's box. */
 const ITEM = /^([ \t]*)([-*+]|(\d{1,9})([.)]))([ \t]+)(\[[ xX]\][ \t]+)?/
-
-/** How far in a line starts, with a tab as four spaces. */
-const indentOf = (line: string): number => /^[ \t]*/.exec(line)![0].replace(/\t/g, "    ").length
 
 /** Starts a line further in, or further out. */
 const reindent = (line: string, by: number): string => {
@@ -47,14 +44,20 @@ function renumber(lines: string[], from: number, indent: number, delimiter: stri
   let number = next
   /** How much wider the last number became, which moves what is inside its item. */
   let wider = 0
-  for (let index = from; index < lines.length && lines[index].trim(); index += 1) {
+  /** Whether there has been a blank line. What is inside an item goes on after one, but its list may be another. */
+  let apart = false
+  for (let index = from; index < lines.length; index += 1) {
     const line = lines[index]
+    if (!line.trim()) {
+      apart = true
+      continue
+    }
     if (indentOf(line) > indent) {
       if (wider) lines[index] = reindent(line, wider)
       continue
     }
     const item = ITEM.exec(line)
-    if (!item || indentOf(line) < indent || item[4] !== delimiter) return
+    if (apart || !item || indentOf(line) < indent || item[4] !== delimiter) return
     lines[index] = `${item[1]}${number}${delimiter}${line.slice(item[1].length + item[2].length)}`
     wider = String(number).length - item[3].length
     number += 1
@@ -130,7 +133,9 @@ export function shiftItem(text: string, cursor: number, way: "in" | "out"): Text
 
   lines[index] = reindent(line, to - from)
   for (let inside = index + 1; inside < lines.length; inside += 1) {
-    if (!lines[inside].trim() || indentOf(lines[inside]) <= from) break
+    // A blank line doesn't end an item: what is indented for it after one is still inside it.
+    if (!lines[inside].trim()) continue
+    if (indentOf(lines[inside]) <= from) break
     lines[inside] = reindent(lines[inside], to - from)
   }
   if (item[3]) {
