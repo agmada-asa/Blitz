@@ -1132,6 +1132,59 @@ test("an earlier image the new provider can't take, or Blitz can't read, doesn't
   assert.deepEqual(harness.requests[1].seed, harness.handoffSeed)
 })
 
+test("earlier files are sent again whoever owns them, without one that has gone", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const png = new Uint8Array([137, 80, 78, 71])
+  const stored = join(directory, "earlier.png")
+  await writeFile(stored, png)
+  harness.files.set(`${chatStorageId(token)}/uploads/here.png`, png)
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/here.png`, stored)
+  // Both were sent before the chat joined its project, so only the chat owns them.
+  harness.handlers["workspaceChats:replySelection"] = () => ({
+    projectId: "project-1",
+    providerId: null,
+    providerModel: null,
+    providerEffort: null,
+  })
+  harness.handlers["chatCitations:getDocument"] = (args) =>
+    args.chatId === CHAT
+      ? {
+          _id: args.documentId,
+          filename: `${args.documentId}.png`,
+          mimeType: "image/png",
+          sizeBytes: png.byteLength,
+          ownerToken: token,
+          relativeKey: `uploads/${args.documentId}.png`,
+        }
+      : null
+  const earlier = (documentId: string) => ({
+    kind: "file",
+    label: `${documentId}.png`,
+    text: "",
+    documentId,
+    mimeType: "image/png",
+  })
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      shouldReplayContext: true,
+      replayContext: {
+        messages: [],
+        projectIds: [],
+        attachments: [earlier("gone"), earlier("here")],
+      },
+    })
+  harness.attempts = [replies("Still here.")]
+
+  const { events } = await post(message())
+
+  assert.equal(events.at(-1)?.type, "complete")
+  assert.deepEqual(
+    harness.requests[0].attachments?.map(({ name }) => name),
+    ["here.png"]
+  )
+})
+
 test("a drafted message that names no topic is searched by its card's question", async () => {
   harness.handlers["chatContext:getCard"] = () => CARD
   harness.attempts = [replies("Think about negation.")]

@@ -10,6 +10,7 @@ import {
 } from "../interactive-blocks.ts"
 import { isTeachRedoStyle, type TeachRedoStyle } from "../teach.ts"
 import { TUTOR_REPLY_GUIDANCE } from "../teaching-voice.ts"
+import { MAX_REPLAY_ATTACHMENTS } from "../chat-replay.ts"
 import { vizAttachmentPage } from "../viz-pages.ts"
 import { BLITZ_GUIDE_PROMPT } from "./blitz-guide.ts"
 
@@ -17,8 +18,6 @@ import { BLITZ_GUIDE_PROMPT } from "./blitz-guide.ts"
 export const MAX_WORKSPACE_CHAT_MESSAGE_LENGTH = 4_000
 /** Maximum attachment text accepted in one request. */
 export const MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS = 96_000
-/** Maximum historical attachments replayed into one model turn. */
-export const MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS = 8
 /** Server-owned prompt used to resume an interrupted assistant response. */
 export const WORKSPACE_CHAT_CONTINUATION_PROMPT =
   "Continue the interrupted response from where it stopped. Do not repeat text that was already completed."
@@ -581,7 +580,10 @@ export function combineWorkspaceChatContinuation(
   return `${prefix}${continuation}`.slice(0, 250_000)
 }
 
-/** Merges current and persisted context without exceeding request attachment bounds. */
+/**
+ * Merges current and persisted context without exceeding request attachment
+ * bounds. When not everything earlier fits, the newest is kept.
+ */
 export function mergeWorkspaceChatReplay(
   request: WorkspaceChatRequest,
   replay: WorkspaceChatReplayContext
@@ -595,7 +597,7 @@ export function mergeWorkspaceChatReplay(
     if (
       projectIds.length >= 3 ||
       files + projectIds.length + (card ? 1 : 0) >=
-        MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS
+        MAX_REPLAY_ATTACHMENTS
     )
       break
     if (!projectIds.includes(projectId)) projectIds.push(projectId)
@@ -605,7 +607,8 @@ export function mergeWorkspaceChatReplay(
   let remainingCharacters =
     MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS -
     attachments.reduce((total, attachment) => total + attachment.text.length, 0)
-  for (const attachment of replay.attachments) {
+  const earlier: typeof attachments = []
+  for (const attachment of [...replay.attachments].reverse()) {
     if (remainingCharacters <= 0) break
     const page = vizAttachmentPage(attachment.text)
     if (page) {
@@ -613,14 +616,15 @@ export function mergeWorkspaceChatReplay(
       if (pages.has(page)) continue
     } else if (
       files + projectIds.length + (card ? 1 : 0) >=
-      MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS
+      MAX_REPLAY_ATTACHMENTS
     )
       continue
     else files += 1
     const text = attachment.text.slice(0, remainingCharacters)
-    attachments.push({ ...attachment, text })
+    earlier.push({ ...attachment, text })
     remainingCharacters -= text.length
   }
+  attachments.push(...earlier.reverse())
 
   return {
     request: { ...request, projectIds, attachments },

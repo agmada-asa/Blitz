@@ -11,7 +11,7 @@ import { HugeiconsIcon } from "@hugeicons/react"
 import { useQuery } from "convex/react"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 
-import { AttachmentChip } from "@/components/chat/chat-message-chips"
+import { AttachmentList } from "@/components/chat/attachment-list"
 import {
   AddToMessageMenu,
   AttachProjectDialog,
@@ -19,6 +19,7 @@ import {
   COMPOSER_OPTIONS,
   COMPOSER_OPTIONS_BUTTON,
   COMPOSER_TEXT,
+  UploadStatus,
   type ComposerAttachments,
 } from "@/components/chat/composer-attachments"
 import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
@@ -133,17 +134,18 @@ export function LabRequest({
   return (
     <div className="mx-auto w-full max-w-174">
       {attachments.length ? (
-        <ul aria-label="Attached to this lab" className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-          {attachments.map((attachment) => (
-            <AttachmentChip
-              key={attachment.id}
-              kind={attachment.kind}
-              label={attachment.label}
-              previewUrl={attachment.previewUrl}
-              onRemove={sending ? undefined : () => composer.remove(attachment)}
-            />
-          ))}
-        </ul>
+        <AttachmentList
+          label="Attached to this lab"
+          className="mb-2"
+          items={attachments.map((attachment) => ({
+            id: attachment.id,
+            kind: attachment.kind,
+            label: attachment.label,
+            previewUrl: attachment.previewUrl,
+            foldable: Boolean(attachment.documentId || attachment.url),
+            onRemove: sending ? undefined : () => composer.remove(attachment),
+          }))}
+        />
       ) : null}
       <form onSubmit={submit} className={cn(COMPOSER_BOX, composer.dragging && "ring-2 ring-brand")}>
         <Textarea
@@ -230,7 +232,7 @@ export function LabRequest({
       <DictationStatus dictation={dictation} />
       {composer.uploading ? (
         <p role="status" className="mt-2 text-sm text-muted-foreground">
-          Saving and reading files…
+          <UploadStatus {...composer.progress} />
         </p>
       ) : null}
       {error ? (

@@ -44,6 +44,7 @@ import {
   droppedFiles,
   isComposerImageFile,
 } from "@/lib/client/chat-composer-input"
+import { failedFilesMessage } from "@/lib/attachment-groups"
 import { messageForError } from "@/lib/utils"
 
 /** Maximum project collections accepted with one message. */
@@ -94,6 +95,8 @@ export type ComposerAttachments = {
   chooseFiles: (files: File[]) => Promise<void>
   /** Whether files are being saved, when nothing may be sent. */
   uploading: boolean
+  /** How many of the files being saved are done. */
+  progress: { done: number; total: number }
   /** Whether files are being dragged over the drop area. */
   dragging: boolean
   /** Attaches pasted screenshots. Text and anything else pastes as usual. */
@@ -122,6 +125,7 @@ export function useComposerAttachments({
 }): ComposerAttachments {
   const [attachments, setAttachments] = useState<DraftAttachment[]>(initial ?? [])
   const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState({ done: 0, total: 0 })
   const [dragging, setDragging] = useState(false)
   /** Blocks a second upload batch before the uploading state re-renders. */
   const busy = useRef(false)
@@ -157,7 +161,9 @@ export function useComposerAttachments({
     setUploading(true)
     onError("")
     const projectId = uploadProject(attachments)
-    for (const file of files) {
+    const failures: { name: string; reason: string }[] = []
+    for (const [done, file] of files.entries()) {
+      setProgress({ done, total: files.length })
       try {
         const response = await fetch("/api/chat/files", {
           method: "POST",
@@ -190,9 +196,13 @@ export function useComposerAttachments({
             : {}),
         })
       } catch (fileError) {
-        onError(messageForError(fileError, `Could not read ${file.name}.`))
+        failures.push({
+          name: file.name,
+          reason: messageForError(fileError, "It could not be read."),
+        })
       }
     }
+    if (failures.length) onError(failedFilesMessage(failures))
     busy.current = false
     setUploading(false)
   }
@@ -231,7 +241,18 @@ export function useComposerAttachments({
     },
   })
 
-  return { attachments, setAttachments, add, remove, revokePreviews, chooseFiles, uploading, dragging, paste, dropArea }
+  return { attachments, setAttachments, add, remove, revokePreviews, chooseFiles, uploading, progress, dragging, paste, dropArea }
+}
+
+/** Says files are being saved, and how far along a batch is. */
+export function UploadStatus({ done, total }: ComposerAttachments["progress"]) {
+  return (
+    <>
+      Saving and reading files…
+      {/* Not read out: a count for every file would talk over everything else. */}
+      {total > 1 ? <span aria-hidden="true">{` ${done + 1} of ${total}`}</span> : null}
+    </>
+  )
 }
 
 /** Covers a drop area while files are held over it. The area has to be `relative`. */
