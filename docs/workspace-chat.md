@@ -15,6 +15,16 @@ The composer attaches context as chips above the message field:
 
 Only new attachments are sent with each message. Once an attachment is in the provider's thread its chip stays, because removing it can't remove it from the thread. Every attachment is wrapped as untrusted context. The server caps the message (4,000 characters), attachment text (96,000 characters) and the whole request (140,000 bytes).
 
+### Mentions
+
+Typing `@` in the composer lists lessons, files, labs, recordings, chats and projects, and picking one puts its name in the message. The message stays plain text (`@Week 3`), so titles, exports and every provider read it as it is; what the name points at travels beside it.
+
+- **Rules** (`lib/chat-mentions.ts`): what counts as a mention, how the list is ranked, and how two things with one name are told apart. The browser and the server share it.
+- **Composer**: `use-mention-options.ts` loads the list when it first opens and keeps it for 30 seconds, `mention-picker.tsx` handles the list and its keys, and `mention-parts.tsx` draws a mention. The field is still a plain text field. Once it mentions something, a copy of its text underneath shows the marked names and its own text turns clear, so nothing in the copy may take different room.
+- **Sending**: the request carries only `mentions: [{ type, id, label, projectId? }]`. `lib/server/chat-turn/mentions.ts` reads each one as the message arrives and adds it as an attachment marked with `mention`, which is what lets a saved message link its names. A mention puts at most 24,000 characters in the prompt, choosing the parts nearest the question, and all of it goes in the turn's `attachments/` folder. A mentioned project is searched like an attached one.
+- **Limits**: up to 8 in a message. One that has been deleted stops the message with what to take out, and nothing is sent.
+- **Paused and running replies**: a continuation can't add attachments, so a message with a mention is sent as a message of its own after a paused reply, and waits its turn behind a running one instead of steering it.
+
 Attached material is the main evidence for a reply. When it can't answer the question, or a tool would clearly help, the provider may use what it has, such as live web search on Codex; outside findings are kept apart from source citations.
 
 ## Working project and access
