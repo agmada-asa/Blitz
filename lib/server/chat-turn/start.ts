@@ -99,12 +99,26 @@ export async function loadTurnContext(
             },
           ]
         : []),
-      ...projects.map((project) => ({
-        kind: "project" as const,
-        label: project.title,
-        projectId: project.id,
-      })),
-      ...input.attachments,
+      ...projects.map((project) => {
+        const mention = input.mentions?.find(
+          ({ type, id }) => type === "project" && id === project.id
+        )
+        return {
+          kind: "project" as const,
+          // The name the message uses, so the sent message can find it.
+          label: mention?.label ?? project.title,
+          projectId: project.id,
+          ...(mention ? { mention: { type: mention.type, id: mention.id } } : {}),
+        }
+      }),
+      ...input.attachments.map((attachment) => {
+        const saved = { ...attachment }
+        // Only this turn needs these, and the whole text can be a book.
+        delete saved.fullText
+        delete saved.fullTextPartial
+        delete saved.chunkIds
+        return saved
+      }),
     ],
     modelSettings,
     configuredSelection: chatReplySelection(modelSettings, input.lab ? "lab" : "reply"),

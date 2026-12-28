@@ -584,7 +584,9 @@ export function ChatWorkspace({
             orphans={
               messages.some((message) => message.role === "user")
                 ? []
-                : saved.filter(({ kind }) => kind === "file" || kind === "link")
+                : saved.filter(
+                    ({ kind, mention }) => !mention && (kind === "file" || kind === "link")
+                  )
             }
             hasMessages={messages.length > 0}
             scrolledUp={scrolledUp}
@@ -596,6 +598,7 @@ export function ChatWorkspace({
                 ? ""
                 : error
             }
+            onError={setError}
           />
         </div>
       </div>

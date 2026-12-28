@@ -14,9 +14,10 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Image from "next/image"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 
 import { type FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
+import { mentionedText } from "@/components/chat/mention-parts"
 import { CancelIcon } from "@/components/ui/icon"
 import { Markdown } from "@/components/ui/markdown"
 import {
@@ -24,6 +25,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import type { ChatMention } from "@/lib/chat-mentions"
 import { cn } from "@/lib/utils"
 
 /** The look every chip shares. */
@@ -296,14 +298,24 @@ export function QuotedPassage({ text }: { text: string }) {
  * @param content - The message text.
  * @param annotations - The annotations sent with it. One whose note is the
  * message itself was quoted from a lesson.
+ * @param mentions - What it mentions with `@`, which open from its text.
  */
 export function UserMessageBody({
   content,
   annotations,
+  mentions,
 }: {
   content: string
   annotations: FloatingAnnotation[]
+  mentions: readonly ChatMention[]
 }) {
+  const mentioned = useMemo(
+    () =>
+      mentions.length
+        ? { named: mentions, draw: (text: string) => mentionedText(text, mentions) }
+        : undefined,
+    [mentions]
+  )
   const quotes = annotations.filter((item) => item.note === content)
   const notes = annotations.filter((item) => item.note !== content)
   return (
@@ -316,7 +328,7 @@ export function UserMessageBody({
           <QuotedPassage text={quote.selectedText} />
         </blockquote>
       ))}
-      {content ? <Markdown text={content} /> : null}
+      {content ? <Markdown text={content} mentions={mentioned} /> : null}
       {notes.length ? (
         <div className={cn(content ? "mt-1 flex justify-end" : "flex items-center")}>
           <UserMessageAnnotationsBadge annotations={notes} />

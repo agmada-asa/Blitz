@@ -19,6 +19,7 @@ import type {
 } from "@/components/chat/chat-context"
 import { AttachmentList, type ListedAttachment } from "@/components/chat/attachment-list"
 import { UserMessageBody } from "@/components/chat/chat-message-chips"
+import { mentionedBy } from "@/components/chat/draft-mentions"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
 import { MessageActions } from "@/components/chat/message-actions"
 import {
@@ -43,6 +44,7 @@ import { Textarea } from "@/components/ui/textarea"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import type { AgentRequest } from "@/lib/agent-request"
+import type { ChatMention } from "@/lib/chat-mentions"
 import { agentRequestFromValue } from "@/lib/client/workspace-chat-events"
 import type { LabBlock } from "@/lib/interactive-blocks"
 import { LESSON_SECTION_LABEL_PREFIX } from "@/lib/lesson-passage"
@@ -158,8 +160,9 @@ function chatAnnotations(
 }
 
 /**
- * Finds what was sent with one of the learner's messages. Older chats didn't
- * save which message that was, so theirs sit on the first one.
+ * Finds what was sent with one of the learner's messages, to show above it.
+ * What it mentions shows in its text instead; see `mentionedBy`. Older chats
+ * didn't save which message that was, so theirs sit on the first one.
  */
 function attachmentsSentWith(
   message: SavedChatMessage,
@@ -167,9 +170,9 @@ function attachmentsSentWith(
 ): SavedChatAttachment[] {
   if (message.role !== "user") return []
   const sent = messages.filter((item) => item.role === "user")
-  return attachments.filter(({ label, clientMessageId }) => {
+  return attachments.filter(({ label, clientMessageId, mention }) => {
     // The learner is looking at the lesson; a chip for it adds nothing.
-    if (label.startsWith(LESSON_SECTION_LABEL_PREFIX)) return false
+    if (mention || label.startsWith(LESSON_SECTION_LABEL_PREFIX)) return false
     const known =
       clientMessageId &&
       sent.some((item) => item.clientMessageId === clientMessageId)
@@ -245,6 +248,8 @@ export type MessageRowProps = {
   /** The text in the edit field, while this message is being edited. */
   editText?: string
   attachments: SavedChatAttachment[]
+  /** What it mentions with `@`. */
+  mentions: ChatMention[]
   drillHref?: string
   /** Absent on the learner's own messages. */
   reply?: ReplyFacts
@@ -442,6 +447,7 @@ export const MessageRow = memo(function MessageRow({
   copied,
   editText,
   attachments,
+  mentions,
   drillHref,
   reply,
   actions,
@@ -496,6 +502,7 @@ export const MessageRow = memo(function MessageRow({
           <UserMessageBody
             content={message.content}
             annotations={message.annotations as FloatingAnnotation[]}
+            mentions={mentions}
           />
         )}
       </div>
@@ -655,6 +662,7 @@ export function ChatMessages({
             copied={copiedId === message.id}
             editText={editing.messageId === message.id ? editing.text : undefined}
             attachments={attachmentsSentWith(message, chat)}
+            mentions={mentionedBy(message, chat)}
             // Beside a page being studied, a drill would take the learner away from it.
             drillHref={
               !embedded && chat.projectId

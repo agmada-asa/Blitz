@@ -2,6 +2,7 @@
 
 import type { Id } from "../../convex/_generated/dataModel.js"
 import { isChatFolderId } from "../chat-folder.ts"
+import { parseMentions, type ChatMention } from "../chat-mentions.ts"
 import {
   CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
@@ -54,6 +55,16 @@ export interface WorkspaceChatInlineAttachment {
   filePath?: string
   /** Workspace path of the full page-marked text when only a preview is inline. */
   textWorkspacePath?: string
+  /** What the message mentions with `@` and this label, when this is its text. Only the server adds one. */
+  mention?: Pick<ChatMention, "type" | "id">
+  /** Project a mentioned item is in, whose files the reply may cite. */
+  projectId?: Id<"projects">
+  /** A mention's whole text when `text` is part of it. It goes in the agent's folder and is never saved with the chat. */
+  fullText?: string
+  /** Whether `fullText` stops before the end, as it does for a whole book. Never saved with the chat. */
+  fullTextPartial?: boolean
+  /** Passages found deep in a mentioned book, which the reply may cite. Never saved with the chat. */
+  chunkIds?: Id<"sourceChunks">[]
 }
 
 /** User annotation on a previous assistant response attached to the current turn. */
@@ -103,6 +114,8 @@ export interface WorkspaceChatRequest {
   clientMessageId: string
   projectIds: Id<"projects">[]
   attachments: WorkspaceChatInlineAttachment[]
+  /** What the message mentions with `@`. `withMentions` reads them into the two lists above. */
+  mentions?: ChatMention[]
   annotations?: WorkspaceChatAnnotation[]
 }
 
@@ -461,9 +474,12 @@ export function parseWorkspaceChatRequest(
     throw new Error("The card project is already attached")
   if (!Array.isArray(input.attachments))
     throw new Error("Attachments are invalid")
+  const mentions = parseMentions(input.mentions)
+  if (redo && mentions.length) throw new Error("Redoing a reply cannot add context")
   if (
     continuationOf &&
     (card ||
+      mentions.length > 0 ||
       projectIds.length > 0 ||
       input.attachments.length > 0 ||
       (Array.isArray(input.annotations) && input.annotations.length > 0))
@@ -517,6 +533,7 @@ export function parseWorkspaceChatRequest(
     clientMessageId,
     projectIds,
     attachments,
+    ...(mentions.length ? { mentions } : {}),
     ...(annotations?.length ? { annotations } : {}),
     ...(card ? { card } : {}),
     ...(chatId ? { chatId } : {}),
@@ -666,7 +683,8 @@ export function buildWorkspaceChatPrompt(
     }
   }
   for (const attachment of request.attachments) {
-    const header = `${attachment.kind.toUpperCase()}: ${attachment.label}${attachment.url ? ` (${attachment.url})` : ""}`
+    const kind = attachment.mention?.type ?? attachment.kind
+    const header = `${kind.toUpperCase()}: ${attachment.label}${attachment.url ? ` (${attachment.url})` : ""}`
     const lines: string[] = [header]
     if (attachment.workspacePath) {
       lines.push(`Workspace path: ${attachment.workspacePath}`)
@@ -676,7 +694,11 @@ export function buildWorkspaceChatPrompt(
     }
     if (attachment.textWorkspacePath) {
       lines.push(
-        `Full extracted text: ${attachment.textWorkspacePath} (pages begin with [Page N] markers; search it for headings or terms, then read the matching pages)`
+        `${
+          attachment.fullTextPartial
+            ? "Opening part of the extracted text, which stops before the end, so what isn't in it may still be in the original"
+            : "Full extracted text"
+        }: ${attachment.textWorkspacePath} (pages begin with [Page N] markers; search it for headings or terms, then read the matching pages)`
       )
     }
     if (attachment.text) {
@@ -723,6 +745,11 @@ export function buildWorkspaceChatPrompt(
       ? context.join("\n\n")
       : "No new context was attached to this turn.",
     "ATTACHED CONTEXT END",
+    ...(request.mentions?.length || request.attachments.some(({ mention }) => mention)
+      ? [
+          "Where the user's message has @ and a name, it means the item of that name in ATTACHED CONTEXT. Answer from that item first.",
+        ]
+      : []),
     // Attached sources can run to tens of thousands of characters, and earlier
     // replies set a habit, so restate the block rule next to the message.
     ...(request.spoken ? [] : [CHAT_INTERACTIVE_BLOCKS_REMINDER]),

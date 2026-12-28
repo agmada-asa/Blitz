@@ -34,6 +34,29 @@ describe("chat turn request", () => {
     assert.deepEqual(body.attachments, [{ kind: "file", label: "notes.md", text: "Notes" }])
   })
 
+  it("sends what is mentioned by ID, apart from what is attached", () => {
+    const body = chatTurnBody(
+      turn({
+        message: "Compare @Week 1 with this",
+        attachments: [
+          { id: "1", kind: "file", label: "notes.md", text: "Notes" },
+          {
+            id: "mention:lesson:u1",
+            kind: "file",
+            label: "Week 1",
+            mention: { type: "lesson", id: "u1", label: "Week 1", projectId: "p1", unitId: "u1" },
+          },
+        ],
+      }),
+      "send-3"
+    )
+    assert.deepEqual(body.mentions, [
+      { type: "lesson", id: "u1", label: "Week 1", projectId: "p1" },
+    ])
+    assert.deepEqual(body.attachments, [{ kind: "file", label: "notes.md", text: "Notes" }])
+    assert.deepEqual(body.projectIds, [])
+  })
+
   it("leaves the message out of a continued reply and sends its note instead", () => {
     const body = chatTurnBody(
       turn({ chatId: "c1", continuationOf: "m1", steeringPrompt: "Shorter" }),

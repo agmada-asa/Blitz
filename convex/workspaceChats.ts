@@ -741,6 +741,7 @@ async function chatView(
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
       ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
       ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
+      ...(attachment.mention ? { mention: attachment.mention } : {}),
       url: attachment.url ?? null,
     })),
   }
@@ -861,10 +862,11 @@ export const branch = mutation({
       .query("workspaceChatAttachments")
       .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
       .order("asc")
-      // A message can also carry the state of a page, which is small and isn't counted.
+      // A message can also carry the state of a page, which is small and isn't counted, and what it
+      // mentions, which only the limit on everything together holds back.
       .take(MAX_BRANCH_ATTACHMENTS + MAX_BRANCH_MESSAGES)
     if (
-      sourceAttachments.filter(({ text }) => !vizAttachmentPage(text)).length >
+      sourceAttachments.filter(({ text, mention }) => !mention && !vizAttachmentPage(text)).length >
         MAX_BRANCH_ATTACHMENTS ||
       sourceAttachments.length === MAX_BRANCH_ATTACHMENTS + MAX_BRANCH_MESSAGES
     )
@@ -953,7 +955,9 @@ export const branch = mutation({
       )
       const belongsToEditedMessage =
         !args.includeMessage &&
-        attachment.clientMessageId === target.clientMessageId
+        attachment.clientMessageId === target.clientMessageId &&
+        // The edited message is sent with the mentions still in its text.
+        !attachment.mention
       if (!branchClientMessageId && !belongsToEditedMessage) continue
       let documentId = attachment.documentId
       if (documentId) {
@@ -989,6 +993,7 @@ export const branch = mutation({
         ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
         ...(attachment.text ? { text: attachment.text } : {}),
         ...(attachment.url ? { url: attachment.url } : {}),
+        ...(attachment.mention ? { mention: attachment.mention } : {}),
         createdAt: now,
       })
     }

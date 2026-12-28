@@ -2,6 +2,8 @@
 import { lexer, Marked, type Token, type TokenizerExtension } from "marked"
 import { decodeHTML } from "entities"
 
+import { splitMentions } from "./chat-mentions.ts"
+
 /** A formula whose delimiters are preserved in raw for source copying and fallback rendering. */
 export type MathToken = {
   type: "math"
@@ -88,6 +90,40 @@ const markdownParser = new Marked(
     extensions: [mathExtension("block"), mathExtension("inline")],
   }
 )
+
+/** A mention in a message, whose name is kept as it is written, whatever Markdown characters are in it. */
+export type MentionToken = {
+  type: "mention"
+  raw: string
+  text: string
+}
+
+/**
+ * Reads mentions before Markdown takes the characters in their names, as it
+ * would the underscores of `@__init__.py`. Code is left alone.
+ */
+function mentionExtension(mentions: readonly { label: string }[]): TokenizerExtension {
+  return {
+    name: "mention",
+    level: "inline",
+    /** Stops text at each `@`, which `tokenizer` then looks at. */
+    start: (source) => {
+      const at = source.indexOf("@")
+      return at < 0 ? undefined : at
+    },
+    /** Emits a mention, unless the `@` is inside a word, as in an email address. */
+    tokenizer(source, before): MentionToken | undefined {
+      if (source[0] !== "@") return undefined
+      // The mention is judged with the character before it, as it was in the whole message.
+      const previous = before.at(-1)?.raw.at(-1) ?? ""
+      const parts = splitMentions(previous + source, mentions)
+      const found = parts[previous ? 1 : 0]
+      return found?.mention && parts[0].text === (previous || found.text)
+        ? { type: "mention", raw: found.text, text: found.text }
+        : undefined
+    },
+  }
+}
 
 /**
  * A quiz closer garbled by a model: one to three backticks followed only by non-ASCII punctuation
@@ -202,12 +238,20 @@ function isCompleteJson(body: string[]): boolean {
   }
 }
 
-/** Tokenizes GFM; web renderers opt into formulas while native and speech consumers retain plain tokens. */
+/**
+ * Tokenizes GFM; web renderers opt into formulas while native and speech consumers retain plain tokens.
+ * @param options.mentions What the message mentions with `@`, each of which becomes a `MentionToken`. Reads formulas too.
+ */
 export function parseMarkdown(
   text: string,
-  options: { math?: boolean } = {}
+  options: { math?: boolean; mentions?: readonly { label: string }[] } = {}
 ): Token[] {
   const source = repairBrokenFenceClosers(text)
+  if (options.mentions?.length)
+    return new Marked(
+      { gfm: true, breaks: true },
+      { extensions: [mathExtension("block"), mathExtension("inline"), mentionExtension(options.mentions)] }
+    ).lexer(source)
   return options.math
     ? markdownParser.lexer(source)
     : lexer(source, { gfm: true, breaks: true })
