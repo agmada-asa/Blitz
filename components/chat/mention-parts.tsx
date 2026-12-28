@@ -71,26 +71,12 @@ function MentionName({ mention, text }: { mention: ChatMention; text: string }) 
   )
 }
 
-/**
- * The composer's text again, with its mentions marked, to lie under the text
- * field. Nothing in it may take different room from the plain text, or the
- * cursor would no longer be where it looks.
- */
-export function MentionedDraft({ text, mentions }: { text: string; mentions: readonly ChatMention[] }) {
+/** A mention marked in a message that is being written. It takes exactly the room of its text. */
+export function MentionedName({ mention, text }: { mention: ChatMention; text: string }) {
   return (
-    <>
-      {splitMentions(text, mentions).map(({ text: part, mention }, index) =>
-        mention ? (
-          <span key={index} className={MENTION}>
-            <MentionName mention={mention} text={part} />
-          </span>
-        ) : (
-          part
-        )
-      )}
-      {/* A last empty line only has height when something is on it. */}
-      {"\u200b"}
-    </>
+    <span className={MENTION}>
+      <MentionName mention={mention} text={text} />
+    </span>
   )
 }
 
