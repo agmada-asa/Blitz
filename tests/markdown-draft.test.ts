@@ -111,6 +111,13 @@ const MESSAGES = [
   "$a*b*c$ and *$d$* and \\(e*f*g\\) costs $5 or *$6*",
   "    *a*\n\nb\n    *c*\n\n- d\n\n  *e*",
   "- \n*a*\n- *b*\n\n\n*c*",
+  "- a\n  ```\n  *x*\n- next **c**",
+  "text\n    - *a*\n    # b",
+  "> said\n2. *next*",
+  "1. a\n# b\n    *c*",
+  "- a\n  - b\n\n    # *c*\n\n        *d*\n\ne",
+  "1. - *a*\n     b\n\n     **c**\n   - d",
+  "- a\n\n  $$\n  b\n  $$\n  *c*",
   "* * *\n*a*\n***\n**b**",
 ]
 

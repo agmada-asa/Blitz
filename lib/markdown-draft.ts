@@ -33,17 +33,23 @@ export type DraftStyle =
 export type DraftRun = { start: number; end: number; styles: readonly DraftStyle[] }
 
 /** A heading's symbols. */
-const HEADING = /^ {0,3}#{1,6}[ \t]+/
+const HEADING = /^[ \t]*#{1,6}[ \t]+/
 /** A quoted line's symbol. */
-const QUOTE = /^ {0,3}>[ \t]?/
+const QUOTE = /^[ \t]*>[ \t]?/
 /** A list item's marker, its number, and the box of a task. */
 const ITEM = /^([ \t]*)((?:[-*+]|(\d{1,9})[.)])[ \t]+)(\[[ xX]\](?=[ \t]))?/
 /** A line drawn across the message. */
-const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+const RULE = /^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 /** The start of a block of code. Backticks later in the line make it a code span instead. */
 const FENCE = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/
-/** Code that is only indented, which counts where no list or paragraph is open. */
-const INDENTED = /^(?: {4}|\t)/
+
+/** How much further in than the text around it a line has to be to count as code. */
+const CODE_INDENT = 4
+
+/** How far in a line starts, with a tab as four spaces. */
+export function indentOf(line: string): number {
+  return /^[ \t]*/.exec(line)![0].replace(/\t/g, "    ").length
+}
 
 /**
  * Splits a draft into styled stretches.
@@ -138,10 +144,34 @@ export function draftRuns(text: string, mentions: readonly { label: string }[] =
     return text.slice(start, end < 0 ? text.length : end)
   }
 
-  /** Whether the last line was text that the next one carries on. */
+  /** Where the text of each open list item starts, the outermost first. */
+  let items: number[] = []
+  /** Whether the last line was text, which the next one can carry on, and whether that was a quote's. */
   let paragraph = false
-  /** Whether a list is open, which decides what a number or an indent means. */
-  let list = false
+  let quoted = false
+
+  /** How much further in a line starts than the item it would be inside, or than the message. */
+  const depthOf = (line: string): number => {
+    const indent = indentOf(line)
+    return indent - (items.findLast((column) => column <= indent) ?? 0)
+  }
+
+  /** Reads the list marker a line starts with, if it can start an item there. */
+  const itemOf = (line: string): RegExpExecArray | null => {
+    const item = ITEM.exec(line)
+    if (!item || depthOf(line) >= CODE_INDENT) return null
+    // Only a 1 can start a list right under a line of text, so "2024. A good year" there is prose.
+    return paragraph && !quoted && !items.length && item[3] && Number(item[3]) !== 1 ? null : item
+  }
+
+  /** Reads a formula that has the line from a position to itself. */
+  const blockAt = (start: number): MathToken | undefined =>
+    mathBlockAt(text.slice(start).replace(/^[ \t]+/, ""))
+
+  /** Whether a line starts something of its own, so it can't carry on the text above it. */
+  const opens = (line: string, start: number): boolean =>
+    depthOf(line) < CODE_INDENT &&
+    (QUOTE.test(line) || HEADING.test(line) || FENCE.test(line) || RULE.test(line) || Boolean(blockAt(start)))
 
   while (at < text.length) {
     let line = lineAt(at)
@@ -151,87 +181,85 @@ export function draftRuns(text: string, mentions: readonly { label: string }[] =
       paragraph = false
       continue
     }
-    if (!paragraph && !list && INDENTED.test(line)) {
-      emit(line.length, ["code"])
-      lineBreak()
-      continue
+    const first = RULE.test(line) ? null : itemOf(line)
+    if (!first) {
+      // Lines that carry text on are read with it, so this one is only in the items it is indented for.
+      const indent = indentOf(line)
+      items = items.filter((column) => column <= indent)
+      if (!paragraph && depthOf(line) >= CODE_INDENT) {
+        emit(line.length, ["code"])
+        lineBreak()
+        continue
+      }
     }
 
     // What the line starts with, such as a quote with a list in it.
     let styles: DraftStyle[] = []
-    let quoted = false
-    let started = false
+    let item = first
+    quoted = false
     while (!RULE.test(line)) {
       const quote = QUOTE.exec(line)
-      const item = quote ? null : ITEM.exec(line)
       if (quote) {
         emit(quote[0].length, ["quote", "mark"])
         styles = ["quote"]
         quoted = true
-      } else if (item && (!paragraph || list || started || !item[3] || Number(item[3]) === 1)) {
-        // Only a 1 can start a list right under a line of text, so "2024. A good year" there is prose.
+      } else if (item) {
+        const marker = item[2].trimEnd()
+        const space = item[2].length - marker.length
         emit(item[1].length, styles)
-        emit(item[2].trimEnd().length, [...styles, "bullet"])
-        emit(item[2].length - item[2].trimEnd().length, styles)
+        emit(marker.length, [...styles, "bullet"])
+        emit(space, styles)
         emit(item[4]?.length ?? 0, [...styles, "bullet"])
-        list = true
+        if (!quoted) {
+          const column = (item === first ? 0 : (items.at(-1) ?? 0)) + indentOf(item[1])
+          // Text far from its marker is code, which starts one space after it.
+          items = [...items.filter((open) => open <= column), column + marker.length + (space > CODE_INDENT ? 1 : space)]
+        }
       } else break
-      started = true
       line = lineAt(at)
+      item = ITEM.exec(line)
     }
-    if (!started && !paragraph && !/^\s/.test(line)) list = false
 
     const fence = FENCE.exec(line)
-    const block = quoted ? undefined : mathBlockAt(text.slice(at))
+    const block = quoted ? undefined : blockAt(at)
+    const heading = HEADING.exec(line)
     if (fence) {
       emit(line.length, [...styles, "mark"])
       const closing = new RegExp(`^[ \\t>]*${fence[1][0]}{${fence[1].length},}[ \\t]*$`)
       while (at < text.length) {
         const next = lineAt(at + 1)
-        // A quote's code ends with the quote.
-        if (quoted && !QUOTE.test(next)) break
-        emit(1, [])
+        // Code ends with the quote or the list item it is in.
+        if (quoted ? !QUOTE.test(next) : next.trim() && indentOf(next) < (items.at(-1) ?? 0)) break
+        lineBreak()
         const closed = closing.test(next)
         emit(next.length, [...styles, closed ? "mark" : "code"])
         if (closed) break
       }
     } else if (block) {
+      emit(line.length - line.trimStart().length, styles)
       formula(block, styles)
       paragraph = false
       // It has taken its own line break.
       continue
     } else if (RULE.test(line)) {
       emit(line.length, [...styles, "mark"])
+    } else if (heading) {
+      emit(heading[0].length, [...styles, "heading", "mark"])
+      const rest = lineAt(at)
+      inline(rest, parseInlineMarkdown(rest, mentions), [...styles, "heading"])
     } else {
-      const heading = HEADING.exec(line)
-      if (heading) {
-        emit(heading[0].length, [...styles, "heading", "mark"])
-        const rest = lineAt(at)
-        inline(rest, parseInlineMarkdown(rest, mentions), [...styles, "heading"])
-      } else {
-        // Emphasis can run over a line break, so the lines that carry this one on are read with it.
-        let end = at + line.length
-        while (end < text.length) {
-          const next = lineAt(end + 1)
-          const item = ITEM.exec(next)
-          if (
-            !next.trim() ||
-            QUOTE.test(next) ||
-            HEADING.test(next) ||
-            FENCE.test(next) ||
-            RULE.test(next) ||
-            (item && (list || !item[3] || Number(item[3]) === 1)) ||
-            mathBlockAt(text.slice(end + 1))
-          )
-            break
-          end += 1 + next.length
-        }
-        const source = text.slice(at, end)
-        inline(source, parseInlineMarkdown(source, mentions), styles)
-        paragraph = true
-        lineBreak()
-        continue
+      // Emphasis can run over a line break, so the lines that carry this one on are read with it.
+      paragraph = true
+      let end = at + line.length
+      while (end < text.length) {
+        const next = lineAt(end + 1)
+        if (!next.trim() || opens(next, end + 1) || itemOf(next)) break
+        end += 1 + next.length
       }
+      const source = text.slice(at, end)
+      inline(source, parseInlineMarkdown(source, mentions), styles)
+      lineBreak()
+      continue
     }
     paragraph = false
     lineBreak()
@@ -239,12 +267,18 @@ export function draftRuns(text: string, mentions: readonly { label: string }[] =
   return runs
 }
 
-/** A message on one line without Markdown's symbols, for places too small to show its formatting. */
-export function draftInWords(text: string, mentions: readonly { label: string }[] = []): string {
+/** A message's lines without Markdown's symbols, leaving out lines that have nothing else. */
+export function draftLines(text: string, mentions: readonly { label: string }[] = []): string[] {
   return draftRuns(text, mentions)
     .filter(({ styles }) => !styles.includes("mark"))
     .map(({ start, end }) => text.slice(start, end))
     .join("")
-    .replace(/\s+/g, " ")
-    .trim()
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter(Boolean)
+}
+
+/** A message on one line without Markdown's symbols, for places too small to show its formatting. */
+export function draftInWords(text: string, mentions: readonly { label: string }[] = []): string {
+  return draftLines(text, mentions).join(" ")
 }
