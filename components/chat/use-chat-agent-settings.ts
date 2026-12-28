@@ -26,6 +26,8 @@ export type ChatAgentSettings = ReturnType<typeof useChatAgentSettings>
  */
 export type ChatAgentAccess = {
   access?: ChatAccess
+  /** The chat's saved level, so one chosen while the message is starting isn't undone by it. */
+  savedAccess?: ChatAccess
   additionalInstructions?: string
   workingProjectId?: Id<"projects">
 }
@@ -56,13 +58,27 @@ export function useChatAgentSettings({
   const saveAccess = useMutation(api.chatAgents.setAccess)
   const settings = useQuery(api.settings.get)
   /** Level chosen for a new chat, or for a saved one until the choice is saved. */
-  const [picked, setPicked] = useState<{ access: ChatAccess }>()
+  const [picked, showPicked] = useState<{ access: ChatAccess }>()
+  /** The same choice, for a message that was being sent as it was made. */
+  const pickedRef = useRef<{ access: ChatAccess }>(undefined)
   const [workingProjectId, setWorkingProjectId] = useState(initialProjectId)
   /** Whether the working project was changed here, so it wins over the chat's saved one. */
   const [touched, setTouched] = useState(false)
   const [newChatProjectId, setNewChatProjectId] = useState(initialProjectId)
   /** Whether the draft chat's project was chosen through the working project control. */
   const draftProjectFromWorkingRef = useRef(false)
+
+  /** Shows a level before it is saved, or goes back to the saved one. */
+  const setPicked = (pick: { access: ChatAccess } | undefined): void => {
+    pickedRef.current = pick
+    showPicked(pick)
+  }
+
+  /** Saves the level a chat starts its next message with. */
+  const save = (savedChatId: Id<"workspaceChats">, level: ChatAccess): Promise<unknown> =>
+    saveAccess({ chatId: savedChatId, access: level }).catch((cause) =>
+      onError(messageForError(cause, "This chat's access could not be changed."))
+    )
 
   /** Whether this is a saved chat whose own settings aren't known yet. */
   const loading = Boolean(chatId) && !chat
@@ -127,11 +143,13 @@ export function useChatAgentSettings({
      * @param buildIn - Project the message gets full access to, to build a lab in.
      */
     access: (buildIn?: Id<"projects">): ChatAgentAccess => {
+      const saved = chat?.agentAccess ? { savedAccess: chat.agentAccess } : {}
       if (buildIn)
-        return { access: "full", additionalInstructions, workingProjectId: buildIn }
+        return { access: "full", ...saved, additionalInstructions, workingProjectId: buildIn }
       if (loading) return {}
       return {
         ...(access ? { access } : {}),
+        ...saved,
         additionalInstructions,
         ...(currentProjectId ? { workingProjectId: currentProjectId } : {}),
       }
@@ -142,12 +160,23 @@ export function useChatAgentSettings({
       const pick = { access: level }
       setPicked(pick)
       if (!chatId) return
-      void saveAccess({ chatId, access: level })
-        .catch((cause) =>
-          onError(messageForError(cause, "This chat's access could not be changed."))
-        )
+      void save(chatId, level).then(() => {
         // By now the chat's saved level is on screen, unless another was picked since.
-        .finally(() => setPicked((now) => (now === pick ? undefined : now)))
+        if (pickedRef.current === pick) setPicked(undefined)
+      })
+    },
+
+    /**
+     * Notes the level a new chat's first message is sent with.
+     *
+     * @returns Saves to the chat, once it exists, a level picked in the meantime.
+     */
+    holdPick: () => {
+      const sent = pickedRef.current
+      return (newChatId: Id<"workspaceChats">): void => {
+        const pick = pickedRef.current
+        if (pick && pick !== sent) void save(newChatId, pick.access)
+      }
     },
 
     /**

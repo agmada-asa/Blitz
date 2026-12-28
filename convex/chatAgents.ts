@@ -220,10 +220,14 @@ export const getSettings = query({
       access: await chatAccessFor(ctx, chat),
       additionalInstructions: chat.agentInstructions ?? "",
       workingProjectId: chat.workingProjectId,
-      allowedCommands: chat.agentAllowedCommands ?? [],
     }
   },
 })
+
+/** Returns whether a chat's saved session was told that it has full access. */
+function sessionIsFull(chat: Doc<"workspaceChats">): boolean {
+  return chat.agentSessionFull ?? chat.agentAutonomy === "full"
+}
 
 /**
  * Changes a chat's access level, from its next message on. Commands allowed
@@ -239,15 +243,27 @@ export const setAccess = mutation({
     await ctx.db.patch(chatId, {
       ...accessFields(access),
       agentAllowedCommands: undefined,
+      // The session doesn't change until the next message, which compares them.
+      agentSessionFull: sessionIsFull(chat),
     })
   },
 })
 
-/** Saves chat agent settings and reports whether the Codex context must be reset. */
+/**
+ * Saves the agent settings a turn runs with. Its access level becomes the
+ * chat's only when the chat still has the level it had as the message was sent:
+ * one the learner has chosen since is for the next message, and stays.
+ *
+ * @returns Whether the saved session can't be used, and the commands the turn
+ *   may run without asking.
+ */
 export const configure = mutation({
   args: {
     chatId: v.id("workspaceChats"),
+    /** Level the turn runs with. */
     access: chatAccessField,
+    /** The chat's saved level as the message was sent. Without it, the turn's own isn't saved. */
+    savedAccess: v.optional(chatAccessField),
     additionalInstructions: v.string(),
     workingProjectId: v.optional(v.id("projects")),
   },
@@ -262,32 +278,42 @@ export const configure = mutation({
     )
       throw new Error("Project not found")
     const previous = {
-      autonomy: chat.agentAutonomy ?? "approval",
+      access: await chatAccessFor(ctx, chat),
       instructions: chat.agentInstructions ?? "",
       projectId: chat.workingProjectId,
     }
+    const access =
+      chat.purpose === "teach" || args.savedAccess === previous.access
+        ? args.access
+        : previous.access
+    // A command was allowed at one level, in one project's folder, and not for
+    // whichever level or folder comes next.
+    const keepsCommands =
+      access === previous.access && previous.projectId === args.workingProjectId
     // Only full access changes what the agent is told, which is how it builds
     // labs. The other levels are settings of each turn, so the session goes on.
     const resetContext =
-      previous.autonomy !== chatAutonomy(args.access) ||
+      sessionIsFull(chat) !== (args.access === "full") ||
       previous.instructions !== instructions ||
       previous.projectId !== args.workingProjectId ||
       chat.agentRequestToolsVersion !== AGENT_REQUEST_TOOLS_VERSION
     await ctx.db.patch(args.chatId, {
-      ...accessFields(args.access),
+      ...accessFields(access),
+      agentSessionFull: args.access === "full",
       agentInstructions: instructions,
       workingProjectId: args.workingProjectId,
-      // A command was allowed in one project's folder, not wherever the chat goes next.
-      ...(previous.projectId !== args.workingProjectId
-        ? { agentAllowedCommands: undefined }
-        : {}),
+      ...(keepsCommands ? {} : { agentAllowedCommands: undefined }),
       agentRequestToolsVersion: AGENT_REQUEST_TOOLS_VERSION,
       // A general chat joins the project it works in so history groups it there.
       ...(args.workingProjectId && !chat.projectId
         ? { projectId: args.workingProjectId }
         : {}),
     })
-    return { resetContext }
+    return {
+      resetContext,
+      allowedCommands:
+        keepsCommands && args.access === access ? (chat.agentAllowedCommands ?? []) : [],
+    }
   },
 })
 

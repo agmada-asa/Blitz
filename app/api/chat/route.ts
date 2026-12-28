@@ -287,7 +287,7 @@ async function runChatTurn(
         result: replied,
         signal,
         carryOn: (message, threadId) =>
-          run(message, { threadId, images: [], carryOn: true }),
+          run(message, { threadId, images: [] }),
         partial: () => events.state.text,
         write: (text) => {
           progress.append(text)

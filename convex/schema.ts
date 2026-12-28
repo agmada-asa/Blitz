@@ -792,6 +792,8 @@ export default defineSchema({
     agentAutonomy: v.optional(
       v.union(v.literal("approval"), v.literal("project"), v.literal("full"))
     ),
+    /** Whether the saved session began with full access, which it is told about; older chats go by `agentAutonomy`. */
+    agentSessionFull: v.optional(v.boolean()),
     agentInstructions: v.optional(v.string()),
     workingProjectId: v.optional(v.id("projects")),
     /** Plan first, before it became an access level; older chats may still have it. */

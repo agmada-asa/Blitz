@@ -43,15 +43,13 @@ export async function prepareTurnWorkspace(
   })
   const settings = turnAgentSettings(input, saved, Boolean(teach))
   const { access, additionalInstructions, workingProjectId } = settings
-  const { resetContext } = await client.mutation(api.chatAgents.configure, {
+  const { resetContext, allowedCommands } = await client.mutation(api.chatAgents.configure, {
     chatId: turn.chatId,
     access,
+    ...(input.savedAccess ? { savedAccess: input.savedAccess } : {}),
     additionalInstructions,
     ...(workingProjectId ? { workingProjectId } : {}),
   })
-  // Moving to another project forgets the commands allowed in the last one.
-  const allowedCommands =
-    workingProjectId === saved.workingProjectId ? saved.allowedCommands : []
   const chatFolderId = turn.workspaceFolderId ?? turn.chatId
   if (!teach) await claimOpenThread(chatFolderId)
   const projectId = teach ? teach.projectId : workingProjectId

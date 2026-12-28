@@ -423,6 +423,7 @@ export function useChatReplies({
     /** Whether the server said the reply finished, rather than the stream just ending. */
     let finished = false
     let savedChatId: Id<"workspaceChats"> | undefined = targetChatId
+    const savePick = agent.holdPick()
 
     /** Follows the chat a turn was saved in, telling the owning panel about it. */
     const start = (startedChatId: Id<"workspaceChats">): void => {
@@ -441,6 +442,7 @@ export function useChatReplies({
       reply.chatId = startedChatId
       track([...inFlightRef.current])
       if (!following) return
+      if (!targetChatId) savePick(startedChatId)
       if (options.buildIn) return agent.showBuildAccess(options.buildIn)
       if (!targetChatId) createdChatIdRef.current = startedChatId
       onOpenChat(startedChatId, true)

@@ -187,9 +187,8 @@ beforeEach(() => {
     "chatAgents:getSettings": () => ({
       access: "ask",
       additionalInstructions: "",
-      allowedCommands: ["npm test"],
     }),
-    "chatAgents:configure": () => ({ resetContext: false }),
+    "chatAgents:configure": () => ({ resetContext: false, allowedCommands: ["npm test"] }),
     "chatCitations:projectPassages": () => ({ results: [] }),
     "chatCitations:prepare": () => [],
   }
@@ -555,12 +554,17 @@ test("a level the chat's provider lacks runs as Ask first, and the chat keeps it
   harness.handlers["workspaceChats:startTurn"] = () => startedTurn({ providerId: "opencode" })
   harness.attempts = [replies("Done.")]
 
-  const { events } = await post(message({ access: "auto", workingProjectId: "project-1" }))
+  const { events } = await post(
+    message({ access: "auto", savedAccess: "edits", workingProjectId: "project-1" })
+  )
 
   assert.equal(events.at(-1)?.type, "complete")
   assert.equal(harness.requests[0].access, "ask")
   assert.equal(harness.agentSessions[0].access, "ask")
+  // A new chat is made with its level; a saved one takes it if it hasn't been changed since.
+  assert.equal(calls("workspaceChats:startTurn")[0].access, "auto")
   assert.equal(calls("chatAgents:configure")[0].access, "auto")
+  assert.equal(calls("chatAgents:configure")[0].savedAccess, "edits")
 })
 
 test("accepting edits on Codex works in the project's folder with a workspace sandbox", async () => {

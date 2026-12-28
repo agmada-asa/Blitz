@@ -36,8 +36,6 @@ type AttemptOptions = {
   /** Sent in place of the prompt when the session compacted. */
   compactedPrompt?: string
   rewindBeforeTurnId?: string
-  /** Carries on with work already agreed, so a chat on Plan doesn't plan again. */
-  carryOn?: boolean
   /** Another provider's conversation, carried into a new session after a handoff. */
   seed?: PortableTranscript
 }
@@ -73,6 +71,7 @@ export function createAttemptRunner(options: {
   return async (prompt, attempt = {}) => {
     events.startAttempt()
     const images = attempt.images ?? options.native.images
+    const access = agentSession.access() ?? workspace.access
     const codexModelCatalog =
       providerId === "codex"
         ? await getCodexModelCatalog({ requestTimeoutMs: 5_000 }).catch(
@@ -95,13 +94,14 @@ export function createAttemptRunner(options: {
           : chatThreadSettings({
               providerId,
               workspaceDirectory,
-              access: workspace.access,
+              access,
               additionalInstructions: workspace.additionalInstructions,
               workingProjectId: workspace.workingProjectId,
             })),
         // The chat stays on Plan when it moves to a provider without plan
-        // mode, which asks first instead, so it applies again on return.
-        ...(workspace.access === "plan" && features.planMode && !teach && !attempt.carryOn
+        // mode, which asks first instead, so it applies again on return. An
+        // attempt that carries on after the plan was approved doesn't plan again.
+        ...(access === "plan" && features.planMode && !teach
           ? { mode: "plan" as const }
           : {}),
         signal: options.signal,

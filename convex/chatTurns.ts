@@ -11,6 +11,7 @@ import type { Infer } from "convex/values"
 
 import type { MutationCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+import { chatAutonomy } from "../lib/chat-access"
 import { isChatFolderId } from "../lib/chat-folder"
 import { MAX_REPLAY_ATTACHMENTS } from "../lib/chat-replay"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
@@ -770,6 +771,7 @@ async function answerMessage(
   const { args, chat, now, selection, priorMessages } = turn
   const message = args.message.trim()
   const initialTitle = chat ? undefined : titleForMessage(message)
+  const access = args.access ?? (await newChatAccess(ctx))
   const chatId =
     chat?._id ??
     (await ctx.db.insert("workspaceChats", {
@@ -778,8 +780,8 @@ async function answerMessage(
       isUnread: false,
       isPinned: false,
       ...(args.folderId ? { workspaceFolderId: args.folderId } : {}),
-      // Used when the message doesn't say what its agent may do.
-      agentAccess: await newChatAccess(ctx),
+      agentAccess: access,
+      agentAutonomy: chatAutonomy(access),
       status: "idle",
       ...selection,
       createdAt: now,

@@ -96,6 +96,8 @@ export interface WorkspaceChatRequest {
   projectId?: Id<"projects">
   /** Access level and user instructions selected in the chat composer. */
   access?: ChatAccess
+  /** The chat's saved level as the message was sent; see `chatAgents.configure`. */
+  savedAccess?: ChatAccess
   additionalInstructions?: string
   /** Single writable project, independent of projects attached for reference. */
   workingProjectId?: Id<"projects">
@@ -226,10 +228,13 @@ export function parseChatAgentSettings(
   input: Record<string, unknown>
 ): Pick<
   WorkspaceChatRequest,
-  "access" | "additionalInstructions" | "workingProjectId"
+  "access" | "savedAccess" | "additionalInstructions" | "workingProjectId"
 > {
-  const { access, additionalInstructions } = input
-  if (access !== undefined && !isChatAccess(access))
+  const { access, savedAccess, additionalInstructions } = input
+  if (
+    (access !== undefined && !isChatAccess(access)) ||
+    (savedAccess !== undefined && !isChatAccess(savedAccess))
+  )
     throw new Error("Choose a valid access level")
   if (
     additionalInstructions !== undefined &&
@@ -239,6 +244,7 @@ export function parseChatAgentSettings(
     throw new Error("Instructions must be at most 4,000 characters")
   return {
     ...(access === undefined ? {} : { access }),
+    ...(savedAccess === undefined ? {} : { savedAccess }),
     ...(additionalInstructions === undefined ? {} : { additionalInstructions }),
     ...(input.workingProjectId === undefined
       ? {}

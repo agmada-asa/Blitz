@@ -113,7 +113,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       workingProjectId: undefined,
     }
   )
-  assert.deepEqual(first, { resetContext: true })
+  assert.deepEqual(first, { resetContext: true, allowedCommands: [] })
   const changed = await handlers.configure(
     { db },
     {
@@ -123,7 +123,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       workingProjectId: projectId,
     }
   )
-  assert.deepEqual(changed, { resetContext: true })
+  assert.deepEqual(changed, { resetContext: true, allowedCommands: [] })
   const unchanged = await handlers.configure(
     { db },
     {
@@ -133,7 +133,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       workingProjectId: projectId,
     }
   )
-  assert.deepEqual(unchanged, { resetContext: false })
+  assert.deepEqual(unchanged, { resetContext: false, allowedCommands: [] })
   await assert.rejects(
     handlers.configure(
       { db },
@@ -445,15 +445,20 @@ test("changing level keeps the session, except to or from full access", async ()
   const chatId = db.seed("workspaceChats", { status: "idle" })
   const settings = { chatId, additionalInstructions: "", workingProjectId: undefined }
   await handlers.configure({ db }, { ...settings, access: "ask" })
-  for (const [access, resetContext] of [
-    ["auto", false],
-    ["plan", false],
-    ["edits", false],
-    ["full", true],
-    ["full", false],
-    ["auto", true],
+  // Chosen in the menu, which saves it at once, or sent with a message, as a lab's is.
+  for (const [access, how, resetContext] of [
+    ["auto", "sent", false],
+    ["plan", "chosen", false],
+    ["edits", "sent", false],
+    ["full", "chosen", true],
+    ["full", "sent", false],
+    ["auto", "chosen", true],
+    ["full", "sent", true],
   ] as const) {
-    assert.deepEqual(await handlers.configure({ db }, { ...settings, access }), { resetContext })
+    if (how === "chosen") await handlers.setAccess({ db }, { chatId, access })
+    const savedAccess = (await db.get(chatId))?.agentAccess
+    const configured = await handlers.configure({ db }, { ...settings, access, savedAccess })
+    assert.deepEqual(configured, { resetContext, allowedCommands: [] }, access)
     const chat = await db.get(chatId)
     assert.equal(chat?.agentAccess, access)
     // Labs, and an older version opening the same data, still read this one.
@@ -486,6 +491,33 @@ test("choosing a level forgets the commands allowed until then, and a lesson has
   await assert.rejects(handlers.setAccess({ db }, { chatId: lesson, access: "full" }), /lesson/)
 })
 
+test("a level chosen while a message is starting isn't undone by it", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const settings = { additionalInstructions: "", workingProjectId: undefined }
+  /** Starts a turn in a chat that is on Ask first by the time it does. */
+  const started = async (turn: Record<string, unknown>) => {
+    const chatId = db.seed("workspaceChats", { status: "running", agentAccess: "auto", agentAllowedCommands: ["npm test"] })
+    await handlers.setAccess({ db }, { chatId, access: "ask" })
+    await handlers.configure({ db }, { ...settings, chatId, ...turn })
+    return (await db.get(chatId))?.agentAccess
+  }
+  assert.equal(await started({ access: "auto", savedAccess: "auto" }), "ask")
+  // Nor by one given full access to build a lab, or a caller that doesn't say what it saw.
+  assert.equal(await started({ access: "full", savedAccess: "auto" }), "ask")
+  assert.equal(await started({ access: "full" }), "ask")
+
+  // One sent before the menu's choice was saved is run, and saved, at that choice.
+  const chatId = db.seed("workspaceChats", { status: "running", agentAccess: "auto", agentAllowedCommands: ["npm test"] })
+  assert.deepEqual(
+    (await handlers.configure({ db }, { ...settings, chatId, access: "ask", savedAccess: "auto" }) as { allowedCommands: string[] }).allowedCommands,
+    []
+  )
+  const chat = await db.get(chatId)
+  assert.equal(chat?.agentAccess, "ask")
+  assert.equal(chat?.agentAllowedCommands, undefined)
+})
+
 test("commands allowed in one project's folder don't follow the chat to another", async () => {
   const handlers = await loadHandlers()
   const db = new MemoryDb()
@@ -498,9 +530,12 @@ test("commands allowed in one project's folder don't follow the chat to another"
     agentAllowedCommands: ["npm test"],
   })
   const settings = { chatId, access: "ask", additionalInstructions: "" }
-  await handlers.configure({ db }, { ...settings, workingProjectId: first })
+  /** Starts a turn in a project, and returns what it may run without asking. */
+  const allowed = async (workingProjectId: string) =>
+    ((await handlers.configure({ db }, { ...settings, workingProjectId })) as { allowedCommands: string[] }).allowedCommands
+  assert.deepEqual(await allowed(first), ["npm test"])
   assert.deepEqual((await db.get(chatId))?.agentAllowedCommands, ["npm test"])
-  await handlers.configure({ db }, { ...settings, workingProjectId: second })
+  assert.deepEqual(await allowed(second), [])
   assert.equal((await db.get(chatId))?.agentAllowedCommands, undefined)
 })
 

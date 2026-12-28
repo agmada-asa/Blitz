@@ -58,6 +58,11 @@ test("a chat from before there were levels can do no more than it could", () => 
   assert.equal(savedChatAccess({ agentAutonomy: "project" }, null), "ask")
   assert.equal(savedChatAccess({ agentAutonomy: "full" }, null), "full")
   assert.equal(savedChatAccess({ agentPlanFirst: true, workingProjectId: "p" }, null), "plan")
+  // One that built a lab and then planned first had to have its plan approved.
+  assert.equal(
+    savedChatAccess({ agentAutonomy: "full", agentPlanFirst: true, workingProjectId: "p" }, null),
+    "plan"
+  )
   // Plan first did nothing without a project.
   assert.equal(savedChatAccess({ agentPlanFirst: true }, null), "ask")
   const claudeFull = settings({ providerApprovalPolicies: { "claude-code": "full-access" } })

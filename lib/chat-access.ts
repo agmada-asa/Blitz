@@ -126,8 +126,9 @@ export function savedChatAccess(
   settings: AiModelSettings | null | undefined
 ): ChatAccess {
   if (chat.agentAccess) return chat.agentAccess
-  if (chat.agentAutonomy === "full") return "full"
+  // Plan first came before anything else the chat could do, even with full access.
   if (chat.agentPlanFirst && chat.workingProjectId) return "plan"
+  if (chat.agentAutonomy === "full") return "full"
   const provider = (chat.providerId as AiProviderId | undefined) ?? replyProvider(settings)
   return settings?.providerApprovalPolicies?.[provider] === "full-access" ? "full" : "ask"
 }

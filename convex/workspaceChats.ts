@@ -905,6 +905,8 @@ export const branch = mutation({
       ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
       agentAccess,
       agentAutonomy: chatAutonomy(agentAccess),
+      // Its session is a copy of this chat's, so it was told the same.
+      agentSessionFull: chat.agentSessionFull ?? chat.agentAutonomy === "full",
       title:
         !args.includeMessage && targetIndex === 0 && editedMessage
           ? titleForMessage(editedMessage)

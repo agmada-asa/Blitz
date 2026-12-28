@@ -278,9 +278,10 @@ function openCodeApproval(
     action: "command",
     title: "bash",
     command: "ls",
+    input: { command: "ls" },
     raw: {
       sessionId: "session-1",
-      toolCall: { toolCallId: id, title: "bash", kind: "execute" },
+      toolCall: { toolCallId: id, title: "bash", kind: "execute", rawInput: { command: "ls" } },
       options: kinds.map((kind) => ({ optionId: kind, name: kind, kind })),
     },
     respond: async (decision) => {
@@ -374,7 +375,7 @@ test("a command allowed in the chat is not asked about again, unless it differs 
   await session.bridge.handleRequest(openCodeApproval("b", decisions), "opencode")
   assert.equal(session.fake.mutations.filter((entry) => entry.approval).length, 1)
   const other = session.bridge.handleRequest(
-    { ...openCodeApproval("c", decisions), command: "ls -a" } as AgentRequest,
+    { ...openCodeApproval("c", decisions), command: "ls -a", input: { command: "ls -a" } } as AgentRequest,
     "opencode"
   )
   await answer(session, undefined, "denied")
@@ -412,6 +413,9 @@ test("approving a plan accepts its edits from then on", async (t) => {
   await answer(session)
   await handled
   assert.equal((await session.db.get(session.chatId))?.agentAccess, "edits")
+  // An attempt that carries on, after running out of room, does so at the new level.
+  assert.equal(session.bridge.access(), "edits")
+  assert.equal(session.bridge.codex.thread?.sandbox, "workspace-write")
   await session.bridge.handleRequest(claudeEdit("edit", "a.md", decisions), "claude-code")
   assert.equal(decisions.length, 2)
   assert.equal(session.fake.mutations.filter((entry) => entry.approval).length, 1)

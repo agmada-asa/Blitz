@@ -136,6 +136,7 @@ export function createChatAgentSession(options: Record<string, unknown>) {
   harness.agentSessions.push(options)
   return {
     codex: undefined,
+    access: () => (options.access === "none" ? undefined : options.access),
     handleRequest: undefined,
     close: async () => undefined,
   }

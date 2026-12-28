@@ -6,6 +6,7 @@ import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import type { ChatCitation, CitationLink } from "../lib/citations"
 import { vizAttachmentPage } from "../lib/viz-pages"
+import { chatAccessField } from "./accessFields"
 import { mentionFields } from "./mentionFields"
 import { teachRedoStyleField } from "./teachFields"
 
@@ -83,6 +84,8 @@ export const startTurnFields = v.object({
    * first message. Refused on an existing chat.
    */
   folderId: v.optional(v.string()),
+  /** Level a new chat's agent has, as the first message was sent. An existing chat keeps its own. */
+  access: v.optional(chatAccessField),
   continuationOf: v.optional(v.id("workspaceChatMessages")),
   steeringPrompt: v.optional(v.string()),
   providerId: v.optional(v.string()),

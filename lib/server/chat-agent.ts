@@ -64,7 +64,6 @@ export function createChatAgentSession(options: {
   const abort = new AbortController()
   const signal = AbortSignal.any([options.signal, abort.signal])
   const identity = { chatId: options.chatId, messageId: options.messageId }
-  const thread = chatCodexThread(options.access === "none" ? "ask" : options.access)
   const allowedCommands = new Set(options.allowedCommands)
   /** The level now, which an answer can move to Accept edits while the turn runs. */
   let access = options.access
@@ -216,12 +215,6 @@ export function createChatAgentSession(options: {
     }
   }
 
-  /** Codex thread policy and Blitz's own tools for this chat's access level. */
-  const codex: CodexTurnOverrides = {
-    thread,
-    onToolCall: handleToolCall,
-  }
-
   /** Cancels pending waits and removes stale approval controls after success, failure, or disconnection. */
   async function close(): Promise<void> {
     abort.abort()
@@ -231,7 +224,15 @@ export function createChatAgentSession(options: {
       .catch(() => undefined)
   }
   return {
-    codex,
+    /** Codex thread policy for the level now, and Blitz's own tools. */
+    get codex(): CodexTurnOverrides {
+      return {
+        thread: chatCodexThread(access === "none" ? "ask" : access),
+        onToolCall: handleToolCall,
+      }
+    },
+    /** The level now, which an answer can have changed; undefined for a lesson. */
+    access: (): ChatAccess | undefined => (access === "none" ? undefined : access),
     handleRequest,
     close,
   }
