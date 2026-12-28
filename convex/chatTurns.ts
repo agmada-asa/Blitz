@@ -776,9 +776,7 @@ async function answerMessage(
 ) {
   const { args, chat, now, selection, priorMessages } = turn
   const message = args.message.trim()
-  // Without text, a new chat is named after the first thing attached to it.
-  const attached = args.attachments.find(({ kind }) => kind !== "project")
-  const initialTitle = chat ? undefined : titleForMessage(message || attached?.label || "")
+  const initialTitle = chat ? undefined : titleForMessage(message, args.attachments)
   const access = args.access ?? (await newChatAccess(ctx))
   const chatId =
     chat?._id ??

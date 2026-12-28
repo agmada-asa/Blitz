@@ -29,6 +29,7 @@ import {
   type MentionOption,
   type MentionQuery,
 } from "@/lib/chat-mentions"
+import { replaceInField } from "@/lib/client/field-edit"
 import { cn } from "@/lib/utils"
 
 /** The list's state and what the text field needs from it. */
@@ -118,13 +119,7 @@ export function useMentionPicker({
       return false
     }
     onError("")
-    field.focus()
-    field.setSelectionRange(from, to)
-    // The only way to change a field and keep its undo history. A browser without it still gets the text.
-    if (!document.execCommand("insertText", false, text)) {
-      composer.write(`${value.slice(0, from)}${text}${value.slice(to)}`)
-      requestAnimationFrame(() => field.setSelectionRange(from + text.length, from + text.length))
-    }
+    replaceInField(field, from, to, text)
     return true
   }
 

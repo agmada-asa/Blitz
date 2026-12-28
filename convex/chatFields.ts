@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import type { ChatCitation, CitationLink } from "../lib/citations"
+import { draftLines } from "../lib/markdown-draft"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { chatAccessField } from "./accessFields"
 import { mentionFields } from "./mentionFields"
@@ -168,9 +169,22 @@ export async function recentAttachments(
   }
 }
 
-/** Derives a compact stable title from the first user message. */
-export function titleForMessage(message: string): string {
-  const firstLine = message.split(/\r?\n/, 1)[0]!.trim().replace(/\s+/g, " ")
+/**
+ * Derives a compact stable title from the first user message: its first line
+ * with any words, without Markdown's symbols. A message without text takes the
+ * name of the first thing attached to it, other than a project to search.
+ *
+ * @param attachments What was sent with it. The names of any mentions are kept as they are.
+ */
+export function titleForMessage(
+  message: string,
+  attachments: readonly { label: string; kind?: string; mention?: unknown }[] = []
+): string {
+  const mentions = attachments.filter(({ mention }) => mention)
+  const text = message.replace(/\r\n?/g, "\n").trim()
+  const firstLine = text
+    ? (draftLines(text, mentions)[0] ?? text.split("\n", 1)[0]!.replace(/\s+/g, " "))
+    : attachments.find(({ kind }) => kind !== "project")?.label.replace(/\s+/g, " ").trim()
   if (!firstLine) return "Annotation on reply"
   return firstLine.length <= 64
     ? firstLine

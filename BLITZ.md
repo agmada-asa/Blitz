@@ -159,6 +159,7 @@ Exams are on a project's Practice tab, under **New exam**.
 
 Chat is a conversation with your AI agent, using your material as evidence.
 
+- Messages take Markdown and show it as you type: `**bold**`, `*italics*`, `` `code` ``, lists, `#` headings, `>` quotes and `$maths$`. In a list, **Shift+Enter** starts the next item, or ends the list from an empty one, and **Tab** puts an item inside the one above.
 - Type **@** in a message to mention a lesson, file, lab, recording, chat or project, such as "explain @Week 3 using @Graph explorer". Keep typing to search: any part of a name works, and so does a kind, such as `@lab`. Blitz reads what you mention: a lesson with its files and your answers, a lab with what you've done in it, what is said in a recording, or the messages of a chat. A project is searched for what you ask. You can mention up to 8 things in a message, and press a name in a sent message to open it.
 - The **+** beside the message box adds files or images (images up to 50 MB) or a project, or starts a mention. If the model can't be shown an image, the reply says which one. More than three files fold into one pill, such as **28 images**: press it to see them or take some off. Once sent, press an image or the pill to look through them. Links you paste are read. What you choose **Ask Blitz** on is attached for you.
 - To write a note on part of a reply, select the words and start typing, or choose **Annotate**. **Enter** keeps the note, and your notes go with your next message.
@@ -177,6 +178,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - Plan and Auto need Claude Code or Codex. On OpenCode and Antigravity, a chat on either asks first.
 - When the agent asks, you can allow it once, accept all its edits from then on, or allow that exact command for the rest of the chat.
 - While a reply is being written you can pause it, or write another message to send next.
+- In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu.
 - Chats can be shown by date or by project. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
 - If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
 

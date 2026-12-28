@@ -32,11 +32,19 @@ As with a mention, files, annotations or a passage quoted from a lesson after a 
 Typing `@` in the composer lists lessons, files, labs, recordings, chats and projects, and picking one puts its name in the message. The message stays plain text (`@Week 3`), so titles, exports and every provider read it as it is; what the name points at travels beside it.
 
 - **Rules** (`lib/chat-mentions.ts`): what counts as a mention, how the list is ranked, and how two things with one name are told apart. The browser and the server share it.
-- **Composer**: `use-mention-options.ts` loads the list when it first opens and keeps it for 30 seconds, `mention-picker.tsx` handles the list and its keys, and `mention-parts.tsx` draws a mention. The field is still a plain text field. Once it mentions something, a copy of its text underneath shows the marked names and its own text turns clear, so nothing in the copy may take different room.
+- **Composer**: `use-mention-options.ts` loads the list when it first opens and keeps it for 30 seconds, `mention-picker.tsx` handles the list and its keys, and `mention-parts.tsx` draws a mention. The field marks the names in its text; see [Markdown while typing](#markdown-while-typing).
 - **Sending**: the request carries only `mentions: [{ type, id, label, projectId? }]`. `lib/server/chat-turn/mentions.ts` reads each one as the message arrives and adds it as an attachment marked with `mention`, which is what lets a saved message link its names. A mention puts at most 24,000 characters in the prompt, choosing the parts nearest the question, and the longer text goes in the turn's `attachments/` folder. A whole book's file there is only its opening part, and the prompt says so. A mentioned project is searched like an attached one.
 - **Labs**: `lib/server/labs/app-text.ts` reads a lab's code and the work saved in its `data` folder. Links, hidden files, and data files named like keys, tokens or passwords are left out, since the text goes to an AI provider.
 - **Limits**: up to 8 in a message. One that has been deleted stops the message with what to take out, and nothing is sent.
 - **Paused and running replies**: a continuation can't add attachments, so a message with a mention is sent as a message of its own after a paused reply, and waits its turn behind a running one instead of steering it.
+
+### Markdown while typing
+
+The composer and the box a sent message is edited in (`components/chat/markdown-field.tsx`) show Markdown as formatting while it is typed, with its symbols dimmed so they can still be edited. The message stays plain text, so what is sent, copied and exported is what was typed.
+
+- **The field** is still a plain text field. Once there is something to draw, a copy of its text underneath draws it and the field's own text turns clear. Nothing in the copy may change the width of a letter, or the cursor would drift from where it looks: bold is an outline, and code keeps the message's font.
+- **What is formatted** comes from `lib/markdown-draft.ts`. It reads what starts a line itself and gives the rest to the parser that draws the sent message, so formulas, mentions and emphasis come out the same in both. `tests/markdown-draft.test.ts` compares the two.
+- **Lists** (`lib/list-editing.ts`): a new line starts the next item, and an empty item ends the list. Tab puts an item inside the one above and Shift+Tab takes it out, with the numbers kept in order. Tab moves the focus as usual wherever there is nothing to nest.
 
 Attached material is the main evidence for a reply. When it can't answer the question, or a tool would clearly help, the provider may use what it has, such as live web search on Codex; outside findings are kept apart from source citations.
 
@@ -83,6 +91,12 @@ When a chat with a working project finishes, Blitz refreshes the project's artif
 ## The sidebar and chat menu
 
 The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+
+### Jumping between messages
+
+A chat with at least four of the learner's messages marks each one (`lib/client/message-markers.ts`). Where the chat is wide enough to have space beside its messages, the marks are ticks down its right edge, with a list on hover. Anywhere narrower, such as a phone or a side pane, the chat's **⋯** menu has **Your messages** instead. Both are drawn in `components/chat/message-markers.tsx`.
+
+`components/chat/use-message-markers.ts` finds the messages by the `data-sent-message` attribute on their rows and works out which one is being read. The jump itself belongs to `use-follow-latest.ts`, which must not pull the learner back to a reply still being written.
 
 ### Deleting a chat
 
