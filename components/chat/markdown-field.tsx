@@ -56,8 +56,15 @@ const LOOKS: Record<DraftStyle, string> = {
  */
 const EVEN_LETTERS = "[font-kerning:none]"
 
-/** The classes for a stretch's styles. */
-const lookOf = (styles: readonly DraftStyle[]): string => cn(styles.map((style) => LOOKS[style]))
+/**
+ * Letters that Blitz's font doesn't have. The font drawn instead can have
+ * italics of its own, which are a different width from its upright letters.
+ */
+const OTHER_LETTERS = /[^\p{Script=Latin}\p{Script=Greek}\p{Script=Common}\p{Script=Inherited}]/u
+
+/** The classes for the styles of some text. */
+const lookOf = (styles: readonly DraftStyle[], text: string): string =>
+  cn(styles.map((style) => LOOKS[style]), OTHER_LETTERS.test(text) && "not-italic")
 
 /** Draws one part of a draft, from `from` up to `to`, a span for each of its styled stretches. */
 function drawRuns(text: string, runs: readonly DraftRun[], from: number, to: number): ReactNode {
@@ -65,7 +72,7 @@ function drawRuns(text: string, runs: readonly DraftRun[], from: number, to: num
     const part = text.slice(Math.max(start, from), Math.min(end, to))
     if (end <= from || start >= to) return null
     return styles.length ? (
-      <span key={start} className={lookOf(styles)}>
+      <span key={start} className={lookOf(styles, part)}>
         {part}
       </span>
     ) : (
@@ -95,7 +102,7 @@ function DrawnDraft({
     const styles = runs.find(({ start, end }) => start <= from && from < end)?.styles ?? []
     parts.push(
       mention ? (
-        <span key={from} className={lookOf(styles)}>
+        <span key={from} className={lookOf(styles, part)}>
           <MentionedName mention={mention} text={part} />
         </span>
       ) : (
