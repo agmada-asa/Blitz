@@ -83,7 +83,10 @@ const { useFollowLatest: hook, draw, mount } = await loadHook()
 /** Reports a change of size to the hook, as the browser does after laying the page out. */
 let resized = (): void => {}
 Object.assign(globalThis, {
-  window: { requestAnimationFrame: (run: () => void) => run() },
+  window: {
+    requestAnimationFrame: (run: () => void) => run(),
+    matchMedia: () => ({ matches: false }),
+  },
   ResizeObserver: class {
     /** Keeps the newest observer's callback; the hook has one at a time. */
     constructor(callback: () => void) {
@@ -101,9 +104,15 @@ function openChat(height: number) {
     scrollTop: 0,
     scrollHeight: height,
     clientHeight: SCREEN,
+    /** Says the browser reports where scrolling ends. */
+    onscrollend: null,
+    /** Where a smooth scroll is going; `glide` takes it there. */
+    heading: undefined as number | undefined,
     /** Moves as a browser does, no further than the end. */
-    scrollTo({ top }: { top: number }) {
-      this.scrollTop = Math.max(0, Math.min(top, this.scrollHeight - this.clientHeight))
+    scrollTo({ top, behavior }: { top: number; behavior?: string }) {
+      const target = Math.max(0, Math.min(top, this.scrollHeight - this.clientHeight))
+      this.heading = behavior === "smooth" ? target : undefined
+      if (behavior !== "smooth") this.scrollTop = target
     },
   }
   let count = 4
@@ -126,6 +135,16 @@ function openChat(height: number) {
     scroll: (top: number): void => {
       scroller.scrollTo({ top })
       follow.onScroll()
+    },
+    /** Carries a smooth scroll part or all of the way, reporting it as the browser does. */
+    glide: (part = 1): void => {
+      const from = scroller.scrollTop
+      if (scroller.heading === undefined) return
+      scroller.scrollTop = from + (scroller.heading - from) * part
+      follow.onScroll()
+      if (part < 1) return
+      scroller.heading = undefined
+      follow.onScrollEnd()
     },
     /** Adds a message and the reply started for it, of this height together. */
     add: (tall: number): void => {
@@ -213,6 +232,48 @@ test("scrolling up while a reply is written stops following until the end is rea
   assert.equal(chat.scroller.scrollTop, 2_500)
   chat.scroll(9_999)
   chat.write(400)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("a jump to an earlier message isn't pulled back by a reply being written", () => {
+  const chat = openChat(3_000)
+  chat.follow().followSent()
+  chat.add(200)
+  assert.equal(chat.follow().jumpTo(500), 500)
+  // The first frames are still by the end, where new content would normally be followed.
+  chat.glide(0.01)
+  chat.write(400)
+  assert.equal(chat.scroller.heading, 500)
+  chat.glide()
+  chat.write(400)
+  chat.grow(300)
+  assert.equal(chat.scroller.scrollTop, 500)
+  assert.equal(chat.follow().isJumping(), false)
+})
+
+test("a jump that lands at the end, or goes nowhere, leaves the reader following", () => {
+  const landed = openChat(3_000)
+  landed.scroll(300)
+  // No further than the end, which is where it says it went.
+  assert.equal(landed.follow().jumpTo(2_900), 2_400)
+  landed.glide()
+  landed.add(900)
+  assert.equal(landed.fromEnd(), 0)
+
+  const still = openChat(3_000)
+  still.scroll(9_999)
+  still.follow().jumpTo(2_400)
+  assert.equal(still.follow().isJumping(), false)
+  still.add(900)
+  assert.equal(still.fromEnd(), 0)
+})
+
+test("sending a message during a jump goes to the message", () => {
+  const chat = openChat(3_000)
+  chat.follow().jumpTo(900)
+  chat.glide(0.5)
+  chat.follow().followSent()
+  chat.add(900)
   assert.equal(chat.fromEnd(), 0)
 })
 

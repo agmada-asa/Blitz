@@ -124,6 +124,22 @@
   animation: combo-chip-in 300ms ease-out;
 }
 
+/* A message lights up when the learner jumps to it, for long enough that a far one is still lit when it
+   arrives; see components/chat/use-message-markers.ts. */
+@keyframes message-landed {
+  0%,
+  60% {
+    background-color: color-mix(in oklab, var(--brand) 32%, var(--muted));
+  }
+  100% {
+    background-color: var(--muted);
+  }
+}
+
+.message-landed {
+  animation: message-landed 2000ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .answer-pulse,
   .answer-shake,
