@@ -253,9 +253,18 @@ export function ChatWorkspace({
   const live = useLiveReply({ chatId, chat, onError: setError })
   const editing = useMessageEditing()
   const messages = chat?.messages ?? []
-  const { scrollerRef, scrolledUp, onScroll, followNext, scrollToLatest } = useFollowLatest(
+  const {
+    scrollerRef,
+    scrolledUp,
+    onScroll,
+    onMessageClick,
+    followSent,
+    stopFollowing,
+    scrollToLatest,
+  } = useFollowLatest(
     messages.length,
-    messages.at(-1)?.content
+    messages.at(-1)?.content,
+    messages.at(-1)?.status === "running"
   )
 
   /** Marks a chat read as it is opened, whoever marked it unread. */
@@ -279,13 +288,15 @@ export function ChatWorkspace({
   /**
    * Opens one saved chat and mirrors it in the address bar.
    *
-   * @param keepQueue - Whether a new chat's follow-up goes with it, now that it is saved.
+   * @param keepQueue - Whether this is the chat on screen, just saved: its follow-up and its place at the end stay.
    */
   const openChat = (next: Id<"workspaceChats">, keepQueue = false): void => {
     markRead(next)
     // A new chat's follow-up goes with it when it is saved; leaving a chat drops its own.
-    if (!keepQueue) view.dropQueued()
-    else if (!view.chatIdRef.current) queuedMessages.move(view.queueKey(), next)
+    if (!keepQueue) {
+      view.dropQueued()
+      stopFollowing()
+    } else if (!view.chatIdRef.current) queuedMessages.move(view.queueKey(), next)
     showChat(next, `/chat?chatId=${encodeURIComponent(next)}`)
     agent.reset()
   }
@@ -356,6 +367,7 @@ export function ChatWorkspace({
     savingSettings,
     unreadRef,
     onOpenChat: openChat,
+    onSent: followSent,
     onError: setError,
     onCardChatStarting,
     onCardChatStarted,
@@ -497,6 +509,7 @@ export function ChatWorkspace({
         >
           <section
             aria-label="Conversation"
+            onClick={onMessageClick}
             className={cn(
               // Tabbing to something in a message scrolls it clear of the composer.
               "flex shrink-0 grow flex-col px-4 py-5 [&_:is(a,button,textarea)]:scroll-mb-44",
@@ -541,7 +554,6 @@ export function ChatWorkspace({
                 annotations={composer.annotations}
                 quizzes={quizzes}
                 pages={pages}
-                onPageAsk={followNext}
                 liveEvents={live.events}
                 editing={editing}
                 labProjects={(projects ?? []).map((project) => ({

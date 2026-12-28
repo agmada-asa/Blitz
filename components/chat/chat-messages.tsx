@@ -537,7 +537,6 @@ export const MessageRow = memo(function MessageRow({
  * @param props.actionId - Message whose edit, branch, steer or continuation is under way.
  * @param props.liveEvents - Tool activity of the reply being written, before it is saved.
  * @param props.labProjects - Projects a lab can be made in; `defaultLabProjectId` is offered first.
- * @param props.onPageAsk - Called as a page sends a question, whose answer lands below the page.
  * @param props.onEditing - Called as a message opens for editing.
  * @param props.onCopyFailed - Called when a message couldn't be copied.
  */
@@ -549,7 +548,6 @@ export function ChatMessages({
   annotations,
   quizzes,
   pages,
-  onPageAsk,
   liveEvents,
   editing,
   labProjects,
@@ -565,7 +563,6 @@ export function ChatMessages({
   annotations: DraftAnnotations
   quizzes: ChatQuizzes
   pages: ChatPages
-  onPageAsk: () => void
   liveEvents: ProviderActivityEvent[]
   editing: MessageEditing
   labProjects: { id: string; title: string }[]
@@ -600,10 +597,7 @@ export function ChatMessages({
     send: replies.send,
     continueReply: (messageId) => void replies.continueReply(messageId),
     branchFrom: (messageId) => void replies.branchFrom(messageId),
-    askPage: (text, page) => {
-      onPageAsk()
-      void replies.send({ message: text, page })
-    },
+    askPage: (text, page) => void replies.send({ message: text, page }),
     answerQuiz: quizzes.answer,
     saveQuiz: quizzes.save,
     openSource: (messageId, citationId) =>

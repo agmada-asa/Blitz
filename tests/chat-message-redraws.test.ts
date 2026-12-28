@@ -147,7 +147,6 @@ const HARNESS = `
         save: async () => {},
       },
       pages,
-      onPageAsk: () => {},
       liveEvents: props.liveEvents,
       editing,
       labProjects: props.projects.map((project) => ({ ...project })),
