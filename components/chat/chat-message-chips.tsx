@@ -139,7 +139,13 @@ export function AnnotationAttachmentChip({
   const label = `${count} ${count === 1 ? "annotation" : "annotations"}`
 
   return (
-    <li className={cn(CHIP, "bg-brand/15")}>
+    // Mixed into the page colour rather than see-through, because replies scroll behind it.
+    <li
+      className={cn(
+        CHIP,
+        "bg-[color-mix(in_oklab,var(--background),var(--brand)_15%)]"
+      )}
+    >
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button
