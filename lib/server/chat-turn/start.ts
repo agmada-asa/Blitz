@@ -12,6 +12,7 @@ import type { ConvexHttpClient } from "convex/browser"
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import type { AiModelSettings } from "../../ai-model-settings.ts"
+import { ATTACHMENTS_ONLY_TEXT } from "../../chat-request-text.ts"
 import { parseTeachSectionMarker, TEACH_QUICK_REPLIES } from "../../teach.ts"
 import { TEACH_MOVED_ON } from "../../teach-focus.ts"
 import { loadSavedAiModelSettings } from "../ai-model-settings.ts"
@@ -218,7 +219,12 @@ export async function answeredRequest(
   return {
     request,
     card,
-    searches: chatSearches(continued, undefined, first ? card : undefined),
+    // The words that stand for a message with no text name no topic.
+    searches: chatSearches(
+      continued === ATTACHMENTS_ONLY_TEXT ? "" : continued,
+      undefined,
+      first ? card : undefined
+    ),
   }
 }
 

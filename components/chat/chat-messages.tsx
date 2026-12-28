@@ -478,6 +478,8 @@ export const MessageRow = memo(function MessageRow({
         className={cn(
           fromLearner && "rounded-[18px] bg-muted px-4 py-3 font-medium",
           beingEdited && "w-full",
+          // Sent with no text or notes, its attachments above are the whole message.
+          fromLearner && !message.content && !message.annotations.length && !beingEdited && "hidden",
           message.status === "failed" && !fromLearner && "text-destructive"
         )}
       >

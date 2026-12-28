@@ -400,8 +400,12 @@ export function parseWorkspaceChatRequest(
   if (Array.isArray(rawAnnotations) && rawAnnotations.length > 20)
     throw new Error("Attach at most 20 annotations")
 
-  const hasAnnotations =
-    Array.isArray(rawAnnotations) && rawAnnotations.length > 0
+  // Annotations, files, links and a study card can each be sent without text. An attached project
+  // can't, since it only says where to look.
+  const needsNoText =
+    (Array.isArray(rawAnnotations) && rawAnnotations.length > 0) ||
+    (Array.isArray(input.attachments) && input.attachments.length > 0) ||
+    input.card !== undefined
 
   let steeringPrompt: string | undefined
   if (continuationOf) {
@@ -445,10 +449,10 @@ export function parseWorkspaceChatRequest(
     if (message.length > MAX_WORKSPACE_CHAT_MESSAGE_LENGTH) {
       throw new Error("Message is too long")
     }
-    if (!message && !hasAnnotations) {
+    if (!message && !needsNoText) {
       throw new Error("Message is required")
     }
-  } else if (hasAnnotations) {
+  } else if (needsNoText) {
     message = ""
   } else {
     throw new Error("Message is required")
@@ -759,7 +763,7 @@ export function buildWorkspaceChatPrompt(
     request.message.trim() ||
       (request.annotations?.length
         ? "Please address the attached annotations on your previous response."
-        : "No message text was provided."),
+        : "I sent this without any text. Look at what I just attached and respond to it. If what I want from it isn't clear, say briefly what it is, then ask."),
     "USER MESSAGE END",
   ].join("\n")
 }

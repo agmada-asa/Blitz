@@ -35,6 +35,14 @@ export function attachedCard(
 }
 
 /**
+ * Whether what is attached can be sent with no text. A project can't, since it
+ * only says where to look; the server refuses it too.
+ */
+export function sendsWithoutText(attachments: readonly Pick<DraftAttachment, "kind">[]): boolean {
+  return attachments.some(({ kind }) => kind !== "project")
+}
+
+/**
  * Builds the request body for one turn. Cards, projects and mentions go by ID,
  * since the server reads them itself; files and links go with their text.
  *

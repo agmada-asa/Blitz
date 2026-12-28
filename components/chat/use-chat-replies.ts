@@ -13,7 +13,7 @@ import { useMutation } from "convex/react"
 import { useEffect, useRef, useState, type RefObject } from "react"
 
 import type { ChatLessonContext, SavedChat } from "@/components/chat/chat-context"
-import { attachedCard, chatTurnBody } from "@/components/chat/chat-turn-request"
+import { attachedCard, chatTurnBody, sendsWithoutText } from "@/components/chat/chat-turn-request"
 import type { DraftAttachment } from "@/components/chat/composer-attachments"
 import { mentionAttachment, mentionedBy, rememberDraft } from "@/components/chat/draft-mentions"
 import type { FloatingAnnotation } from "@/components/chat/floating-annotation-chip"
@@ -222,7 +222,9 @@ export function useChatReplies({
     Boolean(latest.content) &&
     dismissedId !== latest.id &&
     // A note on a paused reply can't bring anything new to read, so this is a message of its own.
-    !composer.mentions.length
+    !composer.mentions.length &&
+    !composer.annotations.written.length &&
+    !sendsWithoutText(composer.files.attachments)
       ? latest
       : undefined
   // Only a reply streaming into the visible chat makes this composer busy.
@@ -316,17 +318,22 @@ export function useChatReplies({
         ? EXPLAIN_PASSAGE_MESSAGE
         : "")
     const notes = fromComposer ? composer.annotations.written : []
+    const annotations =
+      options.annotations ??
+      (fromComposer
+        ? [...notes, ...lessonQuoteAnnotation(lesson?.quote, message, notes)]
+        : [])
+    const attached = options.attachments ?? (fromComposer ? composer.carried : [])
     return {
       fromComposer,
       typed,
       message,
-      annotations:
-        options.annotations ??
-        (fromComposer
-          ? [...notes, ...lessonQuoteAnnotation(lesson?.quote, message, notes)]
-          : []),
+      annotations,
+      /** Whether there is anything to send. What goes along by itself, as the lesson's section does, doesn't count. */
+      sendable:
+        Boolean(message) || annotations.length > 0 || sendsWithoutText(attached),
       attachments: [
-        ...(options.attachments ?? (fromComposer ? composer.carried : [])),
+        ...attached,
         ...(options.continuationOf
           ? []
           : lessonSectionAttachment(lesson?.section, chat)),
@@ -369,11 +376,11 @@ export function useChatReplies({
    */
   const send = async (options: SendMessageOptions = {}): Promise<boolean> => {
     unreadRef.current = undefined
-    const { fromComposer, typed, message, annotations, carriesPages, ...gathered } =
+    const { fromComposer, typed, message, annotations, sendable, carriesPages, ...gathered } =
       gather(options)
     const targetChatId = options.chatId ?? chatId
     if (
-      (!message && !annotations.length && !options.continuationOf) ||
+      (!sendable && !options.continuationOf) ||
       (!options.continuationOf &&
         replyForView(inFlightRef.current, targetChatId, view.numberRef.current)) ||
       composer.files.uploading ||
@@ -565,9 +572,9 @@ export function useChatReplies({
 
   /** Queues the draft message and attachments to send automatically once the active response completes. */
   const queueDraft = (): void => {
-    const { message, annotations } = gather({})
+    const { message, annotations, sendable } = gather({})
     const attachments = composer.carried
-    if (!message && !attachments.length && !annotations.length) return
+    if (!sendable) return
     composer.dictation.cancel()
     if (lesson?.quote) lesson.onQuoteCleared()
     const key = view.queueKey()
@@ -638,13 +645,14 @@ export function useChatReplies({
 
   /**
    * Pauses the in-flight reply and continues with the learner's steering notes. Notes that mention
-   * something wait for the reply instead, since they can't bring anything new to read into it.
+   * something wait for the reply instead, since they can't bring anything new to read into it, and
+   * so do files and annotations with no text.
    */
   const steer = async (): Promise<void> => {
-    if (composer.mentions.length) return queueDraft()
-    const message = runningMessage()
     const notes = composer.text.trim()
-    if (!chatId || !message || !notes) return
+    if (composer.mentions.length || !notes) return queueDraft()
+    const message = runningMessage()
+    if (!chatId || !message) return
     composer.dictation.cancel()
     composer.write("")
     const reply = replyForView(inFlightRef.current, chatId, view.number)

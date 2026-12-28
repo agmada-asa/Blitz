@@ -16,6 +16,7 @@ import { isChatFolderId } from "../lib/chat-folder"
 import { MAX_REPLAY_ATTACHMENTS } from "../lib/chat-replay"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
+import { requestText } from "../lib/chat-request-text"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
 import { parseTeachSectionMarker, type TeachRedoStyle } from "../lib/teach"
 import { TEACH_MOVED_ON } from "../lib/teach-focus"
@@ -52,7 +53,7 @@ type MessageId = Id<"workspaceChatMessages">
 type StartTurnArgs = Infer<typeof startTurnFields>
 
 /** One message of a rebuilt conversation. */
-type ReplayMessage = Pick<Message, "role" | "content" | "status">
+type ReplayMessage = Pick<Message, "role" | "content" | "status" | "annotations">
 
 /** A file or link of a rebuilt conversation. */
 type ReplayAttachment = {
@@ -106,7 +107,7 @@ function replayMessages(messages: readonly ReplayMessage[]): ReplayMessage[] {
   const selected: ReplayMessage[] = []
   for (const message of messages) {
     if (remaining <= 0) break
-    const content = message.content.slice(0, Math.min(8_000, remaining))
+    const content = requestText(message).slice(0, Math.min(8_000, remaining))
     if (!content) continue
     selected.push({
       role: message.role,
@@ -251,7 +252,10 @@ function teachContextPlan(
 function checkRequest(args: StartTurnArgs): void {
   const hasAnnotations = (args.annotations?.length ?? 0) > 0
   const message = args.message.trim()
-  if (!message && !hasAnnotations && !args.continuationOf && !args.redoOf)
+  // What is attached can be the whole message, except a project, which only says where to look.
+  const needsNoText =
+    hasAnnotations || args.attachments.some(({ kind }) => kind !== "project")
+  if (!message && !needsNoText && !args.continuationOf && !args.redoOf)
     throw new Error("Message is required")
   if (args.redoOf && (args.continuationOf || args.attachments.length || hasAnnotations))
     throw new Error("A redone reply cannot add context")
@@ -566,7 +570,9 @@ async function continueReply(
   // A reply that stopped before any text has nothing to continue, so the
   // turn sends its request again. The replay leaves that request out, so
   // the model does not read it twice.
-  const resentMessage = stoppedRequestToResend(priorMessages)
+  const resentMessage = stoppedRequestToResend(
+    priorMessages.map((message) => ({ role: message.role, content: requestText(message) }))
+  )
   const started = await startReply(ctx, turn, {
     ...shared,
     assistantMessageId: reply._id,
@@ -770,7 +776,9 @@ async function answerMessage(
 ) {
   const { args, chat, now, selection, priorMessages } = turn
   const message = args.message.trim()
-  const initialTitle = chat ? undefined : titleForMessage(message)
+  // Without text, a new chat is named after the first thing attached to it.
+  const attached = args.attachments.find(({ kind }) => kind !== "project")
+  const initialTitle = chat ? undefined : titleForMessage(message || attached?.label || "")
   const access = args.access ?? (await newChatAccess(ctx))
   const chatId =
     chat?._id ??
