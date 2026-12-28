@@ -530,8 +530,8 @@ export function ChatComposer({
 
   /** Sends on Enter, queues while running, or hot-steers with ⌘Enter / Ctrl+Enter. */
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
-    // Enter that accepts what an input method suggests isn't for the message.
-    if (event.nativeEvent.isComposing) return
+    // Enter that accepts what an input method suggests isn't for the message. Safari only marks it with this key code.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (picker.onKeyDown(event)) return
     if (event.key !== "Enter" || event.shiftKey || event.altKey) return
     event.preventDefault()
