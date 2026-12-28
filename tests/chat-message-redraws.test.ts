@@ -94,7 +94,8 @@ const stub = (...names: string[]) =>
 /** What stands in for each module around the message list. */
 const STUBS: Record<string, string> = {
   "@/components/chat/annotated-assistant-message": stub("AnnotatedAssistantMessage"),
-  "@/components/chat/chat-message-chips": stub("AttachmentChip", "UserMessageBody"),
+  "@/components/chat/attachment-list": stub("AttachmentList"),
+  "@/components/chat/chat-message-chips": stub("UserMessageBody"),
   "@/components/chat/message-actions": stub("MessageActions"),
   "@/components/chat/provider-handoff-offer": stub("ContinuedWithNote", "ProviderHandoffOffer"),
   "@/components/chat/thought-trace": stub("ThoughtTrace"),

@@ -13,6 +13,8 @@ The composer attaches context as chips above the message field:
 - **An interactive page** in this chat, when the learner has used it since their last message, with its state as text (see [interactive pages](interactive-blocks.md#in-a-chat)).
 - **Files**: text and code are read into the message, images (up to 5 MB) go to the provider as images, and every file is saved as a chat document and copied into the turn's `attachments/` folder (see [chat citations](chat-citations.md#source-storage)).
 
+More than three files fold into one pill (`components/chat/attachment-list.tsx`): a list to take files off before sending, and a viewer after.
+
 Only new attachments are sent with each message. Once an attachment is in the provider's thread its chip stays, because removing it can't remove it from the thread. Every attachment is wrapped as untrusted context. The server caps the message (4,000 characters), attachment text (96,000 characters) and the whole request (140,000 bytes).
 
 ### Mentions
@@ -60,7 +62,9 @@ A chat turn has ten minutes, or an hour when it has full access to a project's f
 
 Typing the first letter of a message, or pressing Talk, opens the chat's agent through `POST /api/chat/open`, so the reply doesn't wait for it to load (see [providers](providers.md#lifetime)). A new chat has no ID yet, so the browser names its folder (`lib/chat-folder.ts`) and sends the name again with the first message.
 
-`app/api/chat/route.ts` runs a turn in the steps under `lib/server/chat-turn/`. It saves the user's message before the provider starts, and the thread and turn IDs as soon as the provider accepts the turn. Streamed text is saved as it arrives, so the reply survives a reload. The browser reads a chat in two parts (`components/chat/use-saved-chat.ts`): `workspaceChats.transcript`, which never reads the reply being written, and `workspaceChats.liveReply`, which returns only that, so each save sends one message. The chat's `updatedAt` moves at most every 15 seconds meanwhile. `workspaceChats.get` still returns both together, for the MCP server and scripts. If the saved thread can't be resumed, the next message carries a bounded copy of the transcript (the latest 24 messages and 8 attachments) into a new session.
+`app/api/chat/route.ts` runs a turn in the steps under `lib/server/chat-turn/`. It saves the user's message before the provider starts, and the thread and turn IDs as soon as the provider accepts the turn. Streamed text is saved as it arrives, so the reply survives a reload. The browser reads a chat in two parts (`components/chat/use-saved-chat.ts`): `workspaceChats.transcript`, which never reads the reply being written, and `workspaceChats.liveReply`, which returns only that, so each save sends one message. The chat's `updatedAt` moves at most every 15 seconds meanwhile. `workspaceChats.get` still returns both together, for the MCP server and scripts. If the saved thread can't be resumed, the next message carries a bounded copy of the transcript (the latest 24 messages and 32 attachments, `lib/chat-replay.ts`) into a new session.
+
+Convex stops a query or mutation that runs for more than a second, which a busy computer can cause for one that normally takes milliseconds. Nothing is saved by a stopped call, so both sides ask again a few times: the server's client (`lib/server/convex.ts`), and the browser's (`lib/client/retry-queries.ts`), which keeps the last answer on screen meanwhile so the page and an unsent message stay.
 
 A failed turn shows recovery copy from `lastError`. The chat also keeps `lastErrorReason` (such as `turn-failed`, `transport`, `interrupted` or `usage-limit`) and `lastErrorDetail` with the provider's own message. Neither is shown; read them with `npx convex run workspaceChats:get '{"chatId":"..."}'`. A new turn clears all three.
 

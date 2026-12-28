@@ -1056,7 +1056,10 @@ export default defineSchema({
      */
     mention: v.optional(mentionFields),
     createdAt: v.number(),
-  }).index("by_chat_createdAt", ["chatId", "createdAt"]),
+  })
+    .index("by_chat_createdAt", ["chatId", "createdAt"])
+    // Finds whether a chat was sent a file, which its project may own.
+    .index("by_document_chat", ["documentId", "chatId"]),
 
   /** Where the learner has got to in one interactive page of a chat or lesson. */
   vizStates: defineTable({

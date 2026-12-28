@@ -178,6 +178,40 @@ test("replays saved history and attachments when Codex context needs recovery", 
   assert.match(prompt, /USER MESSAGE BEGIN\nTry again/)
 })
 
+test("the newest earlier files are kept when they don't all fit", () => {
+  const long = "x".repeat(24_000)
+  const request = parseWorkspaceChatRequest({
+    message: "And question 5?",
+    chatId: "chat-1",
+    clientMessageId: "message-newest",
+    projectIds: [],
+    attachments: [{ kind: "file", label: "now.txt", text: long }],
+  })
+  const screenshots = Array.from({ length: 28 }, (_, index) => `q${index + 1}.png`)
+  const { request: merged } = mergeWorkspaceChatReplay(request, {
+    messages: [],
+    projectIds: [],
+    attachments: [
+      ...["old-1.txt", "old-2.txt", "old-3.txt"].map((label) => ({
+        kind: "file" as const,
+        label,
+        text: long,
+      })),
+      ...screenshots.map((label) => ({ kind: "file" as const, label, text: "A question" })),
+    ],
+  })
+
+  assert.deepEqual(
+    merged.attachments.map(({ label }) => label),
+    ["now.txt", "old-1.txt", "old-2.txt", "old-3.txt", ...screenshots]
+  )
+  // Only the oldest is cut short.
+  assert.deepEqual(
+    merged.attachments.slice(1, 4).map(({ text }) => text.length < long.length),
+    [true, false, false]
+  )
+})
+
 test("continuation requests use a server-owned prompt and cannot add context", () => {
   const result = parseWorkspaceChatRequest({
     chatId: "chat-1",

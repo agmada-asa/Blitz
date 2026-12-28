@@ -12,6 +12,7 @@ import type { Infer } from "convex/values"
 import type { MutationCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { isChatFolderId } from "../lib/chat-folder"
+import { MAX_REPLAY_ATTACHMENTS } from "../lib/chat-replay"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
@@ -39,8 +40,6 @@ import {
 const MAX_REPLAY_MESSAGE_CHARACTERS = 32_000
 /** Maximum earlier messages returned when a Codex thread needs recovery. */
 const MAX_REPLAY_MESSAGES = 24
-/** Maximum earlier context items returned when a Codex thread needs recovery. */
-const MAX_REPLAY_ATTACHMENTS = 8
 /** Maximum inline context text returned when a Codex thread needs recovery. */
 const MAX_REPLAY_ATTACHMENT_CHARACTERS = 96_000
 /** Maximum text saved for one attachment. */

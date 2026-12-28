@@ -119,6 +119,7 @@ async function handlers() {
       createDocument: citations.createDocument._handler,
       prepare: citations.prepare._handler,
       read: citations.read._handler,
+      getDocument: citations.getDocument._handler,
       branch: chats.branch._handler,
       start: chats.startTurn._handler,
       openTarget: chats.openTarget._handler,
@@ -187,6 +188,19 @@ test("a new chat keeps the folder its agent was opened in, and opens again only 
     await db.patch(started.chatId, { ...ready, purpose: undefined, providerHandoff: undefined, ...blocked })
     assert.equal(await target(), null)
   }
+})
+
+test("a chat reads a project's file once it was sent there, and no other chat does", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const projectId = db.seed("projects", { title: "Fixture" })
+  const [chatId, otherChatId] = [0, 1].map(() => db.seed("workspaceChats", { projectId }))
+  const documentId = db.seed("chatDocuments", { projectId, filename: "q01.png", mimeType: "image/png" })
+  const read = (chat: string) => api.getDocument({ db }, { documentId, chatId: chat })
+  assert.equal(await read(chatId), null)
+  db.seed("workspaceChatAttachments", { chatId, documentId, kind: "file", label: "q01.png" })
+  assert.equal(((await read(chatId)) as Row)._id, documentId)
+  assert.equal(await read(otherChatId), null)
 })
 
 test("ad hoc passages survive completion, follow-up, and branching; cross-chat reads fail", async () => {
