@@ -196,6 +196,18 @@ export const MessageTicks = memo(function MessageTicks({
     setOpened((by) => by ?? "hover")
   }
 
+  /** Moves the keyboard into the list, to the message being read. */
+  const focusList = (): void =>
+    contentRef.current?.querySelector<HTMLElement>("[aria-current]")?.focus()
+
+  /** Opens the list for a key or a tap, or puts it away again. */
+  const press = (): void => {
+    returnFocusRef.current = true
+    setOpened(opened === "press" ? undefined : "press")
+    // The pointer already had it open, so it won't take the keyboard by opening.
+    if (opened === "hover") focusList()
+  }
+
   /** Jumps to a message and puts the list away. */
   const pick = (id: string, focus: boolean): void => {
     returnFocusRef.current = false
@@ -234,11 +246,11 @@ export const MessageTicks = memo(function MessageTicks({
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => {
               // A key press has no pointer to say which tick, and a thumb covers several.
-              if (event.detail === 0 || touchedRef.current) {
-                returnFocusRef.current = true
-                setOpened("press")
-              } else pick(markers[tickUnder(event.clientY)]!.id, false)
+              if (event.detail === 0 || touchedRef.current) press()
+              else pick(markers[tickUnder(event.clientY)]!.id, false)
             }}
+            // The ticks are beside the messages, not among them, so the wheel wouldn't reach those.
+            onWheel={(event) => scrollerRef.current?.scrollBy({ top: event.deltaY })}
           >
             {markers.map(({ id }, index) => (
               <span
@@ -272,8 +284,12 @@ export const MessageTicks = memo(function MessageTicks({
         onOpenAutoFocus={(event) => {
           event.preventDefault()
           // Pointing at the ticks leaves the keyboard where it was, such as in the composer.
-          if (opened === "press")
-            contentRef.current?.querySelector<HTMLElement>("[aria-current]")?.focus()
+          if (opened === "press") focusList()
+        }}
+        onInteractOutside={(event) => {
+          // The ticks decide for themselves. Anywhere else, such as the composer, keeps the keyboard.
+          if (railRef.current?.contains(event.target as Node)) event.preventDefault()
+          else returnFocusRef.current = false
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
