@@ -58,7 +58,7 @@ export async function labAppState(ctx: Pick<QueryCtx, "db">, lab: Doc<"labs">): 
   // lab. One asked for here counts before its chat has been given the access.
   const replying =
     chat?.status === "running" &&
-    (chat.agentAutonomy === "full" || (chat.activeMessageId !== undefined && chat.activeMessageId === work?.messageId))
+    ((chat.agentSessionFull ?? chat.agentAutonomy === "full") || (chat.activeMessageId !== undefined && chat.activeMessageId === work?.messageId))
   const message = replying && chat.activeMessageId ? await ctx.db.get(chat.activeMessageId) : null
   const starting = !replying && work !== undefined && !work.messageId
   const putAway =

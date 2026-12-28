@@ -11,7 +11,7 @@ function turn(fields: Record<string, unknown>): ChatTurn {
     message: "Why?",
     attachments: [],
     annotations: [],
-    access: { autonomy: "approval", additionalInstructions: "" },
+    access: { access: "ask", additionalInstructions: "" },
     ...fields,
   } as unknown as ChatTurn
 }

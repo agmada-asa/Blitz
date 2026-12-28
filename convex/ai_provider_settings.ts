@@ -8,6 +8,12 @@ import {
   validateAiModelSettings,
   type AiTask,
 } from "../lib/ai-model-settings"
+import {
+  defaultChatAccess,
+  savedChatAccess,
+  type ChatAccess,
+} from "../lib/chat-access"
+import { persistedChatProvider } from "./chatFields"
 
 /** The single settings scope used by this personal deployment. */
 const GLOBAL_SETTINGS_SCOPE = "global"
@@ -19,6 +25,7 @@ function savedSettingsInput(
   if (!settings) return null
   return {
     providerApprovalPolicies: settings.providerApprovalPolicies,
+    chatAccess: settings.chatAccess,
     researchProvider: settings.researchProvider,
     replyProvider: settings.replyProvider,
     cardGenerationProvider: settings.cardGenerationProvider,
@@ -55,6 +62,25 @@ async function loadValidatedSettings(
   } catch {
     return null
   }
+}
+
+/** Reads the access level a chat has, as `savedChatAccess` decides it. */
+export async function chatAccessFor(
+  ctx: Pick<QueryCtx, "db">,
+  chat: Doc<"workspaceChats">
+): Promise<ChatAccess> {
+  if (chat.agentAccess) return chat.agentAccess
+  // Only a chat from before there were levels goes by the settings, and the
+  // oldest of those name only their Codex thread.
+  const providerId = persistedChatProvider(chat)
+  return savedChatAccess({ ...chat, providerId }, await loadValidatedSettings(ctx))
+}
+
+/** Reads the access level new chats start with. */
+export async function newChatAccess(
+  ctx: Pick<QueryCtx, "db">
+): Promise<ChatAccess> {
+  return defaultChatAccess(await loadValidatedSettings(ctx))
 }
 
 /** Resolves the provider, model, and reasoning snapshot for one queued task. */

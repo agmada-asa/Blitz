@@ -149,6 +149,7 @@ export async function startTurn(
       ...(input.chatId ? { chatId: input.chatId } : {}),
       ...(input.projectId ? { projectId: input.projectId } : {}),
       ...(input.folderId ? { folderId: input.folderId } : {}),
+      ...(input.access ? { access: input.access } : {}),
       providerId: selection.providerId,
       providerModel: selection.model,
       providerEffort: selection.effort,

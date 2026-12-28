@@ -1,10 +1,11 @@
 /**
- * Prepares project workspaces for agent turns: explicit autonomy policies,
+ * Prepares project workspaces for agent turns: explicit access policies,
  * attached folder instructions, and bounded artifact scans. The turns
  * themselves run through workspace chat (`app/api/chat/route.ts`).
  */
 import type { CodexThreadOptions } from "agent-engines"
 import { createHash } from "node:crypto"
+import type { ChatAccess } from "../chat-access.ts"
 import { TUTOR_REPLY_GUIDANCE } from "../teaching-voice.ts"
 import { promises as fs } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
@@ -62,9 +63,6 @@ export async function prepareProjectAgentWorkspace(
   }
 }
 
-/** User-selected execution policies. Folder exclusions remain instructions in every mode. */
-export type ProjectAgentAutonomy = "approval" | "project" | "full"
-
 /**
  * Builds application instructions separately from task text, keeping sources primary without making them the only evidence.
  * @param labs Set for a chat: `build` when it has the access to make a lab in this directory, `offer` when it can only
@@ -110,28 +108,36 @@ export function projectAgentInstructions(
 }
 
 /**
- * Maps a visible mode to an explicit Codex policy without relying on machine
- * defaults. Approvals always come to the learner, never to Codex's own
- * reviewer. Workspace-write turns are kept inside the project, without network
- * or shared temporary directories, by the provider router.
+ * Maps an access level to an explicit Codex policy without relying on machine
+ * defaults. Approvals come to the learner, except in Auto, where Codex's own
+ * reviewer answers them. Workspace-write turns are kept inside the project,
+ * apart from temporary folders, and without network, by the provider router.
  */
 export function projectAgentRuntimePolicy(
-  autonomy: ProjectAgentAutonomy
+  access: ChatAccess
 ): Required<
   Pick<CodexThreadOptions, "approvalPolicy" | "sandbox" | "approvalsReviewer">
 > {
-  switch (autonomy) {
-    case "approval":
+  switch (access) {
+    case "plan":
+      // Looking around stays inside the read-only sandbox, so it needn't ask.
+      return {
+        approvalPolicy: "on-request",
+        sandbox: "read-only",
+        approvalsReviewer: "user",
+      }
+    case "ask":
       return {
         approvalPolicy: "untrusted",
         sandbox: "read-only",
         approvalsReviewer: "user",
       }
-    case "project":
+    case "edits":
+    case "auto":
       return {
-        approvalPolicy: "never",
+        approvalPolicy: "on-request",
         sandbox: "workspace-write",
-        approvalsReviewer: "user",
+        approvalsReviewer: access === "auto" ? "auto_review" : "user",
       }
     case "full":
       return {

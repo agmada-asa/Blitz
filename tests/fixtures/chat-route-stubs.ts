@@ -136,6 +136,7 @@ export function createChatAgentSession(options: Record<string, unknown>) {
   harness.agentSessions.push(options)
   return {
     codex: undefined,
+    access: () => (options.access === "none" ? undefined : options.access),
     handleRequest: undefined,
     close: async () => undefined,
   }
@@ -169,6 +170,9 @@ export async function prepareProjectAgentWorkspace(projectId: string) {
 export function projectAgentInstructions(workspaceDirectory: string): string {
   return `Work in ${workspaceDirectory}.`
 }
+
+/** The real Codex policy of each access level, which reads nothing. */
+export { projectAgentRuntimePolicy } from "../../lib/server/project-agent.ts"
 
 /** Reports no artifacts. */
 export async function scanProjectArtifacts(): Promise<[]> {

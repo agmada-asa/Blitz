@@ -5,6 +5,7 @@
 import { useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 
+import { newChatAccessDetail } from "@/components/chat/chat-access-level"
 import { SectionHeading } from "@/components/page-container"
 import { ModelReasoningPicker } from "@/components/settings/model-reasoning-picker"
 import { SETTING_SELECT, SettingList, SettingRow } from "@/components/settings/setting-row"
@@ -19,14 +20,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import {
-  AI_PROVIDER_APPROVAL_POLICIES,
   AI_PROVIDER_OPTIONS,
   DEFAULT_AI_MODEL_SETTINGS,
+  resolveAiProvider,
   resolveAiTaskSelection,
-  resolveProviderApprovalPolicy,
   validateAiModelSettings,
   validateAiTaskProviders,
-  type AiApprovalPolicy,
   type AiModelField,
   type AiModelSettings,
   type AiProviderField,
@@ -34,7 +33,12 @@ import {
   type AiReasoningField,
   type AiTask,
 } from "@/lib/ai-model-settings"
-import { providerAccessChoice } from "@/lib/provider-capabilities"
+import {
+  CHAT_ACCESS_LABELS,
+  CHAT_ACCESS_LEVELS,
+  defaultChatAccess,
+  type ChatAccess,
+} from "@/lib/chat-access"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { cn } from "@/lib/utils"
 
@@ -112,6 +116,7 @@ function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSett
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState("")
   const [changed, setChanged] = useState<FormSection>("models")
+  const access = defaultChatAccess(draft)
 
   /** Shows a change at once and saves it. */
   const change = (section: FormSection, next: AiModelSettings): void => {
@@ -209,52 +214,39 @@ function ModelSettingsEditor({ initialSettings }: { initialSettings: AiModelSett
           Access in chat
         </SectionHeading>
         <p className="mb-1.5 text-base text-pretty text-muted-foreground">
-          What each agent may do in a chat. Its other work always has restricted access.
+          How much an agent can do in a chat before it asks you. Lessons and background work never
+          change files.
         </p>
         <SettingList>
-          {AI_PROVIDER_OPTIONS.map((provider) => {
-            const policy = resolveProviderApprovalPolicy(draft, provider.id)
-            const policies = AI_PROVIDER_APPROVAL_POLICIES[provider.id]
-            return (
-              <SettingRow
-                key={provider.id}
-                title={provider.label}
-                // The choice says enough on its own, except the one that removes every check.
-                detail={policy === "full-access" ? providerAccessChoice(provider.id, policy).description : null}
-                detailId={`access-${provider.id}-detail`}
-                stack
+          <SettingRow
+            title="New chats start with"
+            detail={newChatAccessDetail(resolveAiProvider(draft, "replyProvider"), access)}
+            detailId="new-chat-access-detail"
+            stack
+          >
+            <Select
+              value={access}
+              disabled={isSaving}
+              onValueChange={(value) =>
+                change("access", { ...draft, chatAccess: value as ChatAccess })
+              }
+            >
+              <SelectTrigger
+                aria-label="New chats start with"
+                aria-describedby="new-chat-access-detail"
+                className={cn(SETTING_SELECT, "shrink-0 sm:w-56")}
               >
-                <Select
-                  value={policy}
-                  disabled={isSaving || policies.length === 1}
-                  onValueChange={(value) =>
-                    change("access", {
-                      ...draft,
-                      providerApprovalPolicies: {
-                        ...draft.providerApprovalPolicies,
-                        [provider.id]: value as AiApprovalPolicy,
-                      },
-                    })
-                  }
-                >
-                  <SelectTrigger
-                    aria-label={`Access for ${provider.label}`}
-                    aria-describedby={`access-${provider.id}-detail`}
-                    className={cn(SETTING_SELECT, "shrink-0 sm:w-56")}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {policies.map((option) => (
-                      <SelectItem key={option} value={option}>
-                        {providerAccessChoice(provider.id, option).label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </SettingRow>
-            )
-          })}
+                <SelectValue>{CHAT_ACCESS_LABELS[access]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {CHAT_ACCESS_LEVELS.map((level) => (
+                  <SelectItem key={level} value={level}>
+                    {CHAT_ACCESS_LABELS[level]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </SettingRow>
         </SettingList>
         {saveState("access")}
       </section>

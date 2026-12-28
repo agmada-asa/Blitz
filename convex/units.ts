@@ -719,6 +719,7 @@ export const startTeach = mutation({
       title: `Teach: ${unit.title}`,
       isUnread: false,
       isPinned: false,
+      agentAccess: "ask",
       agentAutonomy: "approval",
       status: "idle",
       createdAt: now,

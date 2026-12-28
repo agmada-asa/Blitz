@@ -1,18 +1,20 @@
 "use client"
 
 /**
- * Lets learners choose the saved model, reasoning level, and access policy for replies without leaving chat.
+ * Lets learners choose the saved model and reasoning level for replies, and the chat's access level,
+ * without leaving chat.
  *
- * This component integrates the t3 code model and reasoning picker directly into the chat composer,
- * providing one-click access to model selection, reasoning effort levels, and tool access policies.
- * The Labs page uses it too, for the model that makes labs, which has no access policy to choose.
+ * The model and reasoning level are one choice for every chat, saved here. The access level belongs
+ * to the chat, which owns and saves it. The Labs page uses this too, for the model that makes labs,
+ * which has no access level to choose.
  */
 
 import { useEffect, useState } from "react"
 import { useMutation, useQuery } from "convex/react"
 
 import { useCachedProviderModels } from "@/components/ai/use-cached-provider-models"
-import { ModelReasoningPicker } from "@/components/settings/model-reasoning-picker"
+import { ChatAccessMenu } from "@/components/chat/chat-access-menu"
+import { ModelReasoningPicker, TRIGGER } from "@/components/settings/model-reasoning-picker"
 import { api } from "@/convex/_generated/api"
 import {
   AUTO_AI_MODEL,
@@ -20,13 +22,12 @@ import {
   getAiModelPickerOptions,
   resolveAiTaskSelection,
   resolveAutoAiModel,
-  resolveProviderApprovalPolicy,
   validateAiModelSettings,
-  type AiApprovalPolicy,
   type AiModelSettings,
   type AiProviderId,
   type AiReasoningEffort,
 } from "@/lib/ai-model-settings"
+import type { ChatAccess } from "@/lib/chat-access"
 
 /** What the chosen model does: answers in chats and lessons, or makes labs. */
 type PickerTask = "reply" | "lab"
@@ -35,6 +36,12 @@ type PickerTask = "reply" | "lab"
 type ReplyModelPickerProps = {
   /** Which saved choice to show and change. */
   task?: PickerTask
+  /** Provider the chat stays on, which decides the levels it has; a new chat uses the one chosen here. */
+  chatProvider?: AiProviderId
+  /** The chat's access level; without one, as while the chat loads, it isn't shown. */
+  access?: ChatAccess
+  /** Changes the chat's access level. */
+  onAccessChange?: (access: ChatAccess) => void
   /** Prevents changing settings; replies already running keep the settings they started with. */
   disabled?: boolean
   /** Notifies the parent composer when an asynchronous save operation is running. */
@@ -49,6 +56,9 @@ type ReplyModelPickerProps = {
  */
 export function ReplyModelPicker({
   task = "reply",
+  chatProvider,
+  access,
+  onAccessChange,
   disabled = false,
   onSaveStateChange,
 }: ReplyModelPickerProps) {
@@ -65,6 +75,9 @@ export function ReplyModelPicker({
       key={JSON.stringify(savedSettings ?? DEFAULT_AI_MODEL_SETTINGS)}
       initialSettings={{ ...(savedSettings ?? DEFAULT_AI_MODEL_SETTINGS) }}
       task={task}
+      chatProvider={chatProvider}
+      access={access}
+      onAccessChange={onAccessChange}
       disabled={disabled}
       onSaveStateChange={onSaveStateChange}
     />
@@ -101,13 +114,15 @@ export function ReplyModelName({ task = "reply" }: { task?: PickerTask }) {
 function ReplyModelPickerEditor({
   initialSettings,
   task,
+  chatProvider,
+  access,
+  onAccessChange,
   disabled,
   onSaveStateChange,
-}: {
+}: Omit<ReplyModelPickerProps, "task" | "disabled"> & {
   initialSettings: AiModelSettings
   task: PickerTask
   disabled: boolean
-  onSaveStateChange?: (saving: boolean) => void
 }) {
   const saveSettings = useMutation(api.settings.save)
   const [draft, setDraft] = useState<AiModelSettings>(initialSettings)
@@ -156,21 +171,6 @@ function ReplyModelPickerEditor({
   const current = resolveAiTaskSelection(draft, task)
   const currentProvider = current.providerId
 
-  /** Updates the approval policy for the current reply provider. */
-  const selectAccessPolicy = (policy: AiApprovalPolicy): void => {
-    void persist({
-      ...draft,
-      providerApprovalPolicies: {
-        ...draft.providerApprovalPolicies,
-        [currentProvider]: policy,
-      },
-    })
-  }
-
-  const currentAccessPolicy = resolveProviderApprovalPolicy(
-    draft,
-    currentProvider
-  )
   const isDisabled = disabled || isSaving
 
   return (
@@ -180,14 +180,21 @@ function ReplyModelPickerEditor({
         provider={currentProvider}
         model={current.model}
         reasoning={current.effort}
-        accessPolicy={currentAccessPolicy}
-        onAccessPolicyChange={selectAccessPolicy}
-        showAccessPolicy={task === "reply"}
         disabled={isDisabled}
         labelPrefix={task === "lab" ? "Lab model" : "Reply model"}
         fill
         onChange={selectModelAndReasoning}
-      />
+      >
+        {access && onAccessChange ? (
+          <ChatAccessMenu
+            provider={chatProvider ?? currentProvider}
+            access={access}
+            disabled={isDisabled}
+            className={TRIGGER}
+            onChange={onAccessChange}
+          />
+        ) : null}
+      </ModelReasoningPicker>
       <span aria-live="polite" className="sr-only">
         {isSaving ? "Saving model" : feedback}
       </span>

@@ -1,6 +1,7 @@
 /** Validates workspace chat requests and turns their attachments into a bounded Blitz prompt. */
 
 import type { Id } from "../../convex/_generated/dataModel.js"
+import { isChatAccess, type ChatAccess } from "../chat-access.ts"
 import { isChatFolderId } from "../chat-folder.ts"
 import { parseMentions, type ChatMention } from "../chat-mentions.ts"
 import {
@@ -93,13 +94,13 @@ export interface WorkspaceChatRequest {
   steeringPrompt?: string
   /** Project that owns a new chat; existing chats keep their persisted owner. */
   projectId?: Id<"projects">
-  /** Runtime autonomy and user instructions selected in the chat composer. */
-  autonomy?: "approval" | "project" | "full"
+  /** Access level and user instructions selected in the chat composer. */
+  access?: ChatAccess
+  /** The chat's saved level as the message was sent; see `chatAgents.configure`. */
+  savedAccess?: ChatAccess
   additionalInstructions?: string
   /** Single writable project, independent of projects attached for reference. */
   workingProjectId?: Id<"projects">
-  /** Whether a project agent proposes a plan for approval before editing. */
-  planFirst?: boolean
   chatId?: Id<"workspaceChats">
   /** Folder a new chat's agent works in, named by the browser so its thread could open early. */
   folderId?: string
@@ -218,8 +219,8 @@ function parseCardReference(value: unknown): WorkspaceChatCardReference {
 }
 
 /**
- * Parses the agent settings a composer sends: access, instructions, working
- * project and Plan first. Shared by sending a message and opening a call.
+ * Parses the agent settings a composer sends: access, instructions and working
+ * project. Shared by sending a message and opening a call.
  *
  * @throws When a setting is not one the composer offers.
  */
@@ -227,18 +228,14 @@ export function parseChatAgentSettings(
   input: Record<string, unknown>
 ): Pick<
   WorkspaceChatRequest,
-  "autonomy" | "additionalInstructions" | "workingProjectId" | "planFirst"
+  "access" | "savedAccess" | "additionalInstructions" | "workingProjectId"
 > {
-  const { autonomy, planFirst, additionalInstructions } = input
+  const { access, savedAccess, additionalInstructions } = input
   if (
-    autonomy !== undefined &&
-    autonomy !== "approval" &&
-    autonomy !== "project" &&
-    autonomy !== "full"
+    (access !== undefined && !isChatAccess(access)) ||
+    (savedAccess !== undefined && !isChatAccess(savedAccess))
   )
     throw new Error("Choose a valid access level")
-  if (planFirst !== undefined && typeof planFirst !== "boolean")
-    throw new Error("Plan first must be on or off")
   if (
     additionalInstructions !== undefined &&
     (typeof additionalInstructions !== "string" ||
@@ -246,7 +243,8 @@ export function parseChatAgentSettings(
   )
     throw new Error("Instructions must be at most 4,000 characters")
   return {
-    ...(autonomy === undefined ? {} : { autonomy }),
+    ...(access === undefined ? {} : { access }),
+    ...(savedAccess === undefined ? {} : { savedAccess }),
     ...(additionalInstructions === undefined ? {} : { additionalInstructions }),
     ...(input.workingProjectId === undefined
       ? {}
@@ -257,7 +255,6 @@ export function parseChatAgentSettings(
             200
           ) as Id<"projects">,
         }),
-    ...(planFirst === undefined ? {} : { planFirst }),
   }
 }
 

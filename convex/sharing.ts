@@ -329,6 +329,7 @@ export const addLesson = mutation({
       teachCoveredSourceIds: covered.filter((source) => !source.unsupported).map((source) => source._id),
       isUnread: false,
       isPinned: false,
+      agentAccess: "ask",
       agentAutonomy: "approval",
       status: "idle",
       createdAt: now,

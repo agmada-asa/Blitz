@@ -22,7 +22,13 @@ import {
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
   INTERACTIVE_BLOCKS_PROMPT,
 } from "../lib/interactive-blocks.ts"
-import { chatThreadSettings, spokenPrompt } from "../lib/server/chat-turn/settings.ts"
+import type { AiProviderId } from "../lib/ai-model-settings.ts"
+import type { ChatAccess } from "../lib/chat-access.ts"
+import {
+  chatThreadSettings,
+  spokenPrompt,
+  turnAgentSettings,
+} from "../lib/server/chat-turn/settings.ts"
 import type { Id } from "../convex/_generated/dataModel.d.ts"
 
 test("parseWorkspaceChatRequest accepts mixed attachment context", () => {
@@ -348,18 +354,72 @@ test("a chat may build labs only with full access to a project's folder", () => 
   const settings = {
     providerId: "claude-code" as const,
     workspaceDirectory: "/work",
-    approvalPolicy: "never" as const,
     additionalInstructions: "",
   }
   const project = "project1" as Id<"projects">
   /** The instructions a chat gets with this access. */
-  const instructions = (autonomy: "approval" | "project" | "full", workingProjectId: Id<"projects"> | undefined) =>
-    chatThreadSettings({ ...settings, autonomy, workingProjectId }).developerInstructions ?? ""
+  const instructions = (access: ChatAccess, workingProjectId: Id<"projects"> | undefined) =>
+    chatThreadSettings({ ...settings, access, workingProjectId }).developerInstructions ?? ""
   assert.match(instructions("full", project), /build it as a real app/)
-  for (const offered of [instructions("full", undefined), instructions("project", project), instructions("approval", project)]) {
+  for (const offered of [
+    instructions("full", undefined),
+    ...(["plan", "ask", "edits", "auto"] as const).map((access) => instructions(access, project)),
+  ]) {
     assert.match(offered, /```lab/)
     assert.doesNotMatch(offered, /build it as a real app/)
   }
+})
+
+test("a chat's thread runs with its level, or Ask first where the provider lacks it", () => {
+  /** What decides a turn's permissions, for one provider and level. */
+  const policy = (providerId: AiProviderId, access: ChatAccess) => {
+    const thread = chatThreadSettings({
+      providerId,
+      access,
+      workspaceDirectory: "/work",
+      additionalInstructions: "",
+      workingProjectId: undefined,
+    })
+    // Only Codex, at a level that can ask, needs telling that its sandbox isn't final.
+    assert.equal(
+      /escalated permissions/.test(thread.developerInstructions ?? ""),
+      providerId === "codex" && ["ask", "edits", "auto"].includes(access)
+    )
+    return [thread.access, thread.sandbox, thread.approvalPolicy]
+  }
+  assert.deepEqual(policy("codex", "plan"), ["plan", "read-only", "on-request"])
+  assert.deepEqual(policy("codex", "ask"), ["ask", "read-only", "on-request"])
+  assert.deepEqual(policy("codex", "auto"), ["auto", "workspace-write", "on-request"])
+  assert.deepEqual(policy("codex", "full"), ["full", "danger-full-access", "full-access"])
+  assert.deepEqual(policy("claude-code", "auto"), ["auto", undefined, "on-request"])
+  for (const provider of ["opencode", "antigravity"] as const) {
+    assert.deepEqual(policy(provider, "auto"), ["ask", undefined, "on-request"])
+    assert.deepEqual(policy(provider, "plan"), ["ask", undefined, "on-request"])
+    assert.deepEqual(policy(provider, "edits"), ["edits", undefined, "on-request"])
+    assert.deepEqual(policy(provider, "full"), ["full", undefined, "full-access"])
+  }
+})
+
+test("agent settings come from the request where it has any, else from the chat, and never reach a lesson", () => {
+  const project = "project1" as Id<"projects">
+  const saved = { access: "edits" as const, additionalInstructions: "Be brief", workingProjectId: project }
+  assert.deepEqual(turnAgentSettings({}, saved, false), saved)
+  // A composer still loading the saved level sends the project it was given.
+  const other = "project2" as Id<"projects">
+  assert.deepEqual(
+    turnAgentSettings({ additionalInstructions: "", workingProjectId: other }, saved, false),
+    { access: "edits", additionalInstructions: "", workingProjectId: other }
+  )
+  // None chosen is left out of the request, and means none.
+  assert.deepEqual(
+    turnAgentSettings({ access: "full", additionalInstructions: "" }, saved, false),
+    { access: "full", additionalInstructions: "", workingProjectId: undefined }
+  )
+  assert.deepEqual(turnAgentSettings({ access: "full", workingProjectId: project }, saved, true), {
+    access: "ask",
+    additionalInstructions: "",
+    workingProjectId: undefined,
+  })
 })
 
 test("a new chat can name its folder, and only the shape Blitz makes is accepted", () => {

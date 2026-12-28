@@ -7,9 +7,17 @@
  * turns the learner's reply back into the exact answer the runtime expects.
  */
 
+import { resolve } from "node:path"
+
 import type { AgentRequest, CodexToolCall } from "agent-engines"
 
-import { PLAN_REQUEST_METHOD } from "../agent-request.ts"
+import {
+  APPROVAL_CHOICES,
+  COMMAND_REQUEST_METHOD,
+  FILE_CHANGE_REQUEST_METHOD,
+  MAX_ALLOWED_COMMAND_CHARS,
+  PLAN_REQUEST_METHOD,
+} from "../agent-request.ts"
 import type {
   AgentRequestField,
   AgentRequestInput,
@@ -185,8 +193,8 @@ export const PLAN_METHOD = PLAN_REQUEST_METHOD
 const MAX_PLAN_CHARS = 19_000
 
 const APPROVAL_METHODS: Readonly<Record<string, string>> = {
-  command: "approval/command",
-  "file-change": "approval/file-change",
+  command: COMMAND_REQUEST_METHOD,
+  "file-change": FILE_CHANGE_REQUEST_METHOD,
   tool: "approval/tool",
   permissions: "approval/permissions",
   plan: PLAN_METHOD,
@@ -276,7 +284,9 @@ export function planRequest(plan: string): AgentRequestSpec {
       text.length > MAX_PLAN_CHARS
         ? `${text.slice(0, MAX_PLAN_CHARS)}\n\n(The rest of the plan was cut for length.)`
         : text,
-    prompt: "Approve to make these changes, or send it back with what to change.",
+    // Approving moves the chat from Plan to Accept edits.
+    prompt:
+      "Approve it to start, and to accept its edits in this chat from now on. Or send it back with what to change.",
   }
 }
 
@@ -296,6 +306,64 @@ export function planDeclinedMessage(feedback?: string): string {
 export const PLAN_STOPPED_MESSAGE =
   "The learner did not approve the plan. Do not change any files. Stop here and wait for their next message."
 
+/** What an approval may be allowed for beyond this once. */
+export type ApprovalOffers = {
+  /** Every edit in the project from now on, for a change that stays inside it. */
+  edits?: boolean
+  /** This exact command for the rest of the chat. */
+  command?: boolean
+}
+
+/** Tool input fields that name the folder a command runs in, across the runtimes. */
+const COMMAND_FOLDER_FIELDS = ["cwd", "workdir", "working_directory", "workingDirectory", "Cwd"] as const
+
+/**
+ * Returns the command an approval would run, when it can be allowed for the
+ * rest of the chat: one that runs in the chat's own folder and isn't about
+ * reaching the network, whose whole text the learner reads.
+ *
+ * @param directory - Absolute folder the chat's agent works in.
+ */
+export function reviewedCommand(
+  request: Extract<AgentRequest, { kind: "approval" }>,
+  directory: string
+): string | undefined {
+  const command = request.command?.trim()
+  const input = record(request.input)
+  const folders = [request.cwd, ...COMMAND_FOLDER_FIELDS.map((field) => input?.[field])]
+  if (
+    request.action !== "command" ||
+    !command ||
+    command.length > MAX_ALLOWED_COMMAND_CHARS ||
+    request.network ||
+    folders.some(
+      (folder) =>
+        folder !== undefined &&
+        (typeof folder !== "string" || resolve(directory, folder) !== resolve(directory))
+    )
+  )
+    return undefined
+  // An ACP agent that doesn't say what it would run gives only the call's
+  // title, such as "bash", and allowing that would allow every command.
+  const isAcp = record(request.raw)?.toolCall !== undefined
+  const spelledOut = typeof input?.command === "string" && input.command.trim() === command
+  return isAcp && !spelledOut ? undefined : command
+}
+
+/** Builds an approval's choices: this once, then the one lasting answer it offers, if any. */
+function approvalOptions(
+  action: string,
+  offers: ApprovalOffers
+): AgentRequestOption[] | undefined {
+  const lasting =
+    action === "file-change" && offers.edits
+      ? { value: APPROVAL_CHOICES.allEdits, label: "Accept all edits" }
+      : action === "command" && offers.command
+        ? { value: APPROVAL_CHOICES.command, label: "Allow in this chat" }
+        : undefined
+  return lasting && [{ value: APPROVAL_CHOICES.once, label: "Allow once" }, lasting]
+}
+
 /**
  * Normalizes one engine approval into one composer card. Codex file changes
  * must arrive with their proposed diff; an approval without one is refused,
@@ -303,7 +371,8 @@ export const PLAN_STOPPED_MESSAGE =
  */
 function approvalRequest(
   request: Extract<AgentRequest, { kind: "approval" }>,
-  provider: AgentRequestProvider
+  provider: AgentRequestProvider,
+  offers: ApprovalOffers
 ): AgentRequestSpec | undefined {
   if (
     provider === "codex" &&
@@ -320,6 +389,7 @@ function approvalRequest(
     return undefined
   const method = APPROVAL_METHODS[request.action] ?? "approval/tool"
   if (method === PLAN_METHOD) return planRequest(request.plan ?? "")
+  const choices = approvalOptions(request.action, offers)
   return {
     method,
     kind: "approval",
@@ -332,22 +402,10 @@ function approvalRequest(
         : {}),
     }),
     prompt: approvalPrompt(request),
-    // A session grant stays inside Codex's own session. OpenCode keeps the
-    // allow-always choice Blitz has always offered it. Claude would write a
-    // grant to a settings file, which Blitz never does on the learner's behalf,
-    // and Antigravity's allow-always is kept in its own settings the same way.
-    ...((provider === "codex" &&
-      (request.action === "command" || request.action === "file-change")) ||
-    (provider === "opencode" && offersChoice(request.raw, "allow_always"))
-      ? {
-          input: {
-            approvalOptions: [
-              { value: "accept", label: "Allow once" },
-              { value: "acceptForSession", label: "Allow for this session" },
-            ],
-          },
-        }
-      : {}),
+    // Blitz keeps a lasting answer itself, on the chat, and only ever tells the
+    // runtime to allow this once. The runtimes' own "always" would be saved in
+    // the learner's settings for them, where it would outlive the chat.
+    ...(choices ? { input: { approvalOptions: choices } } : {}),
   }
 }
 
@@ -587,19 +645,20 @@ function mcpRequest(request: NativeRequest): AgentRequestSpec {
  * agent-engines into a composer interaction.
  *
  * @param request - Request event from the running turn.
- * @param provider - Runtime that raised it; session grants are offered on
- *   Codex and OpenCode only, and an OpenCode or Antigravity approval with no
- *   allow-once choice is refused unseen.
+ * @param provider - Runtime that raised it; an OpenCode or Antigravity
+ *   approval with no allow-once choice is refused unseen.
+ * @param offers - What an approval may be allowed for beyond this once.
  * @returns The interaction, or undefined when Blitz refuses it unseen (an
  *   unreviewable file change). Throws when the request is too large or malformed.
  */
 export function normalizeAgentRequest(
   request: AgentRequest,
-  provider: AgentRequestProvider
+  provider: AgentRequestProvider,
+  offers: ApprovalOffers = {}
 ): AgentRequestSpec | undefined {
   switch (request.kind) {
     case "approval":
-      return approvalRequest(request, provider)
+      return approvalRequest(request, provider, offers)
     case "question": {
       if (request.questions.length > MAX_CONTROLS)
         throw new Error("The agent asked too many questions at once")
@@ -647,8 +706,8 @@ export function normalizeAgentRequest(
 
 /**
  * Answers one engine request with the learner's reviewed decision. Approvals
- * grant only what the composer showed: once, or for the Codex session when
- * that option was chosen. Malformed answers decline.
+ * grant this request alone; what else the learner allowed is kept on the chat
+ * (`convex/chatAgents.ts`). Malformed answers decline.
  *
  * @param request - Request event being answered.
  * @param spec - Interaction shown to the learner.
@@ -661,19 +720,16 @@ export async function answerAgentRequest(
 ): Promise<void> {
   switch (request.kind) {
     case "approval": {
-      let optionId: string | undefined
-      let feedback: string | undefined
-      try {
-        const parsed = result.response ? JSON.parse(result.response) : undefined
-        optionId =
-          typeof parsed?.optionId === "string" ? parsed.optionId : undefined
-        feedback =
-          typeof parsed?.feedback === "string" ? parsed.feedback : undefined
-      } catch {
-        optionId = undefined
-      }
       // A plan sent back carries the learner's note, so the agent can revise it.
       if (spec.method === PLAN_METHOD) {
+        let feedback: string | undefined
+        try {
+          const parsed = result.response ? JSON.parse(result.response) : undefined
+          feedback =
+            typeof parsed?.feedback === "string" ? parsed.feedback : undefined
+        } catch {
+          feedback = undefined
+        }
         await request.respond(
           result.accepted
             ? { decision: "allow" }
@@ -681,16 +737,7 @@ export async function answerAgentRequest(
         )
         return
       }
-      await request.respond({
-        decision: !result.accepted
-          ? "deny"
-          : optionId === "acceptForSession" &&
-              spec.input?.approvalOptions?.some(
-                (option) => option.value === "acceptForSession"
-              )
-            ? "allow-session"
-            : "allow",
-      })
+      await request.respond({ decision: result.accepted ? "allow" : "deny" })
       return
     }
     case "question": {

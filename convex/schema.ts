@@ -2,6 +2,7 @@
 
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
+import { chatAccessField } from "./accessFields"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
 import { labAppFields, labAttachedFields } from "./labFields"
@@ -674,8 +675,10 @@ export default defineSchema({
 
   /** One global record for the provider, model, and reasoning choices used by each AI task. */
   aiModelSettings: defineTable({
-    /** Per-provider interactive chat approval policy; omitted on legacy records. */
+    /** Per-provider chat access from before levels, which older chats still go by. */
     providerApprovalPolicies: v.optional(v.record(v.string(), v.string())),
+    /** Access level new chats start with (`lib/chat-access.ts`); omitted until one is chosen. */
+    chatAccess: v.optional(v.string()),
     scope: v.literal("global"),
     researchProvider: v.optional(v.string()),
     replyProvider: v.optional(v.string()),
@@ -781,13 +784,19 @@ export default defineSchema({
      */
     teachSideChatId: v.optional(v.id("workspaceChats")),
     title: v.string(),
-    /** Optional chat agent policy; legacy chats use approval with no extra instructions. */
+    /** What the agent may do before it asks; chats from before levels go by the fields below. */
+    agentAccess: v.optional(chatAccessField),
+    /** Commands the learner allowed for the rest of this chat, word for word. */
+    agentAllowedCommands: v.optional(v.array(v.string())),
+    /** Whether the agent has full access, kept in step with `agentAccess`. */
     agentAutonomy: v.optional(
       v.union(v.literal("approval"), v.literal("project"), v.literal("full"))
     ),
+    /** Whether the saved session began with full access, which it is told about; older chats go by `agentAutonomy`. */
+    agentSessionFull: v.optional(v.boolean()),
     agentInstructions: v.optional(v.string()),
     workingProjectId: v.optional(v.id("projects")),
-    /** Project agent turns propose a plan for approval before changing files. */
+    /** Plan first, before it became an access level; older chats may still have it. */
     agentPlanFirst: v.optional(v.boolean()),
     /** Version of the app-owned interactive tool set attached to the provider session. */
     agentRequestToolsVersion: v.optional(v.number()),

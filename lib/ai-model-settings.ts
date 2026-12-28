@@ -1,5 +1,7 @@
 /** Defines task-specific provider, model, and reasoning settings shared by Blitz. */
 
+import { isChatAccess, type ChatAccess } from "./chat-access.ts"
+
 /** Provider integrations Blitz can route local AI work through. */
 export const AI_PROVIDER_IDS = [
   "codex",
@@ -19,16 +21,14 @@ export type AiApprovalPolicy =
   | "full-access"
 
 /**
- * Per-provider native access choices, ordered from least to most dangerous for
- * the user from top to bottom. `full-access` is an adapter mode, not a Codex
- * approval policy, and is therefore only exposed where the provider supports
- * an explicit bypass mode.
+ * The approval policies each provider's turns can run with, from the least
+ * freedom to the most. `full-access` is an adapter mode, not a Codex approval
+ * policy. Learners used to pick one per provider in Settings; their choices
+ * still decide what chats from then may do (`lib/chat-access.ts`).
  */
 export const AI_PROVIDER_APPROVAL_POLICIES: Readonly<
   Record<AiProviderId, readonly AiApprovalPolicy[]>
 > = {
-  // The chat-facing Codex access menu combines its sandbox and approval
-  // controls into the three choices users see in the host application.
   codex: ["on-request", "untrusted", "full-access"],
   "claude-code": ["never", "on-request", "full-access"],
   opencode: ["never", "on-request", "full-access"],
@@ -52,16 +52,6 @@ export function validateProviderApprovalPolicies(
     result[provider] = policy as AiApprovalPolicy
   }
   return result
-}
-
-/** Resolves the provider policy for interactive chat; background jobs always deny approvals. */
-export function resolveProviderApprovalPolicy(
-  settings: AiModelSettings | null | undefined,
-  provider: AiProviderId
-): AiApprovalPolicy {
-  return validateProviderApprovalPolicies(settings?.providerApprovalPolicies)[
-    provider
-  ]
 }
 
 /** Labels and setup guidance shown when a provider is selected in settings. */
@@ -340,6 +330,7 @@ export type AiModelSettingsInput = Record<RequiredModelField, string> &
     labModel?: string
     labEffort?: string
     providerApprovalPolicies?: Partial<Record<AiProviderId, string>>
+    chatAccess?: string
   }
 
 /**
@@ -352,7 +343,13 @@ export type AiModelSettings = Record<RequiredModelField, string> &
   Partial<Record<AiProviderField, AiProviderId>> & {
     labModel?: string
     labEffort?: AiReasoningEffort
+    /**
+     * Access chosen per provider before chats had levels. Nothing changes it
+     * any more; it decides what older chats keep (`savedChatAccess`).
+     */
     providerApprovalPolicies?: Partial<Record<AiProviderId, AiApprovalPolicy>>
+    /** The level new chats start with; missing until one is chosen (`defaultChatAccess`). */
+    chatAccess?: ChatAccess
   }
 
 /**
@@ -784,10 +781,13 @@ export function validateAiModelSettings(
     throw new Error(
       "Research requires a provider with an approved web-search capability"
     )
+  if (settings.chatAccess !== undefined && !isChatAccess(settings.chatAccess))
+    throw new Error("Choose a valid access level")
   return {
     providerApprovalPolicies: validateProviderApprovalPolicies(
       settings.providerApprovalPolicies
     ),
+    ...(settings.chatAccess ? { chatAccess: settings.chatAccess } : {}),
     researchModel,
     replyModel,
     cardGenerationModel,

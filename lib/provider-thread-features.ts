@@ -10,8 +10,8 @@
  * chats keep
  * their earlier behaviour: branches and edits replay the transcript, Teach
  * replies cannot be redone in place, the context meter stays hidden, no
- * compaction runs, Plan first is ignored, and background work parses plain
- * text from the extracted material.
+ * compaction runs, a chat on Plan asks first instead, and background work
+ * parses plain text from the extracted material.
  *
  * Shared by the server, which leaves an unsupported option out of the turn,
  * and the screens, so a control only appears where the operation works.

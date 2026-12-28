@@ -100,16 +100,27 @@ test("agent cannot write Sources, .blitz, traversal paths, or symlink escapes", 
   )
 })
 
-test("autonomy settings map to explicit sandbox and approval policies", () => {
-  assert.deepEqual(projectAgentRuntimePolicy("approval"), {
+test("access levels map to explicit Codex sandbox and approval policies", () => {
+  assert.deepEqual(projectAgentRuntimePolicy("plan"), {
+    approvalPolicy: "on-request",
+    sandbox: "read-only",
+    approvalsReviewer: "user",
+  })
+  assert.deepEqual(projectAgentRuntimePolicy("ask"), {
     approvalPolicy: "untrusted",
     sandbox: "read-only",
     approvalsReviewer: "user",
   })
-  assert.deepEqual(projectAgentRuntimePolicy("project"), {
-    approvalPolicy: "never",
+  assert.deepEqual(projectAgentRuntimePolicy("edits"), {
+    approvalPolicy: "on-request",
     sandbox: "workspace-write",
     approvalsReviewer: "user",
+  })
+  // Auto differs only in who answers: Codex's own reviewer, not the learner.
+  assert.deepEqual(projectAgentRuntimePolicy("auto"), {
+    approvalPolicy: "on-request",
+    sandbox: "workspace-write",
+    approvalsReviewer: "auto_review",
   })
   assert.deepEqual(projectAgentRuntimePolicy("full"), {
     approvalPolicy: "never",

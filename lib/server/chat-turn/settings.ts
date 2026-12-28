@@ -5,15 +5,11 @@
  */
 
 import type { Id } from "../../../convex/_generated/dataModel.js"
-import {
-  resolveProviderApprovalPolicy,
-  type AiApprovalPolicy,
-  type AiModelSettings,
-  type AiProviderId,
-} from "../../ai-model-settings.ts"
+import type { AiProviderId } from "../../ai-model-settings.ts"
+import { effectiveChatAccess, type ChatAccess } from "../../chat-access.ts"
 import {
   projectAgentInstructions,
-  type ProjectAgentAutonomy,
+  projectAgentRuntimePolicy,
 } from "../project-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
 import type { RunProviderTextTurnRequest } from "../providers/run-text-turn.ts"
@@ -21,16 +17,15 @@ import type { WorkspaceChatRequest } from "../workspace-chat.ts"
 
 /** Agent settings saved on a chat. */
 export type SavedAgentSettings = {
-  autonomy: ProjectAgentAutonomy
+  access: ChatAccess
   additionalInstructions: string
   workingProjectId?: Id<"projects">
-  planFirst: boolean
 }
 
 /**
  * The agent settings one turn runs with: the composer's choices when it sent
  * any, else the chat's saved ones. Agent controls from ordinary chats never
- * apply to Teach sessions, and Plan first applies only to project agents.
+ * apply to Teach sessions.
  *
  * @param input - The turn's request.
  * @param saved - The chat's saved agent settings.
@@ -39,31 +34,24 @@ export type SavedAgentSettings = {
 export function turnAgentSettings(
   input: Pick<
     WorkspaceChatRequest,
-    "autonomy" | "additionalInstructions" | "workingProjectId" | "planFirst"
+    "access" | "additionalInstructions" | "workingProjectId"
   >,
   saved: SavedAgentSettings,
   teach: boolean
 ): {
-  autonomy: ProjectAgentAutonomy
+  access: ChatAccess
   additionalInstructions: string
   workingProjectId: Id<"projects"> | undefined
-  planFirst: boolean
 } {
-  const workingProjectId = teach
-    ? undefined
-    : input.autonomy === undefined
-      ? saved.workingProjectId
-      : input.workingProjectId
+  if (teach)
+    return { access: "ask", additionalInstructions: "", workingProjectId: undefined }
+  // The composer leaves the project out when there is none, so only a request
+  // that says nothing about the agent goes by the saved one.
+  const sent = input.access !== undefined || input.additionalInstructions !== undefined
   return {
-    autonomy: teach ? "approval" : (input.autonomy ?? saved.autonomy),
-    additionalInstructions: teach
-      ? ""
-      : (input.additionalInstructions ?? saved.additionalInstructions),
-    workingProjectId,
-    planFirst:
-      !teach &&
-      Boolean(workingProjectId) &&
-      (input.planFirst ?? saved.planFirst),
+    access: input.access ?? saved.access,
+    additionalInstructions: input.additionalInstructions ?? saved.additionalInstructions,
+    workingProjectId: sent ? input.workingProjectId : saved.workingProjectId,
   }
 }
 
@@ -106,51 +94,26 @@ export async function applySpokenModel(selection: {
 }
 
 /**
- * The approval policy a turn runs with. Teach reads untrusted course files,
- * so it never inherits the global access setting: it has no approvals to
- * wait on. Approval mode uses the provider's saved policy.
+ * Tells Codex that it can ask to go past its sandbox. It is told what the
+ * sandbox allows, and without this it takes that as final: it says a file
+ * can't be written, rather than asking the learner to allow it.
  */
-export function turnApprovalPolicy(
-  teach: boolean,
-  autonomy: ProjectAgentAutonomy,
-  settings: AiModelSettings | null,
-  providerId: AiProviderId
-): AiApprovalPolicy {
-  if (teach) return "never"
-  if (autonomy === "approval")
-    return resolveProviderApprovalPolicy(settings, providerId)
-  return autonomy === "full" ? "full-access" : "never"
-}
-
-/**
- * The sandbox a turn asks for. Teach is always read-only; other turns set one
- * only on Codex, matched to the agent's access.
- */
-export function turnSandbox(
-  teach: boolean,
-  providerId: AiProviderId,
-  approvalPolicy: AiApprovalPolicy,
-  autonomy: ProjectAgentAutonomy
-): RunProviderTextTurnRequest["sandbox"] {
-  if (teach) return "read-only"
-  if (providerId !== "codex") return undefined
-  if (approvalPolicy === "full-access" || autonomy === "full")
-    return "danger-full-access"
-  return autonomy === "project" ? "workspace-write" : "read-only"
-}
+const ASK_PAST_SANDBOX =
+  "Your sandbox is where you start, not the limit of what the user can have you do. When their request needs a file change, command or network access that it blocks, ask for approval through the runtime: propose the change with your file editing tool, or run the command with escalated permissions and a short reason. Never say that something can't be done here until you have asked and been refused."
 
 /** Whether a chat's agent can build labs: it needs full access to a project's folder. */
 export function mayBuildLabs(
-  autonomy: ProjectAgentAutonomy | undefined,
+  access: ChatAccess | undefined,
   workingProjectId: Id<"projects"> | undefined
 ): workingProjectId is Id<"projects"> {
-  return autonomy === "full" && workingProjectId !== undefined
+  return access === "full" && workingProjectId !== undefined
 }
 
 /**
  * The access and instructions an ordinary chat's thread runs with. The chat
  * route and opening a chat's thread early both use this, so a thread opened
- * early matches the turn that takes it.
+ * early matches the turn that takes it. A level the provider doesn't have runs
+ * as Ask first.
  *
  * @param options.workspaceDirectory - Folder the chat's agent works in.
  * @param options.workingProjectId - The project that folder belongs to, if it is one's.
@@ -158,24 +121,33 @@ export function mayBuildLabs(
 export function chatThreadSettings(options: {
   providerId: AiProviderId
   workspaceDirectory: string
-  approvalPolicy: AiApprovalPolicy
-  autonomy: ProjectAgentAutonomy
+  access: ChatAccess
   additionalInstructions: string
   workingProjectId: Id<"projects"> | undefined
 }): Pick<
   RunProviderTextTurnRequest,
-  "sandbox" | "approvalPolicy" | "developerInstructions"
+  "access" | "sandbox" | "approvalPolicy" | "developerInstructions"
 > {
-  const { providerId, approvalPolicy, autonomy } = options
+  const { providerId } = options
+  const access = effectiveChatAccess(providerId, options.access)
   return {
-    sandbox: turnSandbox(false, providerId, approvalPolicy, autonomy),
-    approvalPolicy,
-    developerInstructions: projectAgentInstructions(
-      options.workspaceDirectory,
-      options.additionalInstructions,
-      providerId === "codex",
-      mayBuildLabs(autonomy, options.workingProjectId) ? "build" : "offer"
-    ),
+    access,
+    // Only Codex has a sandbox of its own to set.
+    sandbox:
+      providerId === "codex" ? projectAgentRuntimePolicy(access).sandbox : undefined,
+    // Every level but Full access can ask; what it asks about is up to the level.
+    approvalPolicy: access === "full" ? "full-access" : "on-request",
+    developerInstructions: [
+      projectAgentInstructions(
+        options.workspaceDirectory,
+        options.additionalInstructions,
+        providerId === "codex",
+        mayBuildLabs(access, options.workingProjectId) ? "build" : "offer"
+      ),
+      ...(providerId === "codex" && access !== "plan" && access !== "full"
+        ? [ASK_PAST_SANDBOX]
+        : []),
+    ].join("\n\n"),
   }
 }
 

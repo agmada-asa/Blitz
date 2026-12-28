@@ -3,7 +3,6 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   CHAT_PROVIDER_CAPABILITIES,
-  providerAccessChoice,
 } from "../lib/provider-capabilities.ts"
 import {
   providerExecutionInstructions,
@@ -130,10 +129,6 @@ test("saving unsupported reasoning fails rather than silently defaulting", () =>
       /not available/
     )
   }
-  assert.doesNotMatch(
-    providerAccessChoice("codex", "untrusted").label,
-    /approve for me/i
-  )
 })
 
 /** Invalid persisted selections cannot silently send the user's prompt to a different provider. */

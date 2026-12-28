@@ -1,10 +1,29 @@
 /** Defines the bounded request shapes shared by the chat UI and agent bridge. */
 
 /**
- * Method of a plan review: a project agent's plan, shown for approval before
- * it changes files when Plan first is on.
+ * Method of a plan review: an agent's plan, shown for approval before it
+ * changes anything in a chat on Plan.
  */
 export const PLAN_REQUEST_METHOD = "approval/plan"
+
+/** Method of a request to change files. */
+export const FILE_CHANGE_REQUEST_METHOD = "approval/file-change"
+
+/** Method of a request to run a command. */
+export const COMMAND_REQUEST_METHOD = "approval/command"
+
+/** Longest command that can be allowed for the rest of a chat. */
+export const MAX_ALLOWED_COMMAND_CHARS = 2_000
+
+/** What an approval can be allowed for. A request lists the ones it offers. */
+export const APPROVAL_CHOICES = {
+  /** This request only. */
+  once: "accept",
+  /** Every file change in the project from now on, which moves the chat to Accept edits. */
+  allEdits: "acceptAllEdits",
+  /** This exact command, whenever the chat asks to run it again. */
+  command: "acceptCommand",
+} as const
 
 /** Interaction modes that a provider can ask Blitz to present to a learner. */
 export type AgentRequestKind = "approval" | "question" | "form" | "url"
@@ -256,6 +275,29 @@ export function parseAgentRequestInput(value?: string): AgentRequestInput {
     }
   } catch {
     return invalid
+  }
+}
+
+/**
+ * Reads which of an approval's choices the learner picked.
+ *
+ * @param input - The request's serialized controls, which list its choices.
+ * @param response - The learner's serialized reply.
+ * @returns The choice's value, or undefined when it is missing or was never
+ *   offered, which allows the request once and nothing more.
+ */
+export function approvalChoice(
+  input: string | undefined,
+  response: string | undefined
+): string | undefined {
+  if (!response) return undefined
+  try {
+    const optionId = requestRecord(JSON.parse(response))?.optionId
+    return parseAgentRequestInput(input).approvalOptions?.find(
+      (option) => option.value !== undefined && option.value === optionId
+    )?.value
+  } catch {
+    return undefined
   }
 }
 

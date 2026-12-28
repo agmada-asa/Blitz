@@ -1,21 +1,19 @@
 "use client"
 
 /**
- * Picks an agent's model, reasoning effort and access level, for Settings and
- * a chat's options. Each choice is its own button:
+ * Picks an agent's model and reasoning effort, for Settings and a chat's
+ * options. Each choice is its own button:
  * - The model, with its provider's icon, opens a two-pane popover: favourites
  *   and providers on the left; search, models and older models on the right.
  * - The reasoning effort opens a menu of the levels the model supports.
- * - The access level, where the task has one, opens a menu of approval policies.
+ * A chat adds its access level beside them.
  */
 
-import { providerAccessChoice } from "@/lib/provider-capabilities"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
 
 import {
   ChevronDownIcon,
   ChevronRightIcon,
-  LockIcon,
   ProviderIcon,
   SearchIcon,
   StarFilledIcon,
@@ -37,7 +35,6 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import {
-  AI_PROVIDER_APPROVAL_POLICIES,
   AI_PROVIDER_OPTIONS,
   AUTO_AI_MODEL,
   getAiModelPickerOptions,
@@ -46,7 +43,6 @@ import {
   isLegacyAiModelOption,
   matchesModelSearch,
   resolveAutoAiModel,
-  type AiApprovalPolicy,
   type AiProviderModelOption,
   type AiProviderId,
   type AiReasoningEffort,
@@ -56,7 +52,7 @@ import { saveProviderModels } from "@/lib/client/provider-model-cache"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
 import { cn } from "@/lib/utils"
 
-/** Props for the controlled model, reasoning, and access level picker. */
+/** Props for the controlled model and reasoning picker. */
 export type ModelReasoningPickerProps = {
   /** Provider integration currently selected for the task. */
   provider?: AiProviderId
@@ -66,8 +62,6 @@ export type ModelReasoningPickerProps = {
   model: string
   /** The reasoning level currently selected by the owning form. */
   reasoning: AiReasoningEffort
-  /** Optional interactive chat access/approval policy currently selected. */
-  accessPolicy?: AiApprovalPolicy
   /** Prevents opening or changing the picker while the owner is busy. */
   disabled?: boolean
   /** Receives the provider, model, and reasoning choice as one update. */
@@ -76,10 +70,8 @@ export type ModelReasoningPickerProps = {
     reasoning: AiReasoningEffort,
     provider: AiProviderId
   ) => void
-  /** Receives an approval/access policy change when access level is shown. */
-  onAccessPolicyChange?: (policy: AiApprovalPolicy) => void
-  /** Whether to show the access policy selector (defaults to true when accessPolicy is provided). */
-  showAccessPolicy?: boolean
+  /** Another choice shown after the reasoning effort, such as a chat's access level. */
+  children?: ReactNode
   /** Names the task in the generated accessible label. */
   labelPrefix?: string
   /** Additional classes for the visible trigger bar container. */
@@ -95,8 +87,8 @@ export type ModelReasoningPickerProps = {
   "aria-describedby"?: string
 }
 
-/** The buttons that open each choice. */
-const TRIGGER =
+/** Look of the buttons that open each choice. */
+export const TRIGGER =
   "flex h-10.5 min-w-0 cursor-pointer items-center gap-2 rounded-full bg-muted px-4 text-[15px] font-medium transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none"
 
 /** Formats a machine-readable effort value for the visible picker label. */
@@ -105,16 +97,6 @@ export function reasoningLabel(effort: AiReasoningEffort): string {
   return effort === "xhigh"
     ? "Extra high"
     : `${effort.slice(0, 1).toUpperCase()}${effort.slice(1)}`
-}
-
-/** Returns the label for the adapter's actual access policy. */
-export function accessPolicyLabel(policy: AiApprovalPolicy, provider: AiProviderId = "codex"): string {
-  return providerAccessChoice(provider, policy).label
-}
-
-/** Describes enforced access without implying unsupported sandboxing or automatic review. */
-export function accessPolicyDescription(policy: AiApprovalPolicy, provider: AiProviderId = "codex"): string {
-  return providerAccessChoice(provider, policy).description
 }
 
 /** One model choice in the picker list, labelled with its provider. */
@@ -200,11 +182,9 @@ export function ModelReasoningPicker({
   task,
   model,
   reasoning,
-  accessPolicy,
   disabled = false,
   onChange,
-  onAccessPolicyChange,
-  showAccessPolicy = Boolean(accessPolicy && onAccessPolicyChange),
+  children,
   labelPrefix = "Model",
   className,
   fill = false,
@@ -329,10 +309,6 @@ export function ModelReasoningPicker({
 
   const selectedReasoningLabel = reasoningLabel(reasoning)
 
-  const supportedAccessPolicies = useMemo(() => {
-    return AI_PROVIDER_APPROVAL_POLICIES[provider] ?? ["never"]
-  }, [provider])
-
   /** Commits a model, its provider, and a compatible reasoning level as one selection. */
   const handleSelectModel = (
     chosenProvider: AiProviderId,
@@ -449,11 +425,7 @@ export function ModelReasoningPicker({
     />
   )
 
-  const accessibleLabel = `${labelPrefix} ${selectedProviderLabel}, ${selectedModelLabel}, ${selectedReasoningLabel} reasoning${
-    accessPolicy
-      ? `, ${accessPolicyLabel(accessPolicy, provider)} access`
-      : ""
-  }`
+  const accessibleLabel = `${labelPrefix} ${selectedProviderLabel}, ${selectedModelLabel}, ${selectedReasoningLabel} reasoning`
 
   return (
     <div
@@ -675,52 +647,8 @@ export function ModelReasoningPicker({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* 3. Access Level Trigger & Dropdown (When shown) */}
-      {showAccessPolicy && accessPolicy && onAccessPolicyChange ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              disabled={disabled || supportedAccessPolicies.length <= 1}
-              className={TRIGGER}
-              title={`Access level: ${accessPolicyLabel(accessPolicy, provider)}`}
-            >
-              <LockIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">
-                {accessPolicyLabel(accessPolicy, provider)}
-              </span>
-              {supportedAccessPolicies.length > 1 ? (
-                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
-              ) : null}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-72">
-            <DropdownMenuLabel>Access level</DropdownMenuLabel>
-            {supportedAccessPolicies.map((policy) => (
-              <DropdownMenuItem
-                key={policy}
-                onSelect={() => onAccessPolicyChange(policy)}
-                className="justify-between py-2"
-              >
-                <div className="min-w-0 pr-2">
-                  <p className="font-medium">
-                    {accessPolicyLabel(policy, provider)}
-                  </p>
-                  <p className="mt-0.5 text-[13px] leading-snug text-muted-foreground">
-                    {accessPolicyDescription(policy, provider)}
-                  </p>
-                </div>
-                {policy === accessPolicy ? (
-                  <CheckIcon
-                    aria-hidden="true"
-                    className="size-3.5 shrink-0 text-brand"
-                  />
-                ) : null}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
+      {/* 3. Whatever else the owner chooses here */}
+      {children}
     </div>
   )
 }

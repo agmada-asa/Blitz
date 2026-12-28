@@ -691,7 +691,8 @@ async function runTurn(
       const decision = await race(reviewPlan(plan))
       if (decision.decision === "allow" || decision.decision === "allow-session") {
         lastPlan = undefined
-        return runOnce(PLAN_APPROVED_PROMPT, { mode: "default" })
+        // Planning is read-only, so carrying it out needs the next level's access.
+        return runOnce(PLAN_APPROVED_PROMPT, { mode: "default", access: "accept-edits" })
       }
       if (!decision.message?.trim() || decision.message === PLAN_STOPPED_MESSAGE)
         return current

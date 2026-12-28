@@ -59,8 +59,6 @@ import {
 import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
-import { resolveAiProvider } from "@/lib/ai-model-settings"
-import { providerThreadFeatures } from "@/lib/provider-thread-features"
 import { cn } from "@/lib/utils"
 
 /** Openers offered on a new chat; pressing one puts it in the composer to edit or send. */
@@ -183,7 +181,6 @@ export function ChatWorkspace({
   onClose,
 }: ChatWorkspaceProps) {
   const projects = useQuery(api.projects.listProjects)
-  const modelSettings = useQuery(api.settings.get)
   const chats = useQuery(api.workspaceChats.list, { archived: false }) as
     ChatHistoryItem[] | undefined
   const archivedChats = useQuery(api.workspaceChats.list, {
@@ -430,12 +427,6 @@ export function ChatWorkspace({
   const attachedProject = context.find(
     ({ kind, projectId }) => kind === "project" && projectId
   )
-  // A chat keeps the provider of its first reply (or the one it was handed
-  // to); a new chat uses the reply provider from Settings. Plan first only
-  // shows where that provider has a plan mode.
-  const turnProviderId = chat?.messages.length
-    ? chat.providerId
-    : resolveAiProvider(modelSettings, "replyProvider")
 
   const history = (
     <ChatHistory
@@ -590,7 +581,6 @@ export function ChatWorkspace({
             embedded={embedded}
             homeProjectId={homeProjectId}
             projects={projects}
-            canPlanFirst={providerThreadFeatures(turnProviderId).planMode}
             savingSettings={savingSettings}
             onSavingSettings={setSavingSettings}
             orphans={
