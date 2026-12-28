@@ -37,4 +37,7 @@ test("a mentioned name is kept, and a message without words still has a title", 
   assert.equal(titleForMessage("fix @__init__.py", [{ label: "__init__.py", mention }]), "fix @__init__.py")
   assert.equal(titleForMessage("```"), "```")
   assert.equal(titleForMessage(" "), "Annotation on reply")
+  const project = { kind: "project", label: "Networks" }
+  assert.equal(titleForMessage("", [project, { kind: "file", label: "__init__.py" }]), "__init__.py")
+  assert.equal(titleForMessage("", [project]), "Annotation on reply")
 })

@@ -4,6 +4,7 @@ import type { Id } from "../../convex/_generated/dataModel.js"
 import { isChatAccess, type ChatAccess } from "../chat-access.ts"
 import { isChatFolderId } from "../chat-folder.ts"
 import { parseMentions, type ChatMention } from "../chat-mentions.ts"
+import { requestText } from "../chat-request-text.ts"
 import {
   CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
@@ -400,8 +401,12 @@ export function parseWorkspaceChatRequest(
   if (Array.isArray(rawAnnotations) && rawAnnotations.length > 20)
     throw new Error("Attach at most 20 annotations")
 
-  const hasAnnotations =
-    Array.isArray(rawAnnotations) && rawAnnotations.length > 0
+  // Annotations, files, links and a study card can each be sent without text. An attached project
+  // can't, since it only says where to look.
+  const needsNoText =
+    (Array.isArray(rawAnnotations) && rawAnnotations.length > 0) ||
+    (Array.isArray(input.attachments) && input.attachments.length > 0) ||
+    input.card !== undefined
 
   let steeringPrompt: string | undefined
   if (continuationOf) {
@@ -445,10 +450,10 @@ export function parseWorkspaceChatRequest(
     if (message.length > MAX_WORKSPACE_CHAT_MESSAGE_LENGTH) {
       throw new Error("Message is too long")
     }
-    if (!message && !hasAnnotations) {
+    if (!message && !needsNoText) {
       throw new Error("Message is required")
     }
-  } else if (hasAnnotations) {
+  } else if (needsNoText) {
     message = ""
   } else {
     throw new Error("Message is required")
@@ -547,6 +552,25 @@ function boundedText(value: string, maximum: number): string {
   if (value.length <= maximum) return value
   const marker = "\n[remaining context omitted by Blitz]"
   return `${value.slice(0, maximum - marker.length)}${marker}`
+}
+
+/** What the learner asks by sending only files, links or a card. */
+const NO_TEXT_REQUEST =
+  "I sent this without any text. Look at what I just attached and respond to it. If what I want from it isn't clear, say briefly what it is, then ask."
+
+/**
+ * Returns what a request asks in words that stand without the rest of its
+ * prompt, as they must after a compaction. Annotations are spelled out, since
+ * the prompt that held them may be gone.
+ */
+export function standaloneRequest({
+  message,
+  annotations,
+}: Pick<WorkspaceChatRequest, "message" | "annotations">): string {
+  if (message.trim()) return message
+  return annotations?.length
+    ? requestText({ role: "user", content: "", annotations })
+    : NO_TEXT_REQUEST
 }
 
 /** Characters of a cut-off reply quoted back so the model can carry on from it. */
@@ -759,7 +783,7 @@ export function buildWorkspaceChatPrompt(
     request.message.trim() ||
       (request.annotations?.length
         ? "Please address the attached annotations on your previous response."
-        : "No message text was provided."),
+        : NO_TEXT_REQUEST),
     "USER MESSAGE END",
   ].join("\n")
 }

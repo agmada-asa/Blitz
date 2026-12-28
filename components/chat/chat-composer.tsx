@@ -30,6 +30,7 @@ import type {
 } from "@/components/chat/chat-context"
 import { AnnotationAttachmentChip } from "@/components/chat/chat-message-chips"
 import { savedAttachmentItem } from "@/components/chat/chat-messages"
+import { sendsWithoutText } from "@/components/chat/chat-turn-request"
 import {
   AddToMessageMenu,
   COMPOSER_BOX,
@@ -316,7 +317,7 @@ function SendButtons({
   if (streaming) {
     const hasDraft =
       text ||
-      composer.files.attachments.length > 0 ||
+      sendsWithoutText(composer.files.attachments) ||
       composer.annotations.written.length > 0
     if (!hasDraft)
       return (
@@ -334,8 +335,8 @@ function SendButtons({
       )
     return (
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {/* A message that mentions something can only go next; see `steer`. */}
-        {composer.mentions.length ? null : (
+        {/* A message that mentions something, quotes the lesson or has no text can only go next; see `steer`. */}
+        {composer.mentions.length || lesson?.quote || !text ? null : (
           <Button
             type="button"
             size="pill"
@@ -389,7 +390,11 @@ function SendButtons({
         size="icon-pill"
         aria-label="Send message"
         disabled={
-          (!text && !composer.annotations.items.length && !lesson?.quote) || running
+          (!text &&
+            !composer.annotations.items.length &&
+            !lesson?.quote &&
+            !sendsWithoutText(composer.files.attachments)) ||
+          running
         }
         onClick={() => void replies.send()}
       >
@@ -479,10 +484,12 @@ export function ChatComposer({
     if (picker.onKeyDown(event)) return
     if (event.key !== "Enter" || event.shiftKey || event.altKey) return
     event.preventDefault()
+    // Enter held a moment too long on an annotation, which brings the cursor here, doesn't send it.
+    if (event.repeat) return
     const text = composer.text.trim()
     if (streaming) {
       if (!event.metaKey && !event.ctrlKey) replies.queueDraft()
-      else if (text) void replies.steer()
+      else void replies.steer()
     } else if (continuable)
       void replies.continueReply(continuable.id, text || undefined)
     else void replies.send()

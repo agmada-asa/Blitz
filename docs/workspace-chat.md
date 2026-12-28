@@ -17,6 +17,16 @@ More than three files fold into one pill (`components/chat/attachment-list.tsx`)
 
 Only new attachments are sent with each message. Once an attachment is in the provider's thread its chip stays, because removing it can't remove it from the thread. Every attachment is wrapped as untrusted context. The server caps the message (4,000 characters), attachment text (96,000 characters) and the whole request (140,000 bytes).
 
+### Annotations
+
+Selecting words in a reply and typing opens a note on them that starts with what was typed (`hooks/use-typing-on-selection.ts`), as **Annotate** does with an empty one. Enter keeps the note and moves the cursor to the message box, so the next Enter sends it. Unsent notes sit on the reply as numbered marks and go with the next message.
+
+### Sending without text
+
+Annotations, files, links and a study card can be sent with no text. A project can't, since it only says where to look. `sendsWithoutText` decides this in the browser, and the request parser and `startTurn` check it again. The message is saved empty, and the prompt asks for a response to what is attached. Where a saved conversation is rebuilt or a stopped request is sent again, `lib/chat-request-text.ts` gives such a message words. A new chat started this way is named after its first attachment until its title is written.
+
+As with a mention, files, annotations or a passage quoted from a lesson after a paused reply are sent as a message of their own. Behind a running reply, a quoted passage always waits its turn, and files and annotations do when there is no text.
+
 ### Mentions
 
 Typing `@` in the composer lists lessons, files, labs, recordings, chats and projects, and picking one puts its name in the message. The message stays plain text (`@Week 3`), so titles, exports and every provider read it as it is; what the name points at travels beside it.

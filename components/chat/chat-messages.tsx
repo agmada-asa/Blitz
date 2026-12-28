@@ -200,7 +200,7 @@ type RowActions = {
   saveQuiz: ChatQuizzes["save"]
   openSource: (messageId: Id<"workspaceChatMessages">, citationId: string) => void
   addAnnotation: DraftAnnotations["add"]
-  saveAnnotation: DraftAnnotations["save"]
+  saveAnnotation: (id: string, note: string, withEnter?: boolean) => void
   removeAnnotation: DraftAnnotations["remove"]
   toggleAnnotation: DraftAnnotations["toggle"]
 }
@@ -351,8 +351,8 @@ function ReplyBody({
             isReadOnly={running}
             onToggleExpand={actions.toggleAnnotation}
             onCitation={(citation) => actions.openSource(message.id, citation.id)}
-            onAddAnnotation={(selectedText) =>
-              actions.addAnnotation(message.id, selectedText)
+            onAddAnnotation={(selectedText, typed) =>
+              actions.addAnnotation(message.id, selectedText, typed)
             }
             onSaveAnnotation={actions.saveAnnotation}
             onDeleteAnnotation={actions.removeAnnotation}
@@ -487,6 +487,8 @@ export const MessageRow = memo(function MessageRow({
         className={cn(
           fromLearner && "rounded-[18px] bg-muted px-4 py-3 font-medium",
           beingEdited && "w-full",
+          // Sent with no text or notes, its attachments above are the whole message.
+          fromLearner && !message.content && !message.annotations.length && !beingEdited && "hidden",
           message.status === "failed" && !fromLearner && "text-destructive"
         )}
       >
@@ -547,6 +549,7 @@ export const MessageRow = memo(function MessageRow({
  * @param props.actionId - Message whose edit, branch, steer or continuation is under way.
  * @param props.liveEvents - Tool activity of the reply being written, before it is saved.
  * @param props.labProjects - Projects a lab can be made in; `defaultLabProjectId` is offered first.
+ * @param props.onAnnotated - Called as Enter saves an annotation, so the next one can send it.
  * @param props.onEditing - Called as a message opens for editing.
  * @param props.onCopyFailed - Called when a message couldn't be copied.
  */
@@ -563,6 +566,7 @@ export function ChatMessages({
   labProjects,
   defaultLabProjectId,
   onOpenSource,
+  onAnnotated,
   onEditing,
   onCopyFailed,
 }: {
@@ -578,6 +582,7 @@ export function ChatMessages({
   labProjects: { id: string; title: string }[]
   defaultLabProjectId: string | undefined
   onOpenSource: (selection: SourceSelection) => void
+  onAnnotated: () => void
   onEditing: () => void
   onCopyFailed: () => void
 }) {
@@ -613,7 +618,10 @@ export function ChatMessages({
     openSource: (messageId, citationId) =>
       onOpenSource({ chatId: chat.id, messageId, citationId }),
     addAnnotation: annotations.add,
-    saveAnnotation: annotations.save,
+    saveAnnotation: (id, note, withEnter) => {
+      annotations.save(id, note)
+      if (withEnter) onAnnotated()
+    },
     removeAnnotation: annotations.remove,
     toggleAnnotation: annotations.toggle,
   })

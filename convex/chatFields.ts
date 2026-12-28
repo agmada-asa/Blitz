@@ -171,17 +171,20 @@ export async function recentAttachments(
 
 /**
  * Derives a compact stable title from the first user message: its first line
- * with any words, without Markdown's symbols.
+ * with any words, without Markdown's symbols. A message without text takes the
+ * name of the first thing attached to it, other than a project to search.
  *
  * @param attachments What was sent with it. The names of any mentions are kept as they are.
  */
 export function titleForMessage(
   message: string,
-  attachments: readonly { label: string; mention?: unknown }[] = []
+  attachments: readonly { label: string; kind?: string; mention?: unknown }[] = []
 ): string {
   const mentions = attachments.filter(({ mention }) => mention)
   const text = message.replace(/\r\n?/g, "\n").trim()
-  const firstLine = draftLines(text, mentions)[0] ?? text.split("\n", 1)[0]!.replace(/\s+/g, " ")
+  const firstLine = text
+    ? (draftLines(text, mentions)[0] ?? text.split("\n", 1)[0]!.replace(/\s+/g, " "))
+    : attachments.find(({ kind }) => kind !== "project")?.label.replace(/\s+/g, " ").trim()
   if (!firstLine) return "Annotation on reply"
   return firstLine.length <= 64
     ? firstLine

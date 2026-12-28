@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict"
 import test from "node:test"
+import { ATTACHMENTS_ONLY_TEXT } from "../lib/chat-request-text.ts"
 import { savedChatReplySelection } from "../lib/server/teach-turn-settings.ts"
 
 /** Minimal document representation used by the handler test double. */
@@ -916,4 +917,41 @@ test("a question attached to a chat carries every part of it and its answer", as
     "O(log n); root"
   )
   assert.equal("correctAnswer" in (await card(seed({ type: "explain", question: undefined }))), false)
+})
+
+test("a message with only a file starts a chat named after it, and is sent again if its reply never began", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const file = { kind: "file", label: "notes.md", text: "A /26 has 64 addresses." }
+  const start = (args: Record<string, unknown>) =>
+    api.startTurn!({ db }, { message: "", attachments: [], ...args }) as Promise<{
+      chatId: string
+      assistantMessageId: string
+      resentMessage?: string
+      replayContext: { messages: { role: string; content: string }[] }
+    }>
+
+  // A project only says where to look.
+  const projectId = db.seed("projects", { title: "Networks" })
+  await assert.rejects(
+    start({ clientMessageId: "none", attachments: [{ kind: "project", label: "Networks", projectId }] }),
+    /Message is required/
+  )
+
+  const { chatId, assistantMessageId } = await start({ clientMessageId: "one", attachments: [file] })
+  assert.equal((await db.get(chatId))?.title, "notes.md")
+  await db.patch(assistantMessageId, { status: "failed" })
+  await db.patch(chatId, { status: "failed", activeMessageId: undefined })
+  const again = await start({ chatId, clientMessageId: "two", continuationOf: assistantMessageId })
+  assert.equal(again.resentMessage, ATTACHMENTS_ONLY_TEXT)
+  assert.deepEqual(again.replayContext.messages, [])
+
+  // Once answered, a later turn that rebuilds the conversation still has both sides of it.
+  await db.patch(assistantMessageId, { status: "completed", content: "These are subnetting notes." })
+  await db.patch(chatId, { status: "idle", activeMessageId: undefined })
+  const next = await start({ chatId, clientMessageId: "three", message: "Quiz me" })
+  assert.deepEqual(next.replayContext.messages.map(({ content }) => content), [
+    ATTACHMENTS_ONLY_TEXT,
+    "These are subnetting notes.",
+  ])
 })

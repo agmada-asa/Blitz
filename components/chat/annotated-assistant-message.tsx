@@ -5,6 +5,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react"
@@ -15,6 +16,7 @@ import {
   type FloatingAnnotation,
 } from "@/components/chat/floating-annotation-chip"
 import { Markdown, type ChatAnnotation } from "@/components/ui/markdown"
+import { useTypingOnSelection } from "@/hooks/use-typing-on-selection"
 import type { CitationLink } from "@/lib/citations"
 import {
   quoteFromRange,
@@ -50,8 +52,9 @@ interface AnnotatedAssistantMessageProps {
   expandedAnnotationId?: string
   onToggleExpand?: (id: string) => void
   onCitation?: (citation: CitationLink) => void
-  onAddAnnotation?: (selectedText: string) => void
-  onSaveAnnotation?: (id: string, note: string) => void
+  /** Opens a note on the selected words, holding `typed` when typing is what started it. */
+  onAddAnnotation?: (selectedText: string, typed?: string) => void
+  onSaveAnnotation?: (id: string, note: string, withEnter?: boolean) => void
   onDeleteAnnotation?: (id: string) => void
 }
 
@@ -138,8 +141,11 @@ export function AnnotatedAssistantMessage({
     setPositionedAnnotations(positioned)
   }, [annotations])
 
-  /** Re-measures on mount, resize, or content/annotation updates. */
-  useEffect(() => {
+  /**
+   * Re-measures on mount, resize, or content/annotation updates. A new note's card opens in the
+   * same commit, so its field has the focus before the next key when typing is what started it.
+   */
+  useLayoutEffect(() => {
     measureAnnotations()
     const container = containerRef.current
     if (!container || typeof ResizeObserver === "undefined") return
@@ -223,6 +229,15 @@ export function AnnotatedAssistantMessage({
     }
   }, [evaluateSelection])
 
+  /** Opens a note on the selected words, with whatever was typed to start it. */
+  const annotateSelection = (typed?: string): void => {
+    if (!pendingSelection) return
+    onAddAnnotation?.(pendingSelection.text, typed)
+    window.getSelection()?.removeAllRanges()
+    setPendingSelection(null)
+  }
+  useTypingOnSelection(pendingSelection !== null && !isReadOnly, annotateSelection)
+
   return (
     <div
       ref={containerRef}
@@ -256,7 +271,7 @@ export function AnnotatedAssistantMessage({
           isExpanded={expandedAnnotationId === annotation.id}
           isReadOnly={isReadOnly || annotation.isDraft === false}
           onToggleExpand={(id) => onToggleExpand?.(id)}
-          onSave={(id, note) => onSaveAnnotation?.(id, note)}
+          onSave={(id, note, withEnter) => onSaveAnnotation?.(id, note, withEnter)}
           onDelete={(id) => onDeleteAnnotation?.(id)}
         />
       ))}
@@ -272,13 +287,12 @@ export function AnnotatedAssistantMessage({
         >
           <button
             type="button"
+            title="Annotate this, or just start typing"
             className="flex items-center gap-1.5 rounded-full bg-brand px-2.5 py-1 text-xs font-semibold text-brand-foreground shadow-md transition-all hover:scale-105 hover:brightness-110 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             onMouseDown={(event) => {
               event.preventDefault()
               event.stopPropagation()
-              onAddAnnotation?.(pendingSelection.text)
-              window.getSelection()?.removeAllRanges()
-              setPendingSelection(null)
+              annotateSelection()
             }}
           >
             <HugeiconsIcon icon={QuoteUpIcon} size={13} strokeWidth={2.2} />
