@@ -5,7 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import type { ChatCitation, CitationLink } from "../lib/citations"
-import { draftInWords } from "../lib/markdown-draft"
+import { draftLines } from "../lib/markdown-draft"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { chatAccessField } from "./accessFields"
 import { mentionFields } from "./mentionFields"
@@ -180,10 +180,8 @@ export function titleForMessage(
   attachments: readonly { label: string; mention?: unknown }[] = []
 ): string {
   const mentions = attachments.filter(({ mention }) => mention)
-  const lines = message.trim().split(/\r?\n/)
-  const firstLine =
-    lines.map((line) => draftInWords(line, mentions)).find(Boolean) ??
-    lines[0]!.trim().replace(/\s+/g, " ")
+  const text = message.replace(/\r\n?/g, "\n").trim()
+  const firstLine = draftLines(text, mentions)[0] ?? text.split("\n", 1)[0]!.replace(/\s+/g, " ")
   if (!firstLine) return "Annotation on reply"
   return firstLine.length <= 64
     ? firstLine
