@@ -251,6 +251,55 @@ test("a jump to an earlier message isn't pulled back by a reply being written", 
   assert.equal(chat.follow().isJumping(), false)
 })
 
+test("the end of following a reply, reported just after a jump sets off, doesn't end the jump", () => {
+  const chat = openChat(3_000)
+  chat.follow().followSent()
+  chat.add(200)
+  chat.follow().jumpTo(500)
+  chat.follow().onScrollEnd()
+  assert.equal(chat.follow().isJumping(), true)
+  chat.write(400)
+  assert.equal(chat.scroller.heading, 500)
+
+  // Nor once the jump has moved a little.
+  chat.scroller.scrollTop -= 5
+  chat.follow().onScrollEnd()
+  chat.write(50)
+  assert.equal(chat.scroller.heading, 500)
+  chat.glide()
+  chat.write(400)
+  assert.equal(chat.scroller.scrollTop, 500)
+})
+
+test("a jump that lands just short of the end stays there until the reader goes on", () => {
+  const chat = openChat(3_000)
+  chat.follow().followSent()
+  chat.add(200)
+  chat.scroll(500)
+  const { scrollHeight } = chat.scroller
+  const top = scrollHeight - SCREEN - 50
+  chat.follow().jumpTo(top)
+  chat.glide()
+  chat.write(20)
+  assert.equal(chat.scroller.scrollTop, top)
+  // The same when it was already there.
+  chat.follow().jumpTo(top)
+  chat.write(20)
+  assert.equal(chat.scroller.scrollTop, top)
+  chat.scroll(top + 10)
+  chat.write(400)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("a jump cut off by the chat going out of sight is over", () => {
+  const chat = openChat(3_000)
+  chat.follow().jumpTo(900)
+  chat.glide(0.5)
+  chat.show(false)
+  chat.show(true)
+  assert.equal(chat.follow().isJumping(), false)
+})
+
 test("a jump that lands at the end, or goes nowhere, leaves the reader following", () => {
   const landed = openChat(3_000)
   landed.scroll(300)
