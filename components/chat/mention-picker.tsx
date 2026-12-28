@@ -126,11 +126,12 @@ export function useMentionPicker({
   const pick = (option: MentionOption): void => {
     const field = inputRef.current
     if (!field || !typed) return
-    if (mentions.length >= MAX_MENTIONS) {
+    const already = [...mentions, ...queued]
+    if (new Set([...already, option].map(mentionKey)).size > MAX_MENTIONS) {
       onError(`A message can mention ${MAX_MENTIONS} things. Send this one first, or take one out.`)
       return close()
     }
-    const mention = distinctMention(option, [...mentions, ...queued])
+    const mention = distinctMention(option, already)
     const end = typed.start + 1 + typed.query.length
     // Ready to type on, unless what follows already has its space or is punctuation.
     const space = /^[\s.,;:!?)\]}]/.test(field.value.slice(end)) ? "" : " "
@@ -203,7 +204,13 @@ export function useMentionPicker({
         close()
         return true
       }
-      if (!found.length || event.shiftKey) return false
+      if (event.shiftKey) return false
+      if (!found.length) {
+        // Until the list has loaded, Enter is for what it will have rather than to send half a name.
+        if (!loading || (event.key !== "Enter" && event.key !== "Tab")) return false
+        event.preventDefault()
+        return true
+      }
       const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0
       if (step) {
         event.preventDefault()

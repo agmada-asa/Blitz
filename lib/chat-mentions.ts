@@ -238,7 +238,8 @@ function nearness(option: MentionOption, { projectId, mentioned }: MentionSurrou
  * With nothing typed it is what was used last, with a few of each kind so that
  * one busy kind doesn't fill the list. A search matches any part of a name,
  * the place it is in, and a kind: `lab` lists labs, `lab graph` the ones about
- * graphs. Things already mentioned are left out.
+ * graphs. Things already mentioned come last, since a sentence can name one
+ * twice, and are left out until something is typed.
  *
  * @returns The best first.
  */
@@ -248,7 +249,6 @@ export function findMentions(
   surroundings: MentionSurroundings
 ): MentionOption[] {
   const mentioned = new Set(surroundings.mentioned.map(mentionKey))
-  const left = options.filter((option) => !mentioned.has(mentionKey(option)))
   const needle = query.replace(/\s+/g, " ").trim().toLowerCase()
   /** Orders by score, then the most recently used. */
   const ranked = (scored: { option: MentionOption; score: number }[]) =>
@@ -258,6 +258,7 @@ export function findMentions(
 
   if (!needle) {
     const shown = new Map<MentionType, number>()
+    const left = options.filter((option) => !mentioned.has(mentionKey(option)))
     return ranked(left.map((option) => ({ option, score: nearness(option, surroundings) })))
       .filter(({ type }) => {
         const count = (shown.get(type) ?? 0) + 1
@@ -269,13 +270,14 @@ export function findMentions(
 
   const kind = kindAsked(needle)
   return ranked(
-    left.flatMap((option) => {
+    options.flatMap((option) => {
       let score = textScore(option, needle)
       if (kind?.types.includes(option.type)) {
         const rest = kind.rest ? textScore(option, kind.rest) : 1
         if (rest) score = Math.max(score, 40 + rest)
       }
       if (!score) return []
+      if (mentioned.has(mentionKey(option))) return [{ option, score: score - 100 }]
       // A chat is often named after what it was about, which is more likely what is meant.
       const lesser = option.type === "chat" ? 0.5 : 0
       return [{ option, score: score + nearness(option, surroundings) - lesser }]
@@ -286,7 +288,7 @@ export function findMentions(
 /**
  * Names a mention so that its text can only mean one thing in its message.
  * When something else with the same name is already mentioned, the place it is
- * in goes after it, and then a number.
+ * in goes after it, and then a number. Something named twice keeps its name.
  *
  * @param mentioned - What the message mentions already.
  */
@@ -295,13 +297,12 @@ export function distinctMention(
   mentioned: readonly ChatMention[]
 ): ChatMention {
   const { type, id, projectId } = option
-  const others = new Set(
-    mentioned.filter((item) => mentionKey(item) !== mentionKey(option)).map(({ label }) => label)
-  )
+  const taken = new Set(mentioned.map((item) => item.label))
   const name = mentionLabel(option.label)
   const placed = option.where ? `${name} (${mentionLabel(option.where)})` : name
-  let label = others.has(name) ? placed : name
-  for (let number = 2; others.has(label); number += 1) label = `${placed} ${number}`
+  let label = taken.has(name) ? placed : name
+  for (let number = 2; taken.has(label); number += 1) label = `${placed} ${number}`
+  label = mentioned.find((item) => mentionKey(item) === mentionKey(option))?.label ?? label
   return { type, id, label, ...(projectId ? { projectId } : {}) }
 }
 

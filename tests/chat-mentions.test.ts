@@ -134,13 +134,27 @@ test("puts what the message is about first and leaves out what it already mentio
   assert.deepEqual(ids({ mentioned: [] }), ["far", "near", "same"])
   assert.deepEqual(ids({ projectId: "p1", mentioned: [] }), ["near", "same", "far"])
   assert.deepEqual(ids({ mentioned: [lesson] }), ["same", "near", "far"])
-  assert.deepEqual(findMentions(options, "week", { mentioned: [lesson] }), [])
+  assert.ok(!findMentions(options, "", { mentioned: [lesson] }).includes(lesson))
+})
+
+test("offers something again when it is typed again, after everything else", () => {
+  const first = option("lesson", "u1", "Week 1", { unitId: "u1", at: 9 })
+  const other = option("lesson", "u10", "Week 10", { unitId: "u10", projectId: "p2" })
+  assert.deepEqual(
+    findMentions([first, other], "week 1", { mentioned: [first] }).map(({ id }) => id),
+    ["u10", "u1"]
+  )
 })
 
 test("names two things with one title apart", () => {
   const notes = option("file", "2", "Notes.pdf", { where: "Week 2" })
   assert.equal(distinctMention(notes, []).label, "Notes.pdf")
   assert.equal(distinctMention(notes, [file("2", "Notes.pdf")]).label, "Notes.pdf")
+  assert.equal(
+    distinctMention(notes, [file("2", "Notes.pdf (Week 2)")]).label,
+    "Notes.pdf (Week 2)",
+    "something named twice keeps the name it has"
+  )
   assert.equal(distinctMention(notes, [file("1", "Notes.pdf")]).label, "Notes.pdf (Week 2)")
   assert.equal(
     distinctMention(notes, [file("1", "Notes.pdf"), file("3", "Notes.pdf (Week 2)")]).label,
