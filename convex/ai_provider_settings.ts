@@ -13,6 +13,7 @@ import {
   savedChatAccess,
   type ChatAccess,
 } from "../lib/chat-access"
+import { persistedChatProvider } from "./chatFields"
 
 /** The single settings scope used by this personal deployment. */
 const GLOBAL_SETTINGS_SCOPE = "global"
@@ -68,10 +69,11 @@ export async function chatAccessFor(
   ctx: Pick<QueryCtx, "db">,
   chat: Doc<"workspaceChats">
 ): Promise<ChatAccess> {
-  // Only a chat from before there were levels goes by the settings.
-  return (
-    chat.agentAccess ?? savedChatAccess(chat, await loadValidatedSettings(ctx))
-  )
+  if (chat.agentAccess) return chat.agentAccess
+  // Only a chat from before there were levels goes by the settings, and the
+  // oldest of those name only their Codex thread.
+  const providerId = persistedChatProvider(chat)
+  return savedChatAccess({ ...chat, providerId }, await loadValidatedSettings(ctx))
 }
 
 /** Reads the access level new chats start with. */

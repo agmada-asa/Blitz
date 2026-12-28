@@ -24,6 +24,13 @@ class MemoryDb {
     return this.rows.find((row) => row._id === id) ?? null
   }
 
+  /** Finds a table's only row, as the settings are read. */
+  query(table: string) {
+    const unique = async (): Promise<Row | null> =>
+      this.rows.find((row) => row.table === table) ?? null
+    return { withIndex: () => ({ unique }) }
+  }
+
   /** Applies a Convex-like patch, removing fields assigned undefined. */
   async patch(id: string, fields: Record<string, unknown>): Promise<void> {
     const row = await this.get(id)
@@ -468,6 +475,27 @@ test("changing level keeps the session, except to or from full access", async ()
       access
     )
   }
+})
+
+test("a chat from before levels goes by its own provider's old setting", async () => {
+  const handlers = await loadHandlers()
+  const { DEFAULT_AI_MODEL_SETTINGS } = await import("../lib/ai-model-settings.ts")
+  const db = new MemoryDb()
+  db.seed("aiModelSettings", {
+    ...DEFAULT_AI_MODEL_SETTINGS,
+    replyProvider: "claude-code",
+    replyModel: "auto",
+    replyEffort: "default",
+    providerApprovalPolicies: { "claude-code": "full-access" },
+  })
+  const access = async (fields: Record<string, unknown>) => {
+    const chatId = db.seed("workspaceChats", { status: "idle", ...fields })
+    return ((await handlers.getSettings({ db }, { chatId })) as { access: string }).access
+  }
+  assert.equal(await access({ providerId: "claude-code" }), "full")
+  assert.equal(await access({ providerId: "codex" }), "ask")
+  // The oldest chats saved only their Codex thread.
+  assert.equal(await access({ codexThreadId: "thread-1" }), "ask")
 })
 
 test("choosing a level forgets the commands allowed until then, and a lesson has none", async () => {
