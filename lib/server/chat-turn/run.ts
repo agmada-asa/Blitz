@@ -6,7 +6,6 @@
 
 import type { PortableTranscript } from "agent-engines"
 
-import type { AiApprovalPolicy } from "../../ai-model-settings.ts"
 import type { ProviderThreadFeatures } from "../../provider-thread-features.ts"
 import { CardChatError, type CardChatResult } from "../card-chat.ts"
 import type { createChatAgentSession } from "../chat-agent.ts"
@@ -37,7 +36,7 @@ type AttemptOptions = {
   /** Sent in place of the prompt when the session compacted. */
   compactedPrompt?: string
   rewindBeforeTurnId?: string
-  /** Carries on with work already agreed, so a Plan first chat doesn't plan again. */
+  /** Carries on with work already agreed, so a chat on Plan doesn't plan again. */
   carryOn?: boolean
   /** Another provider's conversation, carried into a new session after a handoff. */
   seed?: PortableTranscript
@@ -61,7 +60,6 @@ export function createAttemptRunner(options: {
   selection: ReturnType<typeof savedChatReplySelection>
   features: ProviderThreadFeatures
   workspace: TurnWorkspace
-  approvalPolicy: AiApprovalPolicy
   teach: boolean
   native: NativeImages
   agentSession: ReturnType<typeof createChatAgentSession>
@@ -97,14 +95,13 @@ export function createAttemptRunner(options: {
           : chatThreadSettings({
               providerId,
               workspaceDirectory,
-              approvalPolicy: options.approvalPolicy,
-              autonomy: workspace.autonomy,
+              access: workspace.access,
               additionalInstructions: workspace.additionalInstructions,
               workingProjectId: workspace.workingProjectId,
             })),
-        // The chat keeps its Plan first choice when it moves to a
-        // provider without plan mode, so it applies again on return.
-        ...(workspace.planFirst && features.planMode && !attempt.carryOn
+        // The chat stays on Plan when it moves to a provider without plan
+        // mode, which asks first instead, so it applies again on return.
+        ...(workspace.access === "plan" && features.planMode && !teach && !attempt.carryOn
           ? { mode: "plan" as const }
           : {}),
         signal: options.signal,

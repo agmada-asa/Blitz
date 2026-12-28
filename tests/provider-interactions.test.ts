@@ -1,7 +1,11 @@
 /** Exercises provider interaction lifecycles through the real Convex handlers and bridge. */
 import assert from "node:assert/strict"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { test } from "node:test"
 import type { AgentRequest } from "agent-engines"
+import type { ChatAccess } from "../lib/chat-access.ts"
 import { createChatAgentSession } from "../lib/server/chat-agent.ts"
 import { BLITZ_REQUEST_USER_INPUT_TOOL } from "../lib/server/agent-request.ts"
 
@@ -86,7 +90,6 @@ async function loadHandlers() {
 function activeTurn(db: MemoryDb): { chatId: string; messageId: string } {
   const chatId = db.seed("workspaceChats", {
     status: "running",
-    agentAutonomy: "approval",
   })
   const messageId = db.seed("workspaceChatMessages", {
     chatId,
@@ -136,17 +139,22 @@ async function waitForPending(
 }
 
 /** Creates a bridge backed by production handlers and an active assistant turn. */
-async function setup(approvalPolicy: "on-request" | "never" = "on-request") {
+async function setup(
+  access: ChatAccess | "none" = "ask",
+  options: { workspaceDirectory?: string; allowedCommands?: string[] } = {}
+) {
   const handlers = await loadHandlers()
   const db = new MemoryDb()
   const ids = activeTurn(db)
+  if (access !== "none") await db.patch(ids.chatId, { agentAccess: access })
   const fake = clientFor(db, handlers)
   const bridge = createChatAgentSession({
     client: fake.client as never,
     chatId: ids.chatId as never,
     messageId: ids.messageId as never,
-    autonomy: "approval",
-    approvalPolicy,
+    access,
+    workspaceDirectory: options.workspaceDirectory ?? "/nowhere/project",
+    allowedCommands: options.allowedCommands,
     signal: new AbortController().signal,
     send: () => undefined,
   })
@@ -198,8 +206,8 @@ test("Claude AskUserQuestion answers reach the runtime through one persisted int
   await bridge.close()
 })
 
-test("Codex approvals are refused unseen when approvals are off, but Blitz's own tools still ask", async () => {
-  const { bridge, db, messageId, handlers, chatId } = await setup("never")
+test("Codex approvals are refused unseen with full access, but Blitz's own tools still ask", async () => {
+  const { bridge, db, messageId, handlers, chatId } = await setup("full")
   const decisions: unknown[] = []
   await bridge.handleRequest(
     {
@@ -281,10 +289,150 @@ function openCodeApproval(
   }
 }
 
-test("OpenCode approvals allow once, allow for the session, or deny through one-time persistence", async () => {
+/** Builds one Claude Code request to edit a file, as its engine raises it. */
+function claudeEdit(id: string, path: string, decisions: unknown[]): AgentRequest {
+  return {
+    kind: "approval",
+    id,
+    action: "file-change",
+    title: "Edit",
+    input: { file_path: path },
+    raw: { toolName: "Edit", input: { file_path: path } },
+    respond: async (decision) => {
+      decisions.push(decision)
+    },
+  }
+}
+
+/** Answers the request on screen. */
+async function answer(
+  { db, messageId, handlers, chatId }: Awaited<ReturnType<typeof setup>>,
+  optionId?: string,
+  decision: "approved" | "denied" = "approved"
+): Promise<Record<string, unknown>> {
+  const pending = await waitForPending(db, messageId)
+  await handlers.decideApproval(
+    { db },
+    {
+      chatId,
+      messageId,
+      approvalId: pending.id,
+      decision,
+      ...(optionId ? { response: JSON.stringify({ optionId }) } : {}),
+    }
+  )
+  return pending
+}
+
+/** Returns the values of the choices a stored request offers. */
+function offered(approval: Record<string, unknown>): string[] | undefined {
+  const input = JSON.parse(String(approval.input ?? "{}")) as {
+    approvalOptions?: Array<{ value: string }>
+  }
+  return input.approvalOptions?.map((option) => option.value)
+}
+
+test("accepting all edits covers the rest of the turn and moves the chat to Accept edits", async (t) => {
+  const workspaceDirectory = await mkdtemp(join(tmpdir(), "accept-edits-"))
+  t.after(() => rm(workspaceDirectory, { recursive: true, force: true }))
+  const session = await setup("ask", { workspaceDirectory })
+  const { bridge, db, chatId, fake } = session
+  const decisions: unknown[] = []
+  const first = bridge.handleRequest(claudeEdit("a", "notes.md", decisions), "claude-code")
+  assert.deepEqual(offered(await answer(session, "acceptAllEdits")), ["accept", "acceptAllEdits"])
+  await first
+  assert.equal((await db.get(chatId))?.agentAccess, "edits")
+  // The next edit in the folder isn't shown.
+  await bridge.handleRequest(claudeEdit("b", join(workspaceDirectory, "b.md"), decisions), "claude-code")
+  assert.equal(fake.mutations.filter((entry) => entry.approval).length, 1)
+  // An original, a file elsewhere and a command still are, and offer no blanket answer.
+  for (const request of [
+    claudeEdit("c", "Sources/slides.md", decisions),
+    claudeEdit("d", "/etc/hosts", decisions),
+  ]) {
+    const handled = bridge.handleRequest(request, "claude-code")
+    assert.equal(offered(await answer(session, undefined, "denied")), undefined)
+    await handled
+  }
+  const command = bridge.handleRequest(openCodeApproval("e", decisions), "claude-code")
+  await answer(session, "accept")
+  await command
+  assert.deepEqual(
+    decisions.map((decision) => (decision as { decision: string }).decision),
+    ["allow", "allow", "deny", "deny", "allow"]
+  )
+  await bridge.close()
+})
+
+test("a command allowed in the chat is not asked about again, unless it differs or the chat is planning", async () => {
+  const session = await setup("ask")
+  const decisions: unknown[] = []
+  const first = session.bridge.handleRequest(openCodeApproval("a", decisions), "opencode")
+  await answer(session, "acceptCommand")
+  await first
+  assert.deepEqual((await session.db.get(session.chatId))?.agentAllowedCommands, ["ls"])
+  await session.bridge.handleRequest(openCodeApproval("b", decisions), "opencode")
+  assert.equal(session.fake.mutations.filter((entry) => entry.approval).length, 1)
+  const other = session.bridge.handleRequest(
+    { ...openCodeApproval("c", decisions), command: "ls -a" } as AgentRequest,
+    "opencode"
+  )
+  await answer(session, undefined, "denied")
+  await other
+  await session.bridge.close()
+
+  const planning = await setup("plan", { allowedCommands: ["ls"] })
+  const asked = planning.bridge.handleRequest(openCodeApproval("d", decisions), "claude-code")
+  assert.equal(offered(await answer(planning)), undefined)
+  await asked
+  await planning.bridge.close()
+  assert.deepEqual(
+    decisions.map((decision) => (decision as { decision: string }).decision),
+    ["allow", "allow", "deny", "allow"]
+  )
+})
+
+test("approving a plan accepts its edits from then on", async (t) => {
+  const workspaceDirectory = await mkdtemp(join(tmpdir(), "plan-edits-"))
+  t.after(() => rm(workspaceDirectory, { recursive: true, force: true }))
+  const session = await setup("plan", { workspaceDirectory })
+  const decisions: unknown[] = []
+  const plan = {
+    kind: "approval",
+    id: "plan",
+    action: "plan",
+    title: "Plan",
+    plan: "1. Tidy up",
+    raw: {},
+    respond: async (decision: unknown) => {
+      decisions.push(decision)
+    },
+  } as unknown as AgentRequest
+  const handled = session.bridge.handleRequest(plan, "claude-code")
+  await answer(session)
+  await handled
+  assert.equal((await session.db.get(session.chatId))?.agentAccess, "edits")
+  await session.bridge.handleRequest(claudeEdit("edit", "a.md", decisions), "claude-code")
+  assert.equal(decisions.length, 2)
+  assert.equal(session.fake.mutations.filter((entry) => entry.approval).length, 1)
+  await session.bridge.close()
+})
+
+test("a lesson's approvals are refused unseen on every provider", async () => {
+  const { bridge, db, messageId } = await setup("none")
+  const decisions: unknown[] = []
+  for (const provider of ["codex", "claude-code", "opencode"] as const)
+    await bridge.handleRequest(openCodeApproval(provider, decisions), provider)
+  assert.deepEqual(decisions, Array(3).fill({ decision: "deny" }))
+  assert.equal((await db.get(messageId))?.agentApproval, undefined)
+  await bridge.close()
+})
+
+test("OpenCode approvals allow once, allow in the chat, or deny through one-time persistence", async () => {
   for (const [choice, expected] of [
     ["accept", "allow"],
-    ["acceptForSession", "allow-session"],
+    // OpenCode's own "always" would outlive the chat, so it is never used.
+    ["acceptCommand", "allow"],
     ["deny", "deny"],
   ] as const) {
     const { bridge, db, messageId, handlers, chatId } = await setup()
@@ -299,7 +447,7 @@ test("OpenCode approvals allow once, allow for the session, or deny through one-
         .approvalOptions,
       [
         { value: "accept", label: "Allow once" },
-        { value: "acceptForSession", label: "Allow for this session" },
+        { value: "acceptCommand", label: "Allow in this chat" },
       ]
     )
     await handlers.decideApproval(

@@ -56,10 +56,9 @@ async function sendWork(
       lab: true,
       projectIds: attached?.projectIds ?? [],
       attachments: (attached?.files ?? []).map((file) => ({ kind: "file", ...file })),
-      autonomy: "full",
+      access: "full",
       additionalInstructions: "",
       workingProjectId: projectId,
-      planFirst: false,
     }),
   })
   if (!response.ok || !response.body) {

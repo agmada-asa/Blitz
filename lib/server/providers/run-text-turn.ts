@@ -40,11 +40,13 @@ import {
   type AiProviderId,
   type AiReasoningEffort,
 } from "../../ai-model-settings.ts"
+import type { ChatAccess } from "../../chat-access.ts"
 import {
   isWebResearchTurn,
   providerExecutionInstructions,
   resolveProviderExecution,
 } from "../../provider-execution.ts"
+import { PROJECT_SOURCES_DIRECTORY, PROJECT_STATE_DIRECTORY } from "../project-agent.ts"
 import {
   checkAntigravityInstalled,
   checkProviderAvailability,
@@ -122,6 +124,30 @@ const BLITZ_CLAUDE_SDK_OPTIONS = {
   includeHookEvents: false,
 } as const
 
+/**
+ * Claude Code settings for a chat below Full access. The learner's originals
+ * and Blitz's own records are asked about even at the levels that accept other
+ * edits; a rule to ask wins over both Accept edits and Auto.
+ */
+const CLAUDE_CHAT_SETTINGS = {
+  ...BLITZ_CLAUDE_SETTINGS,
+  permissions: {
+    ask: [
+      `Edit(${PROJECT_SOURCES_DIRECTORY}/**)`,
+      `Edit(${PROJECT_STATE_DIRECTORY}/**)`,
+    ],
+  },
+}
+
+/** Claude Code's access for each chat level. Plan is a mode, which hands over to Accept edits once approved. */
+const CLAUDE_CHAT_ACCESS = {
+  plan: "accept-edits",
+  ask: "ask",
+  edits: "accept-edits",
+  auto: "auto",
+  full: "full",
+} as const satisfies Record<ChatAccess, ThreadOptions["access"]>
+
 /** Claude Code's built-in tool that carries a schema-checked reply. */
 const STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
 
@@ -191,10 +217,15 @@ export interface RunProviderTextTurnRequest {
   /** Provider approval policy. */
   readonly approvalPolicy?: "untrusted" | "on-request" | "never" | "full-access"
   /**
+   * A chat's access level, already one the provider has. It picks Claude
+   * Code's permission mode; Codex takes its policy from the caller's thread
+   * settings, and the ACP providers ask about everything short of Full access.
+   */
+  readonly access?: ChatAccess
+  /**
    * `plan` proposes a plan for approval before changing anything (Codex and
-   * Claude Code). Once it is approved the agent carries it out, with edits
-   * allowed where the access level would otherwise ask about each one.
-   * OpenCode turns ignore it.
+   * Claude Code). Once it is approved the agent carries it out, with edits in
+   * its folder allowed. The other providers' turns ignore it.
    */
   readonly mode?: "plan"
   /** Caller cancellation signal. */
@@ -314,9 +345,10 @@ export function codexThreadOptions(
  * one tool, Claude Code's own StructuredOutput, which is how the SDK returns a
  * schema-checked reply; every other tool is still refused. Chat turns load the user's own Claude Code
  * setup (user-level settings only; project and local settings would come from
- * workspaces the agent can write to) and map Blitz's access policy onto native
- * permission modes: full access bypasses prompts, on-request routes prompts to
- * Blitz, and never or read-only deny anything that would need approval.
+ * workspaces the agent can write to) and run in the permission mode of the
+ * chat's access level. Without a level, full access bypasses prompts,
+ * on-request routes prompts to Blitz, and never or read-only deny anything
+ * that would need approval, which is how lessons run.
  */
 export function claudeThreadSettings(
   request: RunProviderTextTurnRequest
@@ -372,6 +404,16 @@ export function claudeThreadSettings(
   }
   if (request.approvalPolicy === "full-access")
     return { access: "full", claude }
+  if (request.access)
+    return {
+      access: CLAUDE_CHAT_ACCESS[request.access],
+      claude: {
+        ...claude,
+        // Searching the web changes nothing, so no level asks about it.
+        allowedTools: ["WebSearch"],
+        extra: { ...claude.extra, settings: CLAUDE_CHAT_SETTINGS },
+      },
+    }
   // Claude Code has no OS sandbox, so read-only also removes the write tools.
   if (request.sandbox === "read-only") return { access: "read-only", claude }
   if (request.approvalPolicy === "never")
@@ -561,10 +603,6 @@ async function engineThreadSetup(
     if (selection.effort && selection.effort !== "default")
       effort = selection.effort
     settings = claudeThreadSettings(request)
-    // An approved plan is the learner's go-ahead for its edits, so the turn
-    // continues with edits allowed instead of asking about each one.
-    if (request.mode === "plan" && settings.access === "ask")
-      settings = { ...settings, access: "accept-edits" }
     // Background work on a per-token sign-in gets Claude Code's own caps.
     // Chats and Teach are never capped, and Codex and OpenCode cannot be.
     if (request.ephemeral && providerThreadFeatures(providerId).spendingCaps) {

@@ -73,28 +73,37 @@ Every turn, sign-in check and catalogue read creates its own engine and closes i
 
 ## Access
 
-Saved per provider in **Settings › AI**, and chosen per chat from the model picker's **Access level** menu. Every approval covers one operation or turn. Blitz never saves a permanent rule in a provider's settings.
+A chat has one of five levels, which mean the same whichever provider answers (`lib/chat-access.ts`). Each chat has its own, chosen from the access button in its model options. New chats start on the level in **Settings › AI**, which is Auto until it's changed.
 
-| Provider | Deny | Ask | Full access |
+| Level | Claude Code | Codex | OpenCode and Antigravity |
 | --- | --- | --- | --- |
-| Codex | Read-only sandbox, approvals `never` | `on-request`, or `untrusted` | `danger-full-access`, approvals `never` |
-| Claude Code | Refuses anything that would ask, and read-only turns lose the write tools | Asks through Blitz | `bypassPermissions` |
-| OpenCode | `permission["*"] = "deny"` | `"ask"` | `"allow"` |
-| Antigravity | `--sandbox`, every request refused | The CLI's own requests, before edits and commands | Every request allowed once |
+| **Plan** | Plan mode, then Accept edits once the plan is approved | Plan mode in a read-only sandbox, then the same | Doesn't have it |
+| **Ask first** | `default` mode; web search is allowed | Read-only sandbox, approvals `untrusted` | Asks about all but reading and searching |
+| **Accept edits** | `acceptEdits` | `workspace-write`, approvals `on-request` | The same, but Blitz accepts edits inside the folder itself |
+| **Auto** | `auto`: its own check decides | As Accept edits, but Codex's reviewer (`auto_review`) answers | Doesn't have it |
+| **Full access** | `bypassPermissions` | `danger-full-access`, approvals `never` | Allows everything |
 
-Only Codex has an operating-system sandbox that can limit writes to the project. On the others, tool rules and folder instructions are the only limit.
+A provider without a level runs it as Ask first (`effectiveChatAccess`). The chat keeps its own choice, so the level applies again if the chat moves back. An older Claude model without Auto asks instead.
+
+Only Codex has an operating-system sandbox that can limit writes to the project. On the others, tool rules and folder instructions are the only limit. Before Blitz accepts an edit itself, `editsStayInFolder` checks that every path, with links followed, is inside the chat's folder and outside `Sources` and `.blitz`. An edit that names no path is asked about.
+
+**Lasting answers belong to the chat.** "Accept all edits" moves it to Accept edits, and so does approving a plan. "Allow in this chat" saves one exact command (`agentAllowedCommands`), which is offered only when it runs in the chat's folder and its whole text was shown. Choosing a level or another working project forgets the commands. Blitz only ever tells a runtime to allow something once, because its own "always" would be saved in the learner's settings.
+
+**Chats from before there were levels** keep what they could do (`savedChatAccess`): full access stays, Plan first becomes Plan, and the rest ask. Someone who had set their agent to ask starts new chats on Ask first (`defaultChatAccess`).
+
+**Lessons** never change files, and any request to is refused without being shown.
 
 **Background work** always runs restricted, whatever is saved. Claude Code loads no settings, skills, plugins, hooks, MCP servers or tools. OpenCode denies every tool, though it still loads the learner's plugins. Antigravity runs sandboxed. Research turns keep only web search and page fetch.
 
-**Codex** gets an explicit approval policy and sandbox on start and resume. Threads that can write also set `sandbox_workspace_write`, so writes stay in the workspace with no network and no shared temporary folders. Project agents send `approvalsReviewer: "user"`, so approvals always reach the learner rather than Codex's own reviewer. A chat's new thread is told the names of the learner's own MCP tools (`listMcpTools`), which waits for every one of their servers to start. Lessons and background work skip that, because they don't use those tools.
+**Codex** gets an explicit approval policy and sandbox on start and resume. Threads that can write also set `sandbox_workspace_write`, so writes stay in the workspace with no network and no shared temporary folders. Every level but Auto sends `approvalsReviewer: "user"`, so approvals reach the learner rather than Codex's own reviewer. A chat's new thread is told the names of the learner's own MCP tools (`listMcpTools`), which waits for every one of their servers to start. Lessons and background work skip that, because they don't use those tools.
 
-**Claude Code** chats load the learner's own user-level setup, including their MCP servers, with hooks off. Project and local settings aren't loaded, because an agent could have written them.
+**Claude Code** chats load the learner's own user-level setup, including their MCP servers, with hooks off. Project and local settings aren't loaded, because an agent could have written them. Below Full access, a rule to ask about edits in `Sources` and `.blitz` wins over Accept edits and Auto.
 
 **OpenCode** takes its permissions from the environment (`OPENCODE_CONFIG_CONTENT`): a `blitz-turn` agent redefined on every turn, with project config off. The name never changes, because OpenCode refuses to resume a session whose agent no longer exists. A resumed session holds back `turn-started` until OpenCode answers, so a refused resume reaches the chat as a failure it can replay.
 
 **Antigravity** takes no mode for one process, so sessions open in the CLI's configured mode, which asks before edits and commands unless changed. Checking its sign-in takes about two seconds, so a turn checks only that it's installed. Signing out is left to Antigravity itself.
 
-**Plan first** (project chats) runs the turn with `mode: "plan"`. Claude Code asks to leave plan mode. Codex ends the turn with its proposal, which Blitz turns into the same approval and then carries out as a second turn. The reply is saved under that second turn, so a branch keeps the work.
+**Plan** runs the turn with `mode: "plan"`. Claude Code asks to leave plan mode. Codex ends the turn with its proposal, which Blitz turns into the same approval and then carries out as a second turn. The reply is saved under that second turn, so a branch keeps the work.
 
 ## Sign-in
 

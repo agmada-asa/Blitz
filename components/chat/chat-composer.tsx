@@ -108,8 +108,6 @@ type ChatComposerProps = {
   /** The chat's own project, which goes without a chip. */
   homeProjectId: Id<"projects"> | undefined
   projects: ChatAgentProject[] | undefined
-  /** Whether the chat's provider has a plan mode. */
-  canPlanFirst: boolean
   /** Whether the chat's model is being saved. */
   savingSettings: boolean
   onSavingSettings: (saving: boolean) => void
@@ -258,17 +256,16 @@ function AttachedContext({
   )
 }
 
-/** The model, working project and Plan first, behind the button that names the model. */
+/** The model, access level and working project, behind the button that names the model. */
 function ReplyOptions({
   composer,
   agent,
   projects,
-  canPlanFirst,
   disabled,
   onSavingSettings,
 }: Pick<
   ChatComposerProps,
-  "composer" | "agent" | "projects" | "canPlanFirst" | "onSavingSettings"
+  "composer" | "agent" | "projects" | "onSavingSettings"
 > & { disabled: boolean }) {
   return (
     <Popover>
@@ -292,6 +289,9 @@ function ReplyOptions({
             {/* Settings are read when a turn starts, so changes made
                 during a reply apply to the next message. */}
             <ReplyModelPicker
+              chatProvider={agent.providerId}
+              access={agent.accessLevel}
+              onAccessChange={agent.changeAccess}
               disabled={disabled}
               onSaveStateChange={onSavingSettings}
             />
@@ -300,8 +300,6 @@ function ReplyOptions({
             <h2 className="text-[15px] font-medium">Working project</h2>
             <ChatAgentControls
               workingProjectId={agent.workingProjectId}
-              planFirst={agent.planFirst}
-              onPlanFirstChange={canPlanFirst ? agent.changePlanFirst : undefined}
               projects={projects}
               disabled={disabled}
               onWorkingProjectChange={(projectId) =>
@@ -498,7 +496,6 @@ export function ChatComposer({
   embedded,
   homeProjectId,
   projects,
-  canPlanFirst,
   savingSettings,
   onSavingSettings,
   orphans,
@@ -689,7 +686,6 @@ export function ChatComposer({
                 composer={composer}
                 agent={agent}
                 projects={projects}
-                canPlanFirst={canPlanFirst}
                 disabled={Boolean(continuable)}
                 onSavingSettings={onSavingSettings}
               />

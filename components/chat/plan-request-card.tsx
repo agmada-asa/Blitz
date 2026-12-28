@@ -1,10 +1,9 @@
 "use client"
 
 /**
- * The plan card a project agent shows when Plan first is on: the whole plan
- * to approve or send back, before any file in the project changes. Codex and
- * Claude Code plans arrive as the same `approval/plan` request, so one card
- * serves both. Rendered by `AgentRequestPanel`, above the composer while the
+ * The plan card an agent shows in a chat on Plan: the whole plan to approve or
+ * send back, before anything changes. Codex and Claude Code plans arrive as
+ * the same `approval/plan` request, so one card serves both. Rendered by `AgentRequestPanel`, above the composer while the
  * plan waits and in the transcript once it is decided.
  */
 
@@ -53,7 +52,8 @@ function sentBackNote(response?: string): string | undefined {
 /**
  * Renders a plan for approval, or the decided plan in the transcript.
  *
- * Approving lets the agent carry the plan out. Sending it back with a note
+ * Approving lets the agent carry the plan out, and moves the chat to Accept
+ * edits. Sending it back with a note
  * asks for a revised plan; sending it back empty stops the agent without
  * changes. An expired card can no longer be answered.
  */

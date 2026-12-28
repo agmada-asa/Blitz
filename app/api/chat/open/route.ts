@@ -12,6 +12,7 @@ import { rmdir } from "node:fs/promises"
 
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { defaultChatAccess, effectiveChatAccess } from "@/lib/chat-access"
 import { isChatFolderId } from "@/lib/chat-folder"
 import { loadSavedAiModelSettings } from "@/lib/server/ai-model-settings"
 import { chatCodexThread } from "@/lib/server/chat-agent"
@@ -20,7 +21,6 @@ import {
   applySpokenModel,
   chatThreadSettings,
   turnAgentSettings,
-  turnApprovalPolicy,
 } from "@/lib/server/chat-turn/settings"
 import { serverConvexClient } from "@/lib/server/convex"
 import { prepareProjectAgentWorkspace } from "@/lib/server/project-agent"
@@ -80,20 +80,20 @@ export async function POST(request: Request): Promise<Response> {
     const modelSettings = await loadSavedAiModelSettings(client)
     const selection = savedChatReplySelection(chatReplySelection(modelSettings), target)
     if (body.spoken === true) await applySpokenModel(selection)
-    const { autonomy, additionalInstructions, workingProjectId, planFirst } =
-      turnAgentSettings(
-        sent,
-        { autonomy: "approval", additionalInstructions: "", planFirst: false },
-        false
-      )
-    // A turn in plan mode always opens its own thread.
-    if (planFirst) return Response.json({ opened: false })
-    const approvalPolicy = turnApprovalPolicy(
-      false,
-      autonomy,
-      modelSettings,
-      selection.providerId
+    const saved =
+      target && sent.access === undefined
+        ? await client.query(api.chatAgents.getSettings, {
+            chatId: chatId as Id<"workspaceChats">,
+          })
+        : { access: defaultChatAccess(modelSettings), additionalInstructions: "" }
+    const { access, additionalInstructions, workingProjectId } = turnAgentSettings(
+      sent,
+      saved,
+      false
     )
+    const effective = effectiveChatAccess(selection.providerId, access)
+    // A turn in plan mode always opens its own thread.
+    if (effective === "plan") return Response.json({ opened: false })
     await finishClosing(folderId)
     const workspaceDirectory = workingProjectId
       ? (await prepareProjectAgentWorkspace(workingProjectId)).projectDirectory
@@ -109,22 +109,14 @@ export async function POST(request: Request): Promise<Response> {
         ...chatThreadSettings({
           providerId: selection.providerId,
           workspaceDirectory,
-          approvalPolicy,
-          autonomy,
+          access,
           additionalInstructions,
           workingProjectId,
         }),
       },
       {
         ...(selection.providerId === "codex"
-          ? {
-              codex: {
-                thread: chatCodexThread(
-                  approvalPolicy === "full-access" ? "full" : autonomy,
-                  approvalPolicy
-                ),
-              },
-            }
+          ? { codex: { thread: chatCodexThread(effective) } }
           : {}),
         // A new chat that was never sent leaves an empty folder; `rmdir`
         // removes only an empty one, so a folder with files is never touched.

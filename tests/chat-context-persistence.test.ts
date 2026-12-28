@@ -425,12 +425,17 @@ test("saved model choices survive global changes and new chats still use the glo
   assert.deepEqual(savedChatReplySelection(configured, { providerId: "codex" }), configured)
 })
 
-test("a branch keeps working in the source's project, without its access", async () => {
+test("a branch keeps working in the source's project, with its access", async () => {
   const api = await handlers()
   const db = new MemoryDb()
   const { chatId, ids } = seedChat(
     db,
-    { projectId: "projects_x", workingProjectId: "projects_x", agentAutonomy: "full" },
+    {
+      projectId: "projects_x",
+      workingProjectId: "projects_x",
+      agentAccess: "edits",
+      agentAllowedCommands: ["npm test"],
+    },
     [{ request: "One", reply: "First", turnId: "turn_1" }]
   )
   const branch = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as {
@@ -439,7 +444,10 @@ test("a branch keeps working in the source's project, without its access", async
   const branched = await db.get(branch.chatId)
   assert.equal(branched?.projectId, "projects_x")
   assert.equal(branched?.workingProjectId, "projects_x")
-  assert.equal(branched?.agentAutonomy, undefined)
+  assert.equal(branched?.agentAccess, "edits")
+  assert.equal(branched?.agentAutonomy, "approval")
+  // A command was allowed in the other chat, not in this one.
+  assert.equal(branched?.agentAllowedCommands, undefined)
 })
 
 test("branches replay instead where a copy would not resume", async () => {

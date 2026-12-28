@@ -17,6 +17,8 @@ import type { TeachContext } from "./teach.ts"
 
 /** The access a turn runs with and the folder it runs in. */
 export type TurnWorkspace = ReturnType<typeof turnAgentSettings> & {
+  /** Commands the learner allowed for the rest of the chat. */
+  allowedCommands: string[]
   /** Whether the settings changed enough that the saved session can't be used. */
   resetContext: boolean
   /** Folder key of an ordinary chat, which its open thread is kept under. */
@@ -36,19 +38,20 @@ export async function prepareTurnWorkspace(
   teach: TeachContext | null,
   owners: AttachmentOwners
 ): Promise<TurnWorkspace> {
-  const settings = turnAgentSettings(
-    input,
-    await client.query(api.chatAgents.getSettings, { chatId: turn.chatId }),
-    Boolean(teach)
-  )
-  const { autonomy, additionalInstructions, workingProjectId } = settings
+  const saved = await client.query(api.chatAgents.getSettings, {
+    chatId: turn.chatId,
+  })
+  const settings = turnAgentSettings(input, saved, Boolean(teach))
+  const { access, additionalInstructions, workingProjectId } = settings
   const { resetContext } = await client.mutation(api.chatAgents.configure, {
     chatId: turn.chatId,
-    autonomy,
+    access,
     additionalInstructions,
     ...(workingProjectId ? { workingProjectId } : {}),
-    ...(input.planFirst === undefined ? {} : { planFirst: input.planFirst }),
   })
+  // Moving to another project forgets the commands allowed in the last one.
+  const allowedCommands =
+    workingProjectId === saved.workingProjectId ? saved.allowedCommands : []
   const chatFolderId = turn.workspaceFolderId ?? turn.chatId
   if (!teach) await claimOpenThread(chatFolderId)
   const projectId = teach ? teach.projectId : workingProjectId
@@ -58,5 +61,11 @@ export async function prepareTurnWorkspace(
   for (const attachments of [input.attachments, turn.replayContext.attachments])
     if (attachments.length)
       await stageWorkspaceAttachments(client, workspaceDirectory, attachments, owners)
-  return { ...settings, resetContext, chatFolderId, workspaceDirectory }
+  return {
+    ...settings,
+    allowedCommands,
+    resetContext,
+    chatFolderId,
+    workspaceDirectory,
+  }
 }

@@ -185,9 +185,9 @@ beforeEach(() => {
     "workspaceChats:startTurn": () => startedTurn(),
     "units:teachContext": () => null,
     "chatAgents:getSettings": () => ({
-      autonomy: "approval",
+      access: "ask",
       additionalInstructions: "",
-      planFirst: false,
+      allowedCommands: ["npm test"],
     }),
     "chatAgents:configure": () => ({ resetContext: false }),
     "chatCitations:projectPassages": () => ({ results: [] }),
@@ -353,7 +353,11 @@ test("streams a new chat's reply, saves it, and names the chat", async () => {
   assert.equal(request.approvalPolicy, "on-request")
   assert.equal(request.workspaceDirectory, join(directory, "chats", CHAT))
   assert.equal(request.developerInstructions, `Work in ${join(directory, "chats", CHAT)}.`)
-  assert.equal(harness.agentSessions[0].autonomy, "approval")
+  // A request that says nothing about access goes by what the chat has saved.
+  assert.equal(request.access, "ask")
+  assert.equal(harness.agentSessions[0].access, "ask")
+  assert.equal(harness.agentSessions[0].workspaceDirectory, join(directory, "chats", CHAT))
+  assert.deepEqual(harness.agentSessions[0].allowedCommands, ["npm test"])
 
   assert.deepEqual(calls("workspaceChats:bindTurn"), [
     {
@@ -545,34 +549,30 @@ test("a send tied to a reply another tab moved past says so plainly", async () =
   assert.deepEqual(harness.requests, [])
 })
 
-test("project access is refused on a provider without a workspace sandbox", async () => {
-  harness.handlers["workspaceChats:startTurn"] = () =>
-    startedTurn({ providerId: "claude-code" })
-
-  const { events } = await post(
-    message({ autonomy: "project", workingProjectId: "project-1" })
-  )
-
-  assert.equal(events.at(-1)?.type, "error")
-  assert.deepEqual(harness.requests, [])
-  assert.equal(calls("workspaceChats:fail")[0].reason, "transport")
-  assert.equal(
-    calls("workspaceChats:fail")[0].detail,
-    "This provider has no workspace-only OS sandbox. Choose approval mode or full access."
-  )
-})
-
-test("project access on Codex works in the project's folder with a workspace sandbox", async () => {
+test("a level the chat's provider lacks runs as Ask first, and the chat keeps it", async () => {
+  harness.handlers["workspaceChats:startTurn"] = () => startedTurn({ providerId: "opencode" })
   harness.attempts = [replies("Done.")]
 
-  await post(message({ autonomy: "project", workingProjectId: "project-1" }))
+  const { events } = await post(message({ access: "auto", workingProjectId: "project-1" }))
+
+  assert.equal(events.at(-1)?.type, "complete")
+  assert.equal(harness.requests[0].access, "ask")
+  assert.equal(harness.agentSessions[0].access, "ask")
+  assert.equal(calls("chatAgents:configure")[0].access, "auto")
+})
+
+test("accepting edits on Codex works in the project's folder with a workspace sandbox", async () => {
+  harness.attempts = [replies("Done.")]
+
+  await post(message({ access: "edits", workingProjectId: "project-1" }))
 
   const [request] = harness.requests
+  assert.equal(request.access, "edits")
   assert.equal(request.sandbox, "workspace-write")
   assert.equal(request.workspaceDirectory, join(directory, "projects", "project-1"))
   assert.deepEqual(calls("chatAgents:configure")[0], {
     chatId: CHAT,
-    autonomy: "project",
+    access: "edits",
     additionalInstructions: "",
     workingProjectId: "project-1",
   })
@@ -783,7 +783,7 @@ test("a Teach turn runs read-only on the unit, then records the outline it set",
     },
   ]
 
-  const { events } = await post(message({ message: "Start", autonomy: "full" }))
+  const { events } = await post(message({ message: "Start", access: "full" }))
 
   assert.equal(events.at(-1)?.type, "complete")
   const [request] = harness.requests
@@ -793,9 +793,9 @@ test("a Teach turn runs read-only on the unit, then records the outline it set",
   assert.equal(request.workspaceDirectory, join(directory, "projects", "project-1"))
   assert.match(request.prompt, /UNIT MATERIAL BEGIN\n[\s\S]*week3\.pdf[\s\S]*Caches keep hot data close\.[\s\S]*UNIT MATERIAL END/)
   // Agent settings from ordinary chats never reach Teach.
-  assert.equal(harness.agentSessions[0].autonomy, "approval")
-  assert.equal(harness.agentSessions[0].approvalPolicy, "never")
-  assert.equal(calls("chatAgents:configure")[0].autonomy, "approval")
+  assert.equal(request.access, undefined)
+  assert.equal(harness.agentSessions[0].access, "none")
+  assert.equal(calls("chatAgents:configure")[0].access, "ask")
   // Teach cites the passages its context chose, not a project search.
   assert.deepEqual(calls("chatCitations:projectPassages"), [])
   assert.deepEqual(calls("chatCitations:prepare")[0].chunkIds, ["chunk-1"])

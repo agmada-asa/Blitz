@@ -8,7 +8,6 @@ import {
   getAiModelPickerOptions,
   resolveAutoAiModel,
   validateAiReasoningEffort,
-  resolveProviderApprovalPolicy,
   validateProviderApprovalPolicies,
   getSupportedAiReasoningEffortsForProvider,
   DEFAULT_AI_MODEL_SETTINGS,
@@ -283,18 +282,23 @@ test("matches model searches word by word", () => {
   assert.equal(matchesModelSearch("gpt 5.6 sol", ["GPT-5.6 Sol", "gpt-5.6-sol"]), true)
 })
 
+/** The level new chats start with is saved as chosen, and nothing else is accepted for it. */
+test("validates the access level new chats start with", () => {
+  const settings = { ...DEFAULT_AI_MODEL_SETTINGS }
+  assert.equal(validateAiModelSettings(settings).chatAccess, undefined)
+  assert.equal(validateAiModelSettings({ ...settings, chatAccess: "edits" }).chatAccess, "edits")
+  assert.throws(() => validateAiModelSettings({ ...settings, chatAccess: "everything" as never }))
+})
+
 /** Confirms per-provider approval choices survive validation and unsupported grants fail closed. */
-test("validates and resolves provider approval policies", () => {
+test("validates provider approval policies saved by older versions", () => {
   for (const policy of ["on-request", "untrusted", "full-access"] as const) {
     const settings = validateAiModelSettings({
       ...DEFAULT_AI_MODEL_SETTINGS,
       providerApprovalPolicies: { codex: policy },
     })
-    assert.equal(resolveProviderApprovalPolicy(settings, "codex"), policy)
-    assert.equal(
-      resolveProviderApprovalPolicy(settings, "claude-code"),
-      "never"
-    )
+    assert.equal(settings.providerApprovalPolicies?.codex, policy)
+    assert.equal(settings.providerApprovalPolicies?.["claude-code"], "never")
   }
   assert.throws(
     () => validateProviderApprovalPolicies({ "claude-code": "untrusted" }),

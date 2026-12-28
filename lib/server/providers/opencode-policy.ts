@@ -10,9 +10,9 @@ export type OpenCodePolicyRequest = Pick<
 >
 
 /**
- * Built-in OpenCode tools that only read or search, allowed in read-only and
- * no-approval chat turns. Editing, shell, and MCP tools still need approval
- * there, which those turns cannot grant.
+ * Built-in OpenCode tools that only read or search, allowed in every chat turn.
+ * Editing, shell, and MCP tools still need approval, which read-only and
+ * no-approval turns cannot grant.
  */
 const READ_ONLY_TOOLS = [
   "read",
@@ -33,8 +33,8 @@ const READ_ONLY_TOOLS = [
  * turns keep web search and page fetch. Chat turns keep the
  * user's global OpenCode setup, including plugins and MCP servers, and map
  * Blitz's access policy onto native permissions: full access allows
- * everything, on-request asks through Blitz, and never/read-only allow only
- * read tools. Project config stays disabled in every turn, because Blitz
+ * everything, on-request reads freely and asks through Blitz about the rest,
+ * and never/read-only allow only read tools. Project config stays disabled in every turn, because Blitz
  * workspaces are directories the agent itself can write to.
  *
  * `opencode acp` reads `OPENCODE_CONFIG_CONTENT` in its own process, so the
@@ -69,14 +69,16 @@ export function openCodeEnvironment(
     ...(isWebResearchTurn(request)
       ? { webfetch: "allow", websearch: "allow" }
       : {}),
-    ...(!background && readOnly
+    ...(!background && action !== "allow"
       ? {
           ...Object.fromEntries(READ_ONLY_TOOLS.map((tool) => [tool, "allow"])),
-          // OpenCode asks before reading env files; these turns cannot ask.
+          // Opening a page can carry data out in its address, so a turn that can ask does.
+          webfetch: readOnly ? "allow" : "ask",
+          // Env files hold secrets: a turn that can ask does, and the others don't read them.
           read: {
             "*": "allow",
-            "*.env": "deny",
-            "*.env.*": "deny",
+            "*.env": action,
+            "*.env.*": action,
             "*.env.example": "allow",
           },
         }

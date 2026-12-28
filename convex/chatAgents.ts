@@ -1,14 +1,22 @@
 /** Persists chat-scoped agent settings and approval state for assistant turns. */
 import { mutation, query, type QueryCtx } from "./_generated/server"
-import type { Id } from "./_generated/dataModel"
+import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
-import { PLAN_REQUEST_METHOD } from "../lib/agent-request"
+import {
+  APPROVAL_CHOICES,
+  approvalChoice,
+  COMMAND_REQUEST_METHOD,
+  extractApprovalCommand,
+  FILE_CHANGE_REQUEST_METHOD,
+  MAX_ALLOWED_COMMAND_CHARS,
+  PLAN_REQUEST_METHOD,
+} from "../lib/agent-request"
+import { chatAutonomy, type ChatAccess } from "../lib/chat-access"
+import { chatAccessField } from "./accessFields"
+import { chatAccessFor } from "./ai_provider_settings"
 
-const autonomy = v.union(
-  v.literal("approval"),
-  v.literal("project"),
-  v.literal("full")
-)
+/** Most commands one chat keeps allowed; the oldest is forgotten first. */
+const MAX_ALLOWED_COMMANDS = 50
 /** Current app-owned provider tool set; changing it refreshes legacy sessions once. */
 const AGENT_REQUEST_TOOLS_VERSION = 1
 const approvalInput = v.object({
@@ -157,34 +165,81 @@ function isActiveMessage(
   )
 }
 
-/**
- * Returns whether an approval grants provider access rather than confirming a
- * user-requested step. A plan review is one the learner asked for by turning
- * on Plan first, so it is allowed at every access level.
- */
-function requiresApprovalAutonomy(approval: {
-  kind?: "approval" | "question" | "form" | "url"
-  method: string
-}): boolean {
-  return (
-    (approval.kind ?? "approval") === "approval" &&
-    approval.method !== "item/tool/call" &&
-    approval.method !== PLAN_REQUEST_METHOD
-  )
+/** The fields that save an access level, dropping the ones it replaces. */
+function accessFields(access: ChatAccess) {
+  return {
+    agentAccess: access,
+    agentAutonomy: chatAutonomy(access),
+    agentPlanFirst: undefined,
+  }
 }
 
-/** Reads chat agent settings, applying the safe defaults for legacy chats. */
+/**
+ * What an answer changes for the rest of the chat: accepting all edits, or
+ * approving a plan, moves it to Accept edits, and a command can be allowed
+ * from now on. Saved with the answer, so neither can be kept without the other.
+ *
+ * @param approval - The request as it was shown.
+ * @param response - The learner's serialized reply.
+ */
+function lastingGrant(
+  chat: Doc<"workspaceChats">,
+  approval: { method: string; input?: string; details: string },
+  response: string | undefined
+): Partial<Doc<"workspaceChats">> {
+  // A level chosen for the next message while this one waited is left alone.
+  if (approval.method === PLAN_REQUEST_METHOD)
+    return chat.agentAccess === "plan" ? accessFields("edits") : {}
+  const choice = approvalChoice(approval.input, response)
+  if (
+    choice === APPROVAL_CHOICES.allEdits &&
+    approval.method === FILE_CHANGE_REQUEST_METHOD
+  )
+    return chat.agentAccess === "full" ? {} : accessFields("edits")
+  const command =
+    choice === APPROVAL_CHOICES.command &&
+    approval.method === COMMAND_REQUEST_METHOD
+      ? extractApprovalCommand(approval.details)
+      : undefined
+  if (!command || command.length > MAX_ALLOWED_COMMAND_CHARS) return {}
+  return {
+    agentAllowedCommands: [
+      ...(chat.agentAllowedCommands ?? []).filter((allowed) => allowed !== command),
+      command,
+    ].slice(-MAX_ALLOWED_COMMANDS),
+  }
+}
+
+/** Reads chat agent settings; a chat from before levels gets the one that matches what it could do. */
 export const getSettings = query({
   args: { chatId: v.id("workspaceChats") },
   handler: async (ctx, { chatId }) => {
     const chat = await chatFor(ctx, chatId)
     return {
       chatId,
-      autonomy: chat.agentAutonomy ?? "approval",
+      access: await chatAccessFor(ctx, chat),
       additionalInstructions: chat.agentInstructions ?? "",
       workingProjectId: chat.workingProjectId,
-      planFirst: chat.agentPlanFirst === true,
+      allowedCommands: chat.agentAllowedCommands ?? [],
     }
+  },
+})
+
+/**
+ * Changes a chat's access level, from its next message on. Commands allowed
+ * for the rest of the chat are forgotten, so choosing a stricter level always
+ * goes back to asking.
+ */
+export const setAccess = mutation({
+  args: { chatId: v.id("workspaceChats"), access: chatAccessField },
+  handler: async (ctx, { chatId, access }) => {
+    const chat = await chatFor(ctx, chatId)
+    if (chat.purpose === "teach")
+      throw new Error("A lesson never changes files, so it has no access level")
+    await ctx.db.patch(chatId, {
+      ...accessFields(access),
+      agentAllowedCommands: undefined,
+    })
   },
 })
 
@@ -192,11 +247,9 @@ export const getSettings = query({
 export const configure = mutation({
   args: {
     chatId: v.id("workspaceChats"),
-    autonomy,
+    access: chatAccessField,
     additionalInstructions: v.string(),
     workingProjectId: v.optional(v.id("projects")),
-    /** Plan before editing; omitted keeps the saved choice. */
-    planFirst: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const chat = await chatFor(ctx, args.chatId)
@@ -213,17 +266,21 @@ export const configure = mutation({
       instructions: chat.agentInstructions ?? "",
       projectId: chat.workingProjectId,
     }
+    // Only full access changes what the agent is told, which is how it builds
+    // labs. The other levels are settings of each turn, so the session goes on.
     const resetContext =
-      previous.autonomy !== args.autonomy ||
+      previous.autonomy !== chatAutonomy(args.access) ||
       previous.instructions !== instructions ||
       previous.projectId !== args.workingProjectId ||
       chat.agentRequestToolsVersion !== AGENT_REQUEST_TOOLS_VERSION
     await ctx.db.patch(args.chatId, {
-      agentAutonomy: args.autonomy,
+      ...accessFields(args.access),
       agentInstructions: instructions,
       workingProjectId: args.workingProjectId,
-      // Plan first is set per turn, so changing it never resets the context.
-      ...(args.planFirst === undefined ? {} : { agentPlanFirst: args.planFirst }),
+      // A command was allowed in one project's folder, not wherever the chat goes next.
+      ...(previous.projectId !== args.workingProjectId
+        ? { agentAllowedCommands: undefined }
+        : {}),
       agentRequestToolsVersion: AGENT_REQUEST_TOOLS_VERSION,
       // A general chat joins the project it works in so history groups it there.
       ...(args.workingProjectId && !chat.projectId
@@ -248,11 +305,6 @@ export const requestApproval = mutation({
     if (!isActiveMessage(chat, message))
       throw new Error("Chat cannot request an agent interaction")
     validateApproval(args.approval, now)
-    if (
-      requiresApprovalAutonomy(args.approval) &&
-      (chat.agentAutonomy ?? "approval") !== "approval"
-    )
-      throw new Error("Chat cannot request approval")
     if (message.agentApproval?.status === "pending")
       throw new Error("An agent request is already pending")
     const approval = {
@@ -289,11 +341,8 @@ export const decideApproval = mutation({
     const approval = message.agentApproval
     if (!isActiveMessage(chat, message) || !approval)
       throw new Error("Agent request is no longer available")
-    if (
-      requiresApprovalAutonomy(approval) &&
-      (chat.agentAutonomy ?? "approval") !== "approval"
-    )
-      throw new Error("Approval is no longer available")
+    // The chat's level isn't checked: the turn asks by the one it started with,
+    // and the learner may have changed it for their next message meanwhile.
     if (
       approval.id !== args.approvalId ||
       approval.status !== "pending" ||
@@ -323,6 +372,8 @@ export const decideApproval = mutation({
       agentRequests: history,
       updatedAt: Date.now(),
     })
+    if (args.decision === "approved")
+      await ctx.db.patch(args.chatId, lastingGrant(chat, approval, args.response))
     return { success: true, approval: updated }
   },
 })

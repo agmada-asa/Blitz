@@ -472,9 +472,8 @@ test("handOff moves a chat stopped at a usage limit to another provider", async 
     codexThreadId: "codex-thread",
     providerModel: "gpt-6",
     providerEffort: "xhigh",
-    agentAutonomy: "project",
+    agentAccess: "plan",
     workingProjectId: "project-1",
-    agentPlanFirst: true,
     forkSource: { sessionId: "codex-source", throughTurnId: "codex-turn" },
     contextUsage: { usedTokens: 200_000, maxTokens: 250_000, percent: 80 },
   })
@@ -508,19 +507,18 @@ test("handOff moves a chat stopped at a usage limit to another provider", async 
   ])
     assert.equal(chat[field], undefined, field)
   // Agent settings stay with the chat, for whichever provider supports them.
-  assert.equal(chat.agentAutonomy, "project")
+  assert.equal(chat.agentAccess, "plan")
   assert.equal(chat.workingProjectId, "project-1")
-  assert.equal(chat.agentPlanFirst, true)
   assert.deepEqual(chat.providerHandoff, {
     fromProviderId: "codex",
     fromSessionId: "codex-thread",
   })
   const view = (await get({ db }, { chatId: turn.chatId })) as {
-    agentPlanFirst: boolean
+    agentAccess: string
     messages: Array<{ continuedWith: unknown }>
   }
-  // The composer sends the saved Plan first back with the next message.
-  assert.equal(view.agentPlanFirst, true)
+  // The composer sends the saved level back with the next message.
+  assert.equal(view.agentAccess, "plan")
   assert.deepEqual(view.messages[0]!.continuedWith, {
     providerId: "claude-code",
     fromProviderId: "codex",

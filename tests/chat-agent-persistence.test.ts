@@ -108,7 +108,7 @@ test("configure reports context resets and rejects unknown projects", async () =
     { db },
     {
       chatId,
-      autonomy: "approval",
+      access: "ask",
       additionalInstructions: "",
       workingProjectId: undefined,
     }
@@ -118,7 +118,7 @@ test("configure reports context resets and rejects unknown projects", async () =
     { db },
     {
       chatId,
-      autonomy: "full",
+      access: "full",
       additionalInstructions: "Use concise replies",
       workingProjectId: projectId,
     }
@@ -128,7 +128,7 @@ test("configure reports context resets and rejects unknown projects", async () =
     { db },
     {
       chatId,
-      autonomy: "full",
+      access: "full",
       additionalInstructions: "Use concise replies",
       workingProjectId: projectId,
     }
@@ -139,7 +139,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       { db },
       {
         chatId,
-        autonomy: "full",
+        access: "full",
         additionalInstructions: "",
         workingProjectId: "projects:missing",
       }
@@ -278,7 +278,7 @@ test("approval guards reject mismatched scope, non-running turns, and expiry", a
   )
 })
 
-test("structured agent requests persist responses outside approval autonomy", async () => {
+test("structured agent requests persist responses with full access", async () => {
   const handlers = await loadHandlers()
   const db = new MemoryDb()
   const chatId = db.seed("workspaceChats", {
@@ -439,29 +439,139 @@ test("clear marks pending requests cancelled and keeps bounded completed history
   assert.equal((await handlers.getApproval({ db }, { chatId, messageId }) as { approval: Record<string, unknown> }).approval.status, "approved")
 })
 
-test("a plan review is allowed at every access level, and Plan first is saved without a context reset", async () => {
+test("changing level keeps the session, except to or from full access", async () => {
   const handlers = await loadHandlers()
   const db = new MemoryDb()
-  const chatId = db.seed("workspaceChats", { status: "running", agentAutonomy: "full" })
+  const chatId = db.seed("workspaceChats", { status: "idle" })
+  const settings = { chatId, additionalInstructions: "", workingProjectId: undefined }
+  await handlers.configure({ db }, { ...settings, access: "ask" })
+  for (const [access, resetContext] of [
+    ["auto", false],
+    ["plan", false],
+    ["edits", false],
+    ["full", true],
+    ["full", false],
+    ["auto", true],
+  ] as const) {
+    assert.deepEqual(await handlers.configure({ db }, { ...settings, access }), { resetContext })
+    const chat = await db.get(chatId)
+    assert.equal(chat?.agentAccess, access)
+    // Labs, and an older version opening the same data, still read this one.
+    assert.equal(chat?.agentAutonomy, access === "full" ? "full" : "approval")
+    assert.equal(
+      ((await handlers.getSettings({ db }, { chatId })) as { access: string }).access,
+      access
+    )
+  }
+})
+
+test("choosing a level forgets the commands allowed until then, and a lesson has none", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const chatId = db.seed("workspaceChats", {
+    status: "idle",
+    agentAutonomy: "approval",
+    agentPlanFirst: true,
+    agentAllowedCommands: ["npm test"],
+  })
+  const otherChatId = db.seed("workspaceChats", { status: "idle", agentAccess: "ask" })
+  await handlers.setAccess({ db }, { chatId, access: "edits" })
+  const chat = await db.get(chatId)
+  assert.equal(chat?.agentAccess, "edits")
+  assert.equal(chat?.agentPlanFirst, undefined)
+  assert.equal(chat?.agentAllowedCommands, undefined)
+  // The level is the chat's own.
+  assert.equal((await db.get(otherChatId))?.agentAccess, "ask")
+  const lesson = db.seed("workspaceChats", { status: "idle", purpose: "teach" })
+  await assert.rejects(handlers.setAccess({ db }, { chatId: lesson, access: "full" }), /lesson/)
+})
+
+test("commands allowed in one project's folder don't follow the chat to another", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const first = db.seed("projects", {})
+  const second = db.seed("projects", {})
+  const chatId = db.seed("workspaceChats", {
+    status: "idle",
+    agentAccess: "ask",
+    workingProjectId: first,
+    agentAllowedCommands: ["npm test"],
+  })
+  const settings = { chatId, access: "ask", additionalInstructions: "" }
+  await handlers.configure({ db }, { ...settings, workingProjectId: first })
+  assert.deepEqual((await db.get(chatId))?.agentAllowedCommands, ["npm test"])
+  await handlers.configure({ db }, { ...settings, workingProjectId: second })
+  assert.equal((await db.get(chatId))?.agentAllowedCommands, undefined)
+})
+
+/** Shows one request in a running chat, answers it, and returns the chat afterwards. */
+async function answered(
+  chat: Record<string, unknown>,
+  request: Record<string, unknown>,
+  answer: { decision: "approved" | "denied"; response?: string }
+) {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const chatId = db.seed("workspaceChats", { status: "running", ...chat })
   const messageId = db.seed("workspaceChatMessages", { chatId, role: "assistant", status: "running" })
   await db.patch(chatId, { activeMessageId: messageId })
-  const plan = { ...approval(), method: "approval/plan", title: "Plan: tidy", details: "1. Move notes" }
-  await handlers.requestApproval({ db }, { chatId, messageId, approval: plan })
-  const decided = await handlers.decideApproval(
-    { db },
-    { chatId, messageId, approvalId: plan.id, decision: "denied", response: JSON.stringify({ feedback: "Fewer folders" }) }
+  await handlers.requestApproval({ db }, { chatId, messageId, approval: { ...approval(), ...request } })
+  await handlers.decideApproval({ db }, { chatId, messageId, approvalId: "approval-1", ...answer })
+  return (await db.get(chatId))!
+}
+
+/** The stored controls of a request that offers one lasting answer. */
+const offering = (value: string) =>
+  JSON.stringify({ approvalOptions: [{ value: "accept", label: "Allow once" }, { value, label: "Lasting" }] })
+
+test("approving a plan moves a chat on Plan to Accept edits, and nothing else does", async () => {
+  const plan = { method: "approval/plan", details: "1. Move notes" }
+  const approved = { decision: "approved" } as const
+  assert.equal((await answered({ agentAccess: "plan" }, plan, approved)).agentAccess, "edits")
+  const sentBack = { decision: "denied", response: JSON.stringify({ feedback: "Fewer folders" }) } as const
+  assert.equal((await answered({ agentAccess: "plan" }, plan, sentBack)).agentAccess, "plan")
+  // A level picked while the plan waited is what the learner wants next.
+  for (const access of ["ask", "auto", "full"])
+    assert.equal((await answered({ agentAccess: access }, plan, approved)).agentAccess, access)
+})
+
+test("a lasting answer is kept only for the kind of request that offered it", async () => {
+  const edit = { method: "approval/file-change", input: offering("acceptAllEdits") }
+  const command = {
+    method: "approval/command",
+    input: offering("acceptCommand"),
+    details: JSON.stringify({ request: {}, command: "npm test" }),
+  }
+  /** An approval with one choice. */
+  const choose = (optionId: string) =>
+    ({ decision: "approved", response: JSON.stringify({ optionId }) }) as const
+  const ask = { agentAccess: "ask" }
+
+  assert.equal((await answered(ask, edit, choose("acceptAllEdits"))).agentAccess, "edits")
+  assert.equal((await answered(ask, edit, choose("accept"))).agentAccess, "ask")
+  assert.equal((await answered({ agentAccess: "full" }, edit, choose("acceptAllEdits"))).agentAccess, "full")
+  assert.deepEqual((await answered(ask, command, choose("acceptCommand"))).agentAllowedCommands, ["npm test"])
+  // Refused, not offered, or offered for something else: nothing lasts.
+  const denied = { decision: "denied", response: JSON.stringify({ optionId: "acceptAllEdits" }) } as const
+  assert.equal((await answered(ask, edit, denied)).agentAccess, "ask")
+  assert.equal((await answered(ask, command, choose("acceptAllEdits"))).agentAccess, "ask")
+  assert.equal((await answered(ask, { ...command, input: undefined }, choose("acceptCommand"))).agentAllowedCommands, undefined)
+  assert.equal((await answered(ask, { ...command, method: "approval/tool" }, choose("acceptCommand"))).agentAllowedCommands, undefined)
+})
+
+test("a chat keeps its latest fifty allowed commands, each once", async () => {
+  const saved = Array.from({ length: 50 }, (_, index) => `make ${index}`)
+  const chat = await answered(
+    { agentAccess: "ask", agentAllowedCommands: saved },
+    {
+      method: "approval/command",
+      input: offering("acceptCommand"),
+      details: JSON.stringify({ command: "npm test" }),
+    },
+    { decision: "approved", response: JSON.stringify({ optionId: "acceptCommand" }) }
   )
-  assert.equal((decided as { success: boolean }).success, true)
-  // Other approvals still need approval access.
-  const other = db.seed("workspaceChatMessages", { chatId, role: "assistant", status: "running" })
-  await db.patch(chatId, { activeMessageId: other })
-  await assert.rejects(
-    handlers.requestApproval({ db }, { chatId, messageId: other, approval: approval() }),
-    /cannot request approval/
-  )
-  const settings = { chatId, autonomy: "full", additionalInstructions: "", workingProjectId: undefined }
-  await handlers.configure({ db }, settings)
-  const toggled = await handlers.configure({ db }, { ...settings, planFirst: true })
-  assert.deepEqual(toggled, { resetContext: false })
-  assert.equal(((await handlers.getSettings({ db }, { chatId })) as { planFirst: boolean }).planFirst, true)
+  const allowed = chat.agentAllowedCommands as string[]
+  assert.equal(allowed.length, 50)
+  assert.equal(allowed[0], "make 1")
+  assert.equal(allowed.at(-1), "npm test")
 })

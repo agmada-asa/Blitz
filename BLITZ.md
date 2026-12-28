@@ -166,6 +166,14 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
 - Under a reply, **Start drill** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
+- Access is how much the agent can do before it asks you. It belongs to the chat, and you can change it at any time for the next message:
+  - **Plan**: it reads, then writes a plan. Nothing changes until you approve it, and approving moves the chat to Accept edits.
+  - **Ask first**: it reads and searches freely, and asks before anything else.
+  - **Accept edits**: it changes files in the project without asking, and asks before running commands. On Codex it also runs commands inside the project.
+  - **Auto**: it keeps going on its own, and a second AI check stops risky actions.
+  - **Full access**: it can do anything on your computer without asking.
+- Plan and Auto need Claude Code or Codex. On OpenCode and Antigravity, a chat on either asks first.
+- When the agent asks, you can allow it once, accept all its edits from then on, or allow that exact command for the rest of the chat.
 - While a reply is being written you can pause it, or write another message to send next.
 - Chats can be shown by date or by project. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
 - If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
@@ -198,7 +206,7 @@ Blitz doesn't need an API key. It uses an AI coding agent you already have insta
 
 - **AI agents** shows whether each one is connected, needs you to sign in, needs an update or isn't installed. Choose **Connect** to sign in. Nothing can be taught until one is connected.
 - **Models** sets the model and reasoning for lessons and chat, for labs, for practice questions, and for finding sources. Labs use the lessons and chat model until you pick one for them. Until you pick one for the others, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
-- **Access in chat** sets what each agent may do in a chat.
+- **Access in chat** sets the access new chats start with, which is Auto until you change it. Lessons and background work never change files.
 - If Claude Code uses an API key, a spending limit caps what one background task can use.
 
 ### Your data

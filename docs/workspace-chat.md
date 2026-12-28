@@ -30,13 +30,13 @@ Attached material is the main evidence for a reply. When it can't answer the que
 
 ## Working project and access
 
-The composer's project control picks a **working project**. Without one, a chat runs in its own folder outside the repository (see [providers](providers.md#working-folders)); with one, it runs in that project's folder, and **Plan first** runs the turn in the provider's plan mode (Codex and Claude Code), so the agent proposes a plan before it edits anything.
+The composer's project control picks a **working project**. Without one, a chat runs in its own folder outside the repository (see [providers](providers.md#working-folders)); with one, it runs in that project's folder.
 
-The model picker's **Access level** menu sets what the provider may do, with labels from each provider's own permission model (see [providers](providers.md#access)). On Codex, a chat is read-only by default, can write in the working project, or has full access. Teach turns are always read-only.
+The access button in the model options sets how much the agent may do before it asks: **Plan**, **Ask first**, **Accept edits**, **Auto** or **Full access** (see [providers](providers.md#access)). It belongs to the chat (`chatAgents.setAccess`) and applies from the next message. A level the chat's provider lacks is shown but can't be chosen. Teach turns are always read-only.
 
 ## Requests
 
-When the provider asks for a decision or input, the reply saves one short-lived request and the composer shows it in a panel above the message field: command, file, permission and tool approvals, Codex questions, and supported MCP form or URL handoffs. Answers go to `POST /api/chat/approval`. Reloading or switching back restores the panel. Every decision covers one operation or turn; Blitz never saves a permanent rule.
+When the provider asks for a decision or input, the reply saves one short-lived request and the composer shows it in a panel above the message field: command, file, permission and tool approvals, Codex questions, and supported MCP form or URL handoffs. Answers go to `POST /api/chat/approval`. Reloading or switching back restores the panel. Allowing covers one operation, unless the learner picks the lasting choice beside it: **Accept all edits**, or **Allow in this chat** for one exact command. Both last for the chat and nothing else.
 
 New Codex chats also get two Blitz tools (`lib/server/agent-request.ts`): one asks up to three structured questions, and one creates a confirmation checkpoint when the learner wants to approve a step that wouldn't otherwise ask. They work in every access level because they grant nothing.
 

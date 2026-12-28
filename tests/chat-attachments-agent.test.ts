@@ -210,9 +210,11 @@ test("buildWorkspaceChatPrompt points the agent at full text when only a preview
   )
 })
 
-test("Plan first is read from the request only as on or off", () => {
+test("a request's access is one of the levels, or left to the chat's saved one", () => {
   const base = { message: "Sort my notes", clientMessageId: "msg-2", projectIds: [], attachments: [] }
-  assert.equal(parseWorkspaceChatRequest({ ...base, planFirst: true }).planFirst, true)
-  assert.equal(parseWorkspaceChatRequest(base).planFirst, undefined)
-  assert.throws(() => parseWorkspaceChatRequest({ ...base, planFirst: "yes" }), /Plan first/)
+  for (const access of ["plan", "ask", "edits", "auto", "full"])
+    assert.equal(parseWorkspaceChatRequest({ ...base, access }).access, access)
+  assert.equal(parseWorkspaceChatRequest(base).access, undefined)
+  for (const access of ["project", "approval", "", true, null])
+    assert.throws(() => parseWorkspaceChatRequest({ ...base, access }), /valid access level/)
 })

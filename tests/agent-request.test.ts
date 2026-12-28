@@ -16,8 +16,10 @@ import {
   planRequest,
   normalizeDynamicToolCall,
   refuseAgentRequest,
+  reviewedCommand,
   userInputResponse,
 } from "../lib/server/agent-request.ts"
+import { approvalChoice } from "../lib/agent-request.ts"
 import type { AgentRequest } from "agent-engines"
 
 /** Builds an engine request whose `respond` records the answer it was given. */
@@ -252,43 +254,71 @@ function approval(
   })
 }
 
-test("denied approvals never grant an operation or a session exception", async () => {
-  const { request, answers } = approval()
-  const spec = normalizeAgentRequest(request, "codex")!
-  assert.equal(spec.title, "Blitz wants to run a command")
-  assert.deepEqual(
-    spec.input?.approvalOptions?.map((option) => option.value),
-    ["accept", "acceptForSession"]
-  )
-  await answerAgentRequest(request, spec, {
-    accepted: false,
-    response: JSON.stringify({ optionId: "acceptForSession" }),
-  })
-  await answerAgentRequest(request, spec, {
-    accepted: true,
-    response: JSON.stringify({ optionId: "acceptForSession" }),
-  })
-  await answerAgentRequest(request, spec, { accepted: true })
-  assert.deepEqual(answers, [
-    { decision: "deny" },
-    { decision: "allow-session" },
-    { decision: "allow" },
-  ])
+test("a runtime is only ever told to allow once, whatever Blitz keeps for the chat", async () => {
+  for (const provider of ["codex", "claude"] as const) {
+    const { request, answers } = approval({
+      raw: { toolName: "Bash", input: { command: "rm -rf build" } },
+    })
+    const spec = normalizeAgentRequest(request, provider, { command: true })!
+    assert.equal(spec.title, "Blitz wants to run a command")
+    // The command is shown even though Claude nests it in the tool input.
+    assert.match(spec.details, /"command": "rm -rf build"/)
+    assert.deepEqual(spec.input?.approvalOptions, [
+      { value: "accept", label: "Allow once" },
+      { value: "acceptCommand", label: "Allow in this chat" },
+    ])
+    const response = JSON.stringify({ optionId: "acceptCommand" })
+    await answerAgentRequest(request, spec, { accepted: false, response })
+    await answerAgentRequest(request, spec, { accepted: true, response })
+    await answerAgentRequest(request, spec, { accepted: true })
+    assert.deepEqual(answers, [
+      { decision: "deny" },
+      { decision: "allow" },
+      { decision: "allow" },
+    ])
+  }
 })
 
-test("Claude approvals are once only, so no grant is written to its settings", async () => {
-  const { request, answers } = approval({
-    raw: { toolName: "Bash", input: { command: "rm -rf build" } },
-  })
-  const spec = normalizeAgentRequest(request, "claude")!
-  assert.equal(spec.input?.approvalOptions, undefined)
-  // The command is shown even though Claude nests it in the tool input.
-  assert.match(spec.details, /"command": "rm -rf build"/)
-  await answerAgentRequest(request, spec, {
-    accepted: true,
-    response: JSON.stringify({ optionId: "acceptForSession" }),
-  })
-  assert.deepEqual(answers, [{ decision: "allow" }])
+test("an approval offers only the lasting answer that fits what it asks", () => {
+  /** The choices shown for one kind of request, given what may be offered. */
+  const choices = (
+    action: "command" | "file-change" | "tool",
+    offers?: { edits?: boolean; command?: boolean }
+  ) =>
+    normalizeAgentRequest(approval({ action }).request, "claude", offers)?.input?.approvalOptions?.map(
+      (option) => option.value
+    )
+  const both = { edits: true, command: true }
+  assert.deepEqual(choices("command", both), ["accept", "acceptCommand"])
+  assert.deepEqual(choices("file-change", both), ["accept", "acceptAllEdits"])
+  assert.equal(choices("tool", both), undefined)
+  assert.equal(choices("command", { edits: true }), undefined)
+  assert.equal(choices("file-change", { command: true }), undefined)
+  assert.equal(choices("command"), undefined)
+})
+
+test("a command can be allowed for the chat only when all of it is in view and in the folder", () => {
+  assert.equal(reviewedCommand(approval({ command: " npm test " }).request, "/repo"), "npm test")
+  assert.equal(reviewedCommand(approval({ cwd: "/repo/" }).request, "/repo"), "rm -rf build")
+  for (const overrides of [
+    { cwd: "/repo/other" },
+    { cwd: "/" },
+    { command: undefined },
+    { command: "x".repeat(2_001) },
+    { action: "file-change" as const },
+    { network: { host: "example.com" } as never },
+  ])
+    assert.equal(reviewedCommand(approval(overrides).request, "/repo"), undefined)
+})
+
+test("an answer counts as a lasting one only if its request offered that", () => {
+  const offered = JSON.stringify({ approvalOptions: [{ value: "accept", label: "Allow once" }, { value: "acceptCommand", label: "Allow in this chat" }] })
+  const answer = (optionId: unknown) => JSON.stringify({ optionId })
+  assert.equal(approvalChoice(offered, answer("acceptCommand")), "acceptCommand")
+  assert.notEqual(approvalChoice(offered, answer("acceptAllEdits")), "acceptAllEdits")
+  assert.notEqual(approvalChoice(undefined, answer("acceptCommand")), "acceptCommand")
+  for (const response of [undefined, "not json", "null", answer(3)])
+    assert.notEqual(approvalChoice(offered, response), "acceptCommand")
 })
 
 test("file approvals show the proposed diff, and Codex ones without it are refused unseen", async () => {

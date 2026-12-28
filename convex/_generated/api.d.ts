@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as accessFields from "../accessFields.js";
 import type * as activity from "../activity.js";
 import type * as ai_provider_settings from "../ai_provider_settings.js";
 import type * as audioSettings from "../audioSettings.js";
@@ -60,6 +61,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  accessFields: typeof accessFields;
   activity: typeof activity;
   ai_provider_settings: typeof ai_provider_settings;
   audioSettings: typeof audioSettings;

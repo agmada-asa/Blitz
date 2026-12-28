@@ -11,6 +11,7 @@ import {
 import type { Doc, Id, TableNames } from "./_generated/dataModel"
 import { ConvexError, v } from "convex/values"
 import { AUTO_AI_MODEL } from "../lib/ai-model-settings"
+import { chatAutonomy } from "../lib/chat-access"
 import {
   MAX_PROVIDER_ACTIVITY_DETAIL,
   MAX_PROVIDER_ACTIVITY_EVENTS,
@@ -31,6 +32,7 @@ import {
   titleForMessage,
   turnIsStale,
 } from "./chatFields"
+import { chatAccessFor, newChatAccess } from "./ai_provider_settings"
 import { startChatTurn } from "./chatTurns"
 import {
   contextUsageFields,
@@ -719,11 +721,10 @@ async function chatView(
     status: chat.status,
     isUnread: chat.isUnread ?? false,
     isArchived: chat.isArchived ?? false,
-    agentAutonomy: chat.agentAutonomy ?? "approval",
+    // The composer sends this back with every message, so it must be the saved choice.
+    agentAccess: await chatAccessFor(ctx, chat),
     agentInstructions: chat.agentInstructions ?? "",
     workingProjectId: chat.workingProjectId,
-    // The composer sends this back with every message, so it must be the saved choice.
-    agentPlanFirst: chat.agentPlanFirst === true,
     lastError: chat.lastError ?? null,
     lastErrorReason: chat.lastErrorReason ?? null,
     lastErrorDetail: chat.lastErrorDetail ?? null,
@@ -894,9 +895,16 @@ export const branch = mutation({
         ? { sessionId, throughTurnId }
         : undefined
     const now = Date.now()
+    // A branch of a lesson is an ordinary chat, which starts as a new one does.
+    const agentAccess =
+      chat.purpose === "teach"
+        ? await newChatAccess(ctx)
+        : await chatAccessFor(ctx, chat)
     const branchId = await ctx.db.insert("workspaceChats", {
       ...(chat.projectId ? { projectId: chat.projectId } : {}),
       ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
+      agentAccess,
+      agentAutonomy: chatAutonomy(agentAccess),
       title:
         !args.includeMessage && targetIndex === 0 && editedMessage
           ? titleForMessage(editedMessage)
@@ -1522,9 +1530,10 @@ export const endCompaction = mutation({
  *
  * The chat forgets its old session, model settings and any pending fork, and
  * keeps the old session in `providerHandoff`, which the next turn exports and
- * seeds into the new provider's session. Its agent settings (access, working
- * project, Plan first) stay, and apply wherever the new provider supports them. The stopped reply records the provider that
- * takes it over, so the chat can say so.
+ * seeds into the new provider's session. Its agent settings (access and
+ * working project) stay, and apply wherever the new provider supports them.
+ * The stopped reply records the provider that takes it over, so the chat can
+ * say so.
  *
  * A chat whose model its account can't use moves the same way. It can also
  * stay on its provider, which keeps the session and goes back to Auto.

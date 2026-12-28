@@ -170,6 +170,9 @@ export function projectAgentInstructions(workspaceDirectory: string): string {
   return `Work in ${workspaceDirectory}.`
 }
 
+/** The real Codex policy of each access level, which reads nothing. */
+export { projectAgentRuntimePolicy } from "../../lib/server/project-agent.ts"
+
 /** Reports no artifacts. */
 export async function scanProjectArtifacts(): Promise<[]> {
   return []

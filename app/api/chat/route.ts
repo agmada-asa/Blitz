@@ -18,13 +18,12 @@
  */
 
 import type { Id } from "@/convex/_generated/dataModel"
-import { CHAT_PROVIDER_CAPABILITIES } from "@/lib/provider-capabilities"
+import { effectiveChatAccess } from "@/lib/chat-access"
 import { providerThreadFeatures } from "@/lib/provider-thread-features"
 import { LAB_BUILD_TIMEOUT_MS } from "@/lib/labs/app"
 import { createChatAgentSession } from "@/lib/server/chat-agent"
 import type { ConvexHttpClient } from "convex/browser"
 import { serverConvexClient } from "@/lib/server/convex"
-import { CardChatError } from "@/lib/server/card-chat"
 import { createChatProgress } from "@/lib/server/chat-progress"
 import {
   workspaceChatFailure,
@@ -60,11 +59,7 @@ import {
   planSession,
   withEarlierProjects,
 } from "@/lib/server/chat-turn/session"
-import {
-  applySpokenModel,
-  mayBuildLabs,
-  turnApprovalPolicy,
-} from "@/lib/server/chat-turn/settings"
+import { applySpokenModel, mayBuildLabs } from "@/lib/server/chat-turn/settings"
 import {
   answeredRequest,
   loadLesson,
@@ -190,9 +185,9 @@ async function runChatTurn(
     ...ownership,
     chatId,
   })
-  const { autonomy, workingProjectId, workspaceDirectory } = workspace
+  const { access, workingProjectId, workspaceDirectory } = workspace
   // A lesson never has a working project, so it never builds labs.
-  if (mayBuildLabs(autonomy, workingProjectId)) {
+  if (mayBuildLabs(access, workingProjectId)) {
     // An unwritable folder must not stop a chat that isn't about labs.
     // Labs aren't made in calls, so those don't wait for it.
     if (!input.spoken)
@@ -204,28 +199,15 @@ async function runChatTurn(
   const selection = savedChatReplySelection(context.configuredSelection, turn)
   if (input.spoken && !teach) await applySpokenModel(selection)
   const { providerId } = selection
-  const approvalPolicy = turnApprovalPolicy(
-    Boolean(teach),
-    autonomy,
-    context.modelSettings,
-    providerId
-  )
   const agentSession = (open.agentSession = createChatAgentSession({
     client,
     ...reply,
-    autonomy: approvalPolicy === "full-access" ? "full" : autonomy,
-    approvalPolicy,
+    access: teach ? "none" : effectiveChatAccess(providerId, access),
+    workspaceDirectory,
+    allowedCommands: workspace.allowedCommands,
     signal,
     send,
   }))
-  if (
-    !CHAT_PROVIDER_CAPABILITIES[providerId].sandboxModes.includes("workspace-write") &&
-    autonomy === "project"
-  )
-    throw new CardChatError(
-      "transport",
-      "This provider has no workspace-only OS sandbox. Choose approval mode or full access."
-    )
   const features = providerThreadFeatures(providerId)
   const activity = (open.activity = createActivityLog(client, reply, send))
   const events = (open.events = createTurnEvents({
@@ -280,7 +262,6 @@ async function runChatTurn(
     selection,
     features,
     workspace,
-    approvalPolicy,
     teach: Boolean(teach),
     native,
     agentSession,
@@ -413,7 +394,7 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   // An agent with full access to a project's folder can build labs there, which takes far longer than an answer.
-  const timeoutMs = mayBuildLabs(input.autonomy, input.workingProjectId) ? LAB_BUILD_TIMEOUT_MS : WORKSPACE_CHAT_TIMEOUT_MS
+  const timeoutMs = mayBuildLabs(input.access, input.workingProjectId) ? LAB_BUILD_TIMEOUT_MS : WORKSPACE_CHAT_TIMEOUT_MS
   const abort = new AbortController()
   const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(timeoutMs)])
   let deliveryCancelled = false

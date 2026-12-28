@@ -1,13 +1,10 @@
 "use client"
 
 /**
- * Chooses the project a chat's agent may read and edit, and whether it plans
- * first. Access levels and approval policies are chosen with the model.
+ * Chooses the project a chat's agent may read and edit. How much it may do
+ * there is the chat's access level, chosen beside the model.
  */
 
-import * as React from "react"
-
-import { Checkbox } from "@/components/ui/checkbox"
 import {
   Select,
   SelectContent,
@@ -29,78 +26,47 @@ export type ChatAgentControlsProps = {
   /** Available projects for workspace targeting. */
   projects?: ChatAgentProject[]
   /** Receives changes to the working project workspace. */
-  onWorkingProjectChange?: (value?: Id<"projects">) => void
-  /** Whether the agent proposes a plan for approval before changing files. */
-  planFirst?: boolean
-  /** Receives Plan first changes; omitted hides the option. */
-  onPlanFirstChange?: (value: boolean) => void
+  onWorkingProjectChange: (value?: Id<"projects">) => void
 }
 
 /** The select's value for no project, since an empty one means nothing is chosen yet. */
 const NO_PROJECT = "__none__"
 
 /**
- * Renders the working project selector and, once one is chosen, Plan first.
+ * Renders the working project selector.
  *
- * @param props - Working project state and change callbacks.
+ * @param props - Working project state and change callback.
  */
 export function ChatAgentControls({
   disabled = false,
   workingProjectId,
   projects = [],
   onWorkingProjectChange,
-  planFirst = false,
-  onPlanFirstChange,
 }: ChatAgentControlsProps) {
-  const planFirstId = React.useId()
-
   return (
-    <>
-      {onWorkingProjectChange ? (
-        <Select
-          value={workingProjectId ?? NO_PROJECT}
-          onValueChange={(value) =>
-            onWorkingProjectChange(
-              value === NO_PROJECT || !value ? undefined : (value as Id<"projects">)
-            )
-          }
-          disabled={disabled || projects.length === 0}
-        >
-          <SelectTrigger
-            aria-label="Working project"
-            className="h-11 rounded-xl border-0 bg-muted px-3.5 text-[15px] dark:bg-muted"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            <SelectItem value={NO_PROJECT}>None</SelectItem>
-            {projects.map((project) => (
-              <SelectItem key={project._id} value={project._id}>
-                {project.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ) : null}
-
-      {/* Plan first only means something when the agent can edit a project. */}
-      {workingProjectId && onPlanFirstChange ? (
-        <label htmlFor={planFirstId} className="flex cursor-pointer items-start gap-3 pt-1 text-[15px]">
-          <Checkbox
-            id={planFirstId}
-            checked={planFirst}
-            disabled={disabled}
-            className="mt-0.5"
-            onCheckedChange={(checked) => onPlanFirstChange(checked === true)}
-          />
-          <span className="min-w-0">
-            <span className="block font-medium">Plan first</span>
-            <span className="block text-sm text-muted-foreground">
-              See the whole plan and approve it before any file changes
-            </span>
-          </span>
-        </label>
-      ) : null}
-    </>
+    <Select
+      value={workingProjectId ?? NO_PROJECT}
+      onValueChange={(value) =>
+        onWorkingProjectChange(
+          value === NO_PROJECT || !value ? undefined : (value as Id<"projects">)
+        )
+      }
+      disabled={disabled || projects.length === 0}
+    >
+      <SelectTrigger
+        aria-label="Working project"
+        className="h-11 rounded-xl border-0 bg-muted px-3.5 text-[15px] dark:bg-muted"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent align="start">
+        <SelectItem value={NO_PROJECT}>None</SelectItem>
+        {projects.map((project) => (
+          <SelectItem key={project._id} value={project._id}>
+            {project.title}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }

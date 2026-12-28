@@ -979,7 +979,8 @@ test("a Codex plan goes to review, and approval runs it as the next turn", async
   const plan = reviewed[0] as Extract<AgentRequest, { kind: "approval" }>
   assert.equal(plan.action, "plan")
   assert.equal(plan.plan, "1. Create Revision/")
-  assert.deepEqual(engine.runs[1].options, { mode: "default" })
+  // The approved plan's edits are accepted, as they are in the chat's next turns.
+  assert.deepEqual(engine.runs[1].options, { mode: "default", access: "accept-edits" })
   assert.match(String(engine.runs[1].input), /approved the plan/)
   assert.equal(value.text, "Done: folders created.")
   // The reply is saved under the turn that carried the plan out, so a branch
@@ -1011,12 +1012,39 @@ test("a Codex plan sent back is revised, and one declined without a note is the 
 })
 
 test("plan mode reaches the turn, and Claude allows edits once a plan is approved", async () => {
-  const codex = await route("codex", { approvalPolicy: "on-request", mode: "plan" })
+  const plan = { approvalPolicy: "on-request", access: "plan", mode: "plan" } as const
+  const codex = await route("codex", plan)
   assert.deepEqual(codex.runs[0].options, { mode: "plan" })
-  const claude = await route("claude", { approvalPolicy: "on-request", mode: "plan" })
+  const claude = await route("claude", plan)
   assert.equal(claude.started[0].access, "accept-edits")
   assert.deepEqual(claude.runs[0].options, { mode: "plan" })
-  // Full access stays full; without plan mode, approval mode still asks.
-  assert.equal((await route("claude", { approvalPolicy: "full-access", mode: "plan" })).started[0].access, "full")
+})
+
+test("a chat's level sets Claude Code's mode, and its originals are asked about below Full access", async () => {
+  /** How a chat's thread starts with this level. */
+  const started = async (access: "ask" | "edits" | "auto" | "full") =>
+    (
+      await route("claude", {
+        access,
+        approvalPolicy: access === "full" ? "full-access" : "on-request",
+      })
+    ).started[0]
+  for (const [level, mode] of [
+    ["ask", "ask"],
+    ["edits", "accept-edits"],
+    ["auto", "auto"],
+  ] as const) {
+    const thread = await started(level)
+    assert.equal(thread.access, mode)
+    assert.deepEqual(thread.claude?.allowedTools, ["WebSearch"])
+    assert.deepEqual(
+      (thread.claude?.extra?.settings as { permissions?: unknown }).permissions,
+      { ask: ["Edit(Sources/**)", "Edit(.blitz/**)"] }
+    )
+  }
+  const full = await started("full")
+  assert.equal(full.access, "full")
+  assert.equal((full.claude?.extra?.settings as { permissions?: unknown }).permissions, undefined)
+  // Without a level a turn goes by its policy, as background work does.
   assert.equal((await route("claude", { approvalPolicy: "on-request" })).started[0].access, "ask")
 })

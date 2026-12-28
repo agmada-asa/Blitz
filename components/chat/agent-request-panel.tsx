@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { ChevronRightIcon } from "@/components/ai/provider-icons"
 import {
+  APPROVAL_CHOICES,
   extractApprovalCommand,
   parseAgentRequestInput,
   PLAN_REQUEST_METHOD,
@@ -25,6 +26,14 @@ import { cn } from "@/lib/utils"
 
 import { AgentRequestHeading, remainingTime } from "./agent-request-heading"
 import { PlanRequestCard } from "./plan-request-card"
+
+/** What an answer that allowed more than one request says in the transcript, by its option. */
+const LASTING_ANSWERS: Readonly<Record<string, string>> = {
+  [APPROVAL_CHOICES.allEdits]: "Accepted all edits from here on",
+  [APPROVAL_CHOICES.command]: "Allowed for the rest of this chat",
+  // Offered before chats had access levels.
+  acceptForSession: "Allowed for this session",
+}
 
 /** Props needed to resolve one provider request from the composer. */
 type AgentRequestPanelProps = {
@@ -357,7 +366,6 @@ export function AgentRequestPanel({
   const [answers, setAnswers] = useState<
     Record<string, string | string[]>
   >({})
-  const [approvalOption, setApprovalOption] = useState("")
   const [otherAnswers, setOtherAnswers] = useState<Record<string, string>>({})
   const [freeform, setFreeform] = useState("")
   const expired = request.expiresAt <= now
@@ -438,7 +446,7 @@ export function AgentRequestPanel({
   const formReady = fields.every(
     (field) => !field.required || hasValue(formValues[field.id])
   )
-  // A plan from Plan first has its own card, live and in the transcript.
+  // A plan has its own card, live and in the transcript.
   if (request.method === PLAN_REQUEST_METHOD)
     return (
       <PlanRequestCard
@@ -531,11 +539,10 @@ export function AgentRequestPanel({
               const parsed = request.response
                 ? (JSON.parse(request.response) as { optionId?: string })
                 : null
-              if (parsed?.optionId === "acceptForSession") {
+              const granted = LASTING_ANSWERS[parsed?.optionId ?? ""]
+              if (granted) {
                 return (
-                  <p className="mt-1.5 text-xs text-muted-foreground">
-                    Allowed for this session
-                  </p>
+                  <p className="mt-1.5 text-xs text-muted-foreground">{granted}</p>
                 )
               }
             } catch {
@@ -577,36 +584,6 @@ export function AgentRequestPanel({
 
       {request.kind === "approval" && request.details !== request.prompt ? (
         <ApprovalDetails details={request.details} />
-      ) : null}
-
-      {request.kind === "approval" && approvalOptions.length ? (
-        <fieldset className="mt-3 space-y-2">
-          <legend className="text-xs font-medium text-foreground">
-            Choose an option
-          </legend>
-          <RadioGroup
-            value={approvalOption}
-            onValueChange={setApprovalOption}
-            disabled={busy || expired}
-            className="gap-2"
-          >
-            {approvalOptions.map((option) => {
-              const value = option.value ?? option.label
-              const optionId = `agent-approval-${request.id}-${value}`
-              return (
-                <div key={value} className="flex items-center gap-2">
-                  <RadioGroupItem value={value} id={optionId} />
-                  <label
-                    htmlFor={optionId}
-                    className="cursor-pointer text-sm font-normal text-foreground"
-                  >
-                    {option.label}
-                  </label>
-                </div>
-              )
-            })}
-          </RadioGroup>
-        </fieldset>
       ) : null}
 
       {request.kind === "question" ? (
@@ -694,33 +671,50 @@ export function AgentRequestPanel({
       ) : null}
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          size="sm"
-          disabled={
-            busy ||
-            Boolean(input.validationError) ||
-            expired ||
-            (request.kind === "question" && !questionsReady) ||
-            (request.kind === "form" && !formReady) ||
-            (request.kind === "approval" &&
-              approvalOptions.length > 0 &&
-              !approvalOption)
-          }
-          onClick={() => {
-            if (request.kind === "question") submitQuestions()
-            else if (request.kind === "form") submitForm()
-            else
-              onSubmit({
-                decision: "approved",
-                ...(approvalOption
-                  ? { response: JSON.stringify({ optionId: approvalOption }) }
-                  : {}),
-              })
-          }}
-        >
-          {busy ? "Saving…" : submitLabel}
-        </Button>
+        {request.kind === "approval" && approvalOptions.length ? (
+          // One button for each thing the approval can be allowed for, this once first.
+          approvalOptions.map((option, index) => {
+            const optionId = option.value ?? option.label
+            return (
+              <Button
+                key={optionId}
+                type="button"
+                size="sm"
+                variant={index ? "secondary" : "default"}
+                // Secondary is the card's own grey, so it needs the page's colour to be seen.
+                className={index ? "bg-background hover:bg-background/70" : undefined}
+                disabled={busy || Boolean(input.validationError) || expired}
+                onClick={() =>
+                  onSubmit({
+                    decision: "approved",
+                    response: JSON.stringify({ optionId }),
+                  })
+                }
+              >
+                {busy && !index ? "Saving…" : option.label}
+              </Button>
+            )
+          })
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            disabled={
+              busy ||
+              Boolean(input.validationError) ||
+              expired ||
+              (request.kind === "question" && !questionsReady) ||
+              (request.kind === "form" && !formReady)
+            }
+            onClick={() => {
+              if (request.kind === "question") submitQuestions()
+              else if (request.kind === "form") submitForm()
+              else onSubmit({ decision: "approved" })
+            }}
+          >
+            {busy ? "Saving…" : submitLabel}
+          </Button>
+        )}
         <Button
           type="button"
           size="sm"

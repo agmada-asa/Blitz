@@ -23,6 +23,7 @@ import {
   teachSectionAgainRequest,
 } from "../lib/teach-updates"
 import { recalledAttachments } from "../lib/viz-pages"
+import { newChatAccess } from "./ai_provider_settings"
 import {
   boundedText,
   COMPACTION_LEASE_MS,
@@ -778,6 +779,8 @@ async function answerMessage(
       isUnread: false,
       isPinned: false,
       ...(args.folderId ? { workspaceFolderId: args.folderId } : {}),
+      // Used when the message doesn't say what its agent may do.
+      agentAccess: await newChatAccess(ctx),
       status: "idle",
       ...selection,
       createdAt: now,
