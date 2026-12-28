@@ -178,6 +178,29 @@ test("a mock names the files attached to its request", () => {
   assert.match(prompt, /Merge sort splits the array/)
 })
 
+test("many unit files don't cut an attached file short", () => {
+  const unitFiles = Array.from({ length: 80 }, (_, index) => ({
+    filename: `week${index}.pdf`,
+    unitTitle: "Week 1",
+    text: "u".repeat(30_000),
+  }))
+  const request = { moduleTitle: "Algorithms", units, weakConcepts: [], examples: [] }
+  const attachment = { filename: "notes.pdf", unitTitle: "none", attached: true }
+  const prompt = buildMockExamPrompt({
+    ...request,
+    sources: [{ ...attachment, text: "@".repeat(60_000) }, ...unitFiles],
+  })
+  assert.equal(prompt.split("@").length - 1, 60_000)
+  // A very long one still leaves room for every unit file, within the same total.
+  const long = buildMockExamPrompt({
+    ...request,
+    sources: [{ ...attachment, text: "@".repeat(400_000) }, ...unitFiles],
+  })
+  assert.equal(long.split("@").length - 1, 140_000)
+  assert.match(long, /week79\.pdf \(unit: Week 1\) \[TRUNCATED\]\nuuuu/)
+  assert.ok(long.length < 230_000)
+})
+
 test("mock guidance is trimmed, optional when blank, and rejected over its limit", () => {
   assert.equal(validateMockExamGuidance(undefined), undefined)
   assert.equal(validateMockExamGuidance("  \n  "), undefined)

@@ -145,6 +145,12 @@ export const createOriginalSource = mutation({
     sizeBytes: v.number(),
     contentHash: v.string(),
     unsupported: v.optional(v.boolean()),
+    /**
+     * Leave a file that is already an exam paper or its solutions where it is,
+     * for one only attached to a request: a paper in a unit is taught as
+     * material and can't be moved out again.
+     */
+    keepExamFiles: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     if (!(await ctx.db.get(args.projectId)))
@@ -167,9 +173,13 @@ export const createOriginalSource = mutation({
       // Re-uploading a file into a unit files it there too: an unsorted file
       // moves in, and one already in another unit is shared with this one. A
       // reference book stays a reference book.
-      if (args.unitId && duplicate.role !== "reference")
-        await addSourceToUnit(ctx, duplicate, args.unitId)
-      const unitId = duplicate.role === "reference" ? undefined : (args.unitId ?? duplicate.unitId)
+      const newUnitId =
+        args.keepExamFiles && (await examSourceIds(ctx, args.projectId)).has(duplicate._id)
+          ? undefined
+          : args.unitId
+      if (newUnitId && duplicate.role !== "reference")
+        await addSourceToUnit(ctx, duplicate, newUnitId)
+      const unitId = duplicate.role === "reference" ? undefined : (newUnitId ?? duplicate.unitId)
       const job = await ctx.db
         .query("ingestionJobs")
         .withIndex("by_source", (q) => q.eq("sourceId", duplicate._id))

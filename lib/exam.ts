@@ -48,6 +48,9 @@ export const PAST_PAPER_TEXT_BUDGET = 160_000
 /** Characters of unit material placed in a mock exam prompt, shared fairly across sources. */
 export const MOCK_SOURCE_BUDGET = 200_000
 
+/** Most of that budget files attached to the request take before the units' files share what is left. */
+const MOCK_ATTACHED_BUDGET = 140_000
+
 /** Characters of learner answers placed in one grading prompt, shared fairly across answers. */
 export const GRADING_ANSWER_BUDGET = 60_000
 
@@ -352,7 +355,17 @@ export function buildMockExamPrompt(input: MockExamPromptInput): string {
   // Only a request in the learner's own words can ask for a length, so without one it is fixed.
   const askedLength = guidance !== undefined && input.minutes === undefined
   const attached = input.sources.filter((source) => source.attached)
-  const material = budgetSources(input.sources, MOCK_SOURCE_BUDGET).map(
+  const unitSources = input.sources.filter((source) => !source.attached)
+  // Attached files are what the paper is about, so many unit files don't cut them short.
+  const attachedText = budgetSources(
+    attached,
+    unitSources.length ? MOCK_ATTACHED_BUDGET : MOCK_SOURCE_BUDGET
+  )
+  const attachedChars = attachedText.reduce((sum, source) => sum + source.text.length, 0)
+  const material = [
+    ...attachedText,
+    ...budgetSources(unitSources, MOCK_SOURCE_BUDGET - attachedChars),
+  ].map(
     (source) =>
       `SOURCE: ${source.filename} (unit: ${source.unitTitle})${source.truncated ? " [TRUNCATED]" : ""}\n${source.text}`
   )

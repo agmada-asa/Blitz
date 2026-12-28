@@ -25,7 +25,8 @@ export async function responseError(response: Response | null, fallback: string)
 
 /**
  * Uploads one file to a module.
- * @param unitId The unit to file it under, or nothing to leave it in no unit.
+ * @param unitId The unit to file it under, or nothing to leave it in no unit. A
+ *   file that is already one of the module's exam papers stays out of units.
  * @returns Where the upload stands. A file with no text Blitz can read is saved all the same.
  * @throws With a learner-facing message when the upload fails.
  */
@@ -38,7 +39,7 @@ export async function uploadSource(
     method: "POST",
     headers: {
       "x-blitz-project-id": projectId,
-      ...(unitId ? { "x-blitz-unit-id": unitId } : {}),
+      ...(unitId ? { "x-blitz-unit-id": unitId, "x-blitz-keep-exam-files": "1" } : {}),
       "x-blitz-filename": encodeURIComponent(file.name),
       ...(file.type ? { "content-type": file.type } : {}),
     },
