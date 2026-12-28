@@ -149,8 +149,8 @@ export function turnNoticeCopy(
       }
     case "unseen-images":
       return {
-        title: "Some images couldn't be shown to the model.",
-        detail: `${runtime}. Attach them again in a new message, or take new screenshots of them.`,
+        title: "The model couldn't see every image.",
+        detail: `Missing: ${runtime}. Try a new screenshot, or a separate message.`,
       }
   }
 }

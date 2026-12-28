@@ -6,10 +6,13 @@
  * saves and sends, so its internals can be reorganised safely.
  */
 import assert from "node:assert/strict"
+import { randomBytes } from "node:crypto"
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, beforeEach, test } from "node:test"
+
+import sharp from "sharp"
 
 import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
@@ -1228,6 +1231,52 @@ test("earlier files are sent again whoever owns them, without one that has gone"
     harness.requests[0].attachments?.map(({ name }) => name),
     ["here.png"]
   )
+})
+
+test("a rebuilt session is shown this message's images and the earlier ones, together under the limit", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const { MAX_TURN_IMAGE_BYTES } = await import("../lib/server/chat-turn/fit-images.ts")
+  // Random dots barely compress: about 8 MB each.
+  const heavy = await sharp(randomBytes(2000 * 1300 * 3), {
+    raw: { width: 2000, height: 1300, channels: 3 },
+  })
+    .png({ compressionLevel: 1 })
+    .toBuffer()
+  const stored = join(directory, "heavy.png")
+  await writeFile(stored, heavy)
+  const image = (documentId: string) => {
+    harness.files.set(`${chatStorageId(token)}/uploads/${documentId}.png`, heavy)
+    harness.filePaths.set(`${chatStorageId(token)}/uploads/${documentId}.png`, stored)
+    return { kind: "file", label: `${documentId}.png`, documentId, ownerToken: token, mimeType: "image/png" }
+  }
+  harness.handlers["chatCitations:getDocument"] = (args) => ({
+    _id: args.documentId,
+    filename: `${args.documentId}.png`,
+    mimeType: "image/png",
+    sizeBytes: heavy.byteLength,
+    ownerToken: token,
+    relativeKey: `uploads/${args.documentId}.png`,
+    text: "",
+  })
+  const earlier = ["old-1", "old-2", "old-3"].map((id) => ({ ...image(id), text: "" }))
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({
+      shouldReplayContext: true,
+      replayContext: { messages: [], projectIds: [], attachments: earlier },
+    })
+  harness.attempts = [replies("All six.")]
+
+  await post(message({ attachments: ["new-1", "new-2", "new-3"].map(image) }))
+
+  const sent = harness.requests[0].attachments ?? []
+  assert.deepEqual(
+    sent.map(({ name }) => name),
+    ["new-1.png", "new-2.png", "new-3.png", "old-1.png", "old-2.png", "old-3.png"]
+  )
+  const total = sent.reduce((sum, { data }) => sum + Buffer.byteLength(data, "base64"), 0)
+  assert.ok(total <= MAX_TURN_IMAGE_BYTES, `${total}`)
+  assert.deepEqual(calls("workspaceChats:addNotice"), [])
 })
 
 test("a drafted message that names no topic is searched by its card's question", async () => {
