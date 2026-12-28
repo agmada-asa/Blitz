@@ -630,6 +630,21 @@ test("a mention is saved with its message, cited from the file itself, and copie
 
   await db.patch(started.chatId, { status: "idle" })
   await db.patch(started.assistantMessageId, { status: "completed", content: "Has a tree cycles?" })
+
+  // A long chat that mentions a lot can still be branched, though as many uploads would be too much.
+  const chatWith = async (extra: object) => {
+    const rows = [...db.rows]
+    for (let index = 0; index < 120; index += 1)
+      db.seed("workspaceChatAttachments", { chatId: started.chatId, clientMessageId: "one", kind: "file", label: "a", text: "a", createdAt: 5, ...extra })
+    try {
+      await api.branch({ db }, { chatId: started.chatId, messageId: started.assistantMessageId, includeMessage: true })
+    } finally {
+      db.rows = rows
+    }
+  }
+  await chatWith({ mention: { type: "file", id: sourceId } })
+  await assert.rejects(chatWith({}), /too much context to branch/)
+
   const branch = (await api.branch(
     { db },
     { chatId: started.chatId, messageId: started.assistantMessageId, includeMessage: true }
