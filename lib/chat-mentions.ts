@@ -275,7 +275,10 @@ export function findMentions(
         const rest = kind.rest ? textScore(option, kind.rest) : 1
         if (rest) score = Math.max(score, 40 + rest)
       }
-      return score ? [{ option, score: score + nearness(option, surroundings) }] : []
+      if (!score) return []
+      // A chat is often named after what it was about, which is more likely what is meant.
+      const lesser = option.type === "chat" ? 0.5 : 0
+      return [{ option, score: score + nearness(option, surroundings) - lesser }]
     })
   ).slice(0, MAX_FOUND)
 }

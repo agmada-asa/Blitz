@@ -99,6 +99,17 @@ test("ranks the start of a name over the middle, and a kind over both", () => {
   assert.equal(ids("algorithms").length, 5)
 })
 
+test("puts a chat after what it was about when both match as well", () => {
+  const options = [
+    option("chat", "c", "Packet journey help", { at: 9 }),
+    option("lab", "l", "Packet journey", { at: 1 }),
+  ]
+  assert.deepEqual(
+    findMentions(options, "packet", { mentioned: [] }).map(({ id }) => id),
+    ["l", "c"]
+  )
+})
+
 test("shows a few recent things of each kind before anything is typed", () => {
   const options = [
     ...Array.from({ length: 10 }, (_, index) => option("file", `f${index}`, `File ${index}`, { at: 100 + index })),
