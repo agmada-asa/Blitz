@@ -8,7 +8,7 @@ Everything a learner answers is a `learningItems` row. Each belongs to one proje
 
 Item types are `explain`, `single-choice`, `multiple-answer`, `true-false`, `cloze`, `ordering`, `matching` and `code-output`. Ordering keeps the correct sequence in `correctOptionIds`, matching keeps the answer for each of its `matchPrompts` there, and cloze and code output keep theirs in `acceptedAnswers`. Answer keys stay on the server; cards sent to the browser leave them out until the answer has been scored.
 
-A written question has `type: "written"` and must have `context: "project-activity"`, which keeps typing out of the casual feed. See [written practice](written-practice.md).
+A written question has `type: "written"` and must have `context: "project-activity"`, which keeps typing out of the casual feed.
 
 ## Scoring an answer
 

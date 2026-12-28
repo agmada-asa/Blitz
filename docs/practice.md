@@ -1,7 +1,7 @@
 # Practice, Review and progress
 
 Practice turns what was taught into exam readiness. Every question is an
-ordinary learning item, so answers from Teach quizzes, drills, timed tests, and
+ordinary learning item, so answers from Teach quizzes, drills, and
 the Review feed all update the same per-concept review history.
 
 ## Question banks
@@ -87,14 +87,14 @@ its review history.
 
 ## The question screen
 
-Drills, a unit's Test tab, Review, Questions and the timed test share one
+Drills, a unit's Test tab, Review and Questions share one
 screen in `components/study/`:
 
 - `StudyScreen` is the frame: one reading column, and a bar at the bottom that
   always holds the next step. `StudyMessage` and `StudyLoading` fill the same
   space when there is no question.
 - `QuestionView` draws a question of any type and its answer controls. It holds
-  no state, so the timed test uses it too.
+  no state.
 - `QuestionStep` asks one question and checks it straight away. Choosing an
   option checks it; the other types have **Check answer**. Before the answer it
   offers **Hint**, **Skip** and **Mark as a guess**. Afterwards it says
@@ -108,8 +108,8 @@ share.
 
 ## Ask Blitz
 
-Every page of a module offers **Ask Blitz** in its header, and questions, weak
-topics, exam results and cards offer it about themselves. It opens an ordinary chat in the side pane (`LearningSidePane`), with what the
+Every page of a module offers **Ask Blitz** in its header, and questions, exam
+results and cards offer it about themselves. It opens an ordinary chat in the side pane (`LearningSidePane`), with what the
 learner is looking at attached and an unsent message in the composer. The page
 stays where it was, and nothing is ever added to the unit's lesson.
 `useAskBlitz` and `AskBlitzLayout` (`components/projects/ask-blitz-pane.tsx`)
@@ -120,8 +120,7 @@ hold the pane for all of them.
 | A question answered incorrectly | The question, as the chat's card | `missedQuestionPrompt` (`lib/drill.ts`) |
 | The results of a drill, test or Review round | The score and the questions answered incorrectly as text, and the project | `roundPrompt` |
 | A page with nothing more particular on it | The project and what the page is, as text | None |
-| A weak topic | The topic, its units and score as text, and the project | `topicPrompt` |
-| A topic in exam results | The same, with its questions that lost marks | `topicPrompt` |
+| A topic in exam results | The topic, its units, score and questions that lost marks as text, and the project | `topicPrompt` |
 | An exam choice question that lost marks | The question, as the chat's card | `examQuestionPrompt` |
 | An exam written answer that lost marks | The question, answer, feedback and mark scheme as text, and the project | `examQuestionPrompt` |
 | A unit's card | Both sides of the card and the lesson's explanation as text, and the project | `refreshCardPrompt` |
@@ -153,9 +152,9 @@ gives the answer away.
 
 ## Exams
 
-The Practice tab's Exams section lists past papers and mock exams together.
-**New exam** creates a mock from chosen units or adds a past paper (with
-optional solutions). The learner takes it against the clock and gets it marked,
+The Practice tab lists past papers and mock exams together under **Your exams**.
+Its **Mock exam** box writes one to the learner's request, and **Add past paper**
+adds a real one (with optional solutions). The learner takes it against the clock and gets it marked,
 with a per-concept breakdown whose weak topics offer Ask Blitz. See [exam mode](exam-mode.md).
 
 Choice questions on a paper are learning items with `origin: "exam"`. Their

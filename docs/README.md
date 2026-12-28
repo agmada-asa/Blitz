@@ -43,8 +43,7 @@ How Blitz works, for anyone changing it. Start with [architecture](architecture.
 ## Practice
 
 - [Practice, Review and progress](practice.md): question banks, drills, Ask Blitz, Review, XP and streaks
-- [Questions and the timed test](study-sessions.md)
-- [Written practice](written-practice.md)
+- [Questions](study-sessions.md)
 - [Exam mode](exam-mode.md): past papers, mock exams and marking
 - [Learning core](learning-core.md): scoring answers and scheduling reviews
 - [Learning HTTP API](learning-api.md)

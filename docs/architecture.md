@@ -68,7 +68,7 @@ The browser keeps the queries behind the module, lesson, sources, practice and c
 | --- | --- |
 | Modules | `projects` (a module), `units` (a week or lecture) |
 | Sources | `sources`, `sourceUnitLinks` (a source shared with more units), `ingestionJobs`, `sourceChunks` (passages), `sourceOutlines`, `preparationJobs` |
-| Learning | `concepts`, `learningItems`, `conceptReviews`, `studyEvents`, `learningActivity`, `questionGenerations`, `refreshDecks`, `labs`, `writingActivities` |
+| Learning | `concepts`, `learningItems`, `conceptReviews`, `studyEvents`, `learningActivity`, `questionGenerations`, `refreshDecks`, `labs`, `writingActivities` (kept from the retired written practice; nothing reads or writes it) |
 | Exams | `examPapers`, `examAttempts` |
 | Chat and Teach | `workspaceChats` (Teach sessions too), `workspaceChatMessages`, `workspaceChatAttachments`, `chatDocuments`, `runtimeThreadJobs` |
 | Research | `researchProposals`, `researchProposalImports` |

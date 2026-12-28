@@ -2,9 +2,9 @@
 
 Exam mode lets a learner sit past papers and mock exams against the clock,
 have them marked, and ask about whatever lost marks beside the results. It
-lives in the **Exams** section of the Practice tab and at
-`/projects/[projectId]/practice/exam/[paperId]`. **New exam** opens one dialog
-with two tabs, **Mock exam** and **Past paper**.
+lives on the Practice tab and at `/projects/[projectId]/practice/exam/[paperId]`.
+The tab's **Mock exam** panel asks for a mock, and **Add past paper** beside
+**Your exams** adds a real one.
 
 ## Flow
 
@@ -16,15 +16,25 @@ with two tabs, **Mock exam** and **Past paper**.
    list. The dialog then calls `POST /api/practice/exam/papers`, which records
    an `examPapers` row (`kind: "past"`, `status: "processing"`) and returns at
    once; the questions are extracted after the response with `after()`.
-2. **Write a mock exam.** The learner picks units (all units with readable
-   material by default), 30, 60, or 90 minutes, and may enter optional
-   instructions such as "5 multiple-choice questions and 1 essay". The API
-   trims surrounding whitespace, accepts at most 1,000 characters, and stores
-   the instructions on the paper before writing it after the response.
-   Explicit counts and types override the default blueprint and
-   past-paper examples; unspecified details keep following the usual style.
-   A retry reads the saved instructions. Only one mock is written per module
-   at a time.
+2. **Write a mock exam.** `components/practice/mock-exam-panel.tsx` is the
+   shared request composer (`components/chat/request-composer.tsx`, which the
+   Labs tab uses too). The learner says what they want in up to 1,000
+   characters, about the whole project (every unit with readable material) or
+   one unit. The text is stored on the paper as `generationGuidance` before
+   it is written after the response. Explicit lengths, counts and types
+   override the default blueprint and past-paper examples; unspecified details
+   keep following the usual style. A timed test and written answers are ideas
+   under the box, not formats. A retry reads the saved request. Only one mock
+   is written per module at a time.
+   - **Length.** The panel sends no `minutes`, so the prompt asks the model to
+     take the length from the request and return it as `durationMinutes`
+     (`exam.savePaper` falls back to 60). A caller that sends `minutes` (30,
+     60 or 90), as the MCP tool does, fixes it.
+   - **Files.** Attached files stay in the browser until the request is sent,
+     then go through `POST /api/sources/upload` like any material: into the
+     chosen unit, or no unit for the whole project. Their IDs are saved as
+     `attachedSourceIds` (at most 10), and `exam.paperContext` puts them ahead
+     of the units' own material.
 3. **Background run.** `runPaperPreparation` in `lib/server/exam.ts` loads
    `exam.paperContext`, makes one provider turn (the task selection used for
    practice questions, in an empty read-only temporary directory with no web
