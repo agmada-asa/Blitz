@@ -29,11 +29,53 @@ import type { ChatMention } from "@/lib/chat-mentions"
 import { cn } from "@/lib/utils"
 
 /** The look every chip shares. */
-const CHIP =
+export const CHIP =
   "flex h-9 max-w-full min-w-0 items-center gap-2 rounded-xl bg-muted px-3 text-[15px] text-foreground"
 
-/** The cross at the end of a chip that can be taken off. */
-function RemoveChip({ label, onRemove }: { label: string; onRemove: () => void }) {
+/**
+ * An attached image, or a file icon when it can't be read, such as one whose
+ * file has gone.
+ *
+ * @param alt - What it shows; empty beside its own name.
+ * @param className - Its size and shape.
+ */
+export function AttachmentThumbnail({
+  src,
+  alt = "",
+  className,
+}: {
+  src: string
+  alt?: string
+  className: string
+}) {
+  /** The address that failed, so a new one is tried afresh. */
+  const [failed, setFailed] = useState<string>()
+  if (failed === src)
+    return (
+      <span
+        role={alt ? "img" : undefined}
+        aria-label={alt || undefined}
+        className={cn("flex shrink-0 items-center justify-center bg-muted text-muted-foreground", className)}
+      >
+        <HugeiconsIcon icon={File01Icon} size={16} strokeWidth={1.8} aria-hidden="true" />
+      </span>
+    )
+  return (
+    // Its real size isn't known, so its class sets how big it is drawn.
+    <Image
+      src={src}
+      alt={alt}
+      width={1600}
+      height={1600}
+      unoptimized
+      className={cn("h-auto w-auto shrink-0 object-cover", className)}
+      onError={() => setFailed(src)}
+    />
+  )
+}
+
+/** The cross that takes something off an unsent message. */
+export function RemoveChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
     <button
       type="button"
@@ -49,31 +91,30 @@ function RemoveChip({ label, onRemove }: { label: string; onRemove: () => void }
   )
 }
 
-/** Renders one attachment, with a way to take it off while it hasn't been sent. */
+/**
+ * Renders one attachment, with a way to take it off while it hasn't been sent.
+ *
+ * @param onOpen - Opens it here, for an image; otherwise `href` opens in a new tab.
+ */
 export function AttachmentChip({
   kind,
   label,
   previewUrl,
   href,
+  onOpen,
   onRemove,
 }: {
   kind: "card" | "project" | "file" | "link"
   label: string
   previewUrl?: string
   href?: string
+  onOpen?: () => void
   onRemove?: () => void
 }) {
   const content = (
     <>
       {previewUrl ? (
-        <Image
-          src={previewUrl}
-          alt=""
-          width={20}
-          height={20}
-          unoptimized
-          className="size-5 shrink-0 rounded object-cover"
-        />
+        <AttachmentThumbnail src={previewUrl} className="size-5 rounded" />
       ) : (
         <HugeiconsIcon
           icon={
@@ -96,18 +137,24 @@ export function AttachmentChip({
     </>
   )
 
+  const link = cn(
+    CHIP,
+    "cursor-pointer transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:ring-ring"
+  )
+  if (onOpen && !onRemove) {
+    return (
+      <li>
+        <button type="button" className={link} onClick={onOpen}>
+          {content}
+        </button>
+      </li>
+    )
+  }
+
   if (href && !onRemove) {
     return (
       <li>
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className={cn(
-            CHIP,
-            "transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_6%)] focus-visible:ring-2 focus-visible:ring-ring"
-          )}
-        >
+        <a href={href} target="_blank" rel="noreferrer" className={link}>
           {content}
         </a>
       </li>

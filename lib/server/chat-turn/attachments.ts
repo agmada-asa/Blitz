@@ -96,20 +96,52 @@ async function findAttachmentDocument(
   return null
 }
 
+/** Most attached files looked up at once: quicker than one by one, without flooding the database. */
+const LOOKUPS_AT_ONCE = 6
+
+/**
+ * Finds every attached chat document, a few at a time.
+ *
+ * @returns Each attachment's document in the attachments' order; null for one
+ *   that has none or isn't owned by this chat.
+ */
+async function findAttachmentDocuments(
+  client: ConvexHttpClient,
+  attachments: readonly { documentId?: Id<"chatDocuments">; ownerToken?: string }[],
+  owners: AttachmentOwners
+) {
+  const found: Awaited<ReturnType<typeof findAttachmentDocument>>[] = []
+  for (let start = 0; start < attachments.length; start += LOOKUPS_AT_ONCE)
+    found.push(
+      ...(await Promise.all(
+        attachments
+          .slice(start, start + LOOKUPS_AT_ONCE)
+          .map((attachment) => findAttachmentDocument(client, attachment, owners))
+      ))
+    )
+  return found
+}
+
 /**
  * Copies attached chat documents, and the whole text of mentions too long for
  * the prompt, into the workspace under attachments/ and annotates them with paths.
+ *
+ * @param earlier - Whether these came with earlier messages. One whose file has
+ *   gone since is then left out, rather than failing every later message.
+ * @throws When a file sent with this message can't be copied.
  */
 export async function stageWorkspaceAttachments(
   client: ConvexHttpClient,
   workspaceDirectory: string,
   attachments: WorkspaceChatInlineAttachment[],
-  owners: AttachmentOwners = {}
+  owners: AttachmentOwners = {},
+  earlier = false
 ): Promise<void> {
   const attachmentsDir = join(workspaceDirectory, "attachments")
   let dirCreated = false
 
-  for (const attachment of attachments) {
+  const documents = await findAttachmentDocuments(client, attachments, owners)
+  for (const [index, attachment] of attachments.entries()) {
     if (attachment.mention && attachment.fullText) {
       const { type, id } = attachment.mention
       const name = `${type}-${safeSourceFilename(id)}.txt`
@@ -123,8 +155,7 @@ export async function stageWorkspaceAttachments(
       }
       continue
     }
-    if (!attachment.documentId) continue
-    const document = await findAttachmentDocument(client, attachment, owners)
+    const document = documents[index]
     if (!document) continue
 
     const storageId =
@@ -159,6 +190,7 @@ export async function stageWorkspaceAttachments(
         attachment.textWorkspacePath = join("attachments", textName)
       }
     } catch {
+      if (earlier) continue
       throw new Error(`Could not make ${document.filename} available in chat.`)
     }
   }
@@ -199,9 +231,10 @@ export async function resolveSubmittedAttachments(
     96_000 -
       attachments.reduce((sum, attachment) => sum + attachment.text.length, 0)
   )
-  for (const attachment of attachments) {
+  const documents = await findAttachmentDocuments(client, attachments, owners)
+  for (const [index, attachment] of attachments.entries()) {
     if (!attachment.documentId) continue
-    const document = await findAttachmentDocument(client, attachment, owners)
+    const document = documents[index]
     if (!document)
       throw new Error("Attached file was not found or is not owned by this chat")
     attachment.label = document.filename
@@ -244,13 +277,14 @@ export async function resolveSubmittedAttachments(
 }
 
 /**
- * Adds images from earlier turns to `native`, within the same size limits.
+ * Adds images from earlier turns to `native`, within the same size limits. When
+ * they don't all fit, the newest are kept.
  * Only needed when a provider session is rebuilt, because a new session does
  * not have the images an old one was shown.
  *
  * @param client - Convex client for the personal deployment.
  * @param attachments - Attachments saved on earlier turns.
- * @param owners - The chat's project, else the chat, that owns them.
+ * @param owners - The chat, and its project, that may own them.
  * @param native - This turn's images; updated in place.
  */
 export async function appendReplayImages(
@@ -259,21 +293,16 @@ export async function appendReplayImages(
   owners: AttachmentOwners,
   native: NativeImages
 ): Promise<void> {
-  for (const attachment of attachments) {
+  const earlier: ProviderImageAttachment[] = []
+  for (const attachment of [...attachments].reverse()) {
     if (
       !attachment.documentId ||
       native.documentIds.has(attachment.documentId) ||
       !isStoredImageMimeType(attachment.mimeType)
     )
       continue
-    const document = await client.query(api.chatCitations.getDocument, {
-      documentId: attachment.documentId,
-      ...(owners.ownerProjectId
-        ? { projectId: owners.ownerProjectId }
-        : owners.chatId
-          ? { chatId: owners.chatId }
-          : {}),
-    })
+    // Either may own it: an image sent before the chat joined its project still belongs to the chat.
+    const document = await findAttachmentDocument(client, attachment, owners)
     if (!document) continue
     if (
       document.sizeBytes > MAX_CHAT_IMAGE_BYTES ||
@@ -288,14 +317,17 @@ export async function appendReplayImages(
       storageId,
       document.relativeKey,
       MAX_CHAT_IMAGE_BYTES
-    )
+    ).catch(() => null)
+    // Its file has gone since. The rest of the conversation can still go on.
+    if (!bytes) continue
     native.bytes += bytes.byteLength
     native.documentIds.add(attachment.documentId)
-    native.images.push({
+    earlier.push({
       type: "image",
       mimeType: attachment.mimeType,
       data: Buffer.from(bytes).toString("base64"),
       name: document.filename,
     })
   }
+  native.images.push(...earlier.reverse())
 }

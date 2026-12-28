@@ -11,3 +11,12 @@
 export function isMissingFunctionError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("Could not find public function")
 }
+
+/**
+ * Whether the database stopped a call for running past its one second limit.
+ * Blitz's own calls take milliseconds, so this means the computer was busy. A
+ * stopped call saved nothing, so the same one can safely be made again.
+ */
+export function isDatabaseBusyError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("Function execution timed out")
+}

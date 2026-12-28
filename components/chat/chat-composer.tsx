@@ -21,6 +21,7 @@ import {
 } from "react"
 
 import { AgentRequestPanel } from "@/components/chat/agent-request-panel"
+import { AttachmentList } from "@/components/chat/attachment-list"
 import {
   ChatAgentControls,
   type ChatAgentProject,
@@ -31,16 +32,16 @@ import type {
 } from "@/components/chat/chat-context"
 import {
   AnnotationAttachmentChip,
-  AttachmentChip,
   QuotedPassage,
 } from "@/components/chat/chat-message-chips"
-import { SavedAttachmentChip } from "@/components/chat/chat-messages"
+import { savedAttachmentItem } from "@/components/chat/chat-messages"
 import {
   AddToMessageMenu,
   COMPOSER_BOX,
   COMPOSER_OPTIONS,
   COMPOSER_OPTIONS_BUTTON,
   COMPOSER_TEXT,
+  UploadStatus,
   type DraftAttachment,
 } from "@/components/chat/composer-attachments"
 import { MentionedDraft } from "@/components/chat/mention-parts"
@@ -210,51 +211,42 @@ function AttachedContext({
   }
 
   return (
-    <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2">
-      <ul
-        aria-label="Attached context"
-        className="flex min-w-0 flex-wrap items-center gap-2"
-      >
-        {orphans.map((attachment) => (
-          <SavedAttachmentChip
-            key={attachment.id}
-            attachment={attachment}
-            chatId={view.chatId}
-          />
-        ))}
-        {unsent.map((attachment) => (
-          <AttachmentChip
-            key={attachment.id}
-            kind={attachment.kind}
-            label={attachment.label}
-            previewUrl={attachment.previewUrl}
-            onRemove={
-              // A file already saved into the chat's project keeps the chat there.
-              attachment.kind === "project" &&
-              attachment.projectId === newChatProjectId &&
-              files.attachments.some((item) => item.documentId && !item.ownerToken)
-                ? undefined
-                : () => remove(attachment)
-            }
-          />
-        ))}
-        {pages.attachments.map(({ id, kind, label }) => (
-          <AttachmentChip
-            key={id}
-            kind={kind}
-            label={label}
-            onRemove={() => pages.dismiss(id)}
-          />
-        ))}
-        {annotations.items.length ? (
-          <AnnotationAttachmentChip
-            annotations={annotations.items}
-            onSelect={annotations.expand}
-            onRemove={annotations.clear}
-          />
-        ) : null}
-      </ul>
-    </div>
+    <AttachmentList
+      label="Attached context"
+      className="mb-2"
+      items={[
+        ...orphans.map((attachment) => savedAttachmentItem(attachment, view.chatId)),
+        ...unsent.map((attachment) => ({
+          id: attachment.id,
+          kind: attachment.kind,
+          label: attachment.label,
+          previewUrl: attachment.previewUrl,
+          foldable: Boolean(attachment.documentId || attachment.url),
+          onRemove:
+            // A file already saved into the chat's project keeps the chat there.
+            attachment.kind === "project" &&
+            attachment.projectId === newChatProjectId &&
+            files.attachments.some((item) => item.documentId && !item.ownerToken)
+              ? undefined
+              : () => remove(attachment),
+        })),
+        ...pages.attachments.map(({ id, kind, label }) => ({
+          id,
+          kind,
+          label,
+          foldable: false,
+          onRemove: () => pages.dismiss(id),
+        })),
+      ]}
+    >
+      {annotations.items.length ? (
+        <AnnotationAttachmentChip
+          annotations={annotations.items}
+          onSelect={annotations.expand}
+          onRemove={annotations.clear}
+        />
+      ) : null}
+    </AttachmentList>
   )
 }
 
@@ -715,7 +707,7 @@ export function ChatComposer({
           {voiceOn ? null : <DictationStatus dictation={dictation} />}
           {files.uploading ? (
             <p role="status" className="text-sm text-muted-foreground">
-              Saving and reading files…
+              <UploadStatus {...files.progress} />
             </p>
           ) : null}
           {replies.startingElsewhere ? (
