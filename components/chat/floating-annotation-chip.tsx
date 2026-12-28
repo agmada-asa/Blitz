@@ -251,7 +251,7 @@ export function FloatingAnnotationChip({
 
           {annotation.selectedText ? (
             <blockquote className="mt-2.5 max-h-20 overflow-y-auto rounded bg-muted/40 p-2 text-muted-foreground italic border-l-2 border-brand/60 text-[11px] leading-relaxed wrap-anywhere">
-              <QuotedPassage text={annotation.selectedText} marks />
+              &ldquo;<QuotedPassage text={annotation.selectedText} />&rdquo;
             </blockquote>
           ) : null}
 

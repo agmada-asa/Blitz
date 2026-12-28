@@ -257,7 +257,7 @@ export function AnnotationAttachmentChip({
                       [{num}]
                     </span>
                     <span className="truncate font-normal text-foreground/80 italic">
-                      &ldquo;{ann.selectedText}&rdquo;
+                      &ldquo;<QuotedPassage text={ann.selectedText} />&rdquo;
                     </span>
                   </div>
                   {ann.note ? (
@@ -384,7 +384,7 @@ function UserMessageAnnotationsBadge({
                     [{num}]
                   </span>
                   <span className="truncate font-normal text-foreground/80 italic">
-                    &ldquo;{ann.selectedText}&rdquo;
+                    &ldquo;<QuotedPassage text={ann.selectedText} />&rdquo;
                   </span>
                 </div>
                 {ann.note ? (

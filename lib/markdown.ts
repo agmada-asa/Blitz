@@ -65,6 +65,29 @@ function mathToken(source: string, block: boolean): MathToken | undefined {
   }
 }
 
+/**
+ * Splits literal text around the formulas in it, for text that isn't Markdown
+ * but holds maths, such as a quoted passage.
+ *
+ * @param text The text to split.
+ * @returns The runs of text and the formulas, in order; joined, their sources are `text`.
+ */
+export function splitMath(text: string): (string | MathToken)[] {
+  const parts: (string | MathToken)[] = []
+  let done = 0
+  for (const opener of text.matchAll(/\$|\\[([]/g)) {
+    // An opener inside the formula just read belongs to it.
+    if (opener.index < done) continue
+    const formula = mathToken(text.slice(opener.index), false)
+    if (!formula) continue
+    if (opener.index > done) parts.push(text.slice(done, opener.index))
+    parts.push(formula)
+    done = opener.index + formula.raw.length
+  }
+  if (done < text.length) parts.push(text.slice(done))
+  return parts
+}
+
 /** Builds a tokenizer at either Markdown level without changing code spans or fenced source. */
 function mathExtension(level: "block" | "inline"): TokenizerExtension {
   return {

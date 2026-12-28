@@ -7,6 +7,7 @@ import {
   markdownImageSrc,
   markdownText,
   parseMarkdown,
+  splitMath,
   type MathToken,
 } from "../lib/markdown.ts"
 
@@ -25,6 +26,21 @@ function formulas(tokens: Token[]): MathToken[] {
     return "tokens" in token && token.tokens ? formulas(token.tokens) : []
   })
 }
+
+test("splits a quote around its maths and leaves the rest literal", () => {
+  /** Shows formulas in brackets, so they stand apart from text. */
+  const read = (text: string) =>
+    splitMath(text).map((part) => (typeof part === "string" ? part : `[${part.text}]`))
+  assert.deepEqual(read("When $\\Delta < 0$ it is **not** real: $x$"), [
+    "When ",
+    "[\\Delta < 0]",
+    " it is **not** real: ",
+    "[x]",
+  ])
+  assert.deepEqual(read("$\\text{cost} = \\$5$ each"), ["[\\text{cost} = \\$5]", " each"])
+  for (const literal of ["", "costs $5 and $10 today", "# print\necho $HOME and $PATH"])
+    assert.deepEqual(read(literal), literal ? [literal] : [])
+})
 
 test("Web math preserves LaTeX commands, nested formatting, and display delimiters", () => {
   const tokens = parseMarkdown(

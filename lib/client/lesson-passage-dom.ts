@@ -47,11 +47,15 @@ type TextPiece =
   | { kind: "text"; node: Text; start: number; length: number }
   | { kind: "math"; element: Element; start: number; length: number }
 
-/** Reads the TeX source KaTeX keeps beside what it draws. */
+/**
+ * Reads the TeX source KaTeX keeps beside what it draws, on one line, since a
+ * formula between single dollars can't span several.
+ */
 function mathSource(element: Element): string {
   const source = element
     .querySelector('annotation[encoding="application/x-tex"]')
     ?.textContent?.trim()
+    .replace(/\s+/g, " ")
   return source ? `$${source}$` : ""
 }
 
