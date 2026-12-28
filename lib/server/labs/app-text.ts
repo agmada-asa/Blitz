@@ -7,7 +7,7 @@
  * out, since what is read here goes to an AI provider.
  */
 
-import { readdir, readFile, stat } from "node:fs/promises"
+import { lstat, readdir, readFile, stat } from "node:fs/promises"
 import { extname, join } from "node:path"
 
 import { LAB_MANIFEST } from "../../labs/app.ts"
@@ -22,6 +22,22 @@ const TEXT_FILE =
 
 /** Generated or private files that would crowd out the lab's own code, or shouldn't leave the computer. */
 const LEFT_OUT = /(^(package-lock|npm-shrinkwrap)\.json$|-lock\.(json|ya?ml)$|\.min\.|\.map$|secret|credential|\.pem$|\.key$)/i
+
+/** Files that hold data or notes rather than code, where a name like "token" means a real one. */
+const HOLDS_DATA = /\.(json|csv|txt|md|ya?ml|toml|xml|sqlite3?|db3?)$/i
+
+/** Words in a path that say its data is private, between anything that isn't a letter. */
+const PRIVATE_WORD =
+  /(^|[^a-z])(keys?|apikeys?|tokens?|pass|passwd|passwords?|passphrases?|pw|auth|oauth|creds?|cookies?|service[^a-z]?accounts?|adminsdk)([^a-z]|$)/i
+
+/**
+ * Whether a file's path says that it holds something private. Code is only
+ * judged by `LEFT_OUT`, since `tokens.js` is as likely to be about words.
+ */
+function looksPrivate(path: string): boolean {
+  // "authToken.json" is two words.
+  return HOLDS_DATA.test(path) && PRIVATE_WORD.test(path.replace(/([a-z])([A-Z])/g, "$1-$2"))
+}
 
 /** Folders of built code, which repeat the source. */
 const BUILT = new Set(["dist", "build", "out", "target", "vendor"])
@@ -43,7 +59,11 @@ const MAX_VALUE_CHARACTERS = 300
 /** The parts of Node's own SQLite this uses; its types aren't in this version of `@types/node`. */
 type Sqlite = {
   DatabaseSync: new (path: string, options: { readOnly: boolean }) => {
-    prepare: (sql: string) => { all: () => Record<string, unknown>[] }
+    prepare: (sql: string) => {
+      all: () => Record<string, unknown>[]
+      /** Reads whole numbers as `BigInt`; without it, one too big for a JavaScript number throws. */
+      setReadBigInts: (enabled: boolean) => void
+    }
     close: () => void
   }
 }
@@ -59,7 +79,7 @@ async function labFiles(root: string, start: string): Promise<string[]> {
       // A link is neither a file nor a folder here, so nothing outside the lab is read.
       if (entry.isDirectory() && !BUILT.has(entry.name) && (prefix || entry.name !== LAB_DATA))
         folders.push(`${prefix}${entry.name}/`)
-      if (entry.isFile()) files.push(`${prefix}${entry.name}`)
+      if (entry.isFile() && !looksPrivate(`${prefix}${entry.name}`)) files.push(`${prefix}${entry.name}`)
     }
     if (files.length > MAX_FILES * 4) break
   }
@@ -74,7 +94,31 @@ async function textFile(path: string): Promise<string | null> {
   return text?.includes("\0") ? null : (text?.slice(0, MAX_FILE_CHARACTERS).trim() ?? null)
 }
 
-/** Writes a database's tables out as JSON lines, the latest rows of each. Null when it can't be read. */
+/** Writes one value of a row for JSON, cutting a long one. */
+function rowValue(_: string, value: unknown): unknown {
+  if (typeof value === "bigint") return Number.isSafeInteger(Number(value)) ? Number(value) : String(value)
+  if (value instanceof Uint8Array) return "[binary]"
+  return typeof value === "string" && value.length > MAX_VALUE_CHARACTERS
+    ? `${value.slice(0, MAX_VALUE_CHARACTERS)}…`
+    : value
+}
+
+/** Writes one table out as JSON lines, its latest rows. Empty when it can't be read. */
+function tableText(database: InstanceType<Sqlite["DatabaseSync"]>, name: string): string {
+  try {
+    const table = `"${name.replaceAll('"', '""')}"`
+    const total = Number(database.prepare(`SELECT count(*) AS total FROM ${table}`).all()[0].total)
+    const latest = database.prepare(`SELECT * FROM ${table} LIMIT ${MAX_ROWS} OFFSET max(0, ${total} - ${MAX_ROWS})`)
+    latest.setReadBigInts(true)
+    const rows = latest.all().map((row) => JSON.stringify(row, rowValue))
+    return [`Table ${name}, ${total} rows${rows.length < total ? ", latest" : ""}:`, ...rows].join("\n")
+  } catch {
+    // A virtual table needs an extension this doesn't have. The other tables still count.
+    return ""
+  }
+}
+
+/** Writes a database's tables out, the latest rows of each. Null when it can't be read. */
 async function databaseText(path: string): Promise<string | null> {
   try {
     const { DatabaseSync } = (await import("node:sqlite" as string)) as Sqlite
@@ -83,25 +127,11 @@ async function databaseText(path: string): Promise<string | null> {
       const tables = database
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
         .all()
-        .slice(0, MAX_TABLES)
-        .map(({ name }) => String(name))
-      return tables
-        .map((name) => {
-          const table = `"${name.replaceAll('"', '""')}"`
-          const [{ total }] = database.prepare(`SELECT count(*) AS total FROM ${table}`).all()
-          const rows = database.prepare(`SELECT * FROM ${table} LIMIT ${MAX_ROWS} OFFSET max(0, ${Number(total)} - ${MAX_ROWS})`).all()
-          const lines = rows.map((row) =>
-            JSON.stringify(row, (_, value: unknown) =>
-              value instanceof Uint8Array
-                ? "[binary]"
-                : typeof value === "string" && value.length > MAX_VALUE_CHARACTERS
-                  ? `${value.slice(0, MAX_VALUE_CHARACTERS)}…`
-                  : value
-            )
-          )
-          return [`Table ${name}, ${Number(total)} rows${rows.length < Number(total) ? ", latest" : ""}:`, ...lines].join("\n")
-        })
-        .join("\n\n")
+        // A few more than are kept, since some may not be readable.
+        .slice(0, MAX_TABLES * 4)
+        .map(({ name }) => tableText(database, String(name)))
+        .filter(Boolean)
+      return tables.slice(0, MAX_TABLES).join("\n\n")
     } finally {
       database.close()
     }
@@ -139,7 +169,9 @@ export async function readLabText(root: string): Promise<{ code: string; work: s
   )
   // Its own words first, then code, then data files it came with.
   const order = (path: string) => (/\.md$/i.test(path) ? 0 : /\.(json|csv|txt|ya?ml|toml|css)$/i.test(path) ? 2 : 1)
-  const work = await labFiles(root, `${LAB_DATA}/`)
+  // Listing a folder that is itself a link would leave the lab.
+  const data = await lstat(join(root, LAB_DATA)).catch(() => null)
+  const work = data?.isDirectory() ? await labFiles(root, `${LAB_DATA}/`) : []
   return {
     code: (await readAll(root, code.sort((a, b) => order(a) - order(b)))).join("\n\n"),
     work: (await readAll(root, work)).join("\n\n"),
