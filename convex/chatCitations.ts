@@ -10,10 +10,21 @@ import {
 } from "../lib/citations"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { recentAttachments } from "./chatFields"
+import { mentionedSources } from "./chatMentions"
 import { retrieveProjectContext } from "./sourceRetrieval"
 
 /** Most of a chat's files and links a reply can cite, latest first. */
 const MAX_CITED_ATTACHMENTS = 32
+
+/** Most files cited through a chat's mentions, latest first. */
+const MAX_CITED_MENTION_FILES = 24
+
+/**
+ * Text read through mentions after which no more are opened, so a chat about
+ * many long files stays within what one call may read. Earlier mentions are
+ * then cited from the text saved with their message.
+ */
+const MAX_CITED_MENTION_CHARACTERS = 4_000_000
 
 /** Registers an extracted upload in its project without enqueueing study generation. */
 export const createDocument = mutation({
@@ -139,6 +150,32 @@ export const prepare = mutation({
           id: `${namespace}_${candidates.length}`,
         })
     }
+    /** The files behind mentioned files and lessons, each listed under the latest message that mentions it. */
+    const mentioned = new Map<Id<"workspaceChatAttachments">, Doc<"sources">[]>()
+    const listed = new Map<Id<"sources">, Doc<"sources">>()
+    // Every read counts towards the function's 16 MB limit, so what a chat keeps mentioning is read once.
+    const read = new Map<string, boolean>()
+    let characters = 0
+    for (const { _id, mention } of attachments) {
+      if (!mention) continue
+      const key = `${mention.type}:${mention.id}`
+      const found = read.get(key)
+      if (found !== undefined) {
+        if (found) mentioned.set(_id, [])
+        continue
+      }
+      if (listed.size >= MAX_CITED_MENTION_FILES || characters >= MAX_CITED_MENTION_CHARACTERS) continue
+      const files = await mentionedSources(ctx, mention)
+      read.set(key, files.length > 0)
+      // A file deleted since is cited from the text saved with its message.
+      if (!files.length) continue
+      characters += files.reduce((sum, { extractedText }) => sum + extractedText.length, 0)
+      const added = files
+        .filter((source) => !listed.has(source._id))
+        .slice(0, MAX_CITED_MENTION_FILES - listed.size)
+      for (const source of added) listed.set(source._id, source)
+      mentioned.set(_id, added)
+    }
     for (const attachment of attachments) {
       if (attachment.documentId) {
         const document = await ctx.db.get(attachment.documentId)
@@ -155,6 +192,14 @@ export const prepare = mutation({
       } else if (attachment.kind === "card" && attachment.itemId) {
         // A card's source text is cited through its project's sources, not here.
         continue
+      } else if (mentioned.has(attachment._id)) {
+        // The files themselves, so a citation opens the page it is on.
+        for (const source of mentioned.get(attachment._id)!)
+          add(source.extractedText, {
+            filename: source.filename,
+            projectId: source.projectId,
+            sourceId: source._id,
+          })
       } else if (attachment.text) {
         add(attachment.text, {
           filename: attachment.label,
@@ -172,7 +217,7 @@ export const prepare = mutation({
       const chunk = await ctx.db.get(chunkId)
       if (!chunk || !projects.has(chunk.projectId)) continue
       if (!sources.has(chunk.sourceId)) {
-        const source = await ctx.db.get(chunk.sourceId)
+        const source = listed.get(chunk.sourceId) ?? (await ctx.db.get(chunk.sourceId))
         sources.set(
           chunk.sourceId,
           source

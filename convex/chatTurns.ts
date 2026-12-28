@@ -61,6 +61,7 @@ type ReplayAttachment = {
   mimeType?: "image/png" | "image/jpeg" | "image/webp" | "image/gif"
   text: string
   url?: string
+  mention?: Doc<"workspaceChatAttachments">["mention"]
 }
 
 /** A turn that has been allowed to start, before anything is saved for it. */
@@ -158,6 +159,7 @@ function replayAttachments(attachments: Doc<"workspaceChatAttachments">[]): {
       ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
       text,
       ...(attachment.url ? { url: attachment.url } : {}),
+      ...(attachment.mention ? { mention: attachment.mention } : {}),
     })
     remaining -= text.length
   }
@@ -748,6 +750,7 @@ async function saveAttachments(
       ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
       ...(text ? { text } : {}),
       ...(attachment.url ? { url: attachment.url } : {}),
+      ...(attachment.mention ? { mention: attachment.mention } : {}),
       createdAt: now,
     })
   }

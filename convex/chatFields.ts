@@ -6,6 +6,7 @@ import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import type { ChatCitation, CitationLink } from "../lib/citations"
 import { vizAttachmentPage } from "../lib/viz-pages"
+import { mentionFields } from "./mentionFields"
 import { teachRedoStyleField } from "./teachFields"
 
 /** Most attachments read to find a chat's files among its pages, well inside what one call may read. */
@@ -60,6 +61,7 @@ const attachmentInput = v.object({
   itemId: v.optional(v.id("learningItems")),
   text: v.optional(v.string()),
   url: v.optional(v.string()),
+  mention: v.optional(mentionFields),
 })
 
 /** Validator for user annotations attached to an assistant reply. */

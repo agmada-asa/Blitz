@@ -5,6 +5,7 @@ import { v } from "convex/values"
 import { citationFields } from "./citationFields"
 import { examAnswerFields, examQuestionFields, examResultFields } from "./examFields"
 import { labAppFields, labAttachedFields } from "./labFields"
+import { mentionFields } from "./mentionFields"
 import { refreshDeckFields } from "./refreshFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
@@ -1042,6 +1043,11 @@ export default defineSchema({
     itemId: v.optional(v.id("learningItems")),
     text: v.optional(v.string()),
     url: v.optional(v.string()),
+    /**
+     * What the message mentions with `@` and this item's `label`. A project is
+     * saved as a `project`, and anything else as a `file` holding its text.
+     */
+    mention: v.optional(mentionFields),
     createdAt: v.number(),
   }).index("by_chat_createdAt", ["chatId", "createdAt"]),
 

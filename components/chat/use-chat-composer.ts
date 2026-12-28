@@ -1,8 +1,8 @@
 "use client"
 
-/** Holds the message being written in a chat: its text, attachments, annotations and dictation. */
+/** Holds the message being written in a chat: its text, attachments, mentions, annotations and dictation. */
 
-import { useEffect, useRef, useState, type RefObject } from "react"
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 
 import type { ChatCard, ChatPassage } from "@/components/chat/chat-context"
 import type { ChatAgentProject } from "@/components/chat/chat-agent-controls"
@@ -10,9 +10,17 @@ import {
   useComposerAttachments,
   type DraftAttachment,
 } from "@/components/chat/composer-attachments"
+import {
+  draftMentions,
+  mentionAttachment,
+  rememberDraft,
+  withMention,
+  type DraftMention,
+} from "@/components/chat/draft-mentions"
 import { useDraftAnnotations } from "@/components/chat/use-draft-annotations"
 import { useDictation } from "@/components/learn/teach-voice"
 import type { Id } from "@/convex/_generated/dataModel"
+import { mentionsIn } from "@/lib/chat-mentions"
 
 /** Longest message the composer holds. */
 export const MAX_MESSAGE_LENGTH = 4_000
@@ -133,6 +141,14 @@ export function useChatComposer({
     onError,
   })
   const annotations = useDraftAnnotations()
+  // Kept after a name is deleted, so that undoing that mentions it again. A side pane's text can
+  // come from one closed earlier, and so can what it mentions.
+  const [picked, setPicked] = useState<readonly DraftMention[]>(() => draftMentions(text))
+  /** What the text mentions now. */
+  const mentions = useMemo(() => mentionsIn(text, picked), [text, picked])
+  /** Stands for this composer among the unsent messages remembered. */
+  const [draftKey] = useState(() => ({}))
+  useEffect(() => rememberDraft(draftKey, text, mentions), [draftKey, text, mentions])
 
   // A spoken question joins whatever was typed before it, filling in live as it is spoken,
   // ready to edit or send. Each update is the whole dictation so far, so it replaces the last.
@@ -161,6 +177,13 @@ export function useChatComposer({
     write,
     untouched,
     files,
+    mentions,
+    /** Makes a name in the text mean what was picked from the list. */
+    addMention: (mention: DraftMention): void => setPicked((current) => withMention(current, mention)),
+    /** Forgets what was picked, once its text is sent. */
+    clearMentions: (): void => setPicked([]),
+    /** Everything that goes with the text: what is attached, then what it mentions. */
+    carried: [...files.attachments, ...mentions.map(mentionAttachment)],
     annotations,
     dictation,
     /** Moves the cursor into the text. */

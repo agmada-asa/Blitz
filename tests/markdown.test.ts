@@ -57,6 +57,32 @@ $$\sum_{i=1}^{n} i$$`,
   )
 })
 
+test("A mention keeps the Markdown characters in its name, outside code and email addresses", () => {
+  const named = ["__init__.py", "_draft_ notes.pdf", "*v2* plan.pdf", "a`b.md", "$5 and $6.txt", "Week 1", "Week 1 notes"].map(
+    (label) => ({ label })
+  )
+  /** Lists the mentions in a message, in order. */
+  const found = (text: string): string[] => {
+    const inside = (tokens: Token[]): string[] =>
+      tokens.flatMap((token) => {
+        if (token.type === "mention") return [token.raw]
+        if (token.type === "list") return token.items.flatMap((item: Tokens.ListItem) => inside(item.tokens))
+        return "tokens" in token && token.tokens ? inside(token.tokens) : []
+      })
+    return inside(parseMarkdown(text, { mentions: named }))
+  }
+  for (const { label } of named) {
+    assert.deepEqual(found(`@${label}`), [`@${label}`])
+    assert.deepEqual(found(`Compare (@${label}), then **stop** and see @${label}.`), [`@${label}`, `@${label}`])
+    assert.deepEqual(found(`Look:\n- one @${label}\n- two`), [`@${label}`])
+  }
+  assert.deepEqual(found("me@Week 1 and @Week 10"), [])
+  assert.deepEqual(found("`@Week 1`\n\n```\n@Week 1\n```"), [])
+  assert.deepEqual(found(String.raw`$x$ for @Week 1, with **bold @Week 1 notes**`), ["@Week 1", "@Week 1 notes"])
+  // Without any, nothing is read differently.
+  assert.deepEqual(parseMarkdown("@Week 1", { math: true, mentions: [] }), parseMarkdown("@Week 1", { math: true }))
+})
+
 test("Math leaves prices, escaped openers, code, and native parsing unchanged", () => {
   for (const text of [
     "Prices are $5 and $10.",

@@ -36,6 +36,7 @@ export async function receivedReply(
     input.card ||
     input.annotations?.length ||
     input.attachments.length ||
+    input.mentions?.length ||
     input.projectIds.length
   )
     return null
