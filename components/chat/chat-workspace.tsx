@@ -278,9 +278,14 @@ export function ChatWorkspace({
     jumpTo,
     isJumping,
   })
-  const [messagesDialogOpen, setMessagesDialogOpen] = useState(false)
-  /** The message being read when the list of them was opened. */
-  const [readingId, setReadingId] = useState<string>()
+  /** The chat whose messages are listed in a dialog, and the one being read when it was opened. */
+  const [messagesDialog, setMessagesDialog] = useState<{
+    chatId: typeof chatId
+    readingId: string | undefined
+  }>()
+  // Another chat took its place, or it was deleted elsewhere: its list goes with it.
+  if (messagesDialog && (messagesDialog.chatId !== chatId || !markers.length))
+    setMessagesDialog(undefined)
 
   /** Marks a chat read as it is opened, whoever marked it unread. */
   const markRead = (opened: Id<"workspaceChats">): void => {
@@ -439,10 +444,7 @@ export function ChatWorkspace({
   }
 
   /** Lists the learner's messages in this chat, to jump to one. */
-  const showMessages = (): void => {
-    setReadingId(reading())
-    setMessagesDialogOpen(true)
-  }
+  const showMessages = (): void => setMessagesDialog({ chatId, readingId: reading() })
 
   const saved = chat?.attachments ?? []
   /** Everything the chat is about: what the next message carries, then what earlier ones did. */
@@ -672,10 +674,12 @@ export function ChatWorkspace({
       />
 
       <SentMessagesDialog
-        open={messagesDialogOpen}
-        onOpenChange={setMessagesDialogOpen}
+        open={messagesDialog !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setMessagesDialog(undefined)
+        }}
         markers={markers}
-        readingId={readingId}
+        readingId={messagesDialog?.readingId}
         container={pane}
         onJump={jump}
       />
