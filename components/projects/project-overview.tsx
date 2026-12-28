@@ -222,7 +222,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
           {unsorted ? (
             <div className="mt-6 flex flex-col gap-3 border-t border-border pt-5 md:flex-row md:items-center md:justify-between">
               <p className="text-base text-muted-foreground">
-                {plural(unsorted, "earlier source")} {unsorted === 1 ? "isn't" : "aren't"} in a unit yet.
+                {plural(unsorted, "source")} {unsorted === 1 ? "isn't" : "aren't"} in a unit yet.
               </p>
               <Button
                 type="button"
