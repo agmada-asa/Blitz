@@ -1,0 +1,219 @@
+/**
+ * Checks when a conversation follows its newest message, so that sending one
+ * from further up, or one too tall for the screen, can't leave it out of sight
+ * again, and reading further up is never interrupted.
+ *
+ * The real hook runs against a stand-in for the scroller and for the four React
+ * hooks it uses, since following depends on heights that no test DOM works out.
+ */
+
+import assert from "node:assert/strict"
+import path from "node:path"
+import test from "node:test"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+
+import type { useFollowLatest } from "../components/chat/use-follow-latest.ts"
+
+const root = fileURLToPath(new URL("..", import.meta.url))
+
+/** Height of the conversation on screen, in pixels. */
+const SCREEN = 600
+
+/** Enough of React for one hook: values kept between draws, and effects run when their inputs change. */
+const REACT = `
+  let slots = [], at = 0, effects = []
+  const changed = (a, b) => !a || a.some((value, index) => !Object.is(value, b[index]))
+  const slot = (make) => (slots[at] ??= make(), slots[at++])
+  export const useRef = (current) => slot(() => ({ current }))
+  export const useState = (first) => {
+    const own = slot(() => ({ value: first }))
+    return [own.value, (next) => { own.value = next }]
+  }
+  export const useCallback = (run, deps) => {
+    const own = slot(() => ({}))
+    if (changed(own.deps, deps)) Object.assign(own, { run, deps })
+    return own.run
+  }
+  export const useLayoutEffect = (run, deps) => {
+    const own = slot(() => ({}))
+    if (changed(own.deps, deps)) effects.push(run)
+    own.deps = deps
+  }
+  export const mount = () => { slots = [] }
+  export const draw = (hook) => {
+    at = 0; effects = []
+    const result = hook()
+    return { result, commit: () => effects.forEach((run) => run()) }
+  }
+`
+
+/** Bundles the hook with the stand-in for React. */
+async function loadHook() {
+  const { outputFiles } = await build({
+    stdin: {
+      contents: `export { useFollowLatest } from "@/components/chat/use-follow-latest"
+        export { draw, mount } from "react"`,
+      resolveDir: root,
+    },
+    bundle: true,
+    format: "esm",
+    write: false,
+    alias: { "@": path.join(root, ".") },
+    plugins: [
+      {
+        name: "react-stand-in",
+        setup(builder) {
+          builder.onResolve({ filter: /^react$/ }, () => ({ path: "react", namespace: "stand-in" }))
+          builder.onLoad({ filter: /.*/, namespace: "stand-in" }, () => ({ contents: REACT }))
+        },
+      },
+    ],
+  })
+  return (await import(
+    `data:text/javascript;base64,${Buffer.from(outputFiles[0]!.contents).toString("base64")}`
+  )) as {
+    useFollowLatest: typeof useFollowLatest
+    mount: () => void
+    draw: <Result>(hook: () => Result) => { result: Result; commit: () => void }
+  }
+}
+
+const { useFollowLatest: hook, draw, mount } = await loadHook()
+Object.assign(globalThis, {
+  window: { requestAnimationFrame: (run: () => void) => run() },
+})
+
+/** Opens a conversation of a given height, read from the top as chats open. */
+function openChat(height: number) {
+  mount()
+  const scroller = {
+    scrollTop: 0,
+    scrollHeight: height,
+    clientHeight: SCREEN,
+    /** Moves as a browser does, no further than the end. */
+    scrollTo({ top }: { top: number }) {
+      this.scrollTop = Math.max(0, Math.min(top, this.scrollHeight - this.clientHeight))
+    },
+  }
+  let count = 4
+  let latest = "Reply"
+  let follow: ReturnType<typeof useFollowLatest>
+  /** Draws the conversation as it now is. */
+  const render = (): void => {
+    const { result, commit } = draw(() => hook(count, latest))
+    follow = result
+    follow.scrollerRef.current = scroller as unknown as HTMLDivElement
+    commit()
+  }
+  render()
+  return {
+    scroller,
+    follow: () => follow,
+    fromEnd: () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+    /** Scrolls as the reader does. */
+    scroll: (top: number): void => {
+      scroller.scrollTo({ top })
+      follow.onScroll()
+    },
+    /** Adds messages of this height. */
+    add: (tall: number): void => {
+      count += 2
+      scroller.scrollHeight += tall
+      render()
+    },
+    /** Grows the reply being written by this height. */
+    write: (tall: number): void => {
+      latest += " more"
+      scroller.scrollHeight += tall
+      render()
+    },
+    /** Shows another chat, which is empty while it loads. */
+    load: (tall: number): void => {
+      count = 0
+      latest = ""
+      scroller.scrollHeight = SCREEN
+      scroller.scrollTop = 0
+      render()
+      follow.onScroll()
+      count = 6
+      latest = "Another reply"
+      scroller.scrollHeight = tall
+      render()
+    },
+  }
+}
+
+test("a sent message comes into view from further up, whichever arrives first", () => {
+  const before = openChat(3_000)
+  before.scroll(300)
+  before.follow().followSent()
+  before.add(900)
+  assert.equal(before.fromEnd(), 0)
+
+  const after = openChat(3_000)
+  after.scroll(300)
+  after.add(900)
+  assert.equal(after.scroller.scrollTop, 300)
+  after.follow().followSent()
+  assert.equal(after.fromEnd(), 0)
+})
+
+test("someone at the end follows messages and replies taller than the margin", () => {
+  const chat = openChat(3_000)
+  chat.scroll(9_999)
+  chat.add(900)
+  assert.equal(chat.fromEnd(), 0)
+  chat.write(400)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("scrolling up while a reply is written stops following until the end is reached again", () => {
+  const chat = openChat(3_000)
+  chat.follow().followSent()
+  chat.add(200)
+  chat.scroll(1_800)
+  chat.write(400)
+  chat.write(50)
+  assert.equal(chat.scroller.scrollTop, 1_800)
+  chat.scroll(2_500)
+  chat.write(50)
+  assert.equal(chat.scroller.scrollTop, 2_500)
+  chat.scroll(9_999)
+  chat.write(400)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("opening something in a message at the end keeps it in place", () => {
+  const chat = openChat(3_000)
+  chat.scroll(9_999)
+  chat.scroller.scrollHeight += 500
+  chat.follow().onMessageClick()
+  const { scrollTop } = chat.scroller
+  chat.write(100)
+  assert.equal(chat.scroller.scrollTop, scrollTop)
+})
+
+test("another chat opens at its top, but one just sent to opens at its end", () => {
+  const chat = openChat(3_000)
+  chat.scroll(9_999)
+  chat.follow().stopFollowing()
+  chat.load(3_000)
+  assert.equal(chat.scroller.scrollTop, 0)
+
+  chat.follow().followSent()
+  chat.load(3_000)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("a chat out of sight keeps whether it was being followed", () => {
+  const chat = openChat(3_000)
+  chat.scroll(300)
+  const { scrollHeight } = chat.scroller
+  Object.assign(chat.scroller, { clientHeight: 0, scrollHeight: 0 })
+  chat.follow().onScroll()
+  chat.write(0)
+  Object.assign(chat.scroller, { clientHeight: SCREEN, scrollHeight, scrollTop: 300 })
+  chat.write(400)
+  assert.equal(chat.scroller.scrollTop, 300)
+})
