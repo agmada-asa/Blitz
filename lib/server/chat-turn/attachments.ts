@@ -23,6 +23,7 @@ import type {
   WorkspaceChatInlineAttachment,
   WorkspaceChatRequest,
 } from "../workspace-chat.ts"
+import { turnEndedError } from "./ended.ts"
 import { fitImages, type ImageSource } from "./fit-images.ts"
 
 /** Project and chat that may own a turn's saved documents. */
@@ -288,7 +289,11 @@ export async function fitTurnImages(
   signal: AbortSignal,
   earlier: NativeImages["sources"] = []
 ): Promise<void> {
-  const fitted = await fitImages([...native.sources, ...earlier], signal)
+  const fitted = await fitImages([...native.sources, ...earlier], signal).catch(
+    (error: unknown) => {
+      throw turnEndedError(error, signal, "The turn ended while its images were read")
+    }
+  )
   for (const { id, name } of fitted.leftOut) native.leftOut.set(id, name)
   const isEarlier = new Set(earlier.map(({ id }) => id))
   const ordered = [

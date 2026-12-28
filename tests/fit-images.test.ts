@@ -119,6 +119,17 @@ test("images that can't be shown are named, and one whose file has gone is not",
   ])
 })
 
+test("a tall screenshot missing only its end is named, not sent as if whole", async () => {
+  const tall = await noise(300, 1800).jpeg().toBuffer()
+  const fitted = await fitImages([
+    source("whole", tall),
+    source("cut", tall.subarray(0, Math.floor(tall.byteLength * 0.9))),
+  ])
+
+  assert.deepEqual(fitted.images.map(({ id }) => id), ["whole"])
+  assert.deepEqual(fitted.leftOut.map(({ id }) => id), ["cut"])
+})
+
 test("a large photo with harmless stray bytes is still sent", async () => {
   const photo = await noise(2000, 1300)
     .jpeg({ quality: 100, chromaSubsampling: "4:4:4" })

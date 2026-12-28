@@ -112,7 +112,8 @@ async function smallerCopy(
 /** Whether a whole image can be read. One that was cut short starts like any other. */
 async function decodes(open: OpenImage, bytes: Uint8Array): Promise<boolean> {
   return open(bytes)
-    .resize(16, 16)
+    // Filled, not cropped to the middle, which would skip the end of a tall image.
+    .resize(16, 16, { fit: "fill" })
     .raw()
     .toBuffer()
     .then(

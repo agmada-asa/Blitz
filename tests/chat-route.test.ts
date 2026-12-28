@@ -740,6 +740,38 @@ test("images are read once the message is saved, so a slow or failed one never l
   assert.equal(harness.requests.length, 0)
 })
 
+test("pausing while images are read is saved as stopped, not as a failure", async () => {
+  const token = "t".repeat(40)
+  const { chatStorageId } = await import("../lib/server/source-files.ts")
+  const { pauseAndAwaitChatRun } = await import("../lib/server/chat-run-registry.ts")
+  const stored = join(directory, "paused.png")
+  await writeFile(stored, PNG)
+  harness.files.set(`${chatStorageId(token)}/uploads/paused.png`, PNG)
+  harness.filePaths.set(`${chatStorageId(token)}/uploads/paused.png`, stored)
+  harness.handlers["chatCitations:getDocument"] = () => {
+    // Looked up again once the reply is saved, to copy the file for the agent.
+    if (calls("workspaceChats:startTurn").length) void pauseAndAwaitChatRun(CHAT, REPLY, 0)
+    return {
+      _id: "paused",
+      filename: "paused.png",
+      mimeType: "image/png",
+      sizeBytes: PNG.length,
+      ownerToken: token,
+      relativeKey: "uploads/paused.png",
+      text: "",
+    }
+  }
+
+  await post(
+    message({
+      attachments: [{ kind: "file", label: "upload", documentId: "paused", ownerToken: token }],
+    })
+  )
+
+  assert.deepEqual(calls("workspaceChats:fail").map(({ reason }) => reason), ["aborted"])
+  assert.equal(harness.requests.length, 0)
+})
+
 test("a file the chat does not own stops the turn before it starts", async () => {
   harness.handlers["chatCitations:getDocument"] = () => null
 
