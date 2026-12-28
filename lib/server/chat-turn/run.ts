@@ -13,13 +13,12 @@ import { CardChatError, type CardChatResult } from "../card-chat.ts"
 import type { createChatAgentSession } from "../chat-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
 import { runProviderTextTurn } from "../providers/run-text-turn.ts"
-import type { ProviderImageAttachment } from "../providers/types.ts"
 import { teachTurnSettings, type savedChatReplySelection } from "../teach-turn-settings.ts"
 import {
   overflowContinuationMessage,
   type WorkspaceChatRequest,
 } from "../workspace-chat.ts"
-import type { NativeImages } from "./attachments.ts"
+import type { NativeImages, TurnImage } from "./attachments.ts"
 import type { createTurnEvents } from "./events.ts"
 import type { StartedTurn } from "./functions.ts"
 import type { SessionPlan, TurnPrompts } from "./session.ts"
@@ -31,7 +30,7 @@ type AttemptOptions = {
   /** Session to carry on. */
   threadId?: string
   /** Images to send; the turn's own when absent. */
-  images?: readonly ProviderImageAttachment[]
+  images?: readonly TurnImage[]
   /** Session to copy, through one of its turns. */
   fork?: { sessionId: string; throughTurnId: string }
   compactFirst?: boolean
@@ -82,11 +81,25 @@ export function createAttemptRunner(options: {
     const untold = [...leftOut].filter(([id]) => !told.has(id))
     if (untold.length) events.notify(unseenImagesNotice(untold.map(([, name]) => name)))
     for (const [id] of untold) told.add(id)
-    /** Tells the model which attached images it isn't shown, so it can't answer as if it saw them. */
-    const withUnseen = (text: string): string =>
-      leftOut.size && !attempt.carryOn
-        ? `${text}\n\nThese attached images could not be shown to you: ${JSON.stringify([...leftOut.values()])}. If you need one, try opening it from attachments/. If you can't, say which ones you couldn't see.`
-        : text
+    const originals = images.flatMap(({ originalPath }) => originalPath ?? [])
+    /**
+     * Tells the model which images are smaller copies and where their originals
+     * are, and which it isn't shown, so it can't answer as if it saw them.
+     */
+    const withImageNotes = (text: string): string =>
+      [
+        text,
+        originals.length
+          ? // Chats are otherwise told not to use tools to explore, so this asks plainly.
+            // Most can open a file but not run commands, so cropping can't be the only way.
+            `Some attached images are smaller copies, so that they fit in one message. If something the answer needs is too small or blurred in a copy, open that image's full-size original before you answer or say you can't read it. Do that without being asked. Crop it only if this chat lets you run commands. The originals, in the order the copies are shown:\n${originals.map((path) => `- ${path}`).join("\n")}`
+          : "",
+        leftOut.size && !attempt.carryOn
+          ? `These attached images could not be shown to you: ${JSON.stringify([...leftOut.values()])}. If you need one, try opening it from attachments/. If you can't, say which ones you couldn't see.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n")
     const codexModelCatalog =
       providerId === "codex"
         ? await getCodexModelCatalog({ requestTimeoutMs: 5_000 }).catch(
@@ -99,9 +112,18 @@ export function createAttemptRunner(options: {
         providerId,
         workspaceDirectory,
         prompt: input.spoken
-          ? spokenPrompt(withUnseen(prompt), teach, input.voiceNote)
-          : withUnseen(prompt),
-        ...(images.length ? { attachments: images } : {}),
+          ? spokenPrompt(withImageNotes(prompt), teach, input.voiceNote)
+          : withImageNotes(prompt),
+        ...(images.length
+          ? {
+              attachments: images.map(({ type, mimeType, data, name }) => ({
+                type,
+                mimeType,
+                data,
+                name,
+              })),
+            }
+          : {}),
         ...(attempt.threadId ? { threadId: attempt.threadId } : {}),
         ...(attempt.seed ? { seed: attempt.seed } : {}),
         model: selection.model,
@@ -133,7 +155,7 @@ export function createAttemptRunner(options: {
           : {}),
         ...(attempt.compactFirst ? { compactFirst: true } : {}),
         ...(attempt.compactedPrompt
-          ? { compactedPrompt: withUnseen(attempt.compactedPrompt) }
+          ? { compactedPrompt: withImageNotes(attempt.compactedPrompt) }
           : {}),
         ...(attempt.rewindBeforeTurnId
           ? { rewindBeforeTurnId: attempt.rewindBeforeTurnId }

@@ -32,10 +32,16 @@ export type AttachmentOwners = {
   chatId?: Id<"workspaceChats">
 }
 
+/** An image to send. */
+export type TurnImage = ProviderImageAttachment & {
+  /** Where the agent can open the full-size original, when this is a smaller copy. */
+  originalPath?: string
+}
+
 /** Images a turn hands the provider natively, and which documents they came from. */
 export type NativeImages = {
   /** What is sent; empty until `fitTurnImages` fills it in. */
-  images: ProviderImageAttachment[]
+  images: TurnImage[]
   /** The originals, this turn's first and then any earlier ones, newest first. */
   sources: ImageSource<Id<"chatDocuments">>[]
   /** Names of images the provider can't be shown, which the learner is told. */
@@ -125,6 +131,11 @@ async function findAttachmentDocuments(
   return found
 }
 
+/** Where a saved document is copied to, from the agent's folder. */
+function stagedPath(id: Id<"chatDocuments">, filename: string): string {
+  return join("attachments", `${id}-${safeSourceFilename(filename)}`)
+}
+
 /**
  * Copies attached chat documents, and the whole text of mentions too long for
  * the prompt, into the workspace under attachments/ and annotates them with paths.
@@ -172,14 +183,14 @@ export async function stageWorkspaceAttachments(
         await mkdir(attachmentsDir, { recursive: true })
         dirCreated = true
       }
-      const targetName = `${document._id}-${safeSourceFilename(document.filename)}`
-      const targetPath = join(attachmentsDir, targetName)
+      const workspacePath = stagedPath(document._id, document.filename)
+      const targetPath = join(workspaceDirectory, workspacePath)
 
       if (resolve(sourcePath) !== resolve(targetPath)) {
         // Clone on supporting filesystems so large attachments need no second full copy.
         await copyFile(sourcePath, targetPath, fileConstants.COPYFILE_FICLONE)
       }
-      attachment.workspacePath = join("attachments", targetName)
+      attachment.workspacePath = workspacePath
       attachment.filePath = targetPath
       if (document.textKey) {
         // The inline text is only a preview; give the agent the whole document.
@@ -301,7 +312,13 @@ export async function fitTurnImages(
     ...fitted.images.filter(({ id }) => isEarlier.has(id)).reverse(),
   ]
   // In place, because the session's plan already holds this list.
-  native.images.splice(0, native.images.length, ...ordered.map(({ image }) => image))
+  native.images.splice(
+    0,
+    native.images.length,
+    ...ordered.map(({ id, image, smaller }) =>
+      smaller ? { ...image, originalPath: stagedPath(id, image.name) } : image
+    )
+  )
   native.sources = [...native.sources, ...earlier]
 }
 

@@ -57,8 +57,8 @@ export type ImageSource<Id extends string = string> = {
 
 /** The images to send, and those that can't be. */
 export type FittedImages<Id extends string = string> = {
-  /** What to send for each image, in the order given. */
-  images: { id: Id; image: ProviderImageAttachment }[]
+  /** What to send for each image, in the order given, and whether it is a smaller copy. */
+  images: { id: Id; image: ProviderImageAttachment; smaller: boolean }[]
   /** Images too damaged, or too many, to send. One whose file has gone is in neither list. */
   leftOut: { id: Id; name: string }[]
 }
@@ -249,7 +249,7 @@ export async function fitImages<Id extends string>(
   for (const entry of entries) {
     const { id, name } = entry.source
     const image = sent.get(entry)
-    if (image) fitted.images.push({ id, image })
+    if (image) fitted.images.push({ id, image, smaller: Boolean(entry.copy) })
     else if (entry.problem !== "gone") fitted.leftOut.push({ id, name })
   }
   return fitted

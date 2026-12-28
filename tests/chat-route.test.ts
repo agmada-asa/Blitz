@@ -662,6 +662,7 @@ test("an uploaded image is shown to the provider natively and copied into the ch
     },
   ])
   assert.match(request.prompt, /Diagram of a cache hierarchy/)
+  assert.doesNotMatch(request.prompt, /smaller copies/)
   const [saved] = calls("workspaceChats:startTurn")[0].attachments as Record<string, unknown>[]
   assert.equal(saved.label, "diagram.png")
   assert.equal(saved.mimeType, "image/png")
@@ -1347,6 +1348,19 @@ test("a rebuilt session is shown this message's images and the earlier ones, tog
   const total = sent.reduce((sum, { data }) => sum + Buffer.byteLength(data, "base64"), 0)
   assert.ok(total <= MAX_TURN_IMAGE_BYTES, `${total}`)
   assert.deepEqual(calls("workspaceChats:addNotice"), [])
+  // They are smaller copies, so the model is told where each original is, in the same order.
+  const paths = harness.requests[0].prompt
+    .split("in the order the copies are shown:\n")[1]
+    .split("\n")
+    .slice(0, sent.length)
+    .map((line) => line.replace(/^- /, ""))
+  assert.deepEqual(
+    paths,
+    ["new-1", "new-2", "new-3", "old-1", "old-2", "old-3"].map((id) =>
+      join("attachments", `${id}-${id}.png`)
+    )
+  )
+  for (const path of paths) await access(join(directory, "chats", CHAT, path))
 })
 
 test("a drafted message that names no topic is searched by its card's question", async () => {
