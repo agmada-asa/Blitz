@@ -4,6 +4,7 @@ import type { Id } from "../../convex/_generated/dataModel.js"
 import { isChatAccess, type ChatAccess } from "../chat-access.ts"
 import { isChatFolderId } from "../chat-folder.ts"
 import { parseMentions, type ChatMention } from "../chat-mentions.ts"
+import { requestText } from "../chat-request-text.ts"
 import {
   CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
@@ -553,6 +554,25 @@ function boundedText(value: string, maximum: number): string {
   return `${value.slice(0, maximum - marker.length)}${marker}`
 }
 
+/** What the learner asks by sending only files, links or a card. */
+const NO_TEXT_REQUEST =
+  "I sent this without any text. Look at what I just attached and respond to it. If what I want from it isn't clear, say briefly what it is, then ask."
+
+/**
+ * Returns what a request asks in words that stand without the rest of its
+ * prompt, as they must after a compaction. Annotations are spelled out, since
+ * the prompt that held them may be gone.
+ */
+export function standaloneRequest({
+  message,
+  annotations,
+}: Pick<WorkspaceChatRequest, "message" | "annotations">): string {
+  if (message.trim()) return message
+  return annotations?.length
+    ? requestText({ role: "user", content: "", annotations })
+    : NO_TEXT_REQUEST
+}
+
 /** Characters of a cut-off reply quoted back so the model can carry on from it. */
 const OVERFLOW_TAIL_CHARACTERS = 1_500
 
@@ -763,7 +783,7 @@ export function buildWorkspaceChatPrompt(
     request.message.trim() ||
       (request.annotations?.length
         ? "Please address the attached annotations on your previous response."
-        : "I sent this without any text. Look at what I just attached and respond to it. If what I want from it isn't clear, say briefly what it is, then ask."),
+        : NO_TEXT_REQUEST),
     "USER MESSAGE END",
   ].join("\n")
 }

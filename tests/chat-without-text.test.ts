@@ -8,7 +8,11 @@ import test from "node:test"
 
 import { sendsWithoutText } from "../components/chat/chat-turn-request.ts"
 import { ATTACHMENTS_ONLY_TEXT, requestText } from "../lib/chat-request-text.ts"
-import { buildWorkspaceChatPrompt, parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
+import {
+  buildWorkspaceChatPrompt,
+  parseWorkspaceChatRequest,
+  standaloneRequest,
+} from "../lib/server/workspace-chat.ts"
 
 /** A request with no text, holding what a test attaches. */
 const request = (fields: Record<string, unknown>) =>
@@ -35,6 +39,13 @@ test("the provider is asked to respond to what is attached", () => {
   const prompt = buildWorkspaceChatPrompt(request({ attachments: [file] }), [])
   assert.match(prompt, /A \/26 has 64 addresses\./)
   assert.match(prompt, /USER MESSAGE BEGIN\nI sent this without any text\. Look at what I just attached/)
+})
+
+test("a turn finished after a compaction still says what was asked", () => {
+  assert.equal(standaloneRequest(request({ message: "Why?" })), "Why?")
+  assert.match(standaloneRequest(request({ attachments: [file] })), /^I sent this without any text\./)
+  const annotations = [{ id: "a", messageId: "m1", selectedText: "a prefix", note: "how long?" }]
+  assert.equal(standaloneRequest(request({ annotations })), 'On your words "a prefix": how long?')
 })
 
 test("a rebuilt conversation has words for a message sent without any", () => {

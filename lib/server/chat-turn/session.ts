@@ -14,6 +14,7 @@ import { teachRedoMessage } from "../../teach.ts"
 import { handoffPrompt, readHandoffTranscript } from "../provider-handoff.ts"
 import {
   buildWorkspaceChatPrompt,
+  standaloneRequest,
   type WorkspaceChatCardContext,
   type WorkspaceChatProjectContext,
 } from "../workspace-chat.ts"
@@ -107,7 +108,7 @@ export function createTurnPrompts(options: PromptOptions) {
   let replayed: Promise<string> | undefined
   return {
     /** What the provider is asked, before any material or history. */
-    message: teach ? message : answered.request.message,
+    message: teach ? message : standaloneRequest(answered.request),
     teachPrompt,
     addEarlierImages,
     /** The prompt for a session that still holds the conversation. */
