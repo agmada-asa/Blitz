@@ -24,6 +24,7 @@ import {
 import { SourceIngestionError } from "@/lib/server/source-ingestion/errors"
 import {
   isChatImageMimeType,
+  MAX_CHAT_IMAGE_BYTES,
   validateChatImageBytes,
 } from "@/lib/server/chat-attachments"
 
@@ -123,7 +124,7 @@ export async function POST(request: Request): Promise<Response> {
       if (isChatImageMimeType(claimedMimeType)) {
         try {
           const imageBytes = new Uint8Array(
-            await readProjectFileBytes(storageId, stored.key, 5_000_000)
+            await readProjectFileBytes(storageId, stored.key, MAX_CHAT_IMAGE_BYTES)
           )
           validateChatImageBytes(imageBytes, claimedMimeType)
           isNativeImage = true

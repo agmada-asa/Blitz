@@ -45,6 +45,7 @@ import {
   addTurnNotice,
   MAX_TURN_NOTICES,
   shownTurnNotice,
+  unseenImagesNotice,
   turnNoticeCopy,
 } from "../lib/turn-notices.ts"
 import { FakeEngine } from "./fixtures/fake-engine.ts"
@@ -145,6 +146,21 @@ test("only refusals, denied tools, and safety checks reach the learner, once eac
     turnNoticeCopy({ kind: "moderation", message: "Model verification: x" }, "chat").detail,
     /verification/
   )
+})
+
+test("a notice names the images the model couldn't see, and counts those it has no room for", () => {
+  assert.equal(unseenImagesNotice(["q1.png", "q2.png"]).message, "q1.png, q2.png")
+  assert.match(
+    turnNoticeCopy(unseenImagesNotice(["q1.png"]), "chat").detail,
+    /^Missing: q1\.png\. /
+  )
+  const many = unseenImagesNotice([
+    `${"long ".repeat(40)}.png`,
+    ...Array.from({ length: 80 }, (_, index) => `question ${index}.png`),
+  ])
+  assert.match(many.message, /…, question 0\.png, .* and \d+ more$/)
+  // Saved and streamed notices are cut at the same length, which must not lose the count.
+  assert.deepEqual(shownTurnNotice(many.kind, many.message), many)
 })
 
 test("a redo resends the original request with its steer", () => {

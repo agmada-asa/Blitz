@@ -39,6 +39,7 @@ import {
   parseWorkspaceChatRequest,
   type WorkspaceChatRequest,
 } from "@/lib/server/workspace-chat"
+import { fitTurnImages } from "@/lib/server/chat-turn/attachments"
 import { turnCitations } from "@/lib/server/chat-turn/citations"
 import {
   createActivityLog,
@@ -235,7 +236,9 @@ async function runChatTurn(
     ),
     native,
     owners: { ...ownership, ...(input.chatId ? { chatId: input.chatId } : {}) },
+    signal,
   })
+  await fitTurnImages(native, signal)
   const plan = await planSession({
     turn,
     teach: Boolean(teach),
@@ -287,7 +290,7 @@ async function runChatTurn(
         result: replied,
         signal,
         carryOn: (message, threadId) =>
-          run(message, { threadId, images: [] }),
+          run(message, { threadId, images: [], carryOn: true }),
         partial: () => events.state.text,
         write: (text) => {
           progress.append(text)

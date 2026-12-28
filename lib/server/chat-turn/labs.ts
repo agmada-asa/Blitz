@@ -8,8 +8,9 @@
 
 import { labRetryMessage, labStillFailingNote, labUnmadeMessage, MAX_LAB_RETRIES } from "../../labs/app.ts"
 import type { ProviderActivityEvent } from "../../provider-activity.ts"
-import { CardChatError, type CardChatResult } from "../card-chat.ts"
+import type { CardChatResult } from "../card-chat.ts"
 import type { FailingLab, watchLabs } from "../labs/app-watch.ts"
+import { turnEndedError } from "./ended.ts"
 
 /** Goes between what the agent wrote before being sent back and after. */
 const BREAK = "\n\n"
@@ -67,9 +68,7 @@ export async function openTurnLabs(options: {
   const tryLabs = async (round: number): Promise<FailingLab[]> => {
     const startedAt = Date.now()
     const failing = await labs.failing(signal).catch((error: unknown) => {
-      if (!signal.aborted) throw error
-      const timedOut = signal.reason instanceof DOMException && signal.reason.name === "TimeoutError"
-      throw new CardChatError(timedOut ? "timeout" : "aborted", "The turn ended while its labs were tried", error)
+      throw turnEndedError(error, signal, "The turn ended while its labs were tried")
     })
     failing.forEach((lab, index) =>
       options.activity({

@@ -90,6 +90,7 @@ import {
   type AcpProviderId,
   type AcpSpawn,
 } from "./acp-providers.ts"
+import { withTurnImages, type TurnImages } from "./turn-images.ts"
 import type {
   ProviderImageAttachment,
   ProviderModelOption,
@@ -719,25 +720,21 @@ function claimEngine(
 }
 
 /**
- * Builds a turn's input from its text and the request's images and files.
- * Plain text when there is neither, so a text-only turn stays a string.
+ * Builds a turn's input from its text, images and files. Plain text when there
+ * is neither, so a text-only turn stays a string.
  */
-function turnInput(text: string, request: RunProviderTextTurnRequest): TurnInput {
-  if (!request.attachments?.length && !request.files?.length) return text
+function turnInput(
+  text: string,
+  images: TurnImages,
+  files: RunProviderTextTurnRequest["files"]
+): TurnInput {
+  if (!images.length && !files?.length) return text
   return {
     text,
-    ...(request.attachments?.length
+    ...(images.length ? { images } : {}),
+    ...(files?.length
       ? {
-          images: request.attachments.map((attachment) => ({
-            type: "base64" as const,
-            mediaType: attachment.mimeType,
-            data: attachment.data,
-          })),
-        }
-      : {}),
-    ...(request.files?.length
-      ? {
-          files: request.files.map((file) => ({
+          files: files.map((file) => ({
             type: "path" as const,
             ...file,
           })),
@@ -791,6 +788,7 @@ export function supportedTurnRequest<T extends Omit<RunProviderTextTurnRequest, 
 async function runEngineProviderTurn(
   providerId: TurnProviderId,
   requested: RunProviderTextTurnRequest,
+  images: TurnImages,
   selection: ProviderSelection,
   instructions: string,
   options: ProviderTextTurnOptions
@@ -902,7 +900,7 @@ async function runEngineProviderTurn(
       ...(request.mode ? { turnOptions: { mode: request.mode } } : {}),
       ...(request.compactFirst ? { compactFirst: true } : {}),
       ...(request.compactFirst && request.compactedPrompt
-        ? { compactedInput: turnInput(request.compactedPrompt, request) }
+        ? { compactedInput: turnInput(request.compactedPrompt, images, request.files) }
         : {}),
       ...(request.rewindBeforeTurnId
         ? { rewindBeforeTurnId: request.rewindBeforeTurnId }
@@ -913,7 +911,8 @@ async function runEngineProviderTurn(
         isAcpProvider(providerId)
           ? acpPrompt(request.prompt, instructions)
           : request.prompt,
-        request
+        images,
+        request.files
       ),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.timeoutMs === undefined
@@ -1156,11 +1155,14 @@ export async function runProviderTextTurn(
   options: ProviderTextTurnOptions = {}
 ): Promise<CardChatResult> {
   const { selection, instructions } = await turnBasics(request)
-  return runEngineProviderTurn(
-    request.providerId,
-    request,
-    selection,
-    instructions,
-    options
+  return withTurnImages(request.providerId, request.attachments ?? [], (images) =>
+    runEngineProviderTurn(
+      request.providerId,
+      request,
+      images,
+      selection,
+      instructions,
+      options
+    )
   )
 }
