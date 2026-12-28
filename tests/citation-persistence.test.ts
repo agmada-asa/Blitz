@@ -562,6 +562,33 @@ test("continuation replays before provider acceptance and resumes after acceptan
   assert.equal(resumed.replyPrefix, "Partial answer")
 })
 
+test("a file mentioned in message after message is read once and cited once", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const projectId = db.seed("projects", { title: "Algorithms" })
+  const sourceId = db.seed("sources", { projectId, filename: "graphs.pdf", extractedText: "[Page 4]\nA tree has no cycles.", createdAt: 1 })
+  const mention = { kind: "file", label: "graphs.pdf", text: "A tree has no cycles.", projectId, mention: { type: "file", id: sourceId } }
+  const { chatId, assistantMessageId } = (await api.start(
+    { db },
+    { message: "Explain @graphs.pdf", attachments: [mention], clientMessageId: "one", providerId: "codex" }
+  )) as { chatId: string; assistantMessageId: string }
+  const [first] = db.rows.filter((row) => row.table === "workspaceChatAttachments")
+  for (let index = 0; index < 5; index += 1)
+    db.seed("workspaceChatAttachments", { ...first, _id: undefined, ...mention, chatId, createdAt: 10 + index })
+  for (const [index, row] of db.rows.entries()) row._id ??= `workspaceChatAttachments_${index}`
+  const chunkId = db.seed("sourceChunks", { projectId, sourceId, text: "A tree has no cycles.", startOffset: 0, endOffset: 30, references: [] })
+
+  const read: string[] = []
+  const get = db.get.bind(db)
+  db.get = async (id: string) => (read.push(id), get(id))
+  const citations = (await api.prepare(
+    { db },
+    { chatId, messageId: assistantMessageId, question: "trees", chunkIds: [chunkId] }
+  )) as Array<{ filename: string }>
+  assert.equal(read.filter((id) => id === sourceId).length, 1)
+  assert.deepEqual(citations.map(({ filename }) => filename), ["graphs.pdf"])
+})
+
 test("a mention is saved with its message, cited from the file itself, and copied to a branch but not an edit", async () => {
   const api = await handlers()
   const db = new MemoryDb()
