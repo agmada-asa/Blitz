@@ -61,7 +61,7 @@ export function useLessonSidePanel({
   const [chatOpen, setChatOpen] = useState(false)
   const [tab, setTab] = useState<LearningSidePaneTab>("chat")
   /** Passage waiting in the side chat's composer. */
-  const [quote, setQuote] = useState<LessonPassage & { id: string }>()
+  const [quote, setQuote] = useState<LessonPassage & { id: string; typed?: string }>()
   /** The panel's width once the user drags it, remembered between visits. */
   const width = usePaneWidth(SIDE_PANE_WIDTH_KEY)
   const setTeachSideChat = useMutation(api.workspaceChats.setTeachSideChat)
@@ -75,9 +75,12 @@ export function useLessonSidePanel({
     []
   )
 
-  /** Opens the side chat, quoting a passage from the lesson when one was picked. */
-  const openChat = useCallback((passage?: LessonPassage) => {
-    if (passage) setQuote({ ...passage, id: createClientMessageId() })
+  /**
+   * Opens the side chat, quoting a passage from the lesson when one was picked, and starting the
+   * question with what was typed to pick it.
+   */
+  const openChat = useCallback((passage?: LessonPassage, typed?: string) => {
+    if (passage) setQuote({ ...passage, id: createClientMessageId(), typed })
     setChatOpen(true)
     setTab("chat")
   }, [])
@@ -243,6 +246,7 @@ export function LessonSidePanel({
                   id: quote.id,
                   messageId: quote.messageId,
                   text: quote.text,
+                  typed: quote.typed,
                 },
               }
             : {}),

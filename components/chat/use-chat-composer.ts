@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 
-import type { ChatCard, ChatPassage } from "@/components/chat/chat-context"
+import type { ChatCard, ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import type { ChatAgentProject } from "@/components/chat/chat-agent-controls"
 import {
   useComposerAttachments,
@@ -83,7 +83,7 @@ function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttac
  * @param options.initialPrompt - Unsent text the owning panel offers, which can change while open.
  * @param options.initialChatId - The chat the owning panel's text belongs to.
  * @param options.uploadProjectId - Project that uploads are saved into, when the chat has one.
- * @param options.lessonQuoteId - Passage quoted from a lesson, which is ready to be asked about.
+ * @param options.lessonQuote - Passage quoted from a lesson, which is ready to be asked about.
  * @param options.onDraftEdited - Tells the owning panel what was typed.
  */
 export function useChatComposer({
@@ -94,7 +94,7 @@ export function useChatComposer({
   chatId,
   chatIdRef,
   uploadProjectId,
-  lessonQuoteId,
+  lessonQuote,
   onDraftEdited,
   onError,
 }: {
@@ -105,7 +105,7 @@ export function useChatComposer({
   chatId: Id<"workspaceChats"> | undefined
   chatIdRef: RefObject<Id<"workspaceChats"> | undefined>
   uploadProjectId: Id<"projects"> | undefined
-  lessonQuoteId: string | undefined
+  lessonQuote: ChatLessonContext["quote"]
   onDraftEdited: ((text: string) => void) | undefined
   onError: (message: string) => void
 }) {
@@ -162,10 +162,22 @@ export function useChatComposer({
   useEffect(() => {
     if (dictation.state === "idle") dictationBase.current = null
   }, [dictation.state])
+  // Typing over a lesson's words quotes them and starts the question, after anything already here.
+  const lessonQuoteId = lessonQuote?.id
+  const quoteTyped = lessonQuote?.typed
+  const [startedQuoteId, setStartedQuoteId] = useState<string>()
+  if (lessonQuoteId !== startedQuoteId) {
+    setStartedQuoteId(lessonQuoteId)
+    if (quoteTyped)
+      setText((current) => (current.trim() ? `${current.trimEnd()} ${quoteTyped}` : quoteTyped))
+  }
   // A newly quoted passage is ready for its question straight away.
   useEffect(() => {
-    if (lessonQuoteId) inputRef.current?.focus()
-  }, [inputRef, lessonQuoteId])
+    const field = inputRef.current
+    if (!lessonQuoteId || !field) return
+    field.focus()
+    if (quoteTyped) field.setSelectionRange(field.value.length, field.value.length)
+  }, [inputRef, lessonQuoteId, quoteTyped])
 
   return {
     text,

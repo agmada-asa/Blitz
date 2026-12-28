@@ -241,7 +241,7 @@ export function ChatWorkspace({
     chatId,
     chatIdRef: view.chatIdRef,
     uploadProjectId: homeProjectId,
-    lessonQuoteId: lesson?.quote?.id,
+    lessonQuote: lesson?.quote,
     onDraftEdited,
     onError: setError,
   })
@@ -553,6 +553,7 @@ export function ChatWorkspace({
                 }))}
                 defaultLabProjectId={agent.workingProjectId ?? homeProjectId}
                 onOpenSource={onOpenSource ?? setSourceSelection}
+                onAnnotated={composer.focus}
                 onEditing={() => setError("")}
                 onCopyFailed={() => setError("This message could not be copied.")}
               />

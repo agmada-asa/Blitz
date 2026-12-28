@@ -19,8 +19,12 @@ export function useDraftAnnotations() {
   const [items, setItems] = useState<FloatingAnnotation[]>([])
   const [expandedId, setExpandedId] = useState<string>()
 
-  /** Creates a new draft annotation anchored to the selected text on an assistant reply. */
-  const add = useCallback((messageId: string, selectedText: string): void => {
+  /**
+   * Creates a new draft annotation anchored to the selected text on an assistant reply, and opens it.
+   *
+   * @param typed - What the learner typed to start it, if they did.
+   */
+  const add = useCallback((messageId: string, selectedText: string, typed?: string): void => {
     const id = crypto.randomUUID()
     const now = Date.now()
     setItems((current) =>
@@ -32,6 +36,7 @@ export function useDraftAnnotations() {
           messageId,
           selectedText,
           note: "",
+          ...(typed ? { typed } : {}),
           createdAt: now,
           isDraft: true,
         },

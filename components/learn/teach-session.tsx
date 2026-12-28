@@ -872,6 +872,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               scrollRef={scrollRef}
               columnRef={columnRef}
               heldRange={panel.quote?.range}
+              // A voice lesson's bar takes the place of the box to type in.
+              typing={!voice.on}
               onAsk={panel.openChat}
             />
           ) : null}

@@ -5,7 +5,8 @@
  * scrolls or moves the pointer, a faint Blitz mark sits in the margin beside
  * the line being read; hovering turns it accent and highlights the sentence or
  * component it would quote, and pressing it asks about that. Selecting text
- * shows an Ask Blitz button beneath the selection, for anything more precise.
+ * shows an Ask Blitz button beneath the selection, for anything more precise;
+ * typing does the same as the button and starts the question.
  *
  * Both read the rendered lesson through `lib/client/lesson-passage-dom.ts` and
  * hand the passage to the Teach screen, which opens the side chat with it.
@@ -15,6 +16,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { Button } from "@/components/ui/button"
+import { useTypingOnSelection } from "@/hooks/use-typing-on-selection"
 import {
   passageAtPoint,
   selectedPassage,
@@ -40,8 +42,10 @@ type TeachAskOverlayProps = {
   columnRef: RefObject<HTMLDivElement | null>
   /** The passage already quoted in the side chat, kept highlighted. */
   heldRange?: Range
-  /** Opens the side chat with a passage. */
-  onAsk: (passage: LessonPassage) => void
+  /** Whether typing over selected text asks about it. */
+  typing: boolean
+  /** Opens the side chat with a passage, and what was typed to start the question. */
+  onAsk: (passage: LessonPassage, typed?: string) => void
 }
 
 /**
@@ -52,6 +56,7 @@ export function TeachAskOverlay({
   scrollRef,
   columnRef,
   heldRange,
+  typing,
   onAsk,
 }: TeachAskOverlayProps) {
   const [mark, setMark] = useState<{ left: number; top: number } | null>(null)
@@ -188,6 +193,17 @@ export function TeachAskOverlay({
     return () => setLessonHighlight(null)
   }, [markActive, heldRange])
 
+  /** Asks about the selected text, with whatever was typed to start the question. */
+  const askSelection = (typed?: string): void => {
+    if (!selection) return
+    onAsk(selection.passage, typed)
+    window.getSelection()?.removeAllRanges()
+    setSelection(null)
+    // The chat opening narrows the lesson, so the mark's last place can be on top of it.
+    setMarkAwake(false)
+  }
+  useTypingOnSelection(typing && selection !== null, askSelection)
+
   /** Marks the control as hovered or focused, which holds its target still. */
   function setActive(active: boolean) {
     markActiveRef.current = active
@@ -229,11 +245,8 @@ export function TeachAskOverlay({
           style={{ left: selection.left, top: selection.top }}
           // Pressing must not clear the selection before it's read.
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            onAsk(selection.passage)
-            window.getSelection()?.removeAllRanges()
-            setSelection(null)
-          }}
+          onClick={() => askSelection()}
+          title={typing ? "Ask Blitz about this, or just start typing" : undefined}
           className="absolute z-20 gap-1.5 rounded-full bg-brand text-brand-foreground shadow-md hover:bg-brand/85"
         >
           <BlitzLogo size={14} mono />

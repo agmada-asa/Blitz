@@ -26,6 +26,8 @@ export type FloatingAnnotation = {
   messageId: string
   selectedText: string
   note: string
+  /** What was typed to start a note that isn't saved yet, which its field opens with. */
+  typed?: string
   createdAt?: number
   isDraft?: boolean
 }
@@ -38,7 +40,8 @@ interface FloatingAnnotationChipProps {
   isExpanded: boolean
   isReadOnly?: boolean
   onToggleExpand: (id: string) => void
-  onSave?: (id: string, note: string) => void
+  /** Keeps the note. `withEnter` is set when Enter saved it, rather than a press somewhere. */
+  onSave?: (id: string, note: string, withEnter?: boolean) => void
   onDelete?: (id: string) => void
 }
 
@@ -75,10 +78,17 @@ export function FloatingAnnotationChip({
   onDelete,
 }: FloatingAnnotationChipProps) {
   const readOnly = isReadOnly || annotation.isDraft === false
-  const [draftNote, setDraftNote] = useState(annotation.note)
+  const [draftNote, setDraftNote] = useState(annotation.note || annotation.typed || "")
   const [prevPropNote, setPrevPropNote] = useState(annotation.note)
   const cardRef = useRef<HTMLDivElement>(null)
+  const fieldRef = useRef<HTMLTextAreaElement>(null)
   const [opensAbove, setOpensAbove] = useState(false)
+
+  // A field that opens with text in it starts with the cursor before it.
+  useLayoutEffect(() => {
+    const field = isExpanded ? fieldRef.current : null
+    field?.setSelectionRange(field.value.length, field.value.length)
+  }, [isExpanded])
 
   // Placed before it is painted, and only as it opens, so it doesn't jump while in use.
   useLayoutEffect(() => {
@@ -93,13 +103,13 @@ export function FloatingAnnotationChip({
   }
 
   /** Commits the edited note and collapses the bubble, or auto-deletes if empty. */
-  const handleSave = (): void => {
+  const handleSave = (withEnter = false): void => {
     if (readOnly) return
     const trimmed = draftNote.trim()
     if (!trimmed) {
       onDelete?.(annotation.id)
     } else {
-      onSave?.(annotation.id, trimmed)
+      onSave?.(annotation.id, trimmed, withEnter)
     }
   }
 
@@ -171,13 +181,15 @@ export function FloatingAnnotationChip({
   const handleTextareaKeyDown = (
     event: KeyboardEvent<HTMLTextAreaElement>
   ): void => {
+    // Enter that accepts what an input method suggests isn't for the note. Safari only marks it with this key code.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     if (event.key === "Enter") {
       if (event.shiftKey) {
         // Shift+Enter creates a new line in the textarea
         return
       }
       event.preventDefault()
-      handleSave()
+      handleSave(true)
     }
   }
 
@@ -262,6 +274,7 @@ export function FloatingAnnotationChip({
           ) : (
             <div className="mt-2.5 space-y-2">
               <Textarea
+                ref={fieldRef}
                 autoFocus
                 rows={2}
                 maxLength={4_000}
@@ -286,7 +299,7 @@ export function FloatingAnnotationChip({
                   type="button"
                   size="sm"
                   className="h-7 px-2.5 text-xs gap-1 bg-brand hover:brightness-110 text-brand-foreground font-medium"
-                  onClick={handleSave}
+                  onClick={() => handleSave()}
                 >
                   <HugeiconsIcon icon={Tick02Icon} size={13} strokeWidth={2.5} />
                   Save

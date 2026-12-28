@@ -29,8 +29,11 @@ export type ChatCard = {
 export type ChatLessonContext = {
   /** Module the side chat belongs to; its sources ground the answers. */
   projectId: Id<"projects">
-  /** Passage quoted into the composer, sent with the next message. */
-  quote?: { id: string; messageId: string; text: string }
+  /**
+   * Passage quoted into the composer, sent with the next message. `typed` starts the question,
+   * when typing over the selected words is what quoted them.
+   */
+  quote?: { id: string; messageId: string; text: string; typed?: string }
   /** The section being read, attached the first time a question touches it. */
   section?: { title: string; text: string }
   /** The quote was sent or removed. */
