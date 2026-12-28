@@ -42,6 +42,10 @@ function fakeClient(delays: number[]) {
       answer = value
       for (const callback of [...live]) callback()
     },
+    /** Sets the answer the client still holds, telling nobody. */
+    leaveBehind(value: unknown) {
+      answer = value
+    },
     subscriptions: () => subscriptions,
     live: () => live.size,
   }
@@ -112,6 +116,28 @@ test("a page opened on a failure left behind reads as loading, then asks again",
   await settle()
   assert.equal(fake.subscriptions(), 2)
   stop()
+})
+
+test("a single read still fails once every try has", async () => {
+  const fake = fakeClient([1])
+  const watch = fake.watch()
+  // As `client.query` does: it stops listening, then reads the answer.
+  const read = new Promise((resolve, reject) => {
+    const stop = watch.onUpdate(() => {
+      stop()
+      fake.leaveBehind(busy())
+      try {
+        resolve(watch.localQueryResult())
+      } catch (error) {
+        reject(error)
+      }
+    })
+  })
+  const failed = assert.rejects(read, /timed out/)
+  fake.give(busy())
+  await settle()
+  fake.give(busy())
+  await failed
 })
 
 test("any other failure is shown at once and not asked again", async () => {

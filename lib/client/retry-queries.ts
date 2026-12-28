@@ -81,11 +81,13 @@ export function retryBusyQueries(
     const watch = watchQuery(query, ...rest)
     const args = (rest[0] ?? {}) as Record<string, Value>
     const key = getFunctionName(query) + JSON.stringify(convexToJson(args))
+    /** What this watch subscribed to. `client.query` reads its answer just after it unsubscribes. */
+    let subscribedTo: Asked | undefined
 
     return {
       ...watch,
       localQueryResult: () => {
-        const entry = asked.get(key)
+        const entry = asked.get(key) ?? subscribedTo
         try {
           const answer = watch.localQueryResult()
           // Between two tries the client has no answer of its own.
@@ -111,6 +113,7 @@ export function retryBusyQueries(
           ask(entry, watch)
         }
         const subscribed = entry
+        subscribedTo = entry
         // Its own function each time, so one callback can be registered twice.
         const listener = () => callback()
         subscribed.listeners.add(listener)
