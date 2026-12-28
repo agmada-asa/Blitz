@@ -96,6 +96,32 @@ async function findAttachmentDocument(
   return null
 }
 
+/** Most attached files looked up at once: quicker than one by one, without flooding the database. */
+const LOOKUPS_AT_ONCE = 6
+
+/**
+ * Finds every attached chat document, a few at a time.
+ *
+ * @returns Each attachment's document in the attachments' order; null for one
+ *   that has none or isn't owned by this chat.
+ */
+async function findAttachmentDocuments(
+  client: ConvexHttpClient,
+  attachments: readonly { documentId?: Id<"chatDocuments">; ownerToken?: string }[],
+  owners: AttachmentOwners
+) {
+  const found: Awaited<ReturnType<typeof findAttachmentDocument>>[] = []
+  for (let start = 0; start < attachments.length; start += LOOKUPS_AT_ONCE)
+    found.push(
+      ...(await Promise.all(
+        attachments
+          .slice(start, start + LOOKUPS_AT_ONCE)
+          .map((attachment) => findAttachmentDocument(client, attachment, owners))
+      ))
+    )
+  return found
+}
+
 /** Copies attached chat documents into the workspace under attachments/ and annotates them with paths. */
 export async function stageWorkspaceAttachments(
   client: ConvexHttpClient,
@@ -106,9 +132,9 @@ export async function stageWorkspaceAttachments(
   const attachmentsDir = join(workspaceDirectory, "attachments")
   let dirCreated = false
 
-  for (const attachment of attachments) {
-    if (!attachment.documentId) continue
-    const document = await findAttachmentDocument(client, attachment, owners)
+  const documents = await findAttachmentDocuments(client, attachments, owners)
+  for (const [index, attachment] of attachments.entries()) {
+    const document = documents[index]
     if (!document) continue
 
     const storageId =
@@ -183,9 +209,10 @@ export async function resolveSubmittedAttachments(
     96_000 -
       attachments.reduce((sum, attachment) => sum + attachment.text.length, 0)
   )
-  for (const attachment of attachments) {
+  const documents = await findAttachmentDocuments(client, attachments, owners)
+  for (const [index, attachment] of attachments.entries()) {
     if (!attachment.documentId) continue
-    const document = await findAttachmentDocument(client, attachment, owners)
+    const document = documents[index]
     if (!document)
       throw new Error("Attached file was not found or is not owned by this chat")
     attachment.label = document.filename

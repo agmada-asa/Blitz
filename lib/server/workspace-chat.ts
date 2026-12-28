@@ -9,6 +9,7 @@ import {
 } from "../interactive-blocks.ts"
 import { isTeachRedoStyle, type TeachRedoStyle } from "../teach.ts"
 import { TUTOR_REPLY_GUIDANCE } from "../teaching-voice.ts"
+import { MAX_REPLAY_ATTACHMENTS } from "../chat-replay.ts"
 import { vizAttachmentPage } from "../viz-pages.ts"
 import { BLITZ_GUIDE_PROMPT } from "./blitz-guide.ts"
 
@@ -16,8 +17,6 @@ import { BLITZ_GUIDE_PROMPT } from "./blitz-guide.ts"
 export const MAX_WORKSPACE_CHAT_MESSAGE_LENGTH = 4_000
 /** Maximum attachment text accepted in one request. */
 export const MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS = 96_000
-/** Maximum historical attachments replayed into one model turn. */
-export const MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS = 8
 /** Server-owned prompt used to resume an interrupted assistant response. */
 export const WORKSPACE_CHAT_CONTINUATION_PROMPT =
   "Continue the interrupted response from where it stopped. Do not repeat text that was already completed."
@@ -578,7 +577,7 @@ export function mergeWorkspaceChatReplay(
     if (
       projectIds.length >= 3 ||
       files + projectIds.length + (card ? 1 : 0) >=
-        MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS
+        MAX_REPLAY_ATTACHMENTS
     )
       break
     if (!projectIds.includes(projectId)) projectIds.push(projectId)
@@ -596,7 +595,7 @@ export function mergeWorkspaceChatReplay(
       if (pages.has(page)) continue
     } else if (
       files + projectIds.length + (card ? 1 : 0) >=
-      MAX_WORKSPACE_CHAT_REPLAY_ATTACHMENTS
+      MAX_REPLAY_ATTACHMENTS
     )
       continue
     else files += 1
