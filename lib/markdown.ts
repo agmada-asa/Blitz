@@ -1,5 +1,5 @@
 /** Shares Markdown parsing and safe external-link policy between web and native chat. */
-import { lexer, Marked, type Token, type TokenizerExtension } from "marked"
+import { Lexer, lexer, Marked, type Token, type TokenizerExtension } from "marked"
 import { decodeHTML } from "entities"
 
 import { splitMentions } from "./chat-mentions.ts"
@@ -265,6 +265,16 @@ function isCompleteJson(body: string[]): boolean {
   }
 }
 
+/** Picks the parser that reads formulas, and what a message mentions if it mentions anything. */
+function messageParser(mentions: readonly { label: string }[] = []): Marked {
+  return mentions.length
+    ? new Marked(
+        { gfm: true, breaks: true },
+        { extensions: [mathExtension("block"), mathExtension("inline"), mentionExtension(mentions)] }
+      )
+    : markdownParser
+}
+
 /**
  * Tokenizes GFM; web renderers opt into formulas while native and speech consumers retain plain tokens.
  * @param options.mentions What the message mentions with `@`, each of which becomes a `MentionToken`. Reads formulas too.
@@ -274,14 +284,26 @@ export function parseMarkdown(
   options: { math?: boolean; mentions?: readonly { label: string }[] } = {}
 ): Token[] {
   const source = repairBrokenFenceClosers(text)
-  if (options.mentions?.length)
-    return new Marked(
-      { gfm: true, breaks: true },
-      { extensions: [mathExtension("block"), mathExtension("inline"), mentionExtension(options.mentions)] }
-    ).lexer(source)
-  return options.math
-    ? markdownParser.lexer(source)
+  return options.math || options.mentions?.length
+    ? messageParser(options.mentions).lexer(source)
     : lexer(source, { gfm: true, breaks: true })
+}
+
+/**
+ * Tokenizes the inside of one paragraph or heading, formulas and mentions
+ * included, as `parseMarkdown` does within a whole message. Joined, the tokens'
+ * `raw` is the text, which is how `markdown-draft.ts` finds where each one is.
+ */
+export function parseInlineMarkdown(
+  text: string,
+  mentions?: readonly { label: string }[]
+): Token[] {
+  return new Lexer({ ...messageParser(mentions).defaults }).inlineTokens(text)
+}
+
+/** Reads a formula on lines of its own, if the text starts with one. Its `raw` includes the last line break. */
+export function mathBlockAt(text: string): MathToken | undefined {
+  return mathToken(text, true)
 }
 
 /** Decodes Markdown entities as literal text, never as markup. */
