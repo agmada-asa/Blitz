@@ -52,6 +52,19 @@ export function indentOf(line: string): number {
 }
 
 /**
+ * How far after the start of its marker a list item's text starts, which is
+ * how far in a line has to be to belong to the item.
+ *
+ * @param marker - The marker alone, such as `-` or `10.`.
+ * @param space - What is between it and the text. The parser counts a tab here as three spaces.
+ */
+export function itemWidth(marker: string, space: string): number {
+  const gap = space.replace(/\t/g, "   ").length
+  // Text far from its marker is code, which starts one space after it.
+  return marker.length + (gap > CODE_INDENT ? 1 : gap)
+}
+
+/**
  * Splits a draft into styled stretches.
  *
  * @param mentions - What it may mention with `@`, whose names are kept from being read as Markdown.
@@ -205,15 +218,14 @@ export function draftRuns(text: string, mentions: readonly { label: string }[] =
         quoted = true
       } else if (item) {
         const marker = item[2].trimEnd()
-        const space = item[2].length - marker.length
+        const space = item[2].slice(marker.length)
         emit(item[1].length, styles)
         emit(marker.length, [...styles, "bullet"])
-        emit(space, styles)
+        emit(space.length, styles)
         emit(item[4]?.length ?? 0, [...styles, "bullet"])
         if (!quoted) {
           const column = (item === first ? 0 : (items.at(-1) ?? 0)) + indentOf(item[1])
-          // Text far from its marker is code, which starts one space after it.
-          items = [...items.filter((open) => open <= column), column + marker.length + (space > CODE_INDENT ? 1 : space)]
+          items = [...items.filter((open) => open <= column), column + itemWidth(marker, space)]
         }
       } else break
       line = lineAt(at)
@@ -225,14 +237,17 @@ export function draftRuns(text: string, mentions: readonly { label: string }[] =
     const heading = HEADING.exec(line)
     if (fence) {
       emit(line.length, [...styles, "mark"])
-      const closing = new RegExp(`^[ \\t>]*${fence[1][0]}{${fence[1].length},}[ \\t]*$`)
+      const closing = new RegExp(`^[ \\t]*${fence[1][0]}{${fence[1].length},}[ \\t]*$`)
       while (at < text.length) {
         const next = lineAt(at + 1)
+        const quote = quoted ? QUOTE.exec(next)?.[0] : ""
         // Code ends with the quote or the list item it is in.
-        if (quoted ? !QUOTE.test(next) : next.trim() && indentOf(next) < (items.at(-1) ?? 0)) break
+        if (quote === undefined || (!quoted && next.trim() && indentOf(next) < (items.at(-1) ?? 0))) break
         lineBreak()
-        const closed = closing.test(next)
-        emit(next.length, [...styles, closed ? "mark" : "code"])
+        emit(quote.length, [...styles, "mark"])
+        const code = next.slice(quote.length)
+        const closed = closing.test(code) && (quoted || depthOf(code) < CODE_INDENT)
+        emit(code.length, [...styles, closed ? "mark" : "code"])
         if (closed) break
       }
     } else if (block) {
@@ -267,15 +282,19 @@ export function draftRuns(text: string, mentions: readonly { label: string }[] =
   return runs
 }
 
-/** A message's lines without Markdown's symbols, leaving out lines that have nothing else. */
+/** A message's lines without Markdown's symbols, leaving out lines that have nothing else, or only a list's marker. */
 export function draftLines(text: string, mentions: readonly { label: string }[] = []): string[] {
-  return draftRuns(text, mentions)
-    .filter(({ styles }) => !styles.includes("mark"))
-    .map(({ start, end }) => text.slice(start, end))
-    .join("")
-    .split("\n")
+  const kept = draftRuns(text, mentions).filter(({ styles }) => !styles.includes("mark"))
+  /** Puts stretches together again, split into lines. No marker has a line break, so leaving them out keeps the lines. */
+  const linesOf = (runs: readonly DraftRun[]): string[] =>
+    runs
+      .map(({ start, end }) => text.slice(start, end))
+      .join("")
+      .split("\n")
+  const words = linesOf(kept.filter(({ styles }) => !styles.includes("bullet")))
+  return linesOf(kept)
+    .filter((_, index) => words[index].trim())
     .map((line) => line.replace(/\s+/g, " ").trim())
-    .filter(Boolean)
 }
 
 /** A message on one line without Markdown's symbols, for places too small to show its formatting. */

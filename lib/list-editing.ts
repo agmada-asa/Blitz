@@ -8,7 +8,7 @@
  * is what puts one list inside another once the message is drawn.
  */
 
-import { draftRuns, indentOf } from "./markdown-draft.ts"
+import { draftRuns, indentOf, itemWidth } from "./markdown-draft.ts"
 
 /** The text after an edit, and where its cursor goes. */
 export type TextEdit = { text: string; cursor: number }
@@ -39,11 +39,12 @@ function itemAt(text: string, cursor: number) {
  *
  * @param from - The first line to look at.
  * @param next - The number the first of them gets.
+ * @param widened - How much wider the number of the item above those lines became.
  */
-function renumber(lines: string[], from: number, indent: number, delimiter: string, next: number): void {
+function renumber(lines: string[], from: number, indent: number, delimiter: string, next: number, widened = 0): void {
   let number = next
   /** How much wider the last number became, which moves what is inside its item. */
-  let wider = 0
+  let wider = widened
   /** Whether there has been a blank line. What is inside an item goes on after one, but its list may be another. */
   let apart = false
   for (let index = from; index < lines.length; index += 1) {
@@ -105,7 +106,10 @@ export function continueList(text: string, cursor: number): TextEdit | undefined
   const next = `${indent}${number ? `${Number(number) + 1}${delimiter}` : marker}${space}${box ? `[ ]${box.slice(3)}` : ""}`
   const before = `${text.slice(0, cursor)}\n${next}`
   const lines = (before + text.slice(cursor)).split("\n")
-  if (number) renumber(lines, before.split("\n").length, indentOf(line), delimiter, Number(number) + 2)
+  if (number) {
+    const widened = String(Number(number) + 1).length - number.length
+    renumber(lines, before.split("\n").length, indentOf(line), delimiter, Number(number) + 2, widened)
+  }
   return { text: lines.join("\n"), cursor: before.length }
 }
 
@@ -126,25 +130,40 @@ export function shiftItem(text: string, cursor: number, way: "in" | "out"): Text
   let to = above?.indent ?? 0
   if (way === "in") {
     if (!above) return undefined
-    to += above.item[2].length + 1
+    to += itemWidth(above.item[2], above.item[5])
     // Already inside the item above.
     if (to <= from) return undefined
   } else if (!from) return undefined
 
-  lines[index] = reindent(line, to - from)
-  for (let inside = index + 1; inside < lines.length; inside += 1) {
-    // A blank line doesn't end an item: what is indented for it after one is still inside it.
-    if (!lines[inside].trim()) continue
-    if (indentOf(lines[inside]) <= from) break
-    lines[inside] = reindent(lines[inside], to - from)
+  /** The number an item gets from the one above it at its own indent, or 1 when it starts a list. */
+  const numberAt = (at: number, indent: number): number => {
+    const sibling = itemAbove(lines, at, indent)
+    return sibling?.indent === indent && sibling.item[4] === item[4] ? Number(sibling.item[3]) + 1 : 1
   }
-  if (item[3]) {
-    const sibling = itemAbove(lines, index, to)
-    const number =
-      sibling?.indent === to && sibling.item[4] === item[4] ? Number(sibling.item[3]) + 1 : 1
-    renumber(lines, index, to, item[4], number)
-    // Those left behind close the gap, or start a list of their own inside this item.
-    renumber(lines, index + 1, from, item[4], way === "in" ? Number(item[3]) : 1)
+
+  lines[index] = reindent(line, to - from)
+  let after = index + 1
+  for (; after < lines.length; after += 1) {
+    // A blank line doesn't end an item: what is indented for it after one is still inside it.
+    if (!lines[after].trim()) continue
+    if (indentOf(lines[after]) <= from) break
+    lines[after] = reindent(lines[after], to - from)
+  }
+  if (item[3]) renumber(lines, index, to, item[4], numberAt(index, to))
+  if (way === "in") {
+    // Those left behind close the gap.
+    if (item[3]) renumber(lines, index + 1, from, item[4], Number(item[3]))
+  } else if (after < lines.length && indentOf(lines[after]) > to) {
+    // Those left behind go inside this item, so they start where its text does.
+    const [, , marker, , , space] = ITEM.exec(lines[index])!
+    const indent = to + itemWidth(marker, space)
+    const by = indent - indentOf(lines[after])
+    for (let left = after; left < lines.length; left += 1) {
+      if (!lines[left].trim()) continue
+      if (indentOf(lines[left]) <= to) break
+      lines[left] = reindent(lines[left], by)
+    }
+    if (item[3]) renumber(lines, after, indent, item[4], numberAt(after, indent))
   }
   return { text: lines.join("\n"), cursor: Math.max(start, cursor + lines[index].length - line.length) }
 }

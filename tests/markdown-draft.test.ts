@@ -119,6 +119,10 @@ const MESSAGES = [
   "1. - *a*\n     b\n\n     **c**\n   - d",
   "- a\n\n  $$\n  b\n  $$\n  *c*",
   "* * *\n*a*\n***\n**b**",
+  "```md\n> ```\n**x**\n```\nafter **b**",
+  "```\na\n    ```\n*x*\n```\n*b*",
+  "> ```\n> x = *1*\n> ```\n> *b*",
+  "-\ta\n\n    *b*",
 ]
 
 /** Collects the words that kinds of token cover in a sent message, in order. */
