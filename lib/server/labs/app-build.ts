@@ -35,17 +35,20 @@ export type LabAttached = NonNullable<Doc<"labs">["attached"]>
 
 /**
  * Sends a message with full access to the project's folder. A new chat runs on the model chosen for labs.
+ * The chat is given that access too, so a reply that is steered or continued can still finish the lab.
  * @param chatId The chat to carry on in, or nothing for a new one.
  * @param attached Files and other projects that go with the message.
  * @returns The chat and its reply, once the turn is saved.
  * @throws When the chat can't take the message, with a reason for the learner.
  */
 async function sendWork(
+  client: ConvexHttpClient,
   projectId: Id<"projects">,
   message: string,
   chatId?: Id<"workspaceChats">,
   attached?: LabAttached
 ): Promise<Reply> {
+  const saved = chatId ? await client.query(api.chatAgents.getSettings, { chatId }) : undefined
   const response = await fetch(`${serverUrl()}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -57,6 +60,7 @@ async function sendWork(
       projectIds: attached?.projectIds ?? [],
       attachments: (attached?.files ?? []).map((file) => ({ kind: "file", ...file })),
       access: "full",
+      ...(saved ? { savedAccess: saved.access } : {}),
       additionalInstructions: "",
       workingProjectId: projectId,
     }),
@@ -109,7 +113,7 @@ export async function startLabWork(
     try {
       // The agent's environment is fixed when its turn starts, so npm has to be there by then.
       await ensureLabNode()
-      const reply = await sendWork(options.projectId, options.message, options.chatId, options.attached)
+      const reply = await sendWork(client, options.projectId, options.message, options.chatId, options.attached)
       await client.mutation(api.labApps.setWork, { labId: options.labId, reply })
       return {}
     } catch (failure) {

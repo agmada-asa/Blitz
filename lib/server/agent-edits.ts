@@ -98,11 +98,13 @@ async function realPath(path: string, links = MAX_LINKS): Promise<string> {
 }
 
 /**
- * Returns whether a path means the same to every runtime: not `~`, a URL, or
- * one that goes back up, which can come out somewhere else through a link.
+ * Returns whether a path means the same to every runtime: not `~`, a URL, one
+ * with spaces around it, which some trim, or one that goes back up, which can
+ * come out somewhere else through a link.
  */
 function isPlainPath(path: string): boolean {
   return (
+    path === path.trim() &&
     !path.startsWith("~") &&
     !/^[a-z][a-z0-9+.-]*:/i.test(path) &&
     !path.split(/[\\/]/).includes("..")

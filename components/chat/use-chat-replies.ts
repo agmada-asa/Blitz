@@ -430,6 +430,7 @@ export function useChatReplies({
       started = true
       savedChatId = startedChatId
       if (!targetChatId) {
+        savePick(startedChatId)
         lesson?.onChatStarted(startedChatId)
         if (aboutSubject) {
           onCardChatStarted?.(startedChatId)
@@ -442,7 +443,6 @@ export function useChatReplies({
       reply.chatId = startedChatId
       track([...inFlightRef.current])
       if (!following) return
-      if (!targetChatId) savePick(startedChatId)
       if (options.buildIn) return agent.showBuildAccess(options.buildIn)
       if (!targetChatId) createdChatIdRef.current = startedChatId
       onOpenChat(startedChatId, true)

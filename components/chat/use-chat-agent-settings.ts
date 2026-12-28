@@ -59,8 +59,10 @@ export function useChatAgentSettings({
   const settings = useQuery(api.settings.get)
   /** Level chosen for a new chat, or for a saved one until the choice is saved. */
   const [picked, showPicked] = useState<{ access: ChatAccess }>()
-  /** The same choice, for a message that was being sent as it was made. */
+  /** The same choice, for what finishes after it was made. */
   const pickedRef = useRef<{ access: ChatAccess }>(undefined)
+  /** The new chat on screen while its first message is sent, and the level picked for it since. */
+  const startingRef = useRef<{ access?: ChatAccess }>(undefined)
   const [workingProjectId, setWorkingProjectId] = useState(initialProjectId)
   /** Whether the working project was changed here, so it wins over the chat's saved one. */
   const [touched, setTouched] = useState(false)
@@ -159,7 +161,10 @@ export function useChatAgentSettings({
     changeAccess: (level: ChatAccess): void => {
       const pick = { access: level }
       setPicked(pick)
-      if (!chatId) return
+      if (!chatId) {
+        if (startingRef.current) startingRef.current.access = level
+        return
+      }
       void save(chatId, level).then(() => {
         // By now the chat's saved level is on screen, unless another was picked since.
         if (pickedRef.current === pick) setPicked(undefined)
@@ -167,15 +172,15 @@ export function useChatAgentSettings({
     },
 
     /**
-     * Notes the level a new chat's first message is sent with.
+     * Keeps a level picked while a new chat's first message is being sent.
      *
-     * @returns Saves to the chat, once it exists, a level picked in the meantime.
+     * @returns Saves it to the chat once that exists, even if another is on screen by then.
      */
     holdPick: () => {
-      const sent = pickedRef.current
+      const starting: { access?: ChatAccess } = {}
+      startingRef.current = starting
       return (newChatId: Id<"workspaceChats">): void => {
-        const pick = pickedRef.current
-        if (pick && pick !== sent) void save(newChatId, pick.access)
+        if (starting.access) void save(newChatId, starting.access)
       }
     },
 
@@ -221,6 +226,7 @@ export function useChatAgentSettings({
 
     /** Drops changes made here, as another chat opens. */
     reset: (): void => {
+      startingRef.current = undefined
       setPicked(undefined)
       setTouched(false)
     },
@@ -231,6 +237,7 @@ export function useChatAgentSettings({
      * and a new one starts in the project given, or in none.
      */
     startOver: (projectId?: Id<"projects">): void => {
+      startingRef.current = undefined
       setPicked(undefined)
       setTouched(false)
       setWorkingProjectId(projectId)

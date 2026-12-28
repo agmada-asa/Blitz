@@ -74,6 +74,8 @@ test("leaves everything else to the learner", async () => {
     "~/.zshrc",
     "~root/a.md",
     "file:///etc/hosts",
+    " Sources/slides.pdf",
+    " /etc/hosts",
     "link/../a.md",
     // Run by something else later: Git, the agents, and Blitz's labs.
     ".git/hooks/pre-commit",

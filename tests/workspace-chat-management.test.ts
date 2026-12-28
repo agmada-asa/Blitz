@@ -538,6 +538,17 @@ test("handOff moves a chat stopped at a usage limit to another provider", async 
   assert.equal((await db.get(turn.chatId))!.providerHandoff, undefined)
 })
 
+test("handOff saves the level of a chat from before there were levels", async () => {
+  const { fail, handOff } = await loadHandlers()
+  const db = new MemoryDb()
+  const turn = seedRunningChat(db)
+  await db.patch(turn.chatId, { providerId: "codex" })
+  await fail({ db }, { ...turn, error: "You've reached the usage limit.", reason: "usage-limit" })
+  await handOff({ db }, { ...turn, providerId: "claude-code" })
+  // Without it, the chat would go by the old setting of the provider it moved to.
+  assert.equal((await db.get(turn.chatId))!.agentAccess, "ask")
+})
+
 test("every field of an agent's step can be saved", async () => {
   await loadHandlers()
   const { saveProviderEvents } = (await import("../convex/workspaceChats.ts")) as unknown as {

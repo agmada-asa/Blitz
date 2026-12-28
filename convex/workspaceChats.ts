@@ -1585,6 +1585,8 @@ export const handOff = mutation({
     const fromSessionId = chat.providerSessionId ?? chat.codexThreadId
     await ctx.db.patch(chat._id, {
       providerId,
+      // An older chat goes by its provider's old setting, which the new one's could widen.
+      agentAccess: await chatAccessFor(ctx, chat),
       providerInstanceId: undefined,
       providerSessionId: undefined,
       providerModel: undefined,
