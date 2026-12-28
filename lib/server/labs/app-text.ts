@@ -26,9 +26,13 @@ const LEFT_OUT = /(^(package-lock|npm-shrinkwrap)\.json$|-lock\.(json|ya?ml)$|\.
 /** Files that hold data or notes rather than code, where a name like "token" means a real one. */
 const HOLDS_DATA = /\.(json|csv|txt|md|ya?ml|toml|xml|sqlite3?|db3?)$/i
 
-/** Words in a path that say its data is private, between anything that isn't a letter. */
+/**
+ * Words in a path that say its data is private, between anything that isn't a
+ * letter. Any word can run into "token" or "password", as in `accesstoken`, but
+ * only some into "key", since "monkey" and "turkey" end in it too.
+ */
 const PRIVATE_WORD =
-  /(^|[^a-z])(keys?|apikeys?|tokens?|pass|passwd|passwords?|passphrases?|pw|auth|oauth|creds?|cookies?|service[^a-z]?accounts?|adminsdk)([^a-z]|$)/i
+  /(^|[^a-z])([a-z]*(tokens?|passwords?|passwd|passphrases?)|(api|access|auth|private|client|secret|session|ssh|rsa|aws|openai|github|my)?keys?|pass|pw|auth|oauth|creds?|cookies?|service[^a-z]?accounts?|adminsdk)([^a-z]|$)/i
 
 /**
  * Whether a file's path says that it holds something private. Code is only

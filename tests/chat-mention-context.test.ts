@@ -289,8 +289,8 @@ test("a lab is read from its own folder, without secrets, links or packages", as
 test("a lab's files that look like keys or passwords stay on the computer, and its code doesn't", async () => {
   const root = await mkdtemp(join(tmpdir(), "blitz-lab-keys-"))
   try {
-    const hidden = ["api-key.txt", "token.json", "authToken.json", "passwords.csv", "service-account.json", "APIKEYS.yml", "keys/prod.txt", "data/tokens.json"]
-    const read = ["tokenizer.js", "tokens.js", "keyboard.json", "data/monkeys.json"]
+    const hidden = ["api-key.txt", "token.json", "authToken.json", "passwords.csv", "service-account.json", "APIKEYS.yml", "keys/prod.txt", "data/tokens.json", "data/accesstoken.json", "data/refreshtoken.txt", "data/privatekey.json", "openaikey.txt"]
+    const read = ["tokenizer.js", "tokens.js", "keyboard.json", "tokenizer.json", "data/monkeys.json"]
     await mkdir(join(root, "keys"))
     await mkdir(join(root, "data"))
     await Promise.all([...hidden, ...read].map((path) => writeFile(join(root, path), `inside ${path}`)))
