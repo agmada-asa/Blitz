@@ -12,6 +12,7 @@ import type { ConvexHttpClient } from "convex/browser"
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { MENTION_KINDS, type ChatMention } from "../../chat-mentions.ts"
+import { requestText } from "../../chat-request-text.ts"
 import { citationLinkProse, passageScore, sourcePassages } from "../../citations.ts"
 import { readTaughtLesson, withoutCitationLabels } from "../../refresh.ts"
 import { CardChatError } from "../card-chat.ts"
@@ -282,6 +283,7 @@ async function chatMention(client: ConvexHttpClient, { id }: ChatMention): Promi
   const chat = await client.query(api.workspaceChats.get, { chatId: id as Id<"workspaceChats"> })
   if (!chat) return null
   const messages = chat.messages
+    .map((message) => ({ ...message, content: requestText(message) }))
     .filter(({ content }) => content.trim())
     .map(({ role, content, citations }) => {
       const text = content

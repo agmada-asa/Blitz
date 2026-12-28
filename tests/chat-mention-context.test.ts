@@ -206,6 +206,8 @@ test("a chat keeps its latest messages and drops the code of interactive pages",
       "workspaceChats:get": () => ({
         messages: [
           message("user", "x".repeat(30_000)),
+          // Sent with only a note, whose words are what was asked.
+          { ...message("user", ""), annotations: [{ selectedText: "a prefix", note: "how long?" }] },
           message("assistant", "Here.\n\n```viz id=a\n<p>secret html</p>\n```\n\nTry it [Page 2](citation:zz)."),
         ],
       }),
@@ -214,7 +216,7 @@ test("a chat keeps its latest messages and drops the code of interactive pages",
   )
   const { text, projectId } = sent.attachments[0]
   assert.ok(text.length <= 24_000)
-  assert.match(text, /BLITZ: Here\.\n\n\[An interactive page\]\n\nTry it Page 2\.$/)
+  assert.match(text, /LEARNER: On your words "a prefix": how long\?\n\nBLITZ: Here\.\n\n\[An interactive page\]\n\nTry it Page 2\.$/)
   assert.equal(projectId, undefined)
 })
 
