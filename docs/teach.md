@@ -151,7 +151,10 @@ There are three ways in (`teach-ask-overlay.tsx`):
 - a faint Blitz mark in the margin beside the line being read, shown while the
   learner scrolls or moves the pointer. Hovering turns it accent and highlights
   what it would quote; pressing opens the chat with that quoted.
-- selecting text, which shows an **Ask Blitz** button under the selection.
+- selecting text, which shows an **Ask Blitz** button under the selection. Typing
+  does the same as the button and starts the question
+  (`hooks/use-typing-on-selection.ts`), except in a voice lesson, which has no box
+  to type in.
 - **Ask Blitz** in the header, which opens the chat with nothing quoted.
 
 The mark quotes one sentence of prose, or a whole component (table, code,

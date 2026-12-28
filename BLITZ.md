@@ -88,7 +88,7 @@ Open a unit, or choose **Start lesson** on a project.
 - Choose a section to go back to it; that never writes anything new. Each section's **⋯** menu teaches it: **Teach this section** for one you haven't reached, or **Teach again** for one you've read, done **More simply**, **With a worked example** or **Shorter**. A section taught again replaces the old version where it sits, and you keep your place.
 - Claims cite your sources. Choose a citation to open the passage beside the lesson.
 - **Next section** moves on. On the last section it reads **Finish lesson**.
-- To ask about something, select the text and choose **Ask Blitz**, use the Blitz mark in the margin, or use **Ask Blitz** in the header. The answer opens at the side, so the lesson doesn't change and you keep your place.
+- To ask about something, select the text and start typing or choose **Ask Blitz**, use the Blitz mark in the margin, or use **Ask Blitz** in the header. The answer opens at the side, so the lesson doesn't change and you keep your place.
 - The **⋯** menu in the header has **Sources**, **Read replies aloud**, **Voice lesson**, **Share unit**, **End session** and **Restart lesson**.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept. If an update fails, **Dismiss** clears the message and the lesson stays as it was.
 
@@ -161,6 +161,8 @@ Chat is a conversation with your AI agent, using your material as evidence.
 
 - Type **@** in a message to mention a lesson, file, lab, recording, chat or project, such as "explain @Week 3 using @Graph explorer". Keep typing to search: any part of a name works, and so does a kind, such as `@lab`. Blitz reads what you mention: a lesson with its files and your answers, a lab with what you've done in it, what is said in a recording, or the messages of a chat. A project is searched for what you ask. You can mention up to 8 things in a message, and press a name in a sent message to open it.
 - The **+** beside the message box adds files or images (images up to 50 MB) or a project, or starts a mention. If the model can't be shown an image, the reply says which one. More than three files fold into one pill, such as **28 images**: press it to see them or take some off. Once sent, press an image or the pill to look through them. Links you paste are read. What you choose **Ask Blitz** on is attached for you.
+- To write a note on part of a reply, select the words and start typing, or choose **Annotate**. **Enter** keeps the note, and your notes go with your next message.
+- Files, links and notes can be sent without a message.
 - Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
 - A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
