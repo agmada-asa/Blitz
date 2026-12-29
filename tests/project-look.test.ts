@@ -138,6 +138,12 @@ test("names choose the icon for their subject, narrow subjects first", () => {
     ["Geopolitics", "globe"],
     ["Multimedia", "megaphone"],
     ["Spacecraft design", "telescope"],
+    // A prefix and a word that only happen to meet don't count.
+    ["Biological Sciences", "dna"],
+    ["Biological Chemistry", "flask"],
+    ["Sociological Theory", "people"],
+    ["Geological Engineering", "wrench"],
+    ["Formal Logic", "puzzle"],
   ]
   for (const [name, icon] of cases) assert.equal(iconForText(name), icon, name)
 })

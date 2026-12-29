@@ -116,7 +116,8 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "puzzle",
         label: "Puzzle",
-        words: String.raw`logic|puzzle|reasoning`,
+        // A whole word start even after a prefix, or "Biological" would be bio + logic.
+        words: String.raw`\blogic|puzzle|reasoning`,
       },
     ],
   },
