@@ -265,9 +265,10 @@ function dictationError(error: unknown): string {
 /**
  * Records a spoken question and hands its text over as it is spoken.
  *
- * `toggle` starts listening and, pressed again, stops and finishes the transcript. The model is
- * warmed as recording starts. Words arrive about once a second while the learner talks, each time
- * as the whole dictation so far, so the caller can replace rather than append.
+ * `toggle` starts listening and, pressed again, stops and finishes the transcript. The microphone opens
+ * at once, and what it hears while the model loads is written down as soon as it's ready. Words arrive
+ * about once a second while the learner talks, each time as the whole dictation so far, so the caller
+ * can replace rather than append.
  *
  * @param onText - Receives the dictation so far; `final` is true once, for the finished transcript.
  */

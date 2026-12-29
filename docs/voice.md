@@ -47,6 +47,7 @@ The browser streams echo-cancelled 16 kHz mono audio over a web socket to `scrip
 A listening worker per connection runs Silero VAD, which finds speech, and Smart Turn, which decides whether you've finished. It asks after 200 ms of silence and every 400 ms after that, and takes the turn at a probability of 0.5 or after 1,400 ms.
 
 - **Captions**: the current stretch is transcribed about every 300 ms, or every 900 ms while only Whisper is available.
+- **Dictation** opens the microphone straight away and loads the models meanwhile. The browser keeps up to a minute of audio, then sends it in one go after a `held` message, so the service doesn't trim or split it before the listening worker has caught up. A conversation loads the models first.
 - **Dictation** commits each stretch at a pause, or after 25 seconds without one.
 - **A head start**: transcription begins at a pause, and is thrown away if you carry on.
 - **Two recognisers**: Parakeet Ultra takes about 0.05 seconds a sentence. Whisper, at about 0.7, takes over when Parakeet Ultra is under 85% sure, hears nothing, or hears a lone word that isn't an everyday one. Only Whisper can be told which of the lesson's words to expect, so a term Parakeet Ultra confidently mishears stays wrong.
