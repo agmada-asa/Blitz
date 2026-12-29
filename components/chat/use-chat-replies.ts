@@ -731,8 +731,11 @@ export function useChatReplies({
     setActionId(messageId)
     onError("")
     try {
+      const failed = chat.attachments.find(
+        ({ clientMessageId, pageError }) => pageError && clientMessageId === original.clientMessageId
+      )?.pageError
       const attachments = [
-        ...pages.takeAttachments({ before: messageId }),
+        ...pages.takeAttachments({ before: messageId, failed }),
         // Read again, since what they point at may have changed. A name edited out is left behind.
         ...mentionsIn(message, mentionedBy(original, chat)).map(mentionAttachment),
       ]

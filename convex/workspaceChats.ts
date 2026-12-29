@@ -20,7 +20,7 @@ import {
 import { isHandoffReason } from "../lib/provider-handoff"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { addTurnNotice } from "../lib/turn-notices"
-import { branchedVizVersions, vizAttachmentPage, vizPages } from "../lib/viz-pages"
+import { branchedVizVersions, vizAttachmentError, vizAttachmentPage, vizPages } from "../lib/viz-pages"
 import {
   boundedText,
   CHAT_HEARTBEAT_MS,
@@ -745,6 +745,8 @@ async function chatView(
       ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
       ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
       ...(attachment.mention ? { mention: attachment.mention } : {}),
+      /** What the message said went wrong in an interactive page, which it says again if it is edited. */
+      pageError: vizAttachmentError(attachment.text),
       url: attachment.url ?? null,
     })),
   }
@@ -1149,6 +1151,25 @@ function pagesOf(messages: readonly Doc<"workspaceChatMessages">[]) {
   return vizPages(messages.map(({ _id, role, content, status }) => ({ id: _id, role, content, status })))
 }
 
+/**
+ * Queues deleting a thread a chat has left behind. A branch that hasn't run yet
+ * may still have to copy it; it is then handed to that branch, which does the
+ * same once it has run.
+ */
+async function releaseThread(
+  ctx: MutationCtx,
+  chatId: Id<"workspaceChats">,
+  thread: NonNullable<Doc<"workspaceChats">["replacedThread"]>
+): Promise<void> {
+  const waiting = await ctx.db
+    .query("workspaceChats")
+    .withIndex("by_fork_session", (index) => index.eq("forkSource.sessionId", thread.threadId))
+    .collect()
+  const branch = waiting.find(({ _id }) => _id !== chatId)
+  if (branch) await ctx.db.patch(branch._id, { replacedThread: thread })
+  else await queueRuntimeThreadDeletion(ctx, { replacedThread: thread })
+}
+
 /** Persists accepted provider identifiers before streaming or completion can fail. */
 export const bindTurn = mutation({
   args: {
@@ -1184,9 +1205,8 @@ export const bindTurn = mutation({
       200
     )
     const now = Date.now()
-    // Any copy has been made by now, and nothing goes back to the thread from before an edit.
-    if (chat.replacedThread)
-      await queueRuntimeThreadDeletion(ctx, { replacedThread: chat.replacedThread })
+    // Any copy has been made by now, and this chat doesn't go back to the thread from before an edit.
+    if (chat.replacedThread) await releaseThread(ctx, chat._id, chat.replacedThread)
     if (args.copiedTurns?.length) {
       const copies = new Map(args.copiedTurns.map(({ from, to }) => [from, to]))
       const earlier = await ctx.db

@@ -67,7 +67,11 @@ class MemoryDb {
         .filter(
           (row) =>
             row.table === table &&
-            filters.every(([field, value]) => row[field] === value)
+            filters.every(([field, value]) => {
+              const [first, nested] = field.split(".") as [string, string?]
+              const found = row[first]
+              return (nested ? (found as Record<string, unknown> | undefined)?.[nested] : found) === value
+            })
         )
         .sort(
           (a, b) => direction * (Number(a.createdAt ?? 0) - Number(b.createdAt ?? 0))
@@ -565,6 +569,39 @@ test("an edited message takes the original's place in the same chat", async () =
   const last = db.rows.find((row) => row.content === "Two, once more")!
   const third = await sendEdit(api, db, chatId, last._id, "Two, a third time")
   assert.deepEqual(third.fork, { sessionId: "session_b", throughTurnId: "turn_1b" })
+})
+
+test("an edit leaves its old session to a branch that has still to copy it", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    { providerId: "claude-code", providerSessionId: "session_a", codexContextReady: true },
+    [
+      { request: "One", reply: "First", turnId: "turn_1" },
+      { request: "Two", reply: "Second", turnId: "turn_2" },
+    ]
+  )
+  const jobs = () =>
+    db.rows.filter((row) => row.table === "runtimeThreadJobs" && row.kind === "delete").map(({ threadId }) => threadId)
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[3] })) as { chatId: string }
+  const edit = await sendEdit(api, db, chatId, ids[2]!, "Two, again")
+  await api.bindTurn!(
+    { db },
+    { chatId, messageId: edit.assistantMessageId, providerSessionId: "session_b", providerTurnId: "turn_b" }
+  )
+  assert.deepEqual(jobs(), [], "the branch still needs it")
+
+  const first = (await api.startTurn!(
+    { db },
+    { chatId: branch.chatId, clientMessageId: "next", message: "Three", attachments: [] }
+  )) as { assistantMessageId: string; fork: unknown }
+  assert.deepEqual(first.fork, { sessionId: "session_a", throughTurnId: "turn_2" })
+  await api.bindTurn!(
+    { db },
+    { chatId: branch.chatId, messageId: first.assistantMessageId, providerSessionId: "session_c", providerTurnId: "turn_c" }
+  )
+  assert.deepEqual(jobs(), ["session_a"])
 })
 
 test("an edit starts a new session where the old one can't be cut before the message", async () => {

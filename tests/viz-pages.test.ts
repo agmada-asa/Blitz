@@ -9,7 +9,9 @@ import {
   readVizOffers,
   readVizState,
   recalledAttachments,
+  vizAttachmentError,
   vizAttachmentPage,
+  vizPageName,
   VIZ_KEY_MAX_CHARS,
   VIZ_STATE_MAX_CHARS,
   vizPageAttachment,
@@ -172,6 +174,11 @@ test("an earlier chat is recalled with each page's latest state, besides its fil
   assert.equal(vizAttachmentPage(at(1).text), "paths")
   assert.equal(vizAttachmentPage(vizPageAttachment({ ...page, id: undefined }, {}).text), "Shortest paths")
   assert.equal(vizAttachmentPage("Where the learner is"), undefined)
+  // What went wrong in a page can be read back, for a message that is edited.
+  const failed = vizPageAttachment(page, { state: { done: 1 }, error: "x is undefined" })
+  assert.deepEqual(vizAttachmentError(failed.text), { page: vizPageName(page), error: "x is undefined" })
+  assert.equal(vizAttachmentError(at(1).text), undefined)
+  assert.equal(vizAttachmentError("Error in the page: x"), undefined)
 })
 
 test("the tutor is told where the learner is in a page", () => {

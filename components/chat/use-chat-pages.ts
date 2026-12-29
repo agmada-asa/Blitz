@@ -10,7 +10,7 @@
 import { useQuery } from "convex/react"
 import { useCallback, useMemo, useState } from "react"
 
-import type { SavedChat } from "@/components/chat/chat-context"
+import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-context"
 import type { DraftAttachment } from "@/components/chat/composer-attachments"
 import { newerState, useSavedPages } from "@/components/chat/use-saved-pages"
 import type { VizPageUse } from "@/components/ui/interactive-blocks"
@@ -22,6 +22,7 @@ import {
   branchedVizVersions,
   VIZ_ATTACHMENT_PREFIX,
   vizPageAttachment,
+  vizPageName,
   vizPages,
   vizPageState,
   vizStudy,
@@ -37,6 +38,9 @@ export type ChatPages = ReturnType<typeof useChatPages>
 
 /** A page whose question is being sent, and what went wrong in it if that's what it is about. */
 export type AskingPage = { key: string; error?: string }
+
+/** What a saved message said went wrong in a page. */
+type PageError = SavedChatAttachment["pageError"]
 
 /** How far through its lesson a unit is, in words a page can show. */
 function lessonProgress(
@@ -127,10 +131,11 @@ export function useChatPages({
    * @param options.asking - A page whose question this message is, which goes along whether or not it
    *   was used.
    * @param options.before - A message being written again, which can only know of the pages before it.
+   * @param options.failed - What that message said went wrong in a page, which it still says.
    */
   const attachments = (
     now: typeof reports,
-    { asking, before }: { asking?: AskingPage; before?: string } = {}
+    { asking, before, failed }: { asking?: AskingPage; before?: string; failed?: PageError } = {}
   ): DraftAttachment[] => {
     const end = before ? messages.findIndex(({ id }) => id === before) : messages.length
     const earlier = messages.slice(0, Math.max(0, end))
@@ -151,11 +156,12 @@ export function useChatPages({
       }
       const isAsking = asking?.key === page.key
       if (!isAsking && (usedAt <= lastSentAt || dismissed.get(page.key) === mark)) return []
+      const error = failed?.page === vizPageName(page) ? failed.error : undefined
       return [
         vizPageAttachment(page, {
           state: vizPageState(page, known),
           note: known?.version === page.version ? known.note : undefined,
-          error: isAsking ? asking?.error : undefined,
+          error: isAsking ? asking?.error : error,
         }),
       ]
     })
@@ -219,9 +225,10 @@ export function useChatPages({
      *
      * @param options.asking - The page whose question it is.
      * @param options.before - The message it replaces, when one is being edited.
+     * @param options.failed - What that message said went wrong in a page.
      */
     takeAttachments: (
-      options: { asking?: AskingPage; before?: string } = {}
+      options: { asking?: AskingPage; before?: string; failed?: PageError } = {}
     ): DraftAttachment[] => {
       const taken = attachments(latestReports(), options)
       void flush()

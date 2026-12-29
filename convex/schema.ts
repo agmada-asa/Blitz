@@ -831,7 +831,8 @@ export default defineSchema({
     /**
      * The chat's own runtime thread from before a message was edited, which
      * still holds what the edit removed. Kept until the new session is bound,
-     * which may copy it, then deleted.
+     * which may copy it, then deleted. A branch that has still to copy that
+     * thread is handed it here instead, to delete once it has run.
      */
     replacedThread: v.optional(
       v.object({ providerId: v.string(), threadId: v.string() })
@@ -887,7 +888,8 @@ export default defineSchema({
     .index("by_project_updatedAt", ["projectId", "updatedAt"])
     .index("by_pinned_updatedAt", ["isPinned", "updatedAt"])
     .index("by_archived_updatedAt", ["isArchived", "updatedAt"])
-    .index("by_unit_updatedAt", ["unitId", "updatedAt"]),
+    .index("by_unit_updatedAt", ["unitId", "updatedAt"])
+    .index("by_fork_session", ["forkSource.sessionId"]),
 
   /**
    * Written sections of a lesson that came in a `.blitz` file, kept until the
