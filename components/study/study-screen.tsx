@@ -21,9 +21,11 @@ const COLUMN = "mx-auto w-full max-w-[720px] px-5"
  * @param actions One or two `StudyButton`s, sharing the bar's width.
  * @param scopeRef The element whose keys `useQuizShortcuts` handles.
  * @param centered Puts short content in the middle of the space, for messages.
+ * @param top A row above the column that stays put while it scrolls.
  */
 export function StudyScreen({
   label,
+  top,
   links,
   actions,
   scopeRef,
@@ -32,6 +34,7 @@ export function StudyScreen({
   children,
 }: {
   label: string
+  top?: ReactNode
   links?: ReactNode
   actions?: ReactNode
   scopeRef?: Ref<HTMLDivElement>
@@ -45,18 +48,33 @@ export function StudyScreen({
       data-quiz-scope={scopeRef ? "" : undefined}
       className="flex h-full min-h-0 flex-col bg-background text-foreground"
     >
+      {top ? <div className={cn(COLUMN, "shrink-0 px-4 pt-4 md:px-5 md:pt-8")}>{top}</div> : null}
       <main
         ref={scrollRef}
         aria-label={label}
-        className={cn("min-h-0 flex-1 overflow-y-auto", centered && "grid items-center")}
+        className={cn(
+          // A card thrown to one side doesn't make the page scroll that way.
+          "min-h-0 flex-1 overflow-x-hidden overflow-y-auto",
+          // On a tall window the bar sits just under the column, at the same height whatever is in it.
+          top && actions && "md:flex-[0_1_496px]",
+          centered && "grid items-center"
+        )}
       >
-        <div className={cn(COLUMN, centered ? "py-8" : "pt-6.5 pb-8 md:pt-[min(72px,9vh)]")}>{children}</div>
+        <div
+          className={cn(
+            COLUMN,
+            centered ? "py-8" : top ? "px-4 pt-3 pb-4 md:px-5" : "pt-6.5 pb-8 md:pt-[min(72px,9vh)]"
+          )}
+        >
+          {children}
+        </div>
       </main>
       {links || actions ? (
         <div
           className={cn(
             COLUMN,
-            "grid shrink-0 gap-1.5 px-4 pt-2 pb-[max(18px,env(safe-area-inset-bottom))] md:gap-3 md:px-5 md:pt-3 md:pb-7.5"
+            // Over the app's own bar there is no edge of the screen to keep clear of; see `AskBlitzLayout`.
+            "grid shrink-0 gap-1.5 px-4 pt-2 pb-[max(18px,var(--study-edge,env(safe-area-inset-bottom)))] md:gap-3 md:px-5 md:pt-3 md:pb-7.5"
           )}
         >
           {links ? <div className="flex flex-wrap justify-center gap-x-2">{links}</div> : null}
@@ -131,33 +149,47 @@ export function StudyLoading({ label }: { label: string }) {
   )
 }
 
-/** A short message in place of a question: nothing to ask, or a failure to recover from. */
-export function StudyMessage({
-  title,
-  detail,
-  alert = false,
-  children,
-}: {
+/** What a short message says, and what can be done next. */
+type StudyMessageProps = {
   title: string
   detail?: ReactNode
   /** Announces the message straight away, for failures. */
   alert?: boolean
   /** The next actions. */
   children?: ReactNode
-}) {
+}
+
+/** A short message in place of a question: nothing to ask, or a failure to recover from. */
+export function StudyMessage({ top, ...message }: StudyMessageProps & { top?: ReactNode }) {
   return (
-    <StudyScreen label={title} centered>
-      <div role={alert ? "alert" : undefined} className="grid justify-items-center pb-8 text-center">
-        <h1 className="font-heading text-[26px] leading-tight font-semibold tracking-[-0.024em] text-balance md:text-4xl">
-          {title}
-        </h1>
-        {detail ? (
-          <p className="mt-3 max-w-[470px] text-[17px] leading-relaxed text-balance text-muted-foreground md:text-lg">
-            {detail}
-          </p>
-        ) : null}
-        {children ? <div className="mt-7 flex flex-wrap justify-center gap-2.5">{children}</div> : null}
-      </div>
+    <StudyScreen label={message.title} top={top} centered>
+      <StudyMessageText {...message} />
     </StudyScreen>
+  )
+}
+
+/** The words and buttons of a message, for a screen that is already there. */
+export function StudyMessageText({
+  title,
+  detail,
+  alert = false,
+  className,
+  children,
+}: StudyMessageProps & { className?: string }) {
+  return (
+    <div
+      role={alert ? "alert" : undefined}
+      className={cn("grid justify-items-center pb-8 text-center", className)}
+    >
+      <h1 className="font-heading text-[26px] leading-tight font-semibold tracking-[-0.024em] text-balance md:text-4xl">
+        {title}
+      </h1>
+      {detail ? (
+        <p className="mt-3 max-w-[470px] text-[17px] leading-relaxed text-balance text-muted-foreground md:text-lg">
+          {detail}
+        </p>
+      ) : null}
+      {children ? <div className="mt-7 flex flex-wrap justify-center gap-2.5">{children}</div> : null}
+    </div>
   )
 }

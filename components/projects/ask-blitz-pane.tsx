@@ -306,6 +306,9 @@ export function useAskBlitz() {
   }
 }
 
+/** Whether a page fits itself to the screen, all of it or down to the app's bar on a phone. */
+export type PageFill = boolean | "above-bar"
+
 /**
  * Lays out a page with its header on top and the Ask Blitz pane beside it. On a
  * computer the page scrolls in its own column, so a long reply never moves it;
@@ -313,7 +316,8 @@ export function useAskBlitz() {
  * @param ask The page's `useAskBlitz` state.
  * @param header The page's `PageHeader`, above both the page and the pane.
  * @param fill Fits the page to the screen at every size, for screens that keep
- *   their buttons at the bottom and scroll their own content.
+ *   their buttons at the bottom and scroll their own content. `above-bar`
+ *   leaves room for the app's bar on a phone, on a page `fillsPhone` names.
  * @param pageRef The page's scrolling column on a computer.
  */
 export function AskBlitzLayout({
@@ -325,7 +329,7 @@ export function AskBlitzLayout({
 }: {
   ask: AskBlitz
   header?: ReactNode
-  fill?: boolean
+  fill?: PageFill
   pageRef?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
@@ -357,7 +361,9 @@ export function AskBlitzLayout({
       data-page=""
       className={cn(
         "flex min-w-0 flex-col lg:h-svh lg:overflow-hidden",
-        fill && "h-dvh overflow-hidden"
+        fill && "h-dvh overflow-hidden",
+        fill === "above-bar" &&
+          "h-[calc(100svh-68px-env(safe-area-inset-bottom))] [--study-edge:0px] md:h-svh"
       )}
     >
       {header}

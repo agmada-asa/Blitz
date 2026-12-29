@@ -1,40 +1,53 @@
 "use client"
 
 /**
- * A project's Cards tab: every unit in order with how many cards it has, or
- * where they have got to. Choosing a unit opens its own Cards tab, which plays
- * the deck and creates one when there is none, so this page only reads.
+ * A project's Cards tab: its cards, ready to go through from the first. A button
+ * above them chooses the whole project, one unit or several, and creates cards
+ * for units that have none.
+ *
+ * Going through them is `CardDeck`, as on a unit's own Cards tab. The choice is
+ * only dealt as its panel closes, and cards that finish being written wait for
+ * the next deal, so nothing changes under a learner part way through.
  */
 
 import { useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Link from "next/link"
+import { useMemo, useRef, useState } from "react"
 
-import { EmptyPage, PageContainer, PageList, PageRow, SectionHeading } from "@/components/page-container"
-import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
-import { ProjectPage, projectHref, unitHref } from "@/components/projects/project-page"
+import { CardDeck, deckCards } from "@/components/learn/card-deck"
+import { projectAskSubject, useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { CardPicker, type PickerUnit } from "@/components/projects/card-picker"
+import { ProjectHeader, ProjectPage, projectHref, unitHref } from "@/components/projects/project-page"
+import { StudyLoading, StudyMessage } from "@/components/study/study-screen"
 import { Button } from "@/components/ui/button"
-import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { pickedUnits, samePick, type CardPick } from "@/lib/card-picks"
+import { startCards } from "@/lib/client/start-cards"
 
 /** One unit's cards, as `refresh.forProject` returns them. */
 type UnitDeck = FunctionReturnType<typeof api.refresh.forProject>[number]
 
+/** Creating a unit's cards from this page: under way, or why it didn't start. */
+type Attempt = { starting: boolean; error?: string }
+
 /**
- * Says where a unit's cards stand. A unit that has cards always says how many,
- * because an attempt at newer ones never takes them away.
+ * Describes a unit for the picker.
  * @param now The current time, to spot a run that stopped without finishing.
  */
-function deckStatus({ cardCount, run }: UnitDeck, now: number): string {
+function pickerUnit({ id, title, deck, taught, run }: UnitDeck, attempt: Attempt | undefined, now: number): PickerUnit {
   const running = run?.status === "running" && now < run.staleAt
-  if (cardCount) {
-    const count = `${cardCount} ${cardCount === 1 ? "card" : "cards"}`
-    return running ? `${count}, creating new cards` : count
+  const failed = run && run.status !== "ready" ? "Cards weren't created" : undefined
+  return {
+    id,
+    title,
+    count: deck?.cards.length ?? 0,
+    taught,
+    creating: running || Boolean(attempt?.starting),
+    error: attempt?.error ?? (running ? undefined : failed),
   }
-  if (running) return "Creating cards"
-  return run ? "Cards weren't created" : "No cards yet"
 }
 
 /** Renders the Cards tab for one project. */
@@ -45,46 +58,102 @@ export function ProjectCards({ projectId }: { projectId: string }) {
   const decks = useQuery(api.refresh.forProject, project ? { projectId: id } : "skip")
   const now = useMinuteClock()
   const ask = useAskBlitz()
+  const [pick, setPick] = useState<CardPick>("all")
+  /** The choice last dealt. */
+  const dealtPick = useRef<CardPick>("all")
+  /** Goes up each time the choice is dealt. */
+  const [deal, setDeal] = useState(0)
+  const mainRef = useRef<HTMLButtonElement>(null)
+  /** Units whose cards were asked for here. */
+  const [attempts, setAttempts] = useState<Readonly<Record<string, Attempt>>>({})
+
+  const ready = useMemo(() => (decks ?? []).filter((unit) => unit.deck?.cards.length), [decks])
+  const projectTitle = project?.title ?? ""
+  const cards = useMemo(
+    () =>
+      pickedUnits(pick, ready).flatMap(({ deck, weak, ...unit }) =>
+        deck
+          ? deckCards({ id: unit.id, title: unit.title, projectId: id, projectTitle }, deck, new Set(weak))
+          : []
+      ),
+    [pick, ready, id, projectTitle]
+  )
+
+  /** Creates a unit's cards, noting any error for its line. */
+  async function create(unitId: string) {
+    setAttempts((all) => ({ ...all, [unitId]: { starting: true } }))
+    const error = (await startCards(unitId)) ?? undefined
+    setAttempts((all) => ({ ...all, [unitId]: { starting: false, error } }))
+  }
+
+  /** Deals the choice: always for Start, and otherwise only when it has changed. */
+  function close(start: boolean) {
+    if (!start && samePick(pick, dealtPick.current)) return
+    dealtPick.current = pick
+    setDeal((count) => count + 1)
+  }
+
+  /** Renders the button that chooses cards. */
+  function picker(label?: string) {
+    return (
+      <CardPicker
+        units={(decks ?? []).map((unit) => pickerUnit(unit, attempts[unit.id], now))}
+        pick={pick}
+        onPick={setPick}
+        onCreate={(unitId) => void create(unitId)}
+        onClose={close}
+        label={label}
+        focusCards={() => mainRef.current?.focus({ preventScroll: true })}
+      />
+    )
+  }
+
+  if (project && decks && ready.length) {
+    const chosen = pickedUnits(pick, ready)
+    return (
+      <CardDeck
+        cards={cards}
+        deal={deal}
+        active
+        aboveBar
+        lead={picker()}
+        mainRef={mainRef}
+        header={({ progress, ask: cardAsk }) => (
+          <ProjectHeader
+            projectId={projectId}
+            tab="cards"
+            progress={progress}
+            // The deck asks about the card on show instead of the project.
+            ask={{ open: cardAsk.open, onClick: (_, trigger) => cardAsk.onClick(trigger) }}
+          />
+        )}
+        subject={projectAskSubject({
+          id,
+          title: project.title,
+          page: "Cards",
+          details: decks.map((unit) => `Unit: ${unit.title}`),
+        })}
+        practiceHref={
+          chosen.length === 1 ? unitHref(projectId, chosen[0]!.id, "test") : projectHref(projectId, "practice")
+        }
+      />
+    )
+  }
 
   return (
-    <ProjectPage projectId={projectId} tab="cards" ask={ask}>
+    <ProjectPage projectId={projectId} tab="cards" ask={ask} fill="above-bar">
       {decks === undefined ? (
-        <PageContainer aria-busy="true" aria-label="Loading cards">
-          <Skeleton className="h-11 w-48 max-w-full" />
-          <Skeleton className="mt-4 h-64 w-full rounded-2xl" />
-        </PageContainer>
-      ) : decks.some((deck) => deck.taught || deck.cardCount || deck.run) ? (
-        <PageContainer>
-          <h1 className="sr-only">Cards</h1>
-          <SectionHeading id="cards-heading" first>
-            Cards by unit
-          </SectionHeading>
-          <PageList aria-labelledby="cards-heading">
-            {decks.map((deck) => (
-              <PageRow
-                key={deck.id}
-                className="relative transition-colors hover:bg-muted/40"
-                title={
-                  <Link
-                    href={unitHref(projectId, deck.id, "cards")}
-                    className="after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
-                  >
-                    {deck.title}
-                  </Link>
-                }
-                detail={deckStatus(deck, now)}
-              />
-            ))}
-          </PageList>
-        </PageContainer>
+        <StudyLoading label="Loading cards" />
+      ) : decks.some((unit) => unit.taught || unit.run) ? (
+        <StudyMessage title="No cards yet" detail="Choose the units you want cards for.">
+          {picker("Create cards")}
+        </StudyMessage>
       ) : (
-        <main>
-          <EmptyPage title="No cards yet" detail="Cards are created when you finish a unit's lesson.">
-            <Button asChild variant="brand" size="pill">
-              <Link href={projectHref(projectId)}>Go to units</Link>
-            </Button>
-          </EmptyPage>
-        </main>
+        <StudyMessage title="No cards yet" detail="Cards are created when you finish a unit's lesson.">
+          <Button asChild variant="brand" size="pill">
+            <Link href={projectHref(projectId)}>Go to units</Link>
+          </Button>
+        </StudyMessage>
       )}
     </ProjectPage>
   )

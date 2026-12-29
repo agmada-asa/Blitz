@@ -20,6 +20,8 @@ import {
   AskBlitzLayout,
   projectAskSubject,
   type AskBlitz,
+  type AskSubject,
+  type PageFill,
 } from "@/components/projects/ask-blitz-pane"
 import { ProjectActions } from "@/components/projects/project-actions"
 import { Button } from "@/components/ui/button"
@@ -119,18 +121,58 @@ function unitProgress(units: readonly ProjectUnit[]): BarSegment[] {
  * Renders one part of a project inside the shared frame, or a short message
  * when the project no longer exists.
  * @param ask The page's `useAskBlitz` state, so the page can open the pane too.
+ * @param fill Fits the part to the screen; see `AskBlitzLayout`.
  * @param children The part's own content, starting with a `PageContainer`.
  */
 export function ProjectPage({
   projectId,
   tab,
   ask,
+  fill,
   children,
 }: {
   projectId: string
   tab: ProjectTab
   ask: AskBlitz
+  fill?: PageFill
   children: ReactNode
+}) {
+  const project = useQuery(api.projects.getProject, { projectId: projectId as Id<"projects"> })
+  if (project === null) return <ProjectNotFound />
+
+  return (
+    <AskBlitzLayout
+      ask={ask}
+      fill={fill}
+      header={
+        <ProjectHeader
+          projectId={projectId}
+          tab={tab}
+          ask={{ open: ask.open !== null, onClick: ask.toggle }}
+        />
+      }
+    >
+      {children}
+    </AskBlitzLayout>
+  )
+}
+
+/**
+ * Renders the header every part shares, for a part that lays itself out.
+ * @param ask Whether Ask Blitz is open, and what its button does. It is given
+ *   the project as something to ask about.
+ * @param progress What the line shows, when it isn't how far each unit's lesson has got.
+ */
+export function ProjectHeader({
+  projectId,
+  tab,
+  ask,
+  progress,
+}: {
+  projectId: string
+  tab: ProjectTab
+  ask: { open: boolean; onClick: (subject: AskSubject, trigger: HTMLElement) => void }
+  progress?: BarSegment[]
 }) {
   const id = projectId as Id<"projects">
   const project = useQuery(api.projects.getProject, { projectId: id })
@@ -139,57 +181,48 @@ export function ProjectPage({
   const units = data?.units ?? []
   const { speak } = useSpeech()
 
-  if (project === null) return <ProjectNotFound />
-
   return (
-    <AskBlitzLayout
-      ask={ask}
-      header={
-        <PageHeader
-          back={{ href: "/", label: "Library" }}
-          title={project?.title ?? <span aria-hidden="true">&nbsp;</span>}
-          center={
-            <HeaderTabs
-              label="Project"
-              current={tab}
-              tabs={withoutListen(Object.keys(TAB_LABELS) as ProjectTab[], tab, speak).map((value) => {
-                const Icon = TAB_ICONS[value]
-                return {
-                  value,
-                  label: TAB_LABELS[value],
-                  href: projectHref(projectId, value),
-                  icon: <Icon aria-hidden="true" className={TAB_ICON_CLASS} />,
-                }
-              })}
-            />
-          }
-          progress={unitProgress(units)}
-          actions={
-            project ? (
-              <>
-                <AskBlitzButton
-                  open={ask.open !== null}
-                  onClick={(trigger) =>
-                    ask.toggle(
-                      projectAskSubject({
-                        id,
-                        title: project.title,
-                        page: TAB_LABELS[tab],
-                        details: units.map((unit) => `Unit: ${unit.title} (${unitStatus(unit)})`),
-                      }),
-                      trigger
-                    )
-                  }
-                />
-                <ProjectActions project={project} returnToLibrary />
-              </>
-            ) : null
-          }
+    <PageHeader
+      back={{ href: "/", label: "Library" }}
+      title={project?.title ?? <span aria-hidden="true">&nbsp;</span>}
+      center={
+        <HeaderTabs
+          label="Project"
+          current={tab}
+          tabs={withoutListen(Object.keys(TAB_LABELS) as ProjectTab[], tab, speak).map((value) => {
+            const Icon = TAB_ICONS[value]
+            return {
+              value,
+              label: TAB_LABELS[value],
+              href: projectHref(projectId, value),
+              icon: <Icon aria-hidden="true" className={TAB_ICON_CLASS} />,
+            }
+          })}
         />
       }
-    >
-      {children}
-    </AskBlitzLayout>
+      progress={progress ?? unitProgress(units)}
+      actions={
+        project ? (
+          <>
+            <AskBlitzButton
+              open={ask.open}
+              onClick={(trigger) =>
+                ask.onClick(
+                  projectAskSubject({
+                    id,
+                    title: project.title,
+                    page: TAB_LABELS[tab],
+                    details: units.map((unit) => `Unit: ${unit.title} (${unitStatus(unit)})`),
+                  }),
+                  trigger
+                )
+              }
+            />
+            <ProjectActions project={project} returnToLibrary />
+          </>
+        ) : null
+      }
+    />
   )
 }
 

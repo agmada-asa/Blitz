@@ -13,9 +13,9 @@
 
 import { useQuery } from "convex/react"
 import Link from "next/link"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import { CardDeck, unitAskSubject } from "@/components/learn/card-deck"
+import { CardDeck, deckCards, unitAskSubject } from "@/components/learn/card-deck"
 import type { RenderUnitHeader, UnitContext } from "@/components/learn/unit-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { unitHref } from "@/components/projects/project-page"
@@ -25,25 +25,7 @@ import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
-
-/**
- * Asks the server to write cards for a unit.
- * @returns A learner-facing error, or null once the run has started.
- */
-async function startCards(unitId: string): Promise<string | null> {
-  try {
-    const response = await fetch("/api/refresh/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unitId }),
-    })
-    if (response.ok) return null
-    const body = (await response.json().catch(() => null)) as { error?: string } | null
-    return body?.error ?? "The cards could not be started. Try again."
-  } catch {
-    return "Blitz could not be reached. Check it is running, then try again."
-  }
-}
+import { startCards } from "@/lib/client/start-cards"
 
 /** Props for the tab. */
 type UnitCardsProps = {
@@ -97,6 +79,12 @@ export function UnitCards({ unit, complete, active, header }: UnitCardsProps) {
       : null
   const error = running ? null : (startError ?? failed)
 
+  const cards = useMemo(() => {
+    if (!data?.deck) return []
+    const weak = data.concepts.filter((concept) => concept.strength === "weak")
+    return deckCards(unit, data.deck, new Set(weak.map((concept) => concept.key)))
+  }, [data, unit])
+
   if (data?.deck) {
     // Cards the lesson has moved past still work; offer new ones above them.
     const notice = running ? (
@@ -119,11 +107,11 @@ export function UnitCards({ unit, complete, active, header }: UnitCardsProps) {
       <CardDeck
         // Newly written cards start again from the first.
         key={data.deck.writtenAt}
-        unit={unit}
-        deck={data.deck}
-        concepts={data.concepts}
+        cards={cards}
         active={active}
         header={header}
+        subject={unitAskSubject(unit, "Cards")}
+        practiceHref={unitHref(unit.projectId, unit.id, "test")}
         notice={notice}
       />
     )
