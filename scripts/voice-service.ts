@@ -215,6 +215,9 @@ sockets.on("connection", socket => {
         prompt = typeof message.prompt === "string" ? message.prompt.slice(-2000) : ""
         void start(mode).catch(fail)
       }
+      // Dictation opens the microphone before the models are ready; what it heard meanwhile comes next.
+      if (message.type === "held" && turns.mode === "dictate" && Number.isInteger(message.samples) && message.samples > 0)
+        turns.heldBack(message.samples)
       if (message.type === "stop" && turns.mode === "dictate") void turns.take()
       if (message.type === "piece" && Number.isInteger(message.id) && typeof message.text === "string" && typeof message.voiceId === "string") {
         listener?.says(message.id, message.text)
