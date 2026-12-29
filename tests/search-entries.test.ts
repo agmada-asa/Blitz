@@ -107,6 +107,7 @@ test("the server's matches join what is listed, and leave out what has gone", ()
   assert.deepEqual(found.sort(), ["chat:c1", "file:s1", "lesson:u1", "question:q1", "recording:p1:r1", "section:u1:a"])
   assert.equal(resultHref(pick(joined, "file:s1"), query), "/projects/p1/sources/s1?page=2&words=queue")
   assert.equal(resultHref(pick(joined, "section:u1:a"), query), "/projects/p1/learn/u1?section=a&words=queue")
+  assert.equal(resultHref(pick(joined, "lesson:u1"), query), "/projects/p1/learn/u1?words=queue")
   assert.equal(resultHref(pick(joined, "chat:c1"), query), "/chat?chatId=c1&message=m9&words=queue&from=search")
   assert.equal(resultHref(pick(joined, "question:q1"), query), "/projects/p1/practice/drill?unit=u1&question=q1")
   assert.equal(

@@ -139,6 +139,14 @@ function reveal(
   element.scrollIntoView({ block, behavior: reduce ? "auto" : "smooth" })
 }
 
+/** Lists the replies of a section: the one that opens it, and any after it until another begins. */
+function repliesFrom(opening: Element): Element[] {
+  const replies = [...(opening.parentElement?.querySelectorAll("article[data-message-id]") ?? [opening])]
+  const from = replies.slice(Math.max(0, replies.indexOf(opening)))
+  const next = from.findIndex((reply, index) => index > 0 && reply.id.startsWith("teach-section-"))
+  return next < 0 ? from : from.slice(0, next)
+}
+
 /** Renders a unit's page, whichever of its tabs is showing as it is left. */
 export function TeachSession({ unitId }: { unitId: string }) {
   return (
@@ -471,10 +479,10 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     if (searchedSection || searchedWords) {
       dropFromAddress(["section", "words"])
       const heading = searchedSection ? document.getElementById(`teach-section-${searchedSection}`) : null
-      const place = heading ?? columnRef.current
       if (heading) reveal(heading)
       const matcher = linkedWordsMatcher(searchedWords)
-      if ((place && matcher && arriveAt(place, matcher)) || heading) return
+      const places = heading ? repliesFrom(heading) : columnRef.current ? [columnRef.current] : []
+      if ((matcher && places.some((place) => arriveAt(place, matcher))) || heading) return
     }
     if (find) {
       dropFromAddress(["find"])

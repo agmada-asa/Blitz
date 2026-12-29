@@ -310,7 +310,8 @@ export function resultHref(entry: SearchEntry, query: SearchQuery): string {
     case "project":
       return project
     case "lesson":
-      return `${project}/learn/${target.unitId}`
+      // Found by its name, it opens where the learner left off.
+      return at(`${project}/learn/${target.unitId}`, entry.found?.length ? wordsFor(entry, query) : {})
     case "section":
       return at(`${project}/learn/${target.unitId}`, { section: target.sectionId, ...wordsFor(entry, query) })
     case "card":
