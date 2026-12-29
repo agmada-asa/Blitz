@@ -822,7 +822,7 @@ export const startTurn = mutation({
   args: startTurnFields,
   handler: async (ctx, args) => {
     if (!args.editOf || !args.chatId) return startChatTurn(ctx, args)
-    const { titled } = await takeBackForEdit(ctx, args.chatId, args.editOf, args.clientMessageId)
+    const { titled } = await takeBackForEdit(ctx, args.chatId, args.editOf, args)
     const started = await startChatTurn(ctx, args)
     if (!titled) return started
     // Named as a new chat is, so it doesn't go on quoting what was removed.
@@ -861,14 +861,15 @@ function forkThrough(
  * edited version is about to replace. The message and everything after it go,
  * with what was attached to them and what later replies did to interactive
  * pages. Files, links, cards and projects sent with the message stay with its
- * edited version; the browser sends its mentions and pages again. Quiz answers,
- * saved questions and labs from the replies that go are kept.
+ * edited version. The browser sends its mentions again, and its pages if it
+ * still knows of any use of them; a page it doesn't send stays as it was. Quiz
+ * answers, saved questions and labs from the replies that go are kept.
  *
  * The next turn copies the chat's runtime session from before the message, or
  * replays what is left of the transcript, so the model doesn't remember what
  * was removed.
  *
- * @param clientMessageId - The edited message's ID, which the kept attachments move to.
+ * @param edited - The edited message: its ID, which the kept attachments move to, and what it brings.
  * @returns Whether the message was the first, and the chat still had its words for a title.
  * @throws When there is no such message, it isn't the learner's, or it is in a lesson.
  */
@@ -876,7 +877,7 @@ async function takeBackForEdit(
   ctx: MutationCtx,
   chatId: Id<"workspaceChats">,
   messageId: Id<"workspaceChatMessages">,
-  clientMessageId: string
+  edited: { clientMessageId: string; attachments: readonly { text?: string }[] }
 ): Promise<{ titled: boolean }> {
   const chat = await ctx.db.get(chatId)
   const messages = await ctx.db
@@ -903,14 +904,19 @@ async function takeBackForEdit(
   const titled = targetIndex === 0 && chat.title === titleForMessage(target.content, sentWithIt)
   /** Whether the edited message brings anything that only a replayed transcript sends. */
   let bringsContext = false
+  const sentAgain = new Set(edited.attachments.map(({ text }) => vizAttachmentPage(text)))
   for (const attachment of attachments) {
     if (!removedIds.has(attachment.clientMessageId)) continue
+    const page = vizAttachmentPage(attachment.text)
     if (
       attachment.clientMessageId === target.clientMessageId &&
       !attachment.mention &&
-      !vizAttachmentPage(attachment.text)
+      !(page !== undefined && sentAgain.has(page))
     ) {
-      await ctx.db.patch(attachment._id, { clientMessageId, createdAt: Date.now() })
+      await ctx.db.patch(attachment._id, {
+        clientMessageId: edited.clientMessageId,
+        createdAt: Date.now(),
+      })
       // An attached project is searched again on every turn.
       if (attachment.kind !== "project") bringsContext = true
     } else await ctx.db.delete(attachment._id)
@@ -1154,6 +1160,8 @@ export const bindTurn = mutation({
     providerTurnId: v.optional(v.string()),
     codexThreadId: v.optional(v.string()),
     codexTurnId: v.optional(v.string()),
+    /** New IDs of the turns a copied session came with, for the replies they wrote. */
+    copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
   },
   handler: async (ctx, args) => {
     const chat = await ctx.db.get(args.chatId)
@@ -1179,6 +1187,18 @@ export const bindTurn = mutation({
     // Any copy has been made by now, and nothing goes back to the thread from before an edit.
     if (chat.replacedThread)
       await queueRuntimeThreadDeletion(ctx, { replacedThread: chat.replacedThread })
+    if (args.copiedTurns?.length) {
+      const copies = new Map(args.copiedTurns.map(({ from, to }) => [from, to]))
+      const earlier = await ctx.db
+        .query("workspaceChatMessages")
+        .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
+        .collect()
+      for (const { _id, providerTurnId: saved, codexTurnId } of earlier) {
+        const copy = copies.get(saved ?? codexTurnId ?? "")
+        if (copy)
+          await ctx.db.patch(_id, { providerTurnId: boundedText(copy, "Provider turn ID", 200) })
+      }
+    }
     await ctx.db.patch(message._id, {
       providerTurnId,
       ...(args.codexTurnId
