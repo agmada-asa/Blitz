@@ -142,6 +142,8 @@ export const bindWorkspaceTurn = makeFunctionReference<
     providerTurnId?: string
     codexThreadId?: string
     codexTurnId?: string
+    /** New IDs of the turns a copied session came with. */
+    copiedTurns?: { from: string; to: string }[]
   },
   null
 >("workspaceChats:bindTurn")

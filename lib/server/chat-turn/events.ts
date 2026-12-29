@@ -239,6 +239,7 @@ export function createTurnEvents(options: {
           providerId,
           providerSessionId: event.threadId,
           providerTurnId: event.turnId,
+          ...(event.copiedTurns ? { copiedTurns: [...event.copiedTurns] } : {}),
           ...(providerId === "codex"
             ? { codexThreadId: event.threadId, codexTurnId: event.turnId }
             : {}),
