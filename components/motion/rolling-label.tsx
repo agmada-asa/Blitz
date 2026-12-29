@@ -53,6 +53,8 @@ export function RollingLabel({
     copy.dataset.leaving = ""
     copy.setAttribute("aria-hidden", "true")
     copy.classList.add("leaving-copy", "pointer-events-none", "absolute", "top-0", "left-0")
+    // At the width it had, so a box already smaller doesn't cut the old words short.
+    copy.style.cssText = `width:${before.width}px;max-width:none`
     box.append(copy)
     const leaving = play(
       copy,

@@ -23,6 +23,11 @@ export function NextStep({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const step = ref.current
     if (!step) return
+    /** Whether it has been on screen. In development React also takes each one away and puts it back at once. */
+    let arrived = false
+    const arriving = window.requestAnimationFrame(() => {
+      arrived = true
+    })
     const before = gone
     gone = undefined
     if (before && performance.now() - before.at < SAME_CHANGE_MS) {
@@ -61,6 +66,8 @@ export function NextStep({ children }: { children: ReactNode }) {
       )
     }
     return () => {
+      window.cancelAnimationFrame(arriving)
+      if (!arrived) return
       // React runs this while the step is still on the page.
       const { left, top, width } = step.getBoundingClientRect()
       if (width) gone = { copy: step.cloneNode(true) as HTMLElement, left, top, width, at: performance.now() }
