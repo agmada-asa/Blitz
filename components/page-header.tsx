@@ -137,8 +137,38 @@ export type HeaderTab = {
   value: string
   label: string
   href: string
+  /** Stands in for the label where the row is narrow. Give every tab in a row one, or none. */
+  icon?: ReactNode
   /** A small mark after the label, such as a playing indicator. */
   mark?: ReactNode
+}
+
+/** The size of a tab's icon: larger on a phone, where it stands alone. */
+export const TAB_ICON_CLASS = "size-5.5 shrink-0 md:size-4.5"
+
+/**
+ * Classes for a row of tabs with icons. Where there's room every tab shows its
+ * icon and name. On a phone or a narrow window only the open tab is named, and
+ * its name slides open as its page shows.
+ *
+ * The two sets differ only in the window width that fits every name beside the
+ * page's title and buttons, spelt out in full because Tailwind reads class
+ * names from the source.
+ */
+const ICON_TABS = {
+  /** Up to four tabs, named from 1024px. */
+  few: {
+    tab: "lg:w-auto lg:px-3.5",
+    name: "lg:ml-2 lg:grid-cols-[1fr] lg:opacity-100",
+    opening: "lg:starting:ml-2 lg:starting:grid-cols-[1fr] lg:starting:opacity-100",
+  },
+  /** Five or six tabs, named from 1120px. In rem, as a px width would sort before `md` and lose to it. */
+  many: {
+    tab: "min-[70rem]:w-auto min-[70rem]:px-3.5",
+    name: "min-[70rem]:ml-2 min-[70rem]:grid-cols-[1fr] min-[70rem]:opacity-100",
+    opening:
+      "min-[70rem]:starting:ml-2 min-[70rem]:starting:grid-cols-[1fr] min-[70rem]:starting:opacity-100",
+  },
 }
 
 /** Frames to wait for a tab's page to show, about a second. */
@@ -165,7 +195,8 @@ function focusShownTab(href: string): void {
 
 /**
  * The pill of tabs in a header. Each tab is a link, so the browser's back
- * button works and a reload stays on the same tab.
+ * button works and a reload stays on the same tab. Tabs with icons shorten to
+ * them where the row is narrow; the name stays in the link for screen readers.
  * @param label What the tabs belong to, for screen readers.
  * @param current The selected tab's value.
  * @param shallow Changes the address without asking the server for the page
@@ -190,28 +221,55 @@ export function HeaderTabs({
     // Pressed from the keyboard, which reports no clicks.
     if (event.detail === 0) focusShownTab(href)
   }
+  const sizes = tabs.length > 4 ? ICON_TABS.many : ICON_TABS.few
   return (
     <nav aria-label={label} className="flex w-full rounded-full bg-muted p-1 md:w-auto">
-      {tabs.map((tab) => (
-        <Link
-          key={tab.value}
-          href={tab.href}
-          scroll={!shallow}
-          aria-current={tab.value === current ? "page" : undefined}
-          onClick={(event) => onClick(event, tab.href)}
-          className={cn(
-            "flex h-9.5 min-w-0 items-center justify-center gap-2 rounded-full px-1 text-[15px] font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:flex-none md:px-4.5",
-            // Five tabs share a narrow phone by the length of their names; fewer split it evenly.
-            tabs.length > 4 ? "flex-auto md:min-w-20" : "flex-1 md:min-w-22",
-            tab.value === current
-              ? "bg-background text-foreground"
-              : "text-muted-foreground hover:text-foreground"
-          )}
-        >
-          {tab.label}
-          {tab.mark}
-        </Link>
-      ))}
+      {tabs.map((tab) => {
+        const open = tab.value === current
+        return (
+          <Link
+            key={tab.value}
+            href={tab.href}
+            scroll={!shallow}
+            aria-current={open ? "page" : undefined}
+            title={tab.icon ? tab.label : undefined}
+            onClick={(event) => onClick(event, tab.href)}
+            className={cn(
+              "flex min-w-0 items-center justify-center rounded-full text-[15px] font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:flex-none",
+              tab.icon
+                ? [
+                    "h-10 transition-[color,background-color,flex-grow] duration-300 ease-out motion-reduce:transition-none",
+                    open ? "flex-[2.9_1_0%] starting:grow md:px-4" : "flex-1 md:w-11",
+                    sizes.tab,
+                  ]
+                : "h-9.5 flex-1 gap-2 px-1 transition-colors md:min-w-22 md:px-4.5",
+              open ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            {tab.icon ? (
+              <>
+                {tab.icon}
+                <span
+                  className={cn(
+                    "grid transition-[grid-template-columns,margin,opacity] duration-300 ease-out motion-reduce:transition-none",
+                    open
+                      ? [
+                          "ml-2 grid-cols-[1fr] starting:ml-0 starting:grid-cols-[0fr] starting:opacity-0",
+                          sizes.opening,
+                        ]
+                      : ["grid-cols-[0fr] opacity-0", sizes.name]
+                  )}
+                >
+                  <span className="min-w-0 overflow-hidden">{tab.label}</span>
+                </span>
+              </>
+            ) : (
+              tab.label
+            )}
+            {tab.mark}
+          </Link>
+        )
+      })}
     </nav>
   )
 }

@@ -9,9 +9,10 @@
 import { useQuery } from "convex/react"
 import { useState, type ReactNode } from "react"
 
-import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
+import { AskBlitzButton, HeaderTabs, PageHeader, TAB_ICON_CLASS } from "@/components/page-header"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { projectHref, unitHref, withoutListen, type UnitTab } from "@/components/projects/project-page"
+import { CardsIcon, HeadphonesIcon, LessonIcon, PracticeIcon } from "@/components/ui/icon"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -22,6 +23,14 @@ const TAB_LABELS: Record<UnitTab, string> = {
   test: "Practice",
   cards: "Cards",
   listen: "Listen",
+}
+
+/** Each tab's icon, which stands in for its name on a phone. */
+const TAB_ICONS: Record<UnitTab, typeof LessonIcon> = {
+  lesson: LessonIcon,
+  test: PracticeIcon,
+  cards: CardsIcon,
+  listen: HeadphonesIcon,
 }
 
 /** What every tab needs to know about its unit. */
@@ -103,11 +112,15 @@ export function UnitHeader({
       center={
         <HeaderTabs
           label={unit.title}
-          tabs={withoutListen(Object.keys(TAB_LABELS) as UnitTab[], tab, speak).map((value) => ({
-            value,
-            label: TAB_LABELS[value],
-            href: unitHref(unit.projectId, unit.id, value),
-          }))}
+          tabs={withoutListen(Object.keys(TAB_LABELS) as UnitTab[], tab, speak).map((value) => {
+            const Icon = TAB_ICONS[value]
+            return {
+              value,
+              label: TAB_LABELS[value],
+              href: unitHref(unit.projectId, unit.id, value),
+              icon: <Icon aria-hidden="true" className={TAB_ICON_CLASS} />,
+            }
+          })}
           current={tab}
           shallow
         />

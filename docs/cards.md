@@ -12,6 +12,8 @@ Cards are a tab of the unit's page, at `/projects/[projectId]/learn/[unitId]?tab
 - Keys: Space or Enter does the main action when no button has focus, A opens **Ask Blitz**, and the arrow keys go back and forward. They do nothing while the chat is open or another tab is showing. On touch, swiping left does the main action and swiping right goes back. With reduced motion, the flip is instant.
 - Only the chats are saved while going through cards. They aren't scored and don't move Teach progress.
 
+A project has a **Cards** tab too, at `/projects/[projectId]/cards` (`components/projects/project-cards.tsx`). It lists the units with how many cards each has, or that they're being created or weren't, and each opens the unit's own Cards tab. `refresh.forProject` reads it. It doesn't say when a deck is out of date, because that means reading the unit's whole lesson.
+
 ## Writing a deck
 
 Runs are rows in `refreshDecks`. `refresh.start` holds a ten-minute lease per unit, like question banks. `POST /api/refresh/generate` starts a run and writes it with `after()`. `finishTeachTurn` also starts one, when the tutor's `done` marker finishes a unit and the unit has never had a deck. The Cards tab starts one by itself the first time it's opened on a finished lesson without a deck. Part way through a lesson it offers **Create cards** instead.

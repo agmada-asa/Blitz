@@ -8,14 +8,18 @@ import {
   ArrowRight01Icon,
   ArrowUp01Icon,
   ArrowExpand01Icon,
+  BookOpen01Icon,
   Cancel01Icon,
+  Cards01Icon,
   DragDropVerticalIcon,
   CheckmarkCircle02Icon,
   CheckIcon as CheckmarkIcon,
   File01Icon,
+  Files01Icon,
   Folder01Icon,
   HeadphonesIcon as HeadphonesGlyph,
   Layers01Icon,
+  LeftToRightListBulletIcon,
   Link02Icon,
   Loading03Icon,
   PlayIcon as PlayGlyph,
@@ -23,6 +27,8 @@ import {
   Refresh04Icon as Refresh04Glyph,
   RotateLeft01Icon,
   SnowflakeIcon as SnowflakeGlyph,
+  Target02Icon,
+  TestTube01Icon,
   ZapIcon as ZapGlyph,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps } from "@hugeicons/react"
@@ -83,5 +89,17 @@ export const SnowflakeIcon = makeIcon(SnowflakeGlyph)
 export const PlayIcon = makeIcon(PlayGlyph)
 /** Search field glyph. */
 export const SearchIcon = makeIcon(Search01Icon)
+/** A project's units, in order. */
+export const UnitsIcon = makeIcon(LeftToRightListBulletIcon)
+/** A unit's lesson. */
+export const LessonIcon = makeIcon(BookOpen01Icon)
+/** Practice questions. */
+export const PracticeIcon = makeIcon(Target02Icon)
+/** Study cards. */
+export const CardsIcon = makeIcon(Cards01Icon)
+/** Labs. */
+export const LabsIcon = makeIcon(TestTube01Icon)
+/** A project's sources. */
+export const SourcesIcon = makeIcon(Files01Icon)
 /** Blitz brand and energy glyph. */
 export const ZapIcon = makeIcon(ZapGlyph)

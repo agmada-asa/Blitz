@@ -46,7 +46,7 @@ The sidebar (or the bar at the bottom on a phone) has four places:
 
 ### Projects and units
 
-A **project** is one course or module. Inside it, material is grouped into **units**, usually a week or a lecture each. Its tabs are **Units**, **Practice**, **Labs**, **Sources** and **Listen**.
+A **project** is one course or module. Inside it, material is grouped into **units**, usually a week or a lecture each. Its tabs are **Units**, **Practice**, **Cards**, **Labs**, **Sources** and **Listen**. On a phone or in a narrow window, each tab is an icon and only the open one shows its name.
 
 1. In the Library, choose **New project** and name it.
 2. Open the project and use **Add material**. Pick the unit to add to (or a new one), then add **Files**, **Paste** notes, or a **Link** to a public page.
@@ -101,7 +101,7 @@ Each section earns 25 XP, and finishing a unit earns 50.
 These tabs sit beside every unit's lesson.
 
 - **Practice** asks questions from that unit, with the answer and an explanation after each one. **Ask Blitz** opens a chat about the question you're on, and **View in lesson** opens the section it came from.
-- **Cards** has one card for each idea in the unit, made from your own lesson. **Flip** shows the other side and **Next** moves on. The arrow keys, Space and swiping work too. Cards are written the first time you need them, which takes a minute or two, and then kept. If you're taught more of the unit later, new cards can be made. Cards aren't scored.
+- **Cards** has one card for each idea in the unit, made from your own lesson. **Flip** shows the other side and **Next** moves on. The arrow keys, Space and swiping work too. Cards are written the first time you need them, which takes a minute or two, and then kept. If you're taught more of the unit later, new cards can be made. Cards aren't scored. The project's own **Cards** tab lists every unit with how many cards it has; choose one to go through them.
 - **Listen** has the recordings made for the unit.
 
 ### Practice

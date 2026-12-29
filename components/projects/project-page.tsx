@@ -1,9 +1,9 @@
 "use client"
 
 /**
- * The frame around a project's five parts: Units, Practice, Labs, Sources and
- * Listen. They share one header with tabs, a progress line with a segment per
- * unit, Ask Blitz and the project menu, so moving between them never changes
+ * The frame around a project's six parts: Units, Practice, Cards, Labs, Sources
+ * and Listen. They share one header with tabs, a progress line with a segment
+ * per unit, Ask Blitz and the project menu, so moving between them never changes
  * where anything is. Pages opened from a part, such as a drill, a lab or a
  * source, use their own `PageHeader`.
  */
@@ -14,7 +14,7 @@ import type { FunctionReturnType } from "convex/server"
 import type { ReactNode } from "react"
 
 import { EmptyPage } from "@/components/page-container"
-import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
+import { AskBlitzButton, HeaderTabs, PageHeader, TAB_ICON_CLASS } from "@/components/page-header"
 import type { BarSegment } from "@/components/progress/progress-path"
 import {
   AskBlitzLayout,
@@ -23,13 +23,21 @@ import {
 } from "@/components/projects/ask-blitz-pane"
 import { ProjectActions } from "@/components/projects/project-actions"
 import { Button } from "@/components/ui/button"
+import {
+  CardsIcon,
+  HeadphonesIcon,
+  LabsIcon,
+  PracticeIcon,
+  SourcesIcon,
+  UnitsIcon,
+} from "@/components/ui/icon"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { receivedLessonStatus } from "@/lib/share/words"
 
 /** The parts of a project that have a tab. */
-export type ProjectTab = "units" | "practice" | "labs" | "sources" | "listen"
+export type ProjectTab = "units" | "practice" | "cards" | "labs" | "sources" | "listen"
 
 /** One unit of a project, as `units.listForProject` returns it. */
 export type ProjectUnit = FunctionReturnType<typeof api.units.listForProject>["units"][number]
@@ -38,9 +46,20 @@ export type ProjectUnit = FunctionReturnType<typeof api.units.listForProject>["u
 const TAB_LABELS: Record<ProjectTab, string> = {
   units: "Units",
   practice: "Practice",
+  cards: "Cards",
   labs: "Labs",
   sources: "Sources",
   listen: "Listen",
+}
+
+/** Each tab's icon, which stands in for its name on a phone. */
+const TAB_ICONS: Record<ProjectTab, typeof UnitsIcon> = {
+  units: UnitsIcon,
+  practice: PracticeIcon,
+  cards: CardsIcon,
+  labs: LabsIcon,
+  sources: SourcesIcon,
+  listen: HeadphonesIcon,
 }
 
 /** The address of a project, or of one of its parts. */
@@ -133,11 +152,15 @@ export function ProjectPage({
             <HeaderTabs
               label="Project"
               current={tab}
-              tabs={withoutListen(Object.keys(TAB_LABELS) as ProjectTab[], tab, speak).map((value) => ({
-                value,
-                label: TAB_LABELS[value],
-                href: projectHref(projectId, value),
-              }))}
+              tabs={withoutListen(Object.keys(TAB_LABELS) as ProjectTab[], tab, speak).map((value) => {
+                const Icon = TAB_ICONS[value]
+                return {
+                  value,
+                  label: TAB_LABELS[value],
+                  href: projectHref(projectId, value),
+                  icon: <Icon aria-hidden="true" className={TAB_ICON_CLASS} />,
+                }
+              })}
             />
           }
           progress={unitProgress(units)}
