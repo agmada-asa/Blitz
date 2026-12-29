@@ -3,7 +3,8 @@
 /**
  * Plays a project recording beside its timed transcript. The line being spoken
  * is highlighted, clicking a line plays from there, and Ask Blitz opens a chat
- * about that line, or about the lines ticked, in the side pane.
+ * about that line, or about the lines ticked, in the side pane. `?at=<seconds>`
+ * opens it at a line found in search.
  *
  * A podcast opens here while it is still being made. The room asks for the rest
  * as it goes, playback carries on into it, and the audio file can be asked for
@@ -29,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useArrival } from "@/hooks/use-arrival"
 import {
   madePercent,
   type ProjectAudioItem,
@@ -40,6 +42,9 @@ import { bindListeningProgress, listeningProgressKey } from "@/lib/client/listen
 import { RecordingPlayback, type RecordingCopy } from "@/lib/client/recording-playback"
 import { formatPlaybackTime as formatTime } from "@/lib/playback-time"
 import { cn } from "@/lib/utils"
+
+/** The part of the address that says where a search result is, in seconds. */
+const ARRIVES_AT = ["at"] as const
 
 /** Most lines one question can be about. */
 const MAX_ASKED_LINES = 12
@@ -108,6 +113,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
   const [followAlong, setFollowAlong] = useState(true)
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(() => new Set())
   const ask = useAskBlitz()
+  const arrival = useArrival(ARRIVES_AT)
   const audioRef = useRef<HTMLAudioElement>(null)
   const playbackRef = useRef<RecordingPlayback>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
@@ -241,6 +247,19 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       audio.removeEventListener("error", reopenIfRemade)
     }
   }, [audioId, fetchRecording, loadRecording, opened, projectId])
+
+  // Goes to a line found in search, which comes before the place that was saved. After the effect
+  // above, since that is what makes the playback.
+  const { count: arrivals } = arrival
+  const linkedSeconds = Number(arrival.place.at)
+  useEffect(() => {
+    const playback = playbackRef.current
+    if (!arrivals || !opened || !playback || !Number.isFinite(linkedSeconds) || linkedSeconds < 0) return
+    playback.seek(linkedSeconds)
+    // Its length may not be known yet, when nothing would report having moved.
+    const frame = window.requestAnimationFrame(() => setCurrentTime(linkedSeconds))
+    return () => window.cancelAnimationFrame(frame)
+  }, [arrivals, linkedSeconds, opened])
 
   const activeIndex = segments.length ? passageAtTime(segments, currentTime) : -1
   const selection = useMemo(

@@ -31,18 +31,35 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 - Before you answer a question, it gives a hint. Afterwards, it explains.
 - Every conversation is kept in **Chat**.
 
+## Search
+
+- **Search** in the sidebar, or **⌘K**, finds anything in Blitz: lessons, chats, files, cards, settings and more.
+- What you type can be asked as a question instead.
+
 ## In detail
 
 This guide is for learners. The part above is shown in the app at **Settings › Guide**, with a link to all of it, and the agents in Chat and lessons read it when you ask how Blitz works.
 
-### The four screens
+### The four screens and Search
 
-The sidebar (or the bar at the bottom on a phone) has four places:
+The sidebar (or the bar at the bottom on a phone) has four places, and Search:
 
 - **Library**: the start page, with your streak, the lesson to continue, Review and your projects.
+- **Search**: finds anything in Blitz, over whichever page you're on. See [Search and Find](#search-and-find).
 - **Chat**: conversations about your material, or anything else.
 - **Notifications**: finished questions, exam papers, marking, searches, web imports and chat replies, each linking to its result.
 - **Settings**: **General** (daily goal, reminder, appearance, and updates when Blitz was installed from GitHub), **Audio** (voices), **AI** (agents and models) and **Guide**.
+
+### Search and Find
+
+Choose **Search**, or press **⌘K** (**Ctrl+K** on Windows and Linux).
+
+- It looks at names, and inside lessons, chats, files, cards, practice questions and what is said in recordings. It also finds mock exams, past papers, labs, projects, settings and this guide. Questions in an exam never show, so an exam isn't spoiled, and nor does anything archived.
+- The buttons under the box show one kind, such as **Lessons** or **Files**. The menu beside them keeps to one project.
+- Choose a result to see it: the pages or slides that match, the part of the lesson or chat, the card, or the recording from where the words are said. **Open** goes to that place. On a computer the arrow keys move through the results and **Enter** opens one.
+- **Ask Blitz** is the first row. A question is sent as you typed it, in a new chat. A word or two starts a message for you to finish, naming the lesson and file that match best. In a lesson it opens beside the lesson.
+
+To look in only what's open, use Find. In a lesson or chat, press **⌘F** (**Ctrl+F**), or choose **Find in this lesson** or **Find in this chat** in the **⋯** menu. **Enter** goes to the next match, **Shift+Enter** to the one before and **Esc** closes it. If it isn't there, **Search all of Blitz** looks everywhere else.
 
 ### Projects and units
 
@@ -91,7 +108,7 @@ Open a unit, or choose **Start lesson** on a project.
 - Claims cite your sources. Choose a citation to open the passage beside the lesson.
 - **Next section** moves on. On the last section it reads **Finish lesson**.
 - To ask about something, select the text and start typing or choose **Ask Blitz**, use the Blitz mark in the margin, or use **Ask Blitz** in the header. The answer opens at the side, so the lesson doesn't change and you keep your place.
-- The **⋯** menu in the header has **Sources**, **Read replies aloud**, **Voice lesson**, **Share unit**, **End session** and **Restart lesson**.
+- The **⋯** menu in the header has **Find in this lesson**, **Sources**, **Read replies aloud**, **Voice lesson**, **Share unit**, **End session** and **Restart lesson**.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept. If an update fails, **Dismiss** clears the message and the lesson stays as it was.
 
 Each section earns 25 XP, and finishing a unit earns 50.

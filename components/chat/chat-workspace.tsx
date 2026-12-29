@@ -10,13 +10,13 @@
  * `use-chat-composer` (the unsent message), `use-chat-agent-settings` (what the
  * agent may work on), `use-live-reply` and `use-chat-replies` (sending, and the
  * replies being written), `use-chat-pages` (interactive pages in replies),
- * `use-chat-voice` (voice and lesson questions), `use-message-markers` (jumping
- * between the learner's messages), `chat-header`, `chat-messages` and
- * `chat-composer`.
+ * `use-chat-voice` (voice and lesson questions), `use-chat-arrival` (what search
+ * opened the chat for), `use-message-markers` (jumping between the learner's
+ * messages), `chat-header`, `chat-messages` and `chat-composer`.
  */
 
 import { useMutation, useQuery } from "convex/react"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { ArchivedChatsDialog } from "@/components/chat/archived-chats-dialog"
 import type { ChatAgentProject } from "@/components/chat/chat-agent-controls"
@@ -43,6 +43,7 @@ import { ExportChatDialog } from "@/components/chat/export-chat-dialog"
 import { MessageTicks, SentMessagesDialog } from "@/components/chat/message-markers"
 import { SourcePane, type SourceSelection } from "@/components/chat/source-pane"
 import { useChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
+import { useAsked, useFoundMessage, type FoundMessage } from "@/components/chat/use-chat-arrival"
 import { projectAttachment, useChatComposer } from "@/components/chat/use-chat-composer"
 import { useChatPages } from "@/components/chat/use-chat-pages"
 import { useChatQuizzes } from "@/components/chat/use-chat-quizzes"
@@ -54,6 +55,7 @@ import { useLiveReply } from "@/components/chat/use-live-reply"
 import { useMarkRead } from "@/components/chat/use-mark-read"
 import { useMessageMarkers } from "@/components/chat/use-message-markers"
 import { useSavedChat } from "@/components/chat/use-saved-chat"
+import { useFind } from "@/components/search/use-find"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -66,6 +68,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { useFadingScrollbar } from "@/hooks/use-fading-scrollbar"
 import { useStaysOn } from "@/hooks/use-stays-on"
 import { rememberSent } from "@/lib/client/motion"
+import type { PendingAsk } from "@/lib/client/pending-ask"
 import { cn } from "@/lib/utils"
 
 /** How long the page still follows once a reply's last words are shown, while its line of work folds away, in milliseconds. */
@@ -99,6 +102,10 @@ type ChatWorkspaceProps = {
   /** Unsent prompt about the card. A new one, while this is open, replaces it unless the learner typed something else. */
   initialPrompt?: string
   initialProject?: ChatAgentProject
+  /** The message to open the chat at, when search found it. */
+  initialMessage?: FoundMessage
+  /** What was asked in search: a question to send in this new chat, or the start of one to finish. */
+  asked?: PendingAsk
   /** Removes the full-page history rail and fits chat inside another panel. */
   embedded?: boolean
   /** Whether an embedded chat is on screen, rather than behind the panel's other tab. */
@@ -182,6 +189,8 @@ export function ChatWorkspace({
   initialPassage,
   initialPrompt,
   initialProject,
+  initialMessage,
+  asked,
   embedded = false,
   showing = true,
   onOpenSource,
@@ -203,6 +212,8 @@ export function ChatWorkspace({
   /** The chat the learner marked unread themselves, which being open must not mark read. */
   const unreadRef = useRef<Id<"workspaceChats"> | undefined>(undefined)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  /** The messages, which Find looks through. */
+  const conversationRef = useRef<HTMLElement>(null)
   /** The side pane's own area, which the chat list opens in the middle of. */
   const [pane, setPane] = useState<HTMLElement | null>(null)
   const [error, setError] = useState("")
@@ -212,7 +223,13 @@ export function ChatWorkspace({
    * phone, where Chat starts unless a link opened something in particular.
    */
   const [historyOpen, setHistoryOpen] = useState(
-    !embedded && !initialChatId && !initialCard && !initialPassage && !initialPrompt && !initialProject
+    !embedded &&
+      !initialChatId &&
+      !initialCard &&
+      !initialPassage &&
+      !initialPrompt &&
+      !initialProject &&
+      !asked
   )
   const [sourceSelection, setSourceSelection] = useState<SourceSelection>()
   const [exportDialogOpen, setExportDialogOpen] = useState(false)
@@ -249,12 +266,14 @@ export function ChatWorkspace({
   const composer = useChatComposer({
     inputRef,
     subject: { card: initialCard, passage: initialPassage, project: initialProject },
-    initialPrompt,
+    initialPrompt: asked && !asked.send ? asked.text : initialPrompt,
+    initialMentions: asked?.mentions,
     initialChatId,
     chatId,
     chatIdRef: view.chatIdRef,
     uploadProjectId: homeProjectId,
     lessonQuote: lesson?.quote,
+    lessonDraft: lesson?.draft,
     onDraftEdited,
     onError: setError,
   })
@@ -411,6 +430,17 @@ export function ChatWorkspace({
   useLessonQuestions(lesson, chatId, chat, replies, composer.setText)
   // After the questions above, which go first.
   useWatchedFollowUp(replies, chat, view)
+  useAsked(asked, replies, composer, inputRef)
+  // At once, so that stepping quickly through matches never measures a chat still on its way to one.
+  const goTo = useCallback((top: number): void => void jumpTo(top, false), [jumpTo])
+  useFoundMessage(initialMessage, initialChatId, chat, scrollerRef, goTo)
+  const find = useFind({
+    place: "chat",
+    rootRef: conversationRef,
+    main: !embedded,
+    enabled: messages.length > 0 && showing,
+    scrollTo: goTo,
+  })
 
   const management = useChatManagement({
     chats,
@@ -532,6 +562,7 @@ export function ChatWorkspace({
           onNewChat={startNewChat}
           onShowMessages={markers.length && !hasRoom ? showMessages : undefined}
           onExport={() => setExportDialogOpen(true)}
+          find={messages.length ? find : undefined}
           onClose={onClose}
           project={projects?.find((project) => project._id === chat?.projectId)}
         />
@@ -559,6 +590,7 @@ export function ChatWorkspace({
           className="fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
           <section
+            ref={conversationRef}
             aria-label="Conversation"
             onClick={onMessageClick}
             className={cn(

@@ -11,7 +11,9 @@
  * workspace chat (`purpose: "teach"`), so replies stream through `/api/chat`
  * and render from Convex as they are saved. Nothing is written until the
  * Lesson tab is opened. `?find=<topic>` opens the lesson where it covers a
- * topic, such as one answered incorrectly in practice.
+ * topic, such as one answered incorrectly in practice, and `?section=` with
+ * `&words=` opens it at a place found in search. Find in this lesson takes the
+ * tabs' place in the header.
  *
  * Opening a new session prewarms the reply provider. Where the provider
  * supports it, the unit's menu shows how full the session's context is (with
@@ -49,6 +51,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { PageLeaving, PageTransition } from "@/components/motion/page-transition"
 import { PanelShown } from "@/components/motion/panel-shown"
+import { dropFromAddress } from "@/hooks/use-arrival"
 import { useCarried } from "@/hooks/use-carried"
 import { useCentreGlide } from "@/hooks/use-centre-glide"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
@@ -77,6 +80,9 @@ import {
 import { UnitListen } from "@/components/learn/unit-listen"
 import { UnitTest } from "@/components/learn/unit-test"
 import { projectHref, unitHref, type UnitTab } from "@/components/projects/project-page"
+import { FindBar, FindMenuItem } from "@/components/search/find-bar"
+import { useSearchControls } from "@/components/search/search-provider"
+import { useFind } from "@/components/search/use-find"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -92,6 +98,7 @@ import { cn } from "@/lib/utils"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { CitationLink } from "@/lib/citations"
+import { arriveAt } from "@/lib/client/find-text"
 import { findInLesson, setLessonHighlight } from "@/lib/client/lesson-passage-dom"
 import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
@@ -104,6 +111,7 @@ import {
 } from "@/lib/client/teach-turn"
 import { startTeachUpdate } from "@/lib/client/teach-update"
 import { providerThreadFeatures } from "@/lib/provider-thread-features"
+import { linkedWordsMatcher } from "@/lib/search"
 import { receivedLessonIntro } from "@/lib/share/words"
 import type { QuizBlock } from "@/lib/interactive-blocks"
 import {
@@ -129,6 +137,14 @@ function reveal(
   if (!element) return
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches
   element.scrollIntoView({ block, behavior: reduce ? "auto" : "smooth" })
+}
+
+/** Lists the replies of a section: the one that opens it, and any after it until another begins. */
+function repliesFrom(opening: Element): Element[] {
+  const replies = [...(opening.parentElement?.querySelectorAll("article[data-message-id]") ?? [opening])]
+  const from = replies.slice(Math.max(0, replies.indexOf(opening)))
+  const next = from.findIndex((reply, index) => index > 0 && reply.id.startsWith("teach-section-"))
+  return next < 0 ? from : from.slice(0, next)
 }
 
 /** Renders a unit's page, whichever of its tabs is showing as it is left. */
@@ -179,6 +195,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const tab = readUnitTab(params.get("tab"))
   /** The topic to open the lesson at, until it has been found. */
   const find = params.get("find")
+  // Where a search result opens the lesson: one of its sections, and the words to light up.
+  const searchedSection = params.get("section")
+  const searchedWords = params.get("words")
   const inLesson = tab === "lesson"
   // Tabs load when first opened and stay loaded, so each keeps its place.
   const [opened, setOpened] = useState<ReadonlySet<UnitTab>>(() => new Set([tab]))
@@ -450,16 +469,23 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
 
   // Returning to a unit resumes at the latest reply. This runs once, when the
   // lesson first shows, so it never competes with revealing a new reply. A
-  // topic to find comes first, each time one is asked for, and then leaves the
-  // address so a reload carries on from where the learner is.
+  // topic to find, or a place found in search, comes first, each time one is
+  // asked for, and then leaves the address so a reload carries on from where
+  // the learner is.
   useEffect(() => {
     if (!inLesson || !chat) return
     const restored = restoredRef.current
     restoredRef.current = true
+    if (searchedSection || searchedWords) {
+      dropFromAddress(["section", "words"])
+      const heading = searchedSection ? document.getElementById(`teach-section-${searchedSection}`) : null
+      if (heading) reveal(heading)
+      const matcher = linkedWordsMatcher(searchedWords)
+      const places = heading ? repliesFrom(heading) : columnRef.current ? [columnRef.current] : []
+      if ((matcher && places.some((place) => arriveAt(place, matcher))) || heading) return
+    }
     if (find) {
-      const address = new URL(window.location.href)
-      address.searchParams.delete("find")
-      window.history.replaceState(null, "", address)
+      dropFromAddress(["find"])
       const found = columnRef.current && findInLesson(columnRef.current, find)
       if (found) {
         const range = document.createRange()
@@ -475,7 +501,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     document
       .querySelector(`[data-message-id="${lastShownReplyId}"]`)
       ?.scrollIntoView({ block: "start" })
-  }, [inLesson, chat, find, lastShownReplyId])
+  }, [inLesson, chat, find, lastShownReplyId, searchedSection, searchedWords])
   useEffect(() => () => window.clearTimeout(foundTimer.current), [])
 
   /** Pauses the reply being written; the saved text stays and can be continued. */
@@ -577,6 +603,20 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   // While the side chat shows, the bar sits under it, beside the conversation it is having.
   const voiceBarInChat = voice.on && panel.chatShowing
   useCloseWhenHidden(inLesson, panel.close)
+
+  const finder = useFind({
+    place: "lesson",
+    rootRef: columnRef,
+    main: true,
+    enabled: inLesson && Boolean(chat) && messages.length > 0,
+  })
+  // What is asked from search over the lesson goes beside it, never into it.
+  const { registerAsk } = useSearchControls()
+  const { askFromSearch } = panel
+  useEffect(() => {
+    if (!inLesson) return
+    return registerAsk({ projectId: String(unit.projectId), ask: askFromSearch })
+  }, [askFromSearch, inLesson, registerAsk, unit.projectId])
 
   /** Scrolls to a section already taught. */
   const openSection = useCallback(
@@ -714,7 +754,17 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           </span>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-60">
+      <DropdownMenuContent
+        align="end"
+        className="min-w-60"
+        onCloseAutoFocus={(event) => {
+          // The find bar was opened from here, so the keyboard belongs in it.
+          if (!finder.isOpen) return
+          event.preventDefault()
+          finder.focus()
+        }}
+      >
+        {inLesson && messages.length ? <FindMenuItem find={finder} className="min-h-11" /> : null}
         {inLesson && dockState.kind === "writing" ? (
           <DropdownMenuItem onSelect={() => void pause()} className="min-h-11">
             Pause writing
@@ -774,6 +824,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         tab="lesson"
         menu={inLesson ? menu : null}
         live={voice.on}
+        find={finder.isOpen ? <FindBar find={finder} className="md:w-104" /> : undefined}
         progress={
           outline
             ? sectionSegments({ outline, sectionIndex: shownIndex, taughtSectionIds, plan })
@@ -834,7 +885,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                   </p>
                 ) : null}
                 {outline ? (
-                  <div className="mt-7 md:mt-9">
+                  <div data-find-skip="" className="mt-7 md:mt-9">
                     <TeachOutlineList
                       outline={outline}
                       sectionIndex={shownIndex}

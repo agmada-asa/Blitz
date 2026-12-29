@@ -9,7 +9,7 @@
 import { useMutation } from "convex/react"
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
 
-import type { LessonVoice } from "@/components/chat/chat-context"
+import type { ChatLessonContext, LessonVoice } from "@/components/chat/chat-context"
 import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
 import type { LessonChat } from "@/components/learn/use-lesson-progress"
 import {
@@ -27,6 +27,7 @@ import type { LessonPassage } from "@/lib/client/lesson-passage-dom"
 import { createClientMessageId } from "@/lib/client/teach-turn"
 import { cutText } from "@/lib/cut-text"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
+import type { SearchAsk } from "@/lib/search-ask"
 import { parseTeachSectionMarker, stripTeachMarkers, type TeachOutline } from "@/lib/teach"
 import { cn } from "@/lib/utils"
 
@@ -67,6 +68,8 @@ export function useLessonSidePanel({
   const [tab, setTab] = useState<LearningSidePaneTab>("chat")
   /** Passage waiting in the side chat's composer. */
   const [quote, setQuote] = useState<LessonPassage & { id: string; typed?: string }>()
+  /** A question started in search, for the learner to finish in the side chat. */
+  const [draft, setDraft] = useState<ChatLessonContext["draft"]>()
   /** The panel's width once the user drags it, remembered between visits. */
   const width = usePaneWidth(SIDE_PANE_WIDTH_KEY)
   const setTeachSideChat = useMutation(api.workspaceChats.setTeachSideChat)
@@ -94,6 +97,7 @@ export function useLessonSidePanel({
   const closeChat = useCallback(() => {
     setChatOpen(false)
     setQuote(undefined)
+    setDraft(undefined)
     setTab("source")
   }, [])
 
@@ -110,18 +114,30 @@ export function useLessonSidePanel({
     setSource(undefined)
     setChatOpen(false)
     setQuote(undefined)
+    setDraft(undefined)
   }, [])
 
   const clearQuote = useCallback(() => setQuote(undefined), [])
 
-  // A suggested question picked under a section, waiting for the side chat to send it.
-  const [followUp, setFollowUp] = useState<{ id: number; text: string; messageId: string } | null>(null)
+  // A suggested question picked under a section, or one asked in search, waiting for the side chat to send it.
+  const [followUp, setFollowUp] = useState<{ id: number; text: string; messageId?: string } | null>(null)
   const followUpCount = useRef(0)
 
   /** Asks a section's suggested question in the side chat, keeping the lesson to lesson content. */
   const askFollowUp = useCallback(
     (messageId: string, text: string) => {
       setFollowUp({ id: ++followUpCount.current, text, messageId })
+      openChat()
+    },
+    [openChat]
+  )
+
+  /** Takes what was asked in search: a question is sent, and the start of one is left to finish. */
+  const askFromSearch = useCallback(
+    ({ text, mentions, send }: SearchAsk) => {
+      const id = ++followUpCount.current
+      if (send) setFollowUp({ id, text })
+      else setDraft({ id, text, mentions })
       openChat()
     },
     [openChat]
@@ -194,7 +210,9 @@ export function useLessonSidePanel({
     closeTab,
     close,
     followUp,
+    draft,
     askFollowUp,
+    askFromSearch,
     onFollowUpAsked,
     rememberChat,
     /** The section a question asked now is about. */
@@ -272,6 +290,7 @@ export function LessonSidePanel({
             : {}),
           ...(askedSection ? { section: askedSection } : {}),
           ask: followUp ? { id: followUp.id, text: followUp.text } : null,
+          draft: panel.draft,
           onAsked: panel.onFollowUpAsked,
           onQuoteCleared: panel.clearQuote,
           onChatStarted: panel.rememberChat,

@@ -13,6 +13,7 @@ import {
   PencilEdit02Icon,
   Pin02Icon,
   PlusIcon,
+  Search01Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
@@ -23,6 +24,8 @@ import type { ChatManagement } from "@/components/chat/chat-management"
 import { AttachmentChip } from "@/components/chat/chat-message-chips"
 import { useIconsShown } from "@/components/projects/icon-visibility"
 import { ProjectIcon, type ProjectLook } from "@/components/projects/project-icon"
+import { FindBar, FindMenuItem } from "@/components/search/find-bar"
+import type { Find } from "@/components/search/use-find"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -40,6 +43,7 @@ function ChatActionsMenu({
   chat,
   listed,
   management,
+  find,
   onShowMessages,
   onExport,
 }: {
@@ -47,6 +51,7 @@ function ChatActionsMenu({
   /** The chat's row in the list, whose pin and unread state are the most current. */
   listed: ChatHistoryItem | undefined
   management: ChatManagement
+  find: Find | undefined
   /** Lists the learner's messages to jump to, when the chat is long and has no ticks for it. */
   onShowMessages: (() => void) | undefined
   onExport: () => void
@@ -65,7 +70,21 @@ function ChatActionsMenu({
           <HugeiconsIcon icon={MoreHorizontalIcon} />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent
+        align="end"
+        onCloseAutoFocus={(event) => {
+          // The find bar was opened from here, so the keyboard belongs in it.
+          if (!find?.isOpen) return
+          event.preventDefault()
+          find.focus()
+        }}
+      >
+        {find ? (
+          <FindMenuItem
+            find={find}
+            icon={<HugeiconsIcon icon={Search01Icon} size={15} aria-hidden="true" />}
+          />
+        ) : null}
         {onShowMessages ? (
           <DropdownMenuItem onSelect={onShowMessages}>
             <HugeiconsIcon icon={LeftToRightListBulletIcon} size={15} aria-hidden="true" />
@@ -116,6 +135,7 @@ function ChatActionsMenu({
  * @param props.lessonProjectId - Project whose lesson the chat's card came from, to go back to.
  * @param props.project - The chat's project, whose icon goes before the title unless icons in chats are off.
  * @param props.newChatPage - Whether the Chat page shows a chat that hasn't been started.
+ * @param props.find - Finds words in the chat, when it has any. Its bar goes in the row, and takes all of it where that is narrow.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
  * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
  */
@@ -132,6 +152,7 @@ export function ChatHeader({
   onNewChat,
   onShowMessages,
   onExport,
+  find,
   onClose,
   project,
 }: {
@@ -147,10 +168,13 @@ export function ChatHeader({
   onNewChat: () => void
   onShowMessages: (() => void) | undefined
   onExport: () => void
+  find: Find | undefined
   onClose?: () => void
   project?: ProjectLook
 }) {
   const showIcon = useIconsShown("chats")
+  /** Leaves the row to the find bar where there is no room for both. */
+  const besideFind = find?.isOpen && (embedded ? "hidden" : "max-md:hidden")
   return (
     <header
       className={cn(
@@ -165,7 +189,7 @@ export function ChatHeader({
           embedded ? "h-14" : "h-14 md:h-16 md:pr-3.5 md:pl-8"
         )}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className={cn("flex min-w-0 flex-1 items-center gap-1", besideFind)}>
           <Button
             type="button"
             variant="ghost"
@@ -203,22 +227,29 @@ export function ChatHeader({
               <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
             </Button>
           )}
-          {chat ? (
+        </div>
+        {find?.isOpen ? (
+          <FindBar find={find} className={cn("ml-1", !embedded && "md:mr-1 md:w-75 md:shrink-0")} />
+        ) : null}
+        {chat ? (
+          // Out of sight rather than gone, since the bar opens from this menu as it closes.
+          <div className={cn("shrink-0", besideFind)}>
             <ChatActionsMenu
               chat={chat}
               listed={listed}
               management={management}
+              find={find}
               onShowMessages={onShowMessages}
               onExport={onExport}
             />
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         {onClose ? (
           <Button
             type="button"
             variant="ghost"
             size="icon-pill"
-            className="text-muted-foreground hover:text-foreground"
+            className={cn("text-muted-foreground hover:text-foreground", besideFind)}
             aria-label="Close Ask Blitz"
             onClick={onClose}
           >

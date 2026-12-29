@@ -274,7 +274,12 @@ export default defineSchema({
     .index("by_project", ["projectId"])
     .index("by_project_order", ["projectId", "order"])
     .index("by_project_teachKey", ["projectId", "teachKey"])
-    .index("by_unit", ["unitId"]),
+    .index("by_unit", ["unitId"])
+    // Finds a question by its wording; see `search.ts`.
+    .searchIndex("search_question", {
+      searchField: "question",
+      filterFields: ["projectId"],
+    }),
 
   /** One run that writes practice questions for a unit's question bank. */
   questionGenerations: defineTable({
@@ -898,7 +903,12 @@ export default defineSchema({
     .index("by_pinned_updatedAt", ["isPinned", "updatedAt"])
     .index("by_archived_updatedAt", ["isArchived", "updatedAt"])
     .index("by_unit_updatedAt", ["unitId", "updatedAt"])
-    .index("by_fork_session", ["forkSource.sessionId"]),
+    .index("by_fork_session", ["forkSource.sessionId"])
+    // Finds a chat by its title, however old it is; see `search.ts`.
+    .searchIndex("search_title", {
+      searchField: "title",
+      filterFields: ["projectId"],
+    }),
 
   /**
    * Written sections of a lesson that came in a `.blitz` file, kept until the
@@ -1052,7 +1062,14 @@ export default defineSchema({
     // Splits a chat's saved messages from the reply being written, so reading
     // one (`workspaceChats.transcript`) never depends on writes to the other.
     .index("by_chat_status", ["chatId", "status"])
-    .index("by_clientMessageId", ["clientMessageId"]),
+    .index("by_clientMessageId", ["clientMessageId"])
+    // Finds the lesson reply that stands in another's place.
+    .index("by_replaces", ["replacesMessageId"])
+    // Finds words inside lessons and chats; see `search.ts`.
+    .searchIndex("search_content", {
+      searchField: "content",
+      filterFields: ["chatId"],
+    }),
 
   /** Context items introduced by one message in a general Codex thread. */
   workspaceChatAttachments: defineTable({

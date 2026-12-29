@@ -2,15 +2,24 @@
 
 /**
  * Opens general workspace chat or a new card chat. Legacy card deep links
- * (`projectId` and `itemId`) open the project's workspace chat.
+ * (`projectId` and `itemId`) open the project's workspace chat. Search opens a
+ * chat at one of its messages, or a new one with what was asked.
  */
 
-import { use, type ReactNode } from "react"
+import { use, useState, type ReactNode } from "react"
 import { useQuery } from "convex/react"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
 import { PageTransition } from "@/components/motion/page-transition"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useArrival } from "@/hooks/use-arrival"
+import { readAsk } from "@/lib/client/pending-ask"
+
+/**
+ * What search adds to the address: a message to go to and the words to light up
+ * in it, or the name of something asked, which `pending-ask.ts` holds.
+ */
+const ARRIVES_AT = ["message", "words", "ask", "from"] as const
 
 /** Accepts only the lowercase encoded shape used by Convex document IDs. */
 function chatIdFromQuery(value?: string): Id<"workspaceChats"> | undefined {
@@ -55,6 +64,12 @@ export default function ChatPage(props: ChatPageProps) {
 function ChatRoute({ searchParams }: ChatPageProps) {
   const { projectId, itemId, cardProjectId, cardId, prompt, chatId } =
     use(searchParams)
+  const { count: arrivals, place } = useArrival(ARRIVES_AT)
+  const [asked, setAsked] = useState({ arrivals: 0, ask: readAsk(undefined) })
+  // Read once for each link, since the message doesn't outlast it.
+  if (asked.arrivals !== arrivals) setAsked({ arrivals, ask: readAsk(place.ask) })
+  // It was for a new chat, so going on to another one leaves it behind.
+  else if (asked.ask && (chatId || projectId || cardId)) setAsked({ arrivals, ask: undefined })
   const newCard = useQuery(
     api.conversations.getAttachment,
     cardProjectId && cardId
@@ -87,13 +102,15 @@ function ChatRoute({ searchParams }: ChatPageProps) {
     return <ChatPageMessage alert>That project is no longer available.</ChatPageMessage>
   return (
     <ChatWorkspace
-      key={`${workingProject?._id ?? "chat"}:${chatId ?? "new"}`}
+      key={`${workingProject?._id ?? "chat"}:${chatId ?? "new"}:${arrivals}`}
       initialChatId={chatIdFromQuery(chatId)}
       initialProject={
         workingProject
           ? { _id: workingProject._id, title: workingProject.title }
-          : undefined
+          : asked.ask?.project
       }
+      initialMessage={place.message ? { id: place.message, words: place.words } : undefined}
+      asked={asked.ask}
     />
   )
 }

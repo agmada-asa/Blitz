@@ -618,6 +618,11 @@ const drillArgs = {
    * asked about in a refresher. At most 30; an empty list means no limit.
    */
   conceptIds: v.optional(v.array(v.id("concepts"))),
+  /**
+   * The question to ask first, for one opened from search. Text rather than an
+   * ID, so a link to one that has gone starts an ordinary drill.
+   */
+  firstItemId: v.optional(v.string()),
 }
 
 /**
@@ -626,6 +631,7 @@ const drillArgs = {
  * the rest (`selectDrillQuestions`). With `strengths`, only questions on
  * concepts that strong are considered; with `conceptIds`, only questions on those.
  * @param limit Questions wanted, up to `MAX_QUIZ_LENGTH`.
+ * @param firstItemId Goes before all of them, when it is in the unit or project.
  * @returns Each question's item, its unit title, and its last outcome.
  */
 async function drillQuestions(
@@ -637,6 +643,7 @@ async function drillQuestions(
     now,
     strengths,
     conceptIds,
+    firstItemId,
   }: {
     projectId: Id<"projects">
     unitId?: Id<"units">
@@ -644,6 +651,7 @@ async function drillQuestions(
     now: number
     strengths?: ConceptStrength[]
     conceptIds?: Id<"concepts">[]
+    firstItemId?: string
   }
 ) {
   if (conceptIds && conceptIds.length > 30) throw new Error("Too many concepts")
@@ -682,13 +690,14 @@ async function drillQuestions(
       ...(review && review.attemptCount > 0 ? { conceptDueAt: review.dueAt } : {}),
     })
   }
-  const order = selectDrillQuestions(
-    candidates,
-    now,
-    Math.max(1, Math.min(MAX_QUIZ_LENGTH, Math.round(limit ?? DEFAULT_QUIZ_LENGTH)))
-  )
+  const length = Math.max(1, Math.min(MAX_QUIZ_LENGTH, Math.round(limit ?? DEFAULT_QUIZ_LENGTH)))
+  const order = selectDrillQuestions(candidates, now, length)
   const byId = new Map(items.map((item) => [String(item._id), item]))
-  return order.map((id) => {
+  const asked =
+    firstItemId && byId.has(firstItemId)
+      ? [firstItemId, ...order.filter((id) => id !== firstItemId)].slice(0, length)
+      : order
+  return asked.map((id) => {
     const item = byId.get(id)!
     return {
       item,

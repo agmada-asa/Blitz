@@ -22,6 +22,10 @@ import { roundAskSubject, useQuestionAsk } from "@/components/study/use-question
 import { Button } from "@/components/ui/button"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useArrival } from "@/hooks/use-arrival"
+
+/** The part of the address that names the question a search result is. */
+const ARRIVES_AT = ["question"] as const
 
 /** Says why a quiz has nothing to ask, and what to do about it. */
 function emptyMessage({ strengths, conceptIds }: DrillScope): { title: string; detail: string } {
@@ -44,8 +48,15 @@ function emptyMessage({ strengths, conceptIds }: DrillScope): { title: string; d
 /**
  * Renders a practice quiz for a project, optionally limited to one unit, to
  * topics of some strengths, or with `conceptIds` to questions on those concepts.
+ * `?question=<id>` in the address, from search, goes first and starts it afresh.
  */
-export function DrillSession(scope: DrillScope) {
+export function DrillSession(scope: Omit<DrillScope, "firstItemId">) {
+  const arrival = useArrival(ARRIVES_AT)
+  return <Drill key={arrival.count} {...scope} firstItemId={arrival.place.question} />
+}
+
+/** Runs one practice quiz from its first question to its end. */
+function Drill(scope: DrillScope) {
   const { projectId } = scope
   const project = useQuery(api.projects.getProject, { projectId: projectId as Id<"projects"> })
   const drill = useDrill(scope)

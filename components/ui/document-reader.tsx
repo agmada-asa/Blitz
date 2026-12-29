@@ -19,12 +19,14 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { arriveAt } from "@/lib/client/find-text"
 import {
   clearQuoteHighlight,
   highlightQuote,
   scrollRangeIntoView,
 } from "@/lib/client/source-highlight"
 import { markdownHref } from "@/lib/markdown"
+import { linkedWordsMatcher } from "@/lib/search"
 
 /** Largest Word file rendered in the browser. Matches the import limit for Word documents. */
 const MAX_DOCX_BYTES = 20_000_000
@@ -46,7 +48,7 @@ section.docx {
 }
 section.docx + section.docx { margin-top: 1rem; }
 img { max-width: 100%; }
-::highlight(source-quote) {
+::highlight(source-quote), ::highlight(found) {
   background-color: color-mix(in oklab, var(--brand) 30%, transparent);
 }
 `
@@ -131,8 +133,9 @@ function fixSymbolBullets(styles: HTMLElement): void {
  *
  * @param url Route serving the saved `.docx` original.
  * @param quote Cited passage, as extracted (Markdown headings and lists).
+ * @param words What was searched for, lit up for a moment.
  */
-export function DocumentReader({ url, quote }: { url: string; quote: string }) {
+export function DocumentReader({ url, quote, words }: { url: string; quote: string; words?: string }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   // Holds the shadow root; the document's own containers are created inside it.
   const hostRef = useRef<HTMLDivElement>(null)
@@ -206,8 +209,10 @@ export function DocumentReader({ url, quote }: { url: string; quote: string }) {
     if (state !== "ready" || !scroller || !body) return
     const range = highlightQuote(body, quote)
     if (range) scrollRangeIntoView(range, scroller)
+    const matcher = linkedWordsMatcher(words)
+    if (matcher) arriveAt(body, matcher, { scroller })
     return clearQuoteHighlight
-  }, [state, quote])
+  }, [state, quote, words])
 
   return (
     // Paint containment keeps the document's `:host` styles inside the reader.

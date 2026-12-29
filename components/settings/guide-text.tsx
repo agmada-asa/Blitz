@@ -16,7 +16,7 @@ export function GuideText({ text }: { text: string | null }) {
       </p>
     )
   return (
-    <article className="mt-7 [&_h3]:mt-10! [&_h3]:mb-2.5! [&_h3]:text-xl! md:[&_h3]:text-[22px]! [&_h4]:mt-8! [&_h4]:mb-2! [&_h4]:text-lg! [&_li]:marker:text-brand [&_p,&_li]:text-base! [&_p,&_li]:leading-relaxed! md:[&_p,&_li]:text-[17px]!">
+    <article className="mt-7 [&_:is(h3,h4)]:scroll-mt-20 [&_h3]:mt-10! [&_h3]:mb-2.5! [&_h3]:text-xl! md:[&_h3]:text-[22px]! [&_h4]:mt-8! [&_h4]:mb-2! [&_h4]:text-lg! [&_li]:marker:text-brand [&_p,&_li]:text-base! [&_p,&_li]:leading-relaxed! md:[&_p,&_li]:text-[17px]!">
       <Markdown text={text} />
     </article>
   )

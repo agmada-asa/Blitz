@@ -10,6 +10,7 @@
  */
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Button } from "@/components/ui/button"
+import { arriveAt } from "@/lib/client/find-text"
 import {
   clearQuoteHighlight,
   highlightQuote,
@@ -22,6 +23,7 @@ import {
   type SlideParagraph,
   type SlideShape,
 } from "@/lib/client/pptx-slides"
+import { linkedWordsMatcher } from "@/lib/search"
 import { cn } from "@/lib/utils"
 
 /** Converts points to a share of the slide width in container query units. */
@@ -152,21 +154,56 @@ function Shape({ shape, deck }: { shape: SlideShape; deck: SlideDeck }) {
 }
 
 /**
+ * Draws one slide of a deck as wide as its box.
+ * @param className - The frame around it, such as its corners and border.
+ */
+export function Slide({
+  deck,
+  slide,
+  className,
+}: {
+  deck: SlideDeck
+  slide: SlideDeck["slides"][number]
+  className?: string
+}) {
+  return (
+    <div
+      className={cn(
+        "relative w-full overflow-hidden bg-white bg-cover bg-center text-black [container-type:inline-size]",
+        className
+      )}
+      style={{
+        aspectRatio: deck.aspectRatio,
+        backgroundColor: slide.background,
+        backgroundImage: slide.backgroundImage ? `url("${slide.backgroundImage}")` : undefined,
+      }}
+    >
+      {slide.shapes.map((shape, index) => (
+        <Shape key={index} shape={shape} deck={deck} />
+      ))}
+    </div>
+  )
+}
+
+/**
  * Loads a presentation and shows every slide, starting at the cited one.
  *
  * @param url Route serving the saved `.pptx` original.
  * @param slide Cited slide number, when the citation has one.
  * @param quote Cited passage, highlighted on the cited slide (or anywhere
- *   when no slide is known).
+ *   when no slide is known). Empty when `slide` is only where to start.
+ * @param words What was searched for, lit up for a moment from `slide`.
  */
 export function SlidesReader({
   url,
   slide,
   quote,
+  words,
 }: {
   url: string
   slide?: number
   quote: string
+  words?: string
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [attempt, setAttempt] = useState(0)
@@ -225,8 +262,10 @@ export function SlidesReader({
     const range = highlightQuote(target ?? scroller, quote)
     if (range) scrollRangeIntoView(range, scroller)
     else if (target) scroller.scrollTop = target.offsetTop - scroller.offsetTop
+    const matcher = linkedWordsMatcher(words)
+    if (matcher) arriveAt(target ?? scroller, matcher, { scroller })
     return clearQuoteHighlight
-  }, [deck, slide, quote])
+  }, [deck, slide, quote, words])
 
   if (error)
     return (
@@ -255,25 +294,13 @@ export function SlidesReader({
                 )}
               >
                 Slide {item.number}
-                {item.number === slide ? " · cited" : ""}
+                {item.number === slide && quote ? " · cited" : ""}
               </p>
-              <div
-                className={cn(
-                  "relative w-full overflow-hidden rounded-sm border bg-white bg-cover bg-center text-black [container-type:inline-size]",
-                  item.number === slide && "ring-2 ring-brand/50"
-                )}
-                style={{
-                  aspectRatio: deck.aspectRatio,
-                  backgroundColor: item.background,
-                  backgroundImage: item.backgroundImage
-                    ? `url("${item.backgroundImage}")`
-                    : undefined,
-                }}
-              >
-                {item.shapes.map((shape, index) => (
-                  <Shape key={index} shape={shape} deck={deck} />
-                ))}
-              </div>
+              <Slide
+                deck={deck}
+                slide={item}
+                className={cn("rounded-sm border", item.number === slide && quote && "ring-2 ring-brand/50")}
+              />
             </li>
           ))}
         </ol>

@@ -4,12 +4,13 @@
  * A source's own page: its summary, then the original or its extracted text.
  * PDFs, slides and Word documents are drawn as the original; Markdown and text
  * are formatted from the extracted text. A file that could not be prepared can
- * be tried again or deleted from here.
+ * be tried again or deleted from here. `?page=` and `&words=` open it at a place
+ * found in search.
  */
 
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useQuery } from "convex/react"
 import { EmptyNote, EmptyPage, PageContainer } from "@/components/page-container"
 import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
@@ -37,9 +38,15 @@ import { Markdown } from "@/components/ui/markdown"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useArrival } from "@/hooks/use-arrival"
 import type {} from "@/lib/client/desktop"
+import { arriveAt } from "@/lib/client/find-text"
+import { linkedWordsMatcher } from "@/lib/search"
 import { sourceDisplayName, sourceTypeLabel } from "@/lib/source-display"
 import { originalViewer } from "@/lib/source-viewers"
+
+/** The parts of the address that say where in the file a search result is. */
+const ARRIVES_AT = ["page", "words"] as const
 
 /** Props identifying one source within its owning project. */
 type ProjectSourceDetailProps = { projectId: string; sourceId: string }
@@ -73,6 +80,21 @@ export function ProjectSourceDetail({
   const [deleteError, setDeleteError] = useState("")
   const [desktopAvailable, setDesktopAvailable] = useState(false)
   const [workspaceDirectory, setWorkspaceDirectory] = useState("")
+  const arrival = useArrival(ARRIVES_AT)
+  const { words } = arrival.place
+  const linkedPage = Number(arrival.place.page)
+  /** The page or slide a search result is on. */
+  const startPage = Number.isInteger(linkedPage) && linkedPage > 0 ? linkedPage : undefined
+  const viewRef = useRef<HTMLDivElement>(null)
+  const loaded = Boolean(source && project)
+  useEffect(() => {
+    const view = viewRef.current
+    if (!arrival.count || !loaded || !view) return
+    // An original scrolls in a frame of its own, which has to be on screen first.
+    if (startPage) view.scrollIntoView({ block: "start" })
+    const matcher = linkedWordsMatcher(words)
+    if (matcher) arriveAt(view, matcher)
+  }, [arrival.count, loaded, startPage, words])
 
   useEffect(() => {
     if (!window.blitzDesktop) return
@@ -384,16 +406,16 @@ export function ProjectSourceDetail({
           )}
         </article>
       ) : (
-        <div className="min-w-0">
+        <div ref={viewRef} key={arrival.count} className="min-w-0 scroll-mt-20">
           {isPdf && source.relativeKey ? (
-            <PdfReader url={inlineUrl} initialPage={1} quote="" />
+            <PdfReader url={inlineUrl} initialPage={startPage ?? 1} quote="" words={words} />
           ) : viewer === "slides" || viewer === "document" ? (
             // The readers scroll inside a fixed frame, like the PDF reader's pages.
             <div className="flex h-[75svh] min-h-[420px] flex-col overflow-hidden rounded-xl border border-border bg-card">
               {viewer === "slides" ? (
-                <SlidesReader url={inlineUrl} quote="" />
+                <SlidesReader url={inlineUrl} slide={startPage} quote="" words={words} />
               ) : (
-                <DocumentReader url={inlineUrl} quote="" />
+                <DocumentReader url={inlineUrl} quote="" words={words} />
               )}
             </div>
           ) : isMarkdown && source.extractedText ? (

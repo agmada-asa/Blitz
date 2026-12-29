@@ -8,6 +8,7 @@ import {
   Chat01Icon,
   LibraryBigIcon,
   Notification02Icon,
+  Search01Icon,
   Settings02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
@@ -16,6 +17,7 @@ import type { ReactNode } from "react"
 import { BlitzLogo } from "@/components/blitz-logo"
 import { SlidingPill } from "@/components/motion/sliding-pill"
 import { useNotifications } from "@/components/notifications/notification-provider"
+import { useSearchControls } from "@/components/search/search-provider"
 import { fillsPhone, isStudyRoute } from "@/lib/study-routes"
 import { cn } from "@/lib/utils"
 
@@ -39,14 +41,14 @@ export function AppShell({ children }: AppShellProps) {
   const { unreadCount } = useNotifications()
   const studying = isStudyRoute(pathname)
   const isFullHeightMobileRoute = studying || fillsPhone(pathname)
+  // The Library is the start page; Review is reached from its Today panel.
+  const library: NavLink = {
+    href: "/",
+    label: "Library",
+    icon: LibraryBigIcon,
+    active: pathname === "/" || pathname === "/review" || pathname.startsWith("/projects/"),
+  }
   const links: NavLink[] = [
-    {
-      // The Library is the start page; Review is reached from its Today panel.
-      href: "/",
-      label: "Library",
-      icon: LibraryBigIcon,
-      active: pathname === "/" || pathname === "/review" || pathname.startsWith("/projects/"),
-    },
     {
       href: "/chat",
       label: "Chat",
@@ -80,6 +82,8 @@ export function AppShell({ children }: AppShellProps) {
           <BlitzLogo size={28} className="shrink-0" />
         </Link>
         <nav aria-label="Primary navigation" className="flex flex-col gap-1">
+          <NavItem {...library} />
+          <SearchNavItem />
           {links.map((link) => (
             <NavItem key={link.label} {...link} />
           ))}
@@ -99,15 +103,44 @@ export function AppShell({ children }: AppShellProps) {
         data-app-bar=""
         aria-label="Primary navigation"
         className={cn(
-          "fixed inset-x-0 bottom-0 z-40 grid h-[calc(68px+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border/70 bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
+          "fixed inset-x-0 bottom-0 z-40 grid h-[calc(68px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-border/70 bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
           studying && "hidden"
         )}
       >
+        <NavItem {...library} mobile />
+        <SearchNavItem mobile />
         {links.map((link) => (
           <NavItem key={link.label} {...link} mobile />
         ))}
       </nav>
     </div>
+  )
+}
+
+/** The look shared by everything in the rail and the bottom bar. */
+function navItemClass(mobile: boolean | undefined, active = false): string {
+  return cn(
+    "relative isolate flex min-h-12 items-center justify-center rounded-xl text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+    mobile && "my-2 h-12",
+    active ? "text-brand" : "hover:bg-muted hover:text-foreground"
+  )
+}
+
+/** Renders the button that opens search, beside the links but going nowhere. */
+function SearchNavItem({ mobile }: { mobile?: boolean }) {
+  const { open } = useSearchControls()
+  return (
+    <button
+      type="button"
+      title="Search"
+      aria-haspopup="dialog"
+      aria-keyshortcuts="Meta+K Control+K"
+      onClick={() => open()}
+      className={cn(navItemClass(mobile), "cursor-pointer")}
+    >
+      <HugeiconsIcon icon={Search01Icon} size={mobile ? 24 : 21} strokeWidth={1.8} />
+      <span className="sr-only">Search</span>
+    </button>
   )
 }
 
@@ -118,11 +151,7 @@ function NavItem({ href, label, icon, active, count, mobile }: NavLink & { mobil
       href={href}
       aria-current={active ? "page" : undefined}
       title={label}
-      className={cn(
-        "relative isolate flex min-h-12 items-center justify-center rounded-xl text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-        mobile && "my-2 h-12",
-        active ? "text-brand" : "hover:bg-muted hover:text-foreground"
-      )}
+      className={navItemClass(mobile, active)}
     >
       {active ? (
         <SlidingPill group={mobile ? "app-bar" : "app-rail"} className="rounded-xl bg-brand/10" />

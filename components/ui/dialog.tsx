@@ -70,10 +70,66 @@ function growFromOpener(content: HTMLElement | null): void {
   content.style.setProperty("--dialog-origin", `calc(50% + ${x}px) calc(50% + ${y}px)`)
 }
 
+/** What a dialog does as focus moves into it and out again. */
+type FocusHandlers = Pick<
+  React.ComponentProps<typeof DialogPrimitive.Content>,
+  "onOpenAutoFocus" | "onCloseAutoFocus"
+>
+
+/**
+ * Gives focus back, when a dialog closes, to whatever had it before. Radix only
+ * does that for a dialog opened by its own trigger.
+ * @param handlers - The caller's own handlers, which run first.
+ */
+function useFocusReturn({ onOpenAutoFocus, onCloseAutoFocus }: FocusHandlers): FocusHandlers {
+  const openerRef = React.useRef<Element | null>(null)
+  return {
+    onOpenAutoFocus: (event) => {
+      openerRef.current = document.activeElement
+      onOpenAutoFocus?.(event)
+    },
+    onCloseAutoFocus: (event) => {
+      onCloseAutoFocus?.(event)
+      const opener = openerRef.current
+      if (event.defaultPrevented || !(opener instanceof HTMLElement)) return
+      // An opener that has gone, such as a closed menu's item, is left to Radix.
+      if (!opener.isConnected || opener === document.body) return
+      event.preventDefault()
+      opener.focus()
+    },
+  }
+}
+
+/**
+ * A modal with a layout of its own, such as search: the backdrop, and content
+ * with no size, padding or close button. It needs a `DialogTitle` and a way out.
+ */
+function DialogSurface({
+  className,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+  const focus = useFocusReturn({ onOpenAutoFocus, onCloseAutoFocus })
+  return (
+    <DialogPortal>
+      <DialogOverlay />
+      <DialogPrimitive.Content
+        data-slot="dialog-surface"
+        className={cn(
+          "fixed z-50 bg-popover text-popover-foreground ease-out outline-none data-closed:animate-out data-closed:fill-mode-forwards data-closed:duration-150 data-closed:fade-out-0 data-open:animate-in data-open:duration-200 data-open:fade-in-0",
+          className
+        )}
+        {...props}
+        {...focus}
+      />
+    </DialogPortal>
+  )
+}
+
 /**
  * Renders modal content with an optional accessible close button. Closing gives
- * focus back to whatever had it before, which Radix only does for a dialog
- * opened by its own trigger.
+ * focus back to whatever had it before.
  *
  * @param props.container - A positioned element to open inside, such as a side
  *   pane. The dialog sits within it and dims only it. Without one it covers the window.
@@ -90,26 +146,13 @@ function DialogContent({
   showCloseButton?: boolean
   container?: HTMLElement | null
 }) {
-  const openerRef = React.useRef<Element | null>(null)
+  const focus = useFocusReturn({ onOpenAutoFocus, onCloseAutoFocus })
   return (
     <DialogPortal container={container}>
       <DialogOverlay className={cn(container && "absolute")} />
       <DialogPrimitive.Content
         ref={container ? undefined : growFromOpener}
         data-slot="dialog-content"
-        onOpenAutoFocus={(event) => {
-          openerRef.current = document.activeElement
-          onOpenAutoFocus?.(event)
-        }}
-        onCloseAutoFocus={(event) => {
-          onCloseAutoFocus?.(event)
-          const opener = openerRef.current
-          if (event.defaultPrevented || !(opener instanceof HTMLElement)) return
-          // An opener that has gone, such as a closed menu's item, is left to Radix.
-          if (!opener.isConnected || opener === document.body) return
-          event.preventDefault()
-          opener.focus()
-        }}
         className={cn(
           "fixed z-50 grid w-full gap-5 overflow-y-auto bg-popover p-5 text-[15px] text-popover-foreground ring-1 ring-foreground/10 ease-out outline-none data-closed:fill-mode-forwards data-open:animate-in data-open:duration-350 data-open:fade-in-0 data-closed:animate-out data-closed:duration-180 data-closed:fade-out-0",
           // A sheet from the bottom on a phone, within reach of a thumb.
@@ -120,6 +163,7 @@ function DialogContent({
           className
         )}
         {...props}
+        {...focus}
       >
         {/* The dialog's own Escape, so one that can't be closed yet stays. */}
         <SheetGrip
@@ -230,6 +274,7 @@ export {
   DialogHeader,
   DialogOverlay,
   DialogPortal,
+  DialogSurface,
   DialogTitle,
   DialogTrigger,
 }

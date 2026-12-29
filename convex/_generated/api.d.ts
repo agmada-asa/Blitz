@@ -38,6 +38,7 @@ import type * as refresh from "../refresh.js";
 import type * as refreshFields from "../refreshFields.js";
 import type * as research from "../research.js";
 import type * as reviewFields from "../reviewFields.js";
+import type * as search from "../search.js";
 import type * as settings from "../settings.js";
 import type * as sharing from "../sharing.js";
 import type * as sourceRetrieval from "../sourceRetrieval.js";
@@ -90,6 +91,7 @@ declare const fullApi: ApiFromModules<{
   refreshFields: typeof refreshFields;
   research: typeof research;
   reviewFields: typeof reviewFields;
+  search: typeof search;
   settings: typeof settings;
   sharing: typeof sharing;
   sourceRetrieval: typeof sourceRetrieval;

@@ -51,6 +51,16 @@
   background-color: color-mix(in oklab, var(--brand) 30%, transparent);
 }
 
+/* Words that were searched for, and the one Find is on (`lib/client/find-text.ts`). */
+::highlight(found) {
+  background-color: color-mix(in oklab, var(--brand) 32%, transparent);
+}
+
+::highlight(found-now) {
+  background-color: var(--brand);
+  color: var(--brand-foreground);
+}
+
 /* Answer cues run once when their class is added; see components/ui/interactive-blocks/answer-feedback.ts. */
 @keyframes answer-pulse {
   0% {

@@ -1,7 +1,8 @@
 /**
  * Shows all of BLITZ.md, the learner-facing guide to how Blitz works, with the
  * app's own Markdown renderer. Reached from Settings, the walkthrough's last
- * step, and the desktop app's Help menu.
+ * step, and the desktop app's Help menu. Search opens it at one section, with
+ * `?section=`.
  */
 
 import type { Metadata } from "next"
@@ -9,6 +10,7 @@ import type { Metadata } from "next"
 import { PageContainer, PageTitle } from "@/components/page-container"
 import { PageHeader } from "@/components/page-header"
 import { GuideText } from "@/components/settings/guide-text"
+import { OpenAt } from "@/components/settings/open-at"
 import { guideBody, readBlitzGuide } from "@/lib/server/blitz-guide"
 
 /** Titles the browser tab. */
@@ -26,6 +28,7 @@ export default async function GuidePage() {
       <PageContainer width="narrow">
         <PageTitle>How Blitz works</PageTitle>
         <GuideText text={guide && guideBody(guide)} />
+        <OpenAt kind="guide" />
       </PageContainer>
     </>
   )

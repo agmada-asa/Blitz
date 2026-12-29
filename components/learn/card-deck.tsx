@@ -93,6 +93,8 @@ type DeckHeaderOptions = {
 type CardDeckProps = {
   /** The cards to go through. Newer ones wait for the next deal, so a pass is never cut short. */
   cards: readonly DeckCard[]
+  /** Which card the deck opens at, from 0. */
+  start?: number
   /** Deals `cards` from the first again whenever this changes. */
   deal?: number
   /** Whether the page is showing, so its keys only work there. */
@@ -115,6 +117,7 @@ type CardDeckProps = {
 /** Renders a deck and its end screen. */
 export function CardDeck({
   cards,
+  start = 0,
   deal = 0,
   active,
   header,
@@ -129,7 +132,7 @@ export function CardDeck({
   const [dealt, setDealt] = useState({ deal, cards })
   /** Cards in this pass, as positions in the ones dealt. */
   const [order, setOrder] = useState(() => cards.map((_, index) => index))
-  const [position, setPosition] = useState(0)
+  const [position, setPosition] = useState(start)
   const [flipped, setFlipped] = useState(false)
   /** Cards the learner asked Blitz about, to go through again at the end. */
   const [asked, setAsked] = useState<ReadonlySet<number>>(new Set())

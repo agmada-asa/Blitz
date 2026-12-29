@@ -26,6 +26,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { pdfHighlightItems } from "@/lib/citations"
 import { openPdfSource, PDF_DROPPED_MESSAGE } from "@/lib/client/pdf-source"
+import { showPlace } from "@/lib/client/find-text"
+import { markPdfWords } from "@/lib/client/pdf-words"
+import { linkedWordsMatcher } from "@/lib/search"
 
 /**
  * Serializes PDF document loading task destruction across instances to avoid
@@ -34,13 +37,18 @@ import { openPdfSource, PDF_DROPPED_MESSAGE } from "@/lib/client/pdf-source"
  */
 let pendingDestroy: Promise<void> = Promise.resolve()
 
+/** Resolves once every document closed so far is, which has to be before another is opened. */
+export function pdfWorkerFree(): Promise<void> {
+  return pendingDestroy
+}
+
 /**
  * Enqueues a loading task's destroy call onto the global destruction queue and returns the promise.
  *
  * @param task - The active PDFDocumentLoadingTask to destroy.
  * @returns A promise that resolves when the task's destruction has completed.
  */
-function queueTaskDestroy(
+export function queueTaskDestroy(
   task: { destroy: () => Promise<void> } | undefined
 ): Promise<void> {
   if (!task) return Promise.resolve()
@@ -86,15 +94,20 @@ function readingAnchor(
  * Displays original PDF pages through the existing PDF.js runtime; text remains available in the parent reader.
  *
  * Decouples document loading from page rendering so navigation and resizing do not reload the PDF.
+ *
+ * @param props.quote - Cited passage to mark on its page, or nothing.
+ * @param props.words - What was searched for, marked wherever it is.
  */
 export function PdfReader({
   url,
   initialPage,
   quote,
+  words = "",
 }: {
   url: string
   initialPage: number
   quote: string
+  words?: string
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -108,6 +121,8 @@ export function PdfReader({
   const glideRef = useRef<{ page: number; until: number } | null>(null)
   /** Tells the loader that a page is on screen. */
   const drawnRef = useRef<() => void>(() => undefined)
+  /** The words searched for that the reader has already been taken to. */
+  const shownWordsRef = useRef("")
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
   const [prevInitialPage, setPrevInitialPage] = useState(initialPage)
@@ -300,7 +315,8 @@ export function PdfReader({
   // Renders only pages near the viewport, keeping long PDFs from allocating every canvas at once.
   useEffect(() => {
     let cancelled = false
-    const renderSettings = `${width}:${zoom}:${window.devicePixelRatio || 1}:${quote}`
+    const renderSettings = `${width}:${zoom}:${window.devicePixelRatio || 1}:${quote}:${words}`
+    const matcher = linkedWordsMatcher(words)
     if (renderSettingsRef.current !== renderSettings) {
       for (const canvas of canvasRefs.current.values()) {
         delete canvas.dataset.renderSettings
@@ -411,6 +427,12 @@ export function PdfReader({
           })
           context.restore()
         }
+        const wordsAt = matcher ? markPdfWords({ pdfjs, context, content, viewport, ratio, matcher }) : null
+        // Only on the way in: the page is drawn again as it is zoomed or scrolled back to.
+        if (number === initialPage && wordsAt !== null && shownWordsRef.current !== words) {
+          shownWordsRef.current = words
+          showPlace(canvas, wordsAt)
+        }
 
         if (number === initialPage) {
           setStatus(
@@ -489,7 +511,7 @@ export function PdfReader({
       }
       renderTasks.clear()
     }
-  }, [pdfDoc, visiblePages, width, zoom, quote, initialPage, startPage])
+  }, [pdfDoc, visiblePages, width, zoom, quote, words, initialPage, startPage])
 
   /** Navigates to a known page and keeps the editable page control synchronized. */
   function navigate(value: number) {
