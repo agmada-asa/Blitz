@@ -1,13 +1,19 @@
 "use client"
 
-/** The Library's projects: search, sort, and a card for each with how much of it has been taught. */
+/**
+ * The Library's projects: search, sort, and a card for each with its icon and how much of it has
+ * been taught. With project icons turned off in Settings, cards show the name alone.
+ */
 
+import { useMutation } from "convex/react"
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 
 import { SectionHeading } from "@/components/page-container"
 import { SegmentedBar } from "@/components/progress/progress-path"
+import { useIconsShown } from "@/components/projects/icon-visibility"
 import { ProjectActions } from "@/components/projects/project-actions"
+import { ProjectIcon } from "@/components/projects/project-icon"
 import { Button } from "@/components/ui/button"
 import { AddIcon, SearchIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
@@ -19,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { api } from "@/convex/_generated/api"
 import { openImport } from "@/lib/client/share"
 import { isArchived } from "@/lib/projects"
 import { cn } from "@/lib/utils"
@@ -30,6 +37,9 @@ type Project = {
   createdAt?: number
   /** Set while archived; archived projects are listed only under the Archived section. */
   archivedAt?: number
+  /** The project's colour and icon, from `lib/project-look.ts`. */
+  colour?: string
+  icon?: string
 }
 
 /** Learning progress for one module, keyed by project ID. */
@@ -54,8 +64,14 @@ const SORTS = [
 /** One of the orders in `SORTS`. */
 type Sort = (typeof SORTS)[number]["value"]
 
-/** Columns of cards: two on a phone, four on a computer. */
+/** Columns of cards without icons: two on a phone, four on a computer. */
 const GRID = "grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:gap-3 lg:grid-cols-4"
+
+/**
+ * Columns of cards with icons, which take room from the name: one on a phone, so long names fit
+ * on a line or two, and three on a computer, so they don't break mid-word.
+ */
+const ICON_GRID = "grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:gap-3 lg:grid-cols-3"
 
 /** Props required to render the project library. */
 type ProjectGridProps = {
@@ -86,6 +102,9 @@ export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridPro
   const [search, setSearch] = useState("")
   const [sort, setSort] = useState<Sort>("recent")
   const [archivedExpanded, setArchivedExpanded] = useState(false)
+  const showIcons = useIconsShown("projects")
+  const grid = showIcons ? ICON_GRID : GRID
+  useLooksForOldProjects(projects)
   const query = search.trim().toLocaleLowerCase()
   const searching = query.length > 0
   /** Orders projects by the selected sort; used for both the active grid and the Archived section. */
@@ -162,7 +181,7 @@ export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridPro
         Projects
       </SectionHeading>
       {projects === undefined ? (
-        <ProjectGridLoading />
+        <ProjectGridLoading grid={grid} />
       ) : (
         <>
           {active.length > 0 ? (
@@ -170,9 +189,14 @@ export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridPro
               <p role="status" className="sr-only">
                 {active.length} {active.length === 1 ? "project" : "projects"}
               </p>
-              <ul aria-label="Projects" className={GRID}>
+              <ul aria-label="Projects" className={grid}>
                 {active.map((project) => (
-                  <ProjectCard key={project._id} project={project} moduleProgress={progress} />
+                  <ProjectCard
+                    key={project._id}
+                    project={project}
+                    moduleProgress={progress}
+                    showIcon={showIcons}
+                  />
                 ))}
               </ul>
             </>
@@ -200,9 +224,14 @@ export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridPro
               </Button>
               <div id="archived-projects" hidden={!archivedOpen} className="mt-3">
                 {archivedMatches.length > 0 ? (
-                  <ul aria-label="Archived projects" className={GRID}>
+                  <ul aria-label="Archived projects" className={grid}>
                     {archivedMatches.map((project) => (
-                      <ProjectCard key={project._id} project={project} moduleProgress={progress} />
+                      <ProjectCard
+                        key={project._id}
+                        project={project}
+                        moduleProgress={progress}
+                        showIcon={showIcons}
+                      />
                     ))}
                   </ul>
                 ) : (
@@ -218,70 +247,127 @@ export function ProjectGrid({ projects, progress, onNewProject }: ProjectGridPro
 }
 
 /**
- * Renders one library card: a link to the project with its unit progress bar,
- * and the project menu.
+ * Gives projects made before looks existed a colour, and an icon where the name matches one,
+ * once, when the Library first lists one without a colour. Failing only leaves them on the
+ * colour their id picks (see `fallbackColour`), so it isn't reported and is tried on the next visit.
+ * @param projects Every project, undefined while loading.
+ */
+function useLooksForOldProjects(projects: Project[] | undefined): void {
+  const assign = useMutation(api.projects.assignProjectLooks)
+  const asked = useRef(false)
+  const missing = projects?.some((project) => !project.colour) ?? false
+  useEffect(() => {
+    if (!missing || asked.current) return
+    asked.current = true
+    assign().catch(() => undefined)
+  }, [missing, assign])
+}
+
+/**
+ * Renders one library card: a link to the project with its unit progress bar, and the project
+ * menu. With its icon, the name starts beside it; on a phone the icon sits to the left of both.
  */
 function ProjectCard({
   project,
   moduleProgress,
+  showIcon,
 }: {
   project: Project
   /** Per-module progress; undefined while the library is loading. */
   moduleProgress?: Record<string, ModuleProgress>
+  /** Whether project icons are turned on in Settings. */
+  showIcon: boolean
 }) {
   const progress = moduleProgress?.[project._id]
+  const progressBlock = (
+    <div
+      className={cn(
+        "space-y-2.5",
+        showIcon && "min-w-0 max-sm:col-start-2 sm:col-span-2 sm:self-end"
+      )}
+    >
+      {/* One segment per unit, filled as far as it has been taught. */}
+      <SegmentedBar
+        size="sm"
+        segments={(progress?.unitProgress ?? []).map((fill, index) => ({
+          key: String(index),
+          fill,
+        }))}
+      />
+      {/* The bar shows progress at a glance, so the counts are only read out. A module
+          that still needs material says so visibly, since that tells the learner what to do. */}
+      {moduleProgress ? (
+        <p
+          className={cn(
+            "text-sm text-muted-foreground",
+            progress?.unitCount && !progress.hasUnsortedSources && "sr-only"
+          )}
+        >
+          {progressStatus(progress)}
+          {progress?.nextUnitTitle ? (
+            <span className="sr-only">. Next: {progress.nextUnitTitle}</span>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
+  )
   return (
     <li className="group/card relative min-w-0 rounded-[18px] border border-border bg-card transition-colors hover:border-brand">
-      <Link
-        href={`/projects/${project._id}`}
-        className="flex h-full min-h-28 min-w-0 flex-col justify-between gap-5 rounded-[18px] p-3.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-30.5 md:p-4.5"
-      >
-        {/* The full name wraps instead of being clipped; the card grows to fit it. The floated
-            spacer keeps the first line clear of the menu button while later lines use the
-            full width, so long single words still fit on a phone. */}
-        <h3 className="text-base leading-[1.3] font-medium break-words md:text-[17px]">
-          <span aria-hidden="true" className="float-right h-5 w-7" />
-          {project.title}
-        </h3>
-        <div className="space-y-2.5">
-          {/* One segment per unit, filled as far as it has been taught. */}
-          <SegmentedBar
-            size="sm"
-            segments={(progress?.unitProgress ?? []).map((fill, index) => ({
-              key: String(index),
-              fill,
-            }))}
+      {showIcon ? (
+        <Link
+          href={`/projects/${project._id}`}
+          className="grid h-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 rounded-[18px] p-3.5 pr-13 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:min-h-30.5 sm:grid-rows-[auto_1fr] sm:items-start sm:gap-x-3 sm:gap-y-5 sm:pr-3.5 md:p-4.5"
+        >
+          <ProjectIcon
+            project={project}
+            size="lg"
+            className="max-sm:row-span-2"
           />
-          {/* The bar shows progress at a glance, so the counts are only read out. A module
-              that still needs material says so visibly, since that tells the learner what to do. */}
-          {moduleProgress ? (
-            <p
-              className={cn(
-                "text-sm text-muted-foreground",
-                progress?.unitCount && !progress.hasUnsortedSources && "sr-only"
-              )}
-            >
-              {progressStatus(progress)}
-              {progress?.nextUnitTitle ? (
-                <span className="sr-only">. Next: {progress.nextUnitTitle}</span>
-              ) : null}
-            </p>
-          ) : null}
-        </div>
-      </Link>
-      {/* Quiet until the card is hovered or focused; always shown where there is no hover. */}
-      <div className="absolute top-1 right-1 z-10 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:group-focus-within/card:opacity-100 [@media(hover:hover)]:has-[[aria-expanded=true]]:opacity-100">
+          {/* Centred on the icon while it fits on one line. On a computer the floated spacer keeps
+              the first line clear of the menu button; on a phone the button has its own column. */}
+          <h3 className="self-end text-base leading-[1.3] font-medium break-words sm:min-h-10 sm:content-center sm:self-start md:text-[17px]">
+            <span
+              aria-hidden="true"
+              className="float-right h-5 w-7 max-sm:hidden"
+            />
+            {project.title}
+          </h3>
+          {progressBlock}
+        </Link>
+      ) : (
+        <Link
+          href={`/projects/${project._id}`}
+          className="flex h-full min-h-28 min-w-0 flex-col justify-between gap-5 rounded-[18px] p-3.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-30.5 md:p-4.5"
+        >
+          {/* The full name wraps instead of being clipped; the card grows to fit it. The floated
+              spacer keeps the first line clear of the menu button while later lines use the
+              full width, so long single words still fit on a phone. */}
+          <h3 className="text-base leading-[1.3] font-medium break-words md:text-[17px]">
+            <span aria-hidden="true" className="float-right h-5 w-7" />
+            {project.title}
+          </h3>
+          {progressBlock}
+        </Link>
+      )}
+      {/* Quiet until the card is hovered or focused; always shown where there is no hover. A phone's
+          one-column card has it centred on the right. */}
+      <div
+        className={cn(
+          "absolute top-1 right-1 z-10 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/card:opacity-100 [@media(hover:hover)]:group-hover/card:opacity-100 [@media(hover:hover)]:has-[[aria-expanded=true]]:opacity-100",
+          showIcon && "max-sm:top-1/2 max-sm:-translate-y-1/2"
+        )}
+      >
         <ProjectActions project={project} />
       </div>
     </li>
   )
 }
 
-/** Shows project placeholders at the same size as loaded cards. */
-function ProjectGridLoading() {
+/** Shows project placeholders in the cards' columns. */
+function ProjectGridLoading({ grid }: { grid: string }) {
   return (
     <div role="status" aria-label="Loading projects">
-      <div aria-hidden="true" className={GRID}>
+      <div aria-hidden="true" className={grid}>
         {Array.from({ length: 8 }, (_, index) => (
           <Skeleton key={index} className="h-28 rounded-[18px] bg-card md:h-30.5" />
         ))}

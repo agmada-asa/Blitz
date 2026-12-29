@@ -13,6 +13,8 @@ import { useState } from "react"
 import { AddMaterial } from "@/components/learn/add-material"
 import { EmptyPage, PageContainer, PageTitle, SectionHeading } from "@/components/page-container"
 import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
+import { useIconsShown } from "@/components/projects/icon-visibility"
+import { ProjectIcon } from "@/components/projects/project-icon"
 import {
   ProjectPage,
   lessonWaiting,
@@ -125,6 +127,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
   const [adding, setAdding] = useState<{ unitId?: Id<"units"> } | null>(null)
   const [grouping, setGrouping] = useState(false)
   const ask = useAskBlitz()
+  const showIcon = useIconsShown("projects")
 
   const units = data?.units ?? []
   const next = nextUnit(units)
@@ -166,7 +169,14 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
         </main>
       ) : (
         <PageContainer>
-          <PageTitle>{project.title}</PageTitle>
+          {showIcon ? (
+            <div className="flex items-center gap-4 md:gap-5">
+              <ProjectIcon project={project} size="xl" />
+              <PageTitle className="min-w-0">{project.title}</PageTitle>
+            </div>
+          ) : (
+            <PageTitle>{project.title}</PageTitle>
+          )}
 
           {next ? (
             <section
