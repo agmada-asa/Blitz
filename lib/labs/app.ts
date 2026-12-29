@@ -41,7 +41,9 @@ export const MANIFEST_LIMITS = { title: 80, summary: 240, start: 500 } as const
  */
 function field(value: unknown, maximum: number): string | undefined {
   if (typeof value !== "string") return undefined
-  return cutText(value.replace(/\s+/g, " ").trim().toWellFormed(), maximum) || undefined
+  // Convex compiles this file too, without `toWellFormed`. With `u`, this matches only half characters.
+  const line = value.replace(/\s+/g, " ").trim().replace(/\p{Surrogate}/gu, "\uFFFD")
+  return cutText(line, maximum) || undefined
 }
 
 /**
