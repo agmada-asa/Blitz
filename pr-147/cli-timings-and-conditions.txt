@@ -1,0 +1,63 @@
+Time from click to Listening, fresh browser each time, one at a time (test host, recorded voice as the microphone)
+after: 127, 170, 188 ms   before: 562, 509 ms
+
+Exact audio sent straight to the voice service, with the first N seconds held back
+after speech held 0s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 0.5s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 1s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 1.5s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 2s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 2.5s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 3s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 3.5s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 4s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after speech held 5s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+before speech held 0s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+before speech held 0s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+before speech held 0s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+before speech held 0s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after long held 0s: A hash table stores keys in an array of buckets. The hash function picks the bucket for each key. When two keys land in the same bucket, we call that a collision. Separate chaining keeps a linked list in every bucket, open addressing looks for another free slot instead. As the load factor grows, Searches take longer. So most tables double in size and move every key across. That makes insertion constant time on average.
+after long held 2s: A hash table stores keys in an array of buckets. The hash function picks the bucket for each key. When two keys land in the same bucket, we call that a collision. Separate chaining keeps a linked list in every bucket, open addressing looks for another free slot instead. As the load factor grows, Searches take longer. So most tables double in size and move every key across. That makes insertion constant time on average.
+after long held 6s: A hash table stores keys in an array of buckets. The hash function picks the bucket for each key. When two keys land in the same bucket, we call that a collision. Separate chaining keeps a linked list in every bucket, open addressing looks for another free slot instead. As the load factor grows, Searches take longer. So most tables double in size and move every key across. That makes insertion constant time on average.
+before long held 0s: A hash table stores keys in an array of buckets. The hash function picks the bucket for each key. When two keys land in the same bucket, we call that a collision. Separate chaining keeps a linked list in every bucket. Open addressing looks for another free slot instead. As the load factor grows. Searches take longer. So most tables double in size and move every key across. That makes insertion constant time on average.
+before long held 0s: A hash table stores keys in an array of buckets. The hash function picks the bucket for each key. When two keys land in the same bucket, we call that a collision. Separate chaining keeps a linked list in every bucket. Open addressing looks for another free slot instead. As the load factor grows. Searches take longer. So most tables double in size and move every key across. That makes insertion constant time on average.
+
+Unusual conditions, in the app
+- double click: "Quadratic hashing spreads collision. the table. Linear probing makes clusters instead." alerts [] mics on 1 stop shown true
+- then a normal one: "Quadratic hashing spreads collision. the table. Linear probing makes clusters instead. Quadratic hashing spreads collisions across the table. Linear probing makes clusters instead."
+- page hidden while loading: mics on: 0 stop shown false
+- Talk still starts: mics on: 1
+- Talk ended: mics on: 0
+- Talk with no service says: Voice could not connect. Start the local voice service and retry.
+- leave while loading: mics on before: 1 after 0 []
+- speech service not running: [ 'Voice could not connect. Start the local voice service and retry.' ] mics on 0 usable true
+- tried again once it's back: "Quadratic hashing spreads collisions across the table. Linear probing makes clusters instead." []
+- connection drops midway: had: "Quadratic hashing spreads collisions across the table. Linear probing makes" kept "Quadratic hashing spreads collisions across the table. Linear probing makes" [ 'Lost the connection to your Mac. Reconnect or continue by typing.' ] mics on 0
+- text already in the box: "In my notes: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead."
+- nothing said, stopped before ready: "Thank you." []
+- models never load: gave up after 60 s: [ 'Speech is taking too long to start. Try again in a moment.' ] mics on 0
+- phone, stopped at 3 s of a 4 s load (Listening 1307 ms): "Dratic hashing spreads collisions across the table."
+- mic refused: Blitz can't use the microphone. Allow it in System Settings › Privacy & Security › Microphone, then try again.
+- mock exam request box (Listening 236 ms): all words
+
+Three browsers were running at once for the unusual conditions, which dropped some test audio ("spreads collision. the table"). The exact audio runs above lose nothing.
+
+Final commit 8c7dd602: stopping at awkward moments, exact audio
+after: held 0s, stopped at 3.3s: Quadratic hashing spreads collisions across the table.
+after: held 0s, stopped at 3.6s: Quadratic hashing spreads collisions across the table. Linear
+after: held 0s, stopped at 4s: Quadratic hashing spreads collisions across the table. Linear probing
+after: held 3.3s, stopped at 3.3s: Quadratic hashing spreads collisions across the table.
+after: held 3.6s, stopped at 3.6s: Quadratic hashing spreads collisions across the table. Linear
+after: held 4s, stopped at 4s: Quadratic hashing spreads collisions across the table. Linear probing
+after: held 5.4s, stopped at 5.4s: Quadratic hashing spreads collisions across the table, linear probing makes clusters instead.
+after: held 2s, stopped at 3.6s: Quadratic hashing spreads collisions across the table. Linear
+before: held 0s, stopped at 3.3s: Quadratic hashing spreads collisions across the table.
+before: held 0s, stopped at 3.6s: Quadratic hashing spreads collisions across the table. Linear
+before: held 0s, stopped at 4s: Quadratic hashing spreads collisions across the table. Linear probing
+
+Final commit 8c7dd602: click to Listening, fresh browser each time, one at a time
+after  asked 1, stream 198, ctx 200, module 202, running 202 | Listening 215 | load 21.6
+before asked 560, stream 781, ctx 782, module 785, running 785 | Listening 799 | load 21.6
+after  asked 2, stream 679, ctx 727, module 827, running 827 | Listening 886 | load 22.5
+before asked 575, stream 853, ctx 856, module 860, running 860 | Listening 874 | load 22.6
+after  asked 1, stream 126, ctx 127, module 129, running 129 | Listening 140 | load 21.2
