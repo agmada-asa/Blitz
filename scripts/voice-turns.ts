@@ -58,6 +58,11 @@ const MAX_TURN_BYTES = BYTES_PER_SECOND * 120
 const PRE_ROLL_BYTES = BYTES_PER_SECOND * 2
 /** Audio kept from before speech started, so its first syllable isn't clipped: 0.3 seconds. */
 const LEAD_SAMPLES = 16000 * 0.3
+/**
+ * The same in dictation: one second. The detector starts afresh after each segment, so it can place the start
+ * of a sentence already under way too late, and there's no reply's echo to keep out.
+ */
+const DICTATION_LEAD_SAMPLES = 16000
 /** Live audio the speech detector is given to catch up with audio that arrived all at once: one second. */
 const CATCH_UP_SAMPLES = 16000
 /** More time to catch up, as a share of that audio's length. */
@@ -131,6 +136,8 @@ export class VoiceTurns {
   private generation = 0
   private segment = 0
   private early?: Promise<string>
+  /** The microphone sample the speculative transcript goes up to. */
+  private earlyUntil = 0
   private voicedAt = 0
   /** Dictated words from committed segments. */
   private committed = ""
@@ -221,6 +228,7 @@ export class VoiceTurns {
     this.stopCaptions()
     if (this.active && Date.now() - this.voicedAt >= 96) {
       this.early = this.host.transcribe(this.speechSoFar(), this.context())
+      this.earlyUntil = this.received
       this.early.catch(() => undefined)
     }
   }
@@ -275,7 +283,12 @@ export class VoiceTurns {
     const generation = this.generation
     const words = this.early || this.host.transcribe(this.speechSoFar(), this.context())
     words.catch(() => undefined)
+    // The head start stopped at the pause. The learner may have carried on by the time the pause is judged,
+    // so what came after it starts the next segment.
+    const after = this.early ? 2 * (this.received - this.earlyUntil) : 0
+    const since = Buffer.concat(this.frames).subarray(Math.max(0, this.bytes - after))
     this.nextSegment()
+    this.frames = [since]; this.bytes = since.length
     this.pendingCommits++
     const start = Date.now()
     this.commits = this.commits.then(async () => {
@@ -423,7 +436,8 @@ export class VoiceTurns {
   /** Drops audio from well before speech that started [at] seconds in, such as a reply's echo. */
   private trimTo(at: number): void {
     const audio = Buffer.concat(this.frames)
-    const extra = Math.round(at * 16000 - LEAD_SAMPLES) - (this.received - audio.length / 2)
+    const lead = this.mode === "dictate" ? DICTATION_LEAD_SAMPLES : LEAD_SAMPLES
+    const extra = Math.round(at * 16000 - lead) - (this.received - audio.length / 2)
     if (extra <= 0) return
     const kept = audio.subarray(Math.min(audio.length, extra * 2))
     this.frames = [kept]; this.bytes = kept.length

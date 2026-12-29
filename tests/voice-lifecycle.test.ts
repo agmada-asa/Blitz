@@ -248,9 +248,28 @@ test("words recorded while the models loaded are neither trimmed nor split befor
   assert.deepEqual(heard, [])
   turns.audio(Buffer.alloc(64000))
   turns.commit()
-  // Everything from 0.3 s before the speech is there.
-  assert.equal(heard.length, 1)
-  assert.ok(Math.abs(heard[0] - 6.8) < 0.01)
+  // Speech this close to the start keeps all the audio before it too.
+  assert.deepEqual(heard, [7])
+  turns.clear()
+})
+
+test("a sentence begun while the last pause is judged keeps its first word", async () => {
+  const fake = host()
+  const turns = new VoiceTurns(fake.value, { captionMs: 60_000 })
+  const heard: number[][] = []
+  fake.value.transcribe = async pcm => { heard.push([...new Set(pcm)]); return "words" }
+  /** A second of audio whose every byte is [value], so the test can see where each second went. */
+  const second = (value: number) => Buffer.alloc(32000, value)
+  turns.speech(0, Date.now() - 1000)
+  turns.audio(second(1))
+  // The head start covers second 1. The next sentence begins before the pause is judged to end this one.
+  turns.pause()
+  turns.audio(second(2))
+  turns.commit()
+  turns.speech(2.4)
+  turns.audio(second(3))
+  await turns.take()
+  assert.deepEqual(heard, [[1], [2, 3]])
   turns.clear()
 })
 
