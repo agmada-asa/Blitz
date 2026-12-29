@@ -5,6 +5,8 @@
  * `lib/client/lesson-passage-dom.ts` applies them to what is on screen.
  */
 
+import { cutText } from "./cut-text.ts"
+
 /** Most characters of a quoted passage, matching what a saved annotation accepts. */
 export const MAX_PASSAGE_CHARACTERS = 4_000
 
@@ -177,6 +179,6 @@ export function normalizePassage(text: string): string {
     .replace(/\n{2,}/g, "\n")
     .trim()
   return tidy.length > MAX_PASSAGE_CHARACTERS
-    ? `${tidy.slice(0, MAX_PASSAGE_CHARACTERS - 1).trimEnd()}…`
+    ? `${cutText(tidy, MAX_PASSAGE_CHARACTERS - 1).trimEnd()}…`
     : tidy
 }

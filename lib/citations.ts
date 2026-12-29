@@ -9,7 +9,7 @@
  * anchor that opens the original at the cited place.
  */
 
-import { characterBoundary } from "./cut-text.ts"
+import { characterBoundary, cutText } from "./cut-text.ts"
 import { timestampSeconds, youtubeAtTime } from "./source-viewers.ts"
 
 /** A saved passage supplied to the model, with a server-resolved source location. */
@@ -155,7 +155,7 @@ function passageMarkers(
     if (heading)
       markers.push({
         offset: lineOffset,
-        heading: heading[1].slice(0, MAX_LABEL_CHARACTERS),
+        heading: cutText(heading[1], MAX_LABEL_CHARACTERS),
       })
   }
   return markers

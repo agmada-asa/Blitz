@@ -1160,6 +1160,21 @@ test("a card without a source can still be asked about", async () => {
   await assert.rejects(card(db.seed("learningItems", { ...quiz, sourceIds: [other] })), /not available/)
 })
 
+test("a card's long source is cut between characters", async () => {
+  const api = await handlers("chatContext")
+  // Two offsets one code unit apart, so one of them puts the cut inside an emoji.
+  for (const offset of ["", "x"]) {
+    const db = new MemoryDb()
+    const projectId = db.seed("projects", { title: "Algorithms" })
+    const extractedText = offset + "😀".repeat(30_000)
+    const source = db.seed("sources", { projectId, filename: "a.md", kind: "markdown", extractedText })
+    const itemId = db.seed("learningItems", { projectId, title: "Heaps", body: "Why.", question: "Which?", sourceIds: [source] })
+    const card = (await api.getCard!({ db }, { projectId, itemId })) as { source: { extractedText: string } }
+    assert.ok(card.source.extractedText.length >= 47_999)
+    assert.ok(card.source.extractedText.isWellFormed())
+  }
+})
+
 test("a question attached to a chat carries every part of it and its answer", async () => {
   const api = await handlers("chatContext")
   const db = new MemoryDb()

@@ -14,7 +14,7 @@ import type { Id } from "../../../convex/_generated/dataModel.js"
 import { MENTION_KINDS, type ChatMention } from "../../chat-mentions.ts"
 import { requestText } from "../../chat-request-text.ts"
 import { citationLinkProse, passageScore, sourcePassages } from "../../citations.ts"
-import { cutText } from "../../cut-text.ts"
+import { characterBoundary, cutText } from "../../cut-text.ts"
 import { readTaughtLesson, withoutCitationLabels } from "../../refresh.ts"
 import { CardChatError } from "../card-chat.ts"
 import { labFolderPath, readLabManifest } from "../labs/app-folders.ts"
@@ -300,7 +300,11 @@ async function chatMention(client: ConvexHttpClient, { id }: ChatMention): Promi
   const full = messages.join("\n\n") || "Nothing has been said in it yet."
   return {
     ...(chat.projectId ? { projectId: chat.projectId } : {}),
-    within: (limit) => (full.length <= limit ? full : `[…]\n\n${full.slice(full.length - limit + 5)}`),
+    // The mark takes five characters, and moving to a whole character can add one back.
+    within: (limit) =>
+      full.length <= limit
+        ? full
+        : `[…]\n\n${full.slice(characterBoundary(full, full.length - limit + 6))}`,
     full,
   }
 }

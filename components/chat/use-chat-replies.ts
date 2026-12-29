@@ -30,6 +30,7 @@ import { openChats } from "@/lib/client/chat-presence"
 import { openChatAgent } from "@/lib/client/open-chat-agent"
 import { canSendWatched, combineQueued } from "@/lib/client/queued-chat-messages"
 import { readChatEvents } from "@/lib/client/workspace-chat-events"
+import { cutText } from "@/lib/cut-text"
 import {
   EXPLAIN_PASSAGE_MESSAGE,
   LESSON_SECTION_LABEL_PREFIX,
@@ -132,7 +133,7 @@ function lessonSectionAttachment(
   chat: SavedChat | null | undefined
 ): DraftAttachment[] {
   if (!section) return []
-  const label = `${LESSON_SECTION_LABEL_PREFIX}${section.title}`.slice(0, 255)
+  const label = cutText(`${LESSON_SECTION_LABEL_PREFIX}${section.title}`, 255)
   if (chat?.attachments.some((item) => item.label === label)) return []
   return [{ id: `lesson:${label}`, kind: "file", label, text: section.text }]
 }

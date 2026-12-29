@@ -22,6 +22,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { usePaneWidth } from "@/hooks/use-pane-width"
 import type { LessonPassage } from "@/lib/client/lesson-passage-dom"
 import { createClientMessageId } from "@/lib/client/teach-turn"
+import { cutText } from "@/lib/cut-text"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
 import { parseTeachSectionMarker, stripTeachMarkers, type TeachOutline } from "@/lib/teach"
 
@@ -166,9 +167,10 @@ export function useLessonSidePanel({
       marker?.kind === "section"
         ? outline?.sections.find((section) => section.id === marker.id)?.title
         : undefined
-    const text = stripTeachMarkers(askedReply.content)
-      .trim()
-      .slice(0, MAX_LESSON_SECTION_CHARACTERS)
+    const text = cutText(
+      stripTeachMarkers(askedReply.content).trim(),
+      MAX_LESSON_SECTION_CHARACTERS
+    )
     return text ? { title: title ?? unitTitle, text } : undefined
   }, [askedReply, outline, unitTitle])
 

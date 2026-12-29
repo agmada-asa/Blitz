@@ -84,7 +84,7 @@ export function parseChatTitleOutput(
   if (!text) return fallback
   return text.length <= MAX_CHAT_TITLE_LENGTH
     ? text
-    : `${text.slice(0, MAX_CHAT_TITLE_LENGTH - 1).trimEnd()}…`
+    : `${cutText(text, MAX_CHAT_TITLE_LENGTH - 1).trimEnd()}…`
 }
 
 /**

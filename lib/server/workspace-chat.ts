@@ -191,7 +191,11 @@ export interface WorkspaceChatPromptInput {
   card?: WorkspaceChatCardReference
 }
 
-/** Returns a trimmed required string under the supplied size bound. */
+/**
+ * Returns a trimmed required string under the supplied size bound. Half a
+ * character, left where the browser cut the text, becomes a replacement mark,
+ * since Convex rejects the whole request otherwise.
+ */
 function requiredString(
   value: unknown,
   label: string,
@@ -199,7 +203,7 @@ function requiredString(
 ): string {
   if (typeof value !== "string" || !value.trim())
     throw new Error(`${label} is required`)
-  const text = value.trim()
+  const text = value.trim().toWellFormed()
   if (text.length > maximum) throw new Error(`${label} is too long`)
   return text
 }
@@ -450,7 +454,7 @@ export function parseWorkspaceChatRequest(
     // The server resends the replaced request; any message text is ignored.
     message = ""
   } else if (typeof input.message === "string") {
-    message = input.message.trim()
+    message = input.message.trim().toWellFormed()
     if (message.length > MAX_WORKSPACE_CHAT_MESSAGE_LENGTH) {
       throw new Error("Message is too long")
     }
@@ -515,7 +519,7 @@ export function parseWorkspaceChatRequest(
           "Quoted text",
           1_000
         )
-        const note = typeof item.note === "string" ? item.note.trim() : ""
+        const note = typeof item.note === "string" ? item.note.trim().toWellFormed() : ""
         if (note.length > 2_000)
           throw new Error("Annotation note must be 2,000 characters or fewer")
         const number =

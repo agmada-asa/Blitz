@@ -9,10 +9,17 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
+import { labContext } from "../lib/ask-blitz.ts"
 import { sourcePassages } from "../lib/citations.ts"
 import { characterBoundary, cutText } from "../lib/cut-text.ts"
+import { quizAnswerText } from "../lib/drill.ts"
+import { normalizePassage } from "../lib/lesson-passage.ts"
 import { normalizeProviderActivity } from "../lib/provider-activity.ts"
+import { planDeclinedMessage, planRequest } from "../lib/server/agent-request.ts"
+import { createChatProgress } from "../lib/server/chat-progress.ts"
+import { parseChatTitleOutput } from "../lib/server/chat-title.ts"
 import { mentionExcerpt } from "../lib/server/chat-turn/mentions.ts"
+import { handoffPrompt } from "../lib/server/provider-handoff.ts"
 import { workspaceChatFailureDetail } from "../lib/server/workspace-chat-failure.ts"
 import {
   chatSearches,
@@ -22,6 +29,7 @@ import {
   parseWorkspaceChatRequest,
 } from "../lib/server/workspace-chat.ts"
 import { assembleRetrievedContext } from "../lib/source-retrieval.ts"
+import { unseenImagesNotice } from "../lib/turn-notices.ts"
 
 /** Returns a long run of emoji starting at an even and an odd offset. */
 const runs = (length: number) => ["", "x"].map((start) => start + "😀".repeat(length))
@@ -59,6 +67,7 @@ test("citation passages without spaces split between characters and lose nothing
     assert.ok(passages.length > 1)
     assert.ok(passages.every((passage) => passage.text.isWellFormed()))
     assert.equal(passages.map((passage) => passage.text).join(""), text)
+    assert.ok(sourcePassages(`# ${text}\n\nNotes`).every(({ label }) => label.isWellFormed()))
   }
 })
 
@@ -112,4 +121,52 @@ test("an earlier file with no room for one whole character is left out", () => {
     attachments: [{ kind: "file", label: "c.md", text: "😀" }],
   })
   assert.deepEqual(merged.attachments.map(({ label }) => label), ["a.md", "b.md"])
+})
+
+test("quotes, answers, plans, titles and notices stay whole", () => {
+  for (const text of runs(30_000)) {
+    const quiz = { type: "cloze" as const, options: [], correctOptionIds: [] }
+    const plan = planRequest(`# ${text}\n\n${text}`)
+    for (const cut of [
+      quizAnswerText(quiz, [text]),
+      normalizePassage(text),
+      labContext({ title: text, summary: text, screen: text }),
+      plan.title,
+      plan.details ?? "",
+      planDeclinedMessage(text),
+      parseChatTitleOutput(text, "Chat"),
+      unseenImagesNotice([text]).message,
+      handoffPrompt("Go on", "Codex", text),
+      handoffPrompt("Go on", "Codex", `${text}a`),
+    ])
+      assert.ok(cut.isWellFormed(), cut.slice(0, 40))
+  }
+  assert.match(handoffPrompt("Go on", "Codex", "Short"), /<stopped_reply>\nShort\n/)
+})
+
+test("a reply saved as it streams stays whole at its limit", async () => {
+  for (const text of runs(130_000)) {
+    const saved: string[] = []
+    const progress = createChatProgress(async (reply, thought) => saved.push(reply, thought ?? ""))
+    progress.append(text)
+    progress.appendThought(text)
+    await progress.finish()
+    assert.ok(saved.length > 0)
+    assert.ok(saved.every((value) => value.isWellFormed()))
+  }
+})
+
+test("half a character sent by the browser is replaced, not passed on", () => {
+  const half = "Look \uD83D"
+  const request = parseWorkspaceChatRequest({
+    clientMessageId: "message-1",
+    message: half,
+    projectIds: [],
+    attachments: [{ kind: "file", label: half, text: half }],
+    annotations: [{ id: "n1", messageId: "m1", selectedText: half, note: half }],
+  })
+  const [file] = request.attachments
+  const [annotation] = request.annotations!
+  for (const text of [request.message, file.label, file.text, annotation.selectedText, annotation.note])
+    assert.equal(text, "Look \uFFFD")
 })
