@@ -7,18 +7,18 @@
  * asked from search into its own side chat.
  */
 
-import dynamic from "next/dynamic"
 import { usePathname, useRouter } from "next/navigation"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
+import { useBackgroundNotice } from "@/components/background-notices"
 import { holdAsk, type PendingAsk } from "@/lib/client/pending-ask"
 import type { SearchAsk } from "@/lib/search-ask"
 
-/** Fetches the search box's code. Browsers keep it, so asking twice costs nothing. */
+/**
+ * Fetches the search box's code, which comes apart from the page since most
+ * visits don't open it. Browsers keep it, so asking twice costs nothing.
+ */
 const loadDialog = () => import("@/components/search/search-dialog").then((module) => module.SearchDialog)
-
-/** The search box, fetched apart from the page since most visits don't open it. */
-const SearchDialog = dynamic(loadDialog, { ssr: false })
 
 /** A part of the page whose words can be found. */
 export type PageFinder = {
@@ -73,8 +73,10 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   const [opened, setOpened] = useState<{ text: string; pathname: string } | null>(null)
   /** Counts openings, so each starts afresh. */
   const [count, setCount] = useState(0)
-  /** Kept once opened, so closing can be seen. */
+  /** The search box once its code has arrived, and whether it has been opened. It stays, so closing can be seen. */
+  const [SearchDialog, setSearchDialog] = useState<Awaited<ReturnType<typeof loadDialog>> | null>(null)
   const [everOpened, setEverOpened] = useState(false)
+  const notify = useBackgroundNotice()
   const isOpen = opened !== null && opened.pathname === pathname
   // Forgotten once the page has changed, so coming back to it doesn't open search again.
   if (opened && !isOpen) setOpened(null)
@@ -84,8 +86,18 @@ export function SearchProvider({ children }: { children: ReactNode }) {
       setEverOpened(true)
       setCount((now) => now + 1)
       setOpened({ text, pathname })
+      loadDialog().then(
+        (loaded) => setSearchDialog(() => loaded),
+        () => {
+          // The connection dropped, or Blitz has been updated since this page opened.
+          setOpened(null)
+          notify("Search couldn’t open. Reload the page to try again.", undefined, "Reload", "search", () =>
+            window.location.reload()
+          )
+        }
+      )
     },
-    [pathname]
+    [notify, pathname]
   )
   const close = useCallback(() => setOpened(null), [])
 
@@ -145,7 +157,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   return (
     <SearchContext.Provider value={controls}>
       {children}
-      {everOpened ? (
+      {everOpened && SearchDialog ? (
         <SearchDialog key={count} open={isOpen} initialText={opened?.text ?? ""} onClose={close} onAsk={ask} />
       ) : null}
     </SearchContext.Provider>
