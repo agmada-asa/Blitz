@@ -251,6 +251,17 @@ test("what is archived, long or not a learner's to open doesn't hide what is", a
   assert.deepEqual(chats.map(({ chatId }) => chatId), ["kept"])
 })
 
+test("a project's lesson is found however many newer chats it has", async () => {
+  const later = Array.from({ length: 300 }, (_, index) => chat(`n${index}`, { isArchived: index % 3 === 0 }))
+  const db = memoryDb({
+    projects,
+    workspaceChats: [chat("lesson", { purpose: "teach", unitId: "u1", title: "Traffic" }), ...later],
+    workspaceChatMessages: [message("m1", "lesson", "```section\ns1\n```\nA leaky bucket"), message("m2", "n299", "leaky bucket")],
+  })
+  const found = (await conversations({ db }, { text: "leaky bucket", projectId: "open" })) as Record<"chats" | "lessons", Array<Record<string, unknown>>>
+  assert.deepEqual([found.lessons.map(({ messageId }) => messageId), found.chats.map(({ messageId }) => messageId)], [["m1"], ["m2"]])
+})
+
 test("a search stops before it reads more than a query may", async () => {
   const activity = [{ kind: "tool", output: "x".repeat(900_000) }]
   const ids = Array.from({ length: 30 }, (_, index) => `c${index}`)

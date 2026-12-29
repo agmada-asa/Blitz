@@ -44,8 +44,9 @@ const PASSAGES_PER_FILE = 20
 /** Messages kept for one search of every chat and lesson. */
 const MAX_MESSAGES = 120
 
-/** Chats of one project looked in, newest first, and messages looked at in each. */
-const MAX_PROJECT_CHATS = 120
+/** Chats of one project looked through, how many of them are looked in, and messages looked at in each. */
+const MAX_PROJECT_CHATS = 800
+const MAX_CHATS_LOOKED_IN = 160
 const MESSAGES_PER_CHAT = 4
 
 /** Questions kept for one search. */
@@ -227,14 +228,17 @@ async function* messagesWith(
     }
     return
   }
-  // Messages don't say which project they are in, so its chats are looked in one by one.
+  // Messages don't say which project they are in, so its chats are looked in one
+  // by one: lessons first, so many newer chats can't hide them, then the newest.
   const chats = await ctx.db
     .query("workspaceChats")
     .withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId))
     .order("desc")
     .take(MAX_PROJECT_CHATS)
-  for (const chat of chats) {
-    if (chat.isArchived) continue
+  const open = chats.filter((chat) => !chat.isArchived)
+  const isLesson = (chat: Doc<"workspaceChats">) => chat.purpose === "teach"
+  const inOrder = [...open.filter(isLesson), ...open.filter((chat) => !isLesson(chat))]
+  for (const chat of inOrder.slice(0, MAX_CHATS_LOOKED_IN)) {
     const messages = await ctx.db
       .query("workspaceChatMessages")
       .withSearchIndex("search_content", (q) => q.search("content", search.words).eq("chatId", chat._id))
