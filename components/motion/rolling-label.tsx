@@ -41,7 +41,8 @@ export function RollingLabel({
     // A roll still going would measure as its width part way.
     if (before && before.text !== text)
       for (const animation of [...box.getAnimations(), ...now.getAnimations()]) animation.cancel()
-    const width = now.offsetWidth
+    // To the fraction of a pixel: held at a whole one, words a little wider would be cut to "Fl…".
+    const width = Number.parseFloat(getComputedStyle(now).width) || 0
     last.current = { text, width, copy: now.cloneNode(true) as HTMLElement }
     // Nothing to roll from the first time, and nothing to see while hidden.
     if (!before || before.text === text || !before.width || !width || prefersStill()) return
