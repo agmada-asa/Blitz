@@ -12,6 +12,7 @@ import { ConvexError, v } from "convex/values"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { passageScore } from "../lib/citations"
+import { cutText } from "../lib/cut-text"
 import { iconForText } from "../lib/project-look"
 import { teachTurnFocus } from "../lib/teach-focus"
 import { searchTerms } from "../lib/search-terms"
@@ -63,7 +64,7 @@ const MAX_TEACH_SOURCE_TEXT = 400_000
 function cleanTitle(title: string): string {
   const value = title.replace(/\s+/g, " ").trim()
   if (!value) throw new Error("Unit title is required")
-  return value.slice(0, MAX_UNIT_TITLE)
+  return cutText(value, MAX_UNIT_TITLE)
 }
 
 /** Loads a unit and confirms it exists. */
@@ -877,7 +878,7 @@ export const teachContext = query({
           referenceExcerpts.push({
             chunkId: match._id,
             filename: reference.filename,
-            text: match.text.slice(0, MAX_REFERENCE_EXCERPT_TEXT),
+            text: cutText(match.text, MAX_REFERENCE_EXCERPT_TEXT),
           })
       }
     }
@@ -887,7 +888,7 @@ export const teachContext = query({
         id: source._id,
         filename: source.filename,
         ...(source.relativeKey ? { relativeKey: source.relativeKey } : {}),
-        text: source.extractedText.slice(0, MAX_TEACH_SOURCE_TEXT),
+        text: cutText(source.extractedText, MAX_TEACH_SOURCE_TEXT),
         truncated: source.extractedText.length > MAX_TEACH_SOURCE_TEXT,
       }))
     const chunkIds = [

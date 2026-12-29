@@ -30,6 +30,7 @@ import {
   parseWorkspaceChatRequest,
 } from "../lib/server/workspace-chat.ts"
 import { assembleRetrievedContext } from "../lib/source-retrieval.ts"
+import { budgetSources, parseTeachOutline, suggestUnitTitle, teachUnitTitle } from "../lib/teach.ts"
 import { unseenImagesNotice } from "../lib/turn-notices.ts"
 
 /** Returns a long run of emoji starting at an even and an odd offset. */
@@ -162,6 +163,27 @@ test("quotes, answers, plans, titles and notices stay whole", () => {
       assert.ok(cut.isWellFormed(), cut.slice(0, 40))
   }
   assert.match(handoffPrompt("Go on", "Codex", "Short"), /<stopped_reply>\nShort\n/)
+})
+
+test("a lesson's outline, unit title and sources stay whole", () => {
+  for (const text of runs(13_000)) {
+    const outline = parseTeachOutline(
+      `\`\`\`outline\n${JSON.stringify({ title: text, sections: [{ id: "s1", title: text, concepts: [text] }] })}\n\`\`\``
+    )!
+    const [section] = outline.sections
+    const [first, second] = budgetSources([{ text }, { text: `${text}a` }], 2_002)
+    for (const cut of [
+      outline.title,
+      section.title,
+      section.concepts![0],
+      suggestUnitTitle([`${text}.md`], 1),
+      teachUnitTitle("Week 3", text),
+      first.text,
+      second.text,
+    ])
+      assert.ok(cut && cut.isWellFormed(), cut.slice(0, 40))
+    assert.ok(first.truncated && second.truncated)
+  }
 })
 
 test("a reply saved as it streams stays whole at its limit", async () => {
