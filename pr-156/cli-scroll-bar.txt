@@ -1,0 +1,57 @@
+Colours in the 14px strip where the bar sits. before = 0afaa555, after = bc800703.
+
+before | bars always | chat | 2s after: rgb(44,44,44) 32.3%  rgb(43,43,43) 19.2%  rgb(45,45,45) 18.0%
+before | bars always | chat | at rest: rgb(44,44,44) 44.3%  rgb(43,43,43) 19.2%  rgb(107,107,107) 16.1%
+before | bars always | chat | pointer on the bar: rgb(44,44,44) 32.3%  rgb(43,43,43) 19.2%  rgb(45,45,45) 18.0%
+before | bars always | chat | pointer resting on the bar: rgb(44,44,44) 32.3%  rgb(43,43,43) 19.2%  rgb(45,45,45) 18.0%
+before | bars always | chat | scrolling: rgb(44,44,44) 32.3%  rgb(43,43,43) 19.2%  rgb(45,45,45) 18.0%
+before | bars always | light | 2s after: rgb(250,250,250) 69.5%  rgb(193,193,193) 16.1%  rgb(240,240,240) 3.6%
+before | bars always | light | at rest: rgb(250,250,250) 69.5%  rgb(193,193,193) 16.1%  rgb(240,240,240) 3.6%
+before | bars always | light | pointer on the bar: rgb(250,250,250) 69.5%  rgb(125,125,125) 16.1%  rgb(246,246,246) 3.6%
+before | bars always | light | pointer resting on the bar: rgb(250,250,250) 69.5%  rgb(125,125,125) 16.1%  rgb(246,246,246) 3.6%
+before | bars always | light | scrolling: rgb(250,250,250) 69.5%  rgb(193,193,193) 16.1%  rgb(240,240,240) 3.6%
+before | bars always | side chat | at rest: rgb(44,44,44) 46.4%  rgb(43,43,43) 19.2%  rgb(107,107,107) 14.0%
+before | bars always | side chat | scrolling: rgb(44,44,44) 34.4%  rgb(43,43,43) 19.2%  rgb(45,45,45) 18.0%
+before | bars auto | chat | 2s after: rgb(16,16,16) 98.7%  rgb(17,17,17) 0.6%  rgb(15,15,15) 0.6%
+before | bars auto | chat | at rest: rgb(16,16,16) 98.7%  rgb(17,17,17) 0.6%  rgb(15,15,15) 0.6%
+before | bars auto | chat | pointer on the bar: rgb(44,44,44) 42.4%  rgb(150,150,150) 22.3%  rgb(46,46,46) 15.4%
+before | bars auto | chat | pointer resting on the bar: rgb(44,44,44) 42.4%  rgb(150,150,150) 22.3%  rgb(46,46,46) 15.4%
+before | bars auto | chat | scrolling: rgb(16,16,16) 84.4%  rgb(136,136,136) 14.2%  rgb(17,17,17) 0.6%
+before | bars auto | phone | 2s after: rgb(16,16,16) 97.2%  rgb(29,29,29) 1.3%  rgb(17,17,17) 0.7%
+before | bars auto | phone | at rest: rgb(16,16,16) 97.2%  rgb(29,29,29) 1.3%  rgb(17,17,17) 0.7%
+before | bars auto | phone | scrolling: rgb(16,16,16) 94.1%  rgb(185,185,185) 3.1%  rgb(29,29,29) 1.3%
+after | bars always | chat | 2s after: rgb(16,16,16) 100.0%
+after | bars always | chat | at rest: rgb(16,16,16) 100.0%
+after | bars always | chat | pointer on the bar: rgb(16,16,16) 83.8%  rgb(185,186,187) 16.1%  rgb(106,106,107) 0.0%
+after | bars always | chat | pointer resting on the bar: rgb(16,16,16) 100.0%
+after | bars always | chat | scrolling: rgb(16,16,16) 83.8%  rgb(96,96,96) 16.1%  rgb(59,59,59) 0.0%
+after | bars always | light | 2s after: rgb(250,250,250) 100.0%
+after | bars always | light | at rest: rgb(250,250,250) 100.0%
+after | bars always | light | pointer on the bar: rgb(250,250,250) 83.8%  rgb(90,90,90) 16.1%  rgb(154,154,154) 0.0%
+after | bars always | light | pointer resting on the bar: rgb(250,250,250) 100.0%
+after | bars always | light | scrolling: rgb(250,250,250) 83.8%  rgb(169,169,169) 16.1%  rgb(207,207,207) 0.0%
+after | bars always | side chat | at rest: rgb(16,16,16) 100.0%
+after | bars always | side chat | scrolling: rgb(16,16,16) 85.9%  rgb(96,96,96) 14.0%  rgb(59,59,59) 0.0%
+after | bars auto | chat | 2s after: rgb(16,16,16) 98.7%  rgb(17,17,17) 0.6%  rgb(15,15,15) 0.6%
+after | bars auto | chat | at rest: rgb(16,16,16) 98.7%  rgb(17,17,17) 0.6%  rgb(15,15,15) 0.6%
+after | bars auto | chat | pointer on the bar: rgb(16,16,16) 76.3%  rgb(96,96,96) 22.3%  rgb(17,17,17) 0.6%
+after | bars auto | chat | pointer resting on the bar: rgb(16,16,16) 98.7%  rgb(17,17,17) 0.6%  rgb(15,15,15) 0.6%
+after | bars auto | chat | scrolling: rgb(16,16,16) 84.4%  rgb(96,96,96) 14.2%  rgb(17,17,17) 0.6%
+after | bars auto | phone | 2s after: rgb(16,16,16) 97.2%  rgb(29,29,29) 1.3%  rgb(17,17,17) 0.7%
+after | bars auto | phone | at rest: rgb(16,16,16) 97.2%  rgb(29,29,29) 1.3%  rgb(17,17,17) 0.7%
+after | bars auto | phone | scrolling: rgb(16,16,16) 94.1%  rgb(96,96,96) 3.1%  rgb(29,29,29) 1.3%
+
+Edge cases, after:
+short chat: {"shown":false,"top":0,"end":0,"thumb":"rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)"}
+drag: before: {"shown":false,"top":0,"end":2488,"thumb":"rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)"}
+reduced motion: scrolling: {"shown":true,"top":300,"end":2488,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
+drag: thumb moved 190px: {"shown":true,"top":757,"end":2488,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
+key End: {"shown":true,"top":2488,"end":2488,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
+key Home: {"shown":true,"top":0,"end":2509,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
+key PageDown: {"shown":true,"top":795,"end":2509,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
+reduced motion: after: {"shown":false,"top":300,"end":2509,"thumb":"rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)"}
+drag: after: {"shown":false,"top":757,"end":2509,"thumb":"rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)"}
+tick jump: {"shown":true,"top":2443,"end":2509,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
+scrollers inside messages: ["auto"]
+reload: {"shown":false,"top":0,"end":2509,"thumb":"rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)"}
+reply being written: bar shown in 0 of 42 looks while the chat grew 253px; scrolling up during it: {"shown":true,"top":2341,"end":2741,"thumb":"color(srgb 0.968627 0.968627 0.968627 / 0.35) rgba(0, 0, 0, 0)"}
