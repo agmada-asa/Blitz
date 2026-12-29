@@ -82,6 +82,7 @@ export function UnitHeader({
   menu,
   live = false,
   onSegment,
+  find,
 }: UnitHeaderOptions & {
   unit: UnitContext
   tab: UnitTab
@@ -89,6 +90,8 @@ export function UnitHeader({
   live?: boolean
   /** Makes the line's segments a way to move, such as to a section. */
   onSegment?: (key: string) => void
+  /** The bar that finds words in the lesson, which takes the tabs' place while it is open. */
+  find?: ReactNode
 }) {
   const xp = useUnitXp(unit)
   const { speak } = useSpeech()
@@ -111,20 +114,22 @@ export function UnitHeader({
       }
       meta={xp ? <RollingLabel text={`${xp} XP`} className="tabular-nums" /> : null}
       center={
-        <HeaderTabs
-          label={unit.title}
-          tabs={withoutListen(Object.keys(TAB_LABELS) as UnitTab[], tab, speak).map((value) => {
-            const Icon = TAB_ICONS[value]
-            return {
-              value,
-              label: TAB_LABELS[value],
-              href: unitHref(unit.projectId, unit.id, value),
-              icon: <Icon aria-hidden="true" className={TAB_ICON_CLASS} />,
-            }
-          })}
-          current={tab}
-          shallow
-        />
+        find ?? (
+          <HeaderTabs
+            label={unit.title}
+            tabs={withoutListen(Object.keys(TAB_LABELS) as UnitTab[], tab, speak).map((value) => {
+              const Icon = TAB_ICONS[value]
+              return {
+                value,
+                label: TAB_LABELS[value],
+                href: unitHref(unit.projectId, unit.id, value),
+                icon: <Icon aria-hidden="true" className={TAB_ICON_CLASS} />,
+              }
+            })}
+            current={tab}
+            shallow
+          />
+        )
       }
       actions={
         <>
