@@ -23,6 +23,7 @@ import {
   UploadStatus,
   type ComposerAttachments,
 } from "@/components/chat/composer-attachments"
+import { MESSAGE_BOX_FILL, useMessageBoxStyle } from "@/components/chat/message-box-style"
 import { ReplyModelName, ReplyModelPicker, type PickerTask } from "@/components/chat/reply-model-picker"
 import { DictationButton, DictationStatus, useDictation } from "@/components/learn/teach-voice"
 import { Button } from "@/components/ui/button"
@@ -105,6 +106,7 @@ export function RequestComposer<UnitId extends string>({
   ideasClassName?: string
 }) {
   const box = useRef<HTMLTextAreaElement>(null)
+  const boxStyle = useMessageBoxStyle()
   const [request, setRequest] = useState("")
   const [chosenUnit, setChosenUnit] = useState<string>(WHOLE_PROJECT)
   const [choosingProject, setChoosingProject] = useState(false)
@@ -165,7 +167,15 @@ export function RequestComposer<UnitId extends string>({
           }))}
         />
       ) : null}
-      <form onSubmit={submit} className={cn(COMPOSER_BOX, className, composer.dragging && "ring-2 ring-brand")}>
+      <form
+        onSubmit={submit}
+        className={cn(
+          COMPOSER_BOX,
+          MESSAGE_BOX_FILL[boxStyle],
+          className,
+          composer.dragging && "ring-2 ring-brand"
+        )}
+      >
         <Textarea
           ref={box}
           aria-label={label}
