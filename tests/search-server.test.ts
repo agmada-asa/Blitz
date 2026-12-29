@@ -231,6 +231,40 @@ test("questions come without their answers, and never from an exam", async () =>
   for (const secret of ["correct", "explanation", "tokens run out"]) assert.ok(!shown.includes(secret), secret)
 })
 
+test("what is archived, long or not a learner's to open doesn't hide what is", async () => {
+  /** Makes this many rows, best match first as the index gives them. */
+  const many = (count: number, make: (index: number) => Row) => Array.from({ length: count }, (_, index) => make(index))
+  const passage = (id: string, sourceId: string, projectId = "open"): Row => ({
+    _id: id, projectId, sourceId, sourceFilename: `${sourceId}.pdf`, startOffset: 0, text: "A leaky bucket.", references: [],
+  })
+  const db = memoryDb({
+    projects,
+    sourceChunks: [...many(200, (i) => passage(`a${i}`, "old", "archived")), ...many(200, (i) => passage(`b${i}`, "book")), passage("c", "notes")],
+    learningItems: [...many(200, (i) => question(`e${i}`, "A leaky bucket?", { origin: "exam" })), question("mine", "A leaky bucket?")],
+    workspaceChats: [chat("away", { isArchived: true }), chat("kept")],
+    workspaceChatMessages: [...many(200, (i) => message(`m${i}`, "away", "leaky bucket")), message("m900", "kept", "leaky bucket")],
+  })
+  const args = { text: "leaky bucket" }
+  assert.deepEqual(((await files({ db }, args)) as Array<{ sourceId: string }>).map(({ sourceId }) => sourceId), ["book", "notes"])
+  assert.deepEqual(((await questions({ db }, args)) as Array<{ itemId: string }>).map(({ itemId }) => itemId), ["mine"])
+  const { chats } = (await conversations({ db }, args)) as { chats: Array<{ chatId: string }> }
+  assert.deepEqual(chats.map(({ chatId }) => chatId), ["kept"])
+})
+
+test("a search stops before it reads more than a query may", async () => {
+  const activity = [{ kind: "tool", output: "x".repeat(900_000) }]
+  const ids = Array.from({ length: 30 }, (_, index) => `c${index}`)
+  const db = memoryDb({
+    projects,
+    workspaceChats: ids.map((id) => chat(id)),
+    workspaceChatMessages: ids.map((id, index) => message(`m${index}`, id, "leaky bucket", { providerEvents: activity })),
+  })
+  for (const projectId of [undefined, "open"]) {
+    const { chats } = (await conversations({ db }, { text: "leaky bucket", projectId })) as { chats: unknown[] }
+    assert.equal(chats.length, 5, "five replies are over four million characters")
+  }
+})
+
 test("a question opened from search is asked first, and one that has gone is ignored", async () => {
   const tables = {
     units: [{ _id: "u1", projectId: "open", title: "Traffic" }],
