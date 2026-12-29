@@ -67,6 +67,14 @@ export interface CardChatTurnStartedEvent {
   readonly threadId: string
   /** Server-issued turn identifier. */
   readonly turnId: string
+  /** New IDs of the earlier turns, when the thread is a copy that gave them some. */
+  readonly copiedTurns?: readonly CopiedTurn[]
+}
+
+/** One turn's ID in a saved thread, and in a copy made of it. */
+export interface CopiedTurn {
+  readonly from: string
+  readonly to: string
 }
 
 /** Typed activity event carrying one tool or progress frame. */

@@ -73,6 +73,9 @@ export function useDraftAnnotations() {
       )
       setExpandedId(undefined)
     },
+    /** Removes the ones on replies that are leaving the chat. */
+    removeFrom: (messageIds: ReadonlySet<string>): void =>
+      setItems((current) => numbered(current.filter((item) => !messageIds.has(item.messageId)))),
     /** Removes them all, once sent or left behind. */
     clear: (): void => {
       setItems([])

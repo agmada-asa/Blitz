@@ -841,6 +841,36 @@ test("forks a saved thread through a turn instead of resuming it", async () => {
   ])
 })
 
+test("a copied thread reports the new IDs its turns were given", async () => {
+  const started = async (savedTurns: Record<string, string[]>) => {
+    const engine = new FakeEngine("claude")
+    engine.savedTurns = savedTurns
+    const { events, result } = await run(engine, {
+      fork: { threadId: "thr_source", throughTurnId: "b" },
+    })
+    await result
+    const event = events.find((event) => event.type === "turn-started")
+    return event?.type === "turn-started" ? event.copiedTurns : undefined
+  }
+  assert.deepEqual(await started({ thr_source: ["a", "b", "c"], thr_fork: ["a2", "b2"] }), [
+    { from: "a", to: "a2" },
+    { from: "b", to: "b2" },
+  ])
+  // Lined up from the turn it was cut at, in case the start of one is gone.
+  assert.deepEqual(await started({ thr_source: ["a", "b", "c"], thr_fork: ["b2"] }), [
+    { from: "b", to: "b2" },
+  ])
+  // A runtime that keeps the IDs has nothing to report, and one that can't say doesn't stop the turn.
+  assert.equal(await started({ thr_source: ["a", "b", "c"], thr_fork: ["a", "b"] }), undefined)
+  const warn = console.warn
+  console.warn = () => undefined
+  try {
+    assert.equal(await started({}), undefined)
+  } finally {
+    console.warn = warn
+  }
+})
+
 test("a failed fork fails before any turn so the caller can replay instead", async () => {
   const engine = new FakeEngine("claude")
   engine.forkError = new Error("No turn turn_7 on this thread.")

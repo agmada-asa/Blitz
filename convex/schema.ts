@@ -819,12 +819,23 @@ export default defineSchema({
      */
     workspaceFolderId: v.optional(v.string()),
     /**
-     * Runtime session a branch copies on its first turn, through the turn it
-     * was branched at, instead of replaying the transcript. Cleared once the
-     * copy is bound; a failed copy falls back to replay.
+     * Runtime session to copy on the next turn, instead of replaying the
+     * transcript: a branch copies its source's through the turn it was
+     * branched at, and a chat with an edited message copies its own through
+     * the turn before that. Cleared once the copy is bound; a failed copy
+     * falls back to replay.
      */
     forkSource: v.optional(
       v.object({ sessionId: v.string(), throughTurnId: v.string() })
+    ),
+    /**
+     * The chat's own runtime thread from before a message was edited, which
+     * still holds what the edit removed. Kept until the new session is bound,
+     * which may copy it, then deleted. A branch that has still to copy that
+     * thread is handed it here instead, to delete once it has run.
+     */
+    replacedThread: v.optional(
+      v.object({ providerId: v.string(), threadId: v.string() })
     ),
     /** Context usage after the last turn, for the Teach context meter. */
     contextUsage: v.optional(contextUsageFields),
@@ -877,7 +888,8 @@ export default defineSchema({
     .index("by_project_updatedAt", ["projectId", "updatedAt"])
     .index("by_pinned_updatedAt", ["isPinned", "updatedAt"])
     .index("by_archived_updatedAt", ["isArchived", "updatedAt"])
-    .index("by_unit_updatedAt", ["unitId", "updatedAt"]),
+    .index("by_unit_updatedAt", ["unitId", "updatedAt"])
+    .index("by_fork_session", ["forkSource.sessionId"]),
 
   /**
    * Written sections of a lesson that came in a `.blitz` file, kept until the

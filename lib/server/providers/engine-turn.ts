@@ -43,6 +43,7 @@ import {
   MAX_CARD_CHAT_STREAM_TEXT_LENGTH,
   type CardChatEvent,
   type CardChatResult,
+  type CopiedTurn,
 } from "../card-chat.ts"
 import { PLAN_STOPPED_MESSAGE, refuseAgentRequest } from "../agent-request.ts"
 import {
@@ -59,6 +60,9 @@ const CLEANUP_TIMEOUT_MS = 1_000
 
 /** How long reading context usage may take before the turn completes without it. */
 const CONTEXT_USAGE_TIMEOUT_MS = 2_000
+
+/** How long matching a copied thread's turns to the original's may hold up the turn. */
+const COPIED_TURNS_TIMEOUT_MS = 3_000
 
 /** Longest runtime notice text written to the server log. */
 const MAX_LOGGED_NOTICE_LENGTH = 300
@@ -306,6 +310,52 @@ async function readContextUsage(
   }
 }
 
+/**
+ * Matches the turns of a copied thread to the ones they were copied from. Claude
+ * Code gives a copy's turns new IDs, so an ID saved from the original finds
+ * nothing in it. The copy ends with the last turn it was made through, so the two
+ * are lined up from there back.
+ *
+ * @returns The IDs that changed. Undefined when none did, or when they can't be
+ *   read in time; copying this thread again then fails, and the transcript is replayed.
+ */
+async function copiedTurnsOf(
+  engine: Engine,
+  copy: Thread,
+  fork: NonNullable<EngineTurnRequest["fork"]>,
+  cwd: string
+): Promise<readonly CopiedTurn[] | undefined> {
+  const { threadId, throughTurnId } = fork
+  if (!throughTurnId) return undefined
+  /** Reads both threads and pairs their turns. */
+  const match = async (): Promise<readonly CopiedTurn[] | undefined> => {
+    const copied = (await copy.history()).map(({ id }) => id)
+    if (!copied.length || copied.includes(throughTurnId)) return undefined
+    const original = (await engine.readThread(threadId, { cwd })).turns.map(({ id }) => id)
+    const kept = original.slice(0, original.indexOf(throughTurnId) + 1)
+    const length = Math.min(kept.length, copied.length)
+    if (!length) return undefined
+    const to = copied.slice(-length)
+    return kept.slice(-length).map((from, index) => ({ from, to: to[index]! }))
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      match(),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), COPIED_TURNS_TIMEOUT_MS)
+      }),
+    ])
+  } catch (error) {
+    console.warn("Provider could not match a copied thread's turns", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    })
+    return undefined
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Resolves after a bounded wait, so cleanup never hangs on a stuck runtime. */
 function bounded(operation: Promise<unknown>): Promise<void> {
   return Promise.race([
@@ -396,6 +446,7 @@ async function runTurn(
   let thread: Thread | undefined
   let turn: Turn | undefined
   let turnId: string | undefined
+  let copiedTurns: readonly CopiedTurn[] | undefined
   /** A turn ID held back until the runtime confirms a resumed session. */
   let pendingTurnId: string | undefined
   const awaitingConfirmation = Boolean(
@@ -456,7 +507,12 @@ async function runTurn(
       return
     }
     turnId = id
-    emit({ type: "turn-started", threadId: thread.id, turnId: id })
+    emit({
+      type: "turn-started",
+      threadId: thread.id,
+      turnId: id,
+      ...(copiedTurns ? { copiedTurns } : {}),
+    })
   }
 
   /** Marks a resumed session as working and reports any held-back start. */
@@ -743,6 +799,10 @@ async function runTurn(
           : startFailure(error))
       )
     }
+    if (request.fork && !request.openThread)
+      copiedTurns = await race(
+        copiedTurnsOf(request.engine, thread, request.fork, request.thread.cwd)
+      )
     // Rewind first: rewinding to before a compaction would undo it.
     if (request.rewindBeforeTurnId)
       await rewind(thread, request.rewindBeforeTurnId)

@@ -107,6 +107,8 @@ export interface WorkspaceChatRequest {
   folderId?: string
   /** Failed assistant message whose output should continue in place. */
   continuationOf?: Id<"workspaceChatMessages">
+  /** Earlier message of the learner's that this one replaces, with everything after it. */
+  editOf?: Id<"workspaceChatMessages">
   /** Latest Teach reply to redo in place, and how to explain it this time. */
   redo?: { messageId: Id<"workspaceChatMessages">; style: TeachRedoStyle }
   /** The reply this message answers; refused once a newer one exists. */
@@ -466,6 +468,12 @@ export function parseWorkspaceChatRequest(
   if (continuationOf && !chatId)
     throw new Error("Continuing a response requires a chat")
   if (redo && !chatId) throw new Error("Redoing a reply requires a chat")
+  const editOf =
+    input.editOf === undefined
+      ? undefined
+      : (requiredString(input.editOf, "Edited message ID", 200) as Id<"workspaceChatMessages">)
+  if (editOf && (!chatId || continuationOf || redo || !message))
+    throw new Error("An edited message needs its chat and some text")
   const clientMessageId = requiredString(
     input.clientMessageId,
     "Client message ID",
@@ -542,6 +550,7 @@ export function parseWorkspaceChatRequest(
     ...(folderId ? { folderId } : {}),
     ...(continuationOf ? { continuationOf } : {}),
     ...(steeringPrompt ? { steeringPrompt } : {}),
+    ...(editOf ? { editOf } : {}),
     ...(redo ? { redo } : {}),
     ...(after ? { after } : {}),
   }

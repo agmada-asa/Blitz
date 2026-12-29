@@ -98,6 +98,11 @@ export const startTurnFields = v.object({
   attachments: v.array(attachmentInput),
   annotations: v.optional(v.array(annotationInput)),
   /**
+   * An earlier message of the learner's that this one replaces. It and
+   * everything after it leave the chat as this one is saved.
+   */
+  editOf: v.optional(v.id("workspaceChatMessages")),
+  /**
    * A finished Teach reply to redo in place, with `redoStyle`'s steer. The
    * latest reply rewinds the runtime thread before its turn and resends its
    * request; an earlier section's reply is taught again as a new turn that

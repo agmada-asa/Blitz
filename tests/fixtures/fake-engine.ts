@@ -4,8 +4,8 @@
  * runtime process, model turn, or network connection is used.
  *
  * Only the methods Blitz calls are modelled: start, resume, fork, prewarm,
- * compact, rewind, and context usage. The rest of the engine and thread
- * surface (history, goals, MCP controls, sign-in and so on) throws
+ * compact, rewind, reading turn IDs back, and context usage. The rest of the
+ * engine and thread surface (goals, MCP controls, sign-in and so on) throws
  * `UnsupportedFeatureError`, as a runtime without that feature would,
  * so a test fails loudly if Blitz starts relying on one without a fake for it.
  */
@@ -16,9 +16,11 @@ import {
   type ContextUsage,
   type Engine,
   type ForkOptions,
+  type HistoryTurn,
   type RuntimeUpdateResult,
   type RuntimeVersionStatus,
   type Thread,
+  type ThreadHistory,
   type ThreadOptions,
   type Turn,
   type TurnInput,
@@ -57,6 +59,7 @@ type RefusedThreadMethods = Omit<
   | "mcpStatus"
   | "rewind"
   | "contextUsage"
+  | "history"
   | "close"
 >
 
@@ -68,7 +71,6 @@ type RefusedThreadMethods = Omit<
 function refusedThreadMethods(provider: string): RefusedThreadMethods {
   const no = (feature: string) => refuse(feature, provider)
   return {
-    history: no("read thread history"),
     rename: no("rename a thread"),
     setGoal: no("set a goal"),
     goal: no("read a goal"),
@@ -208,6 +210,8 @@ export class FakeEngine implements Engine {
   rewindError?: unknown
   /** Context usage reported by every thread; unset refuses, as a runtime without it would. */
   contextReport?: ContextUsage
+  /** Turn IDs of saved threads, by thread; reading any other is refused. */
+  savedTurns: Record<string, string[]> = {}
 
   private readonly script: (turn: FakeTurn) => void
 
@@ -261,9 +265,14 @@ export class FakeEngine implements Engine {
     return this.refuse("list threads")
   }
 
-  /** Not modelled; Blitz does not read saved threads back. */
-  readThread(): never {
-    return this.refuse("read a thread")
+  async readThread(id: string): Promise<ThreadHistory> {
+    return { id, provider: this.provider, turns: this.turnsOf(id) }
+  }
+
+  /** The turns of a saved thread, or the refusal of a runtime that can't read them. */
+  private turnsOf(id: string): HistoryTurn[] {
+    const ids = this.savedTurns[id] ?? this.refuse("read a thread")
+    return ids.map((turnId) => ({ id: turnId, status: "completed", entries: [] }))
   }
 
   /** Not modelled; Blitz names chats itself. */
@@ -376,6 +385,7 @@ export class FakeEngine implements Engine {
         this.rewinds.push(turnId)
         return { droppedTurns: 1 }
       },
+      history: async () => this.turnsOf(id),
       contextUsage: async () => {
         if (!this.contextReport) return this.refuse("report context usage")
         return this.contextReport

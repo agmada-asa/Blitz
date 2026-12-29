@@ -17,6 +17,8 @@ export type ChatTurn = {
   /** Interrupted reply to carry on, in which case the message is left out. */
   continuationOf?: Id<"workspaceChatMessages">
   steeringPrompt?: string
+  /** Earlier message this one replaces, with everything after it. */
+  editOf?: Id<"workspaceChatMessages">
   attachments: readonly DraftAttachment[]
   annotations: readonly FloatingAnnotation[]
   spoken?: boolean
@@ -58,6 +60,7 @@ export function chatTurnBody(turn: ChatTurn, clientMessageId: string) {
     ...(turn.projectId ? { projectId: turn.projectId } : {}),
     ...(turn.continuationOf ? { continuationOf: turn.continuationOf } : {}),
     ...(turn.steeringPrompt ? { steeringPrompt: turn.steeringPrompt } : {}),
+    ...(turn.editOf ? { editOf: turn.editOf } : {}),
     ...(card ? { card } : {}),
     spoken: turn.spoken === true,
     ...(turn.spoken && turn.voiceNote ? { voiceNote: turn.voiceNote } : {}),

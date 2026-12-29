@@ -346,6 +346,20 @@ export function vizAttachmentPage(text: string | undefined): string | undefined 
   return title === undefined ? undefined : (/^Page id: #(\S+)$/m.exec(text ?? "")?.[1] ?? title)
 }
 
+/** What {@link vizAttachmentPage} finds in a description of this page. */
+export function vizPageName(page: Pick<VizPage, "id" | "title">): string {
+  return page.id ?? page.title ?? "Interactive page"
+}
+
+/** Finds what an attachment says went wrong in the page it describes, if it does. */
+export function vizAttachmentError(
+  text: string | undefined
+): { page: string; error: string } | undefined {
+  const page = vizAttachmentPage(text)
+  const error = page === undefined ? undefined : /^Error in the page: (.+)$/m.exec(text ?? "")?.[1]
+  return page !== undefined && error ? { page, error } : undefined
+}
+
 /**
  * Picks the context to recall from earlier in a chat. Each message sent after using a page says where
  * the learner was in it, so only the latest is kept for each, and they don't take the place of files.
