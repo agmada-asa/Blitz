@@ -37,6 +37,8 @@ export type DrillScope = {
   conceptIds?: string[]
   /** Most questions to ask, `DEFAULT_QUIZ_LENGTH` when left out. */
   length?: number
+  /** The question to ask first, such as one opened from search. */
+  firstItemId?: string
 }
 
 /** A round in progress. */
@@ -89,7 +91,7 @@ export type Drill = ReturnType<typeof useDrill>
  *   it is, for a drill behind a tab that may never be opened.
  */
 export function useDrill(
-  { projectId, unitId, strengths, conceptIds, length = DEFAULT_QUIZ_LENGTH }: DrillScope,
+  { projectId, unitId, strengths, conceptIds, length = DEFAULT_QUIZ_LENGTH, firstItemId }: DrillScope,
   enabled = true
 ) {
   const convex = useConvex()
@@ -121,6 +123,7 @@ export function useDrill(
         ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
         ...(strengthKey ? { strengths: strengthKey.split(",") as ConceptStrength[] } : {}),
         ...(concepts.length ? { conceptIds: concepts } : {}),
+        ...(firstItemId ? { firstItemId } : {}),
         limit: length,
         now,
       }),
@@ -143,7 +146,7 @@ export function useDrill(
     return () => {
       active = false
     }
-  }, [convex, projectId, unitId, strengthKey, conceptKey, length, load, wanted])
+  }, [convex, projectId, unitId, strengthKey, conceptKey, length, firstItemId, load, wanted])
 
   const questions = round?.questions ?? []
   const current = questions[index]

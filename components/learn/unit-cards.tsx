@@ -23,9 +23,13 @@ import { StudyLoading, StudyMessage } from "@/components/study/study-screen"
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
+import { useArrival } from "@/hooks/use-arrival"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { startCards } from "@/lib/client/start-cards"
+
+/** The part of the address that says which card a search result is, by how its front starts. */
+const ARRIVES_AT = ["card"] as const
 
 /** Props for the tab. */
 type UnitCardsProps = {
@@ -44,6 +48,7 @@ export function UnitCards({ unit, complete, active, header }: UnitCardsProps) {
   const data = useQuery(api.refresh.forUnit, { unitId: unit.id })
   const now = useMinuteClock()
   const ask = useAskBlitz()
+  const arrival = useArrival(ARRIVES_AT)
   useCloseWhenHidden(active, ask.dismiss)
   const [startError, setStartError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
@@ -85,6 +90,10 @@ export function UnitCards({ unit, complete, active, header }: UnitCardsProps) {
     return deckCards(unit, data.deck, new Set(weak.map((concept) => concept.key)))
   }, [data, unit])
 
+  // The deck opens at a card found in search. One rewritten since isn't there, so that starts at the first.
+  const linked = arrival.place.card
+  const start = linked ? cards.findIndex(({ card }) => card.front.startsWith(linked)) : -1
+
   if (data?.deck) {
     // Cards the lesson has moved past still work; offer new ones above them.
     const notice = running ? (
@@ -106,8 +115,9 @@ export function UnitCards({ unit, complete, active, header }: UnitCardsProps) {
     return (
       <CardDeck
         // Newly written cards start again from the first.
-        key={data.deck.writtenAt}
+        key={`${data.deck.writtenAt}:${arrival.count}`}
         cards={cards}
+        start={Math.max(0, start)}
         active={active}
         header={header}
         subject={unitAskSubject(unit, "Cards")}
