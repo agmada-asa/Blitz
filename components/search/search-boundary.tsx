@@ -7,13 +7,21 @@
 
 import { Component, type ReactNode } from "react"
 
+/** What a boundary needs: what to draw, what to draw instead, and who to tell when it fails. */
+type SearchBoundaryProps = { fallback: ReactNode; onFail?: () => void; children: ReactNode }
+
 /** Draws something, or `fallback` in its place once it has failed. */
-export class SearchBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+export class SearchBoundary extends Component<SearchBoundaryProps, { failed: boolean }> {
   state = { failed: false }
 
   /** Notes that something inside failed. */
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true }
+  }
+
+  /** Tells whoever asked to know. */
+  componentDidCatch(): void {
+    this.props.onFail?.()
   }
 
   /** Draws what is inside, or the fallback. */

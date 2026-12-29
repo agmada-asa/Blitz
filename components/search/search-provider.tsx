@@ -82,6 +82,14 @@ export function SearchProvider({ children }: { children: ReactNode }) {
   // Forgotten once the page has changed, so coming back to it doesn't open search again.
   if (opened && !isOpen) setOpened(null)
 
+  /** Closes search and says so, when its code can't be fetched or it breaks. */
+  const giveUp = useCallback(() => {
+    setOpened(null)
+    notify("Search couldn’t open. Reload the page to try again.", undefined, "Reload", "search", () =>
+      window.location.reload()
+    )
+  }, [notify])
+
   const open = useCallback(
     (text = "") => {
       setEverOpened(true)
@@ -89,16 +97,11 @@ export function SearchProvider({ children }: { children: ReactNode }) {
       setOpened({ text, pathname })
       loadDialog().then(
         (loaded) => setSearchDialog(() => loaded),
-        () => {
-          // The connection dropped, or Blitz has been updated since this page opened.
-          setOpened(null)
-          notify("Search couldn’t open. Reload the page to try again.", undefined, "Reload", "search", () =>
-            window.location.reload()
-          )
-        }
+        // The connection dropped, or Blitz has been updated since this page opened.
+        giveUp
       )
     },
-    [notify, pathname]
+    [giveUp, pathname]
   )
   const close = useCallback(() => setOpened(null), [])
 
@@ -159,7 +162,7 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     <SearchContext.Provider value={controls}>
       {children}
       {everOpened && SearchDialog ? (
-        <SearchBoundary key={count} fallback={null}>
+        <SearchBoundary key={count} fallback={null} onFail={giveUp}>
           <SearchDialog open={isOpen} initialText={opened?.text ?? ""} onClose={close} onAsk={ask} />
         </SearchBoundary>
       ) : null}
