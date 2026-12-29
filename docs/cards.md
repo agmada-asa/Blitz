@@ -9,10 +9,15 @@ Cards are a tab of the unit's page, at `/projects/[projectId]/learn/[unitId]?tab
 - A card shows a term on the front. **Flip** (or a tap) shows the idea, an optional example, an optional line from the lesson, and an optional **Watch out**. **Next** moves on. The deck's intro and part titles are saved with it but aren't shown as cards.
 - **Ask Blitz** flips the card, marks it, and opens a chat about it in the side pane (see [Ask Blitz](practice.md#ask-blitz)). The chat gets both sides of the card, the lesson passage the card points at and the names of the sources that passage cites (`refreshCardContext` in `lib/ask-blitz.ts`), along with the module. Moving to another card closes the pane, and asking about the same card again reopens its chat. At the end, **Review cards** goes through the marked ones again; with none marked, **Start practice** opens the unit's Practice tab.
 - **Needs work** is live: a card says so when its concept's strength (`conceptStrength` in `lib/drill.ts`) is `weak`. Cards match practice concepts by name, normalised by `refreshConceptKey`.
-- Keys: Space or Enter does the main action when no button has focus, A opens **Ask Blitz**, and the arrow keys go back and forward. They do nothing while the chat is open or another tab is showing. On touch, swiping left does the main action and swiping right goes back. With reduced motion, the flip is instant.
+- Keys: Space or Enter does the main action when no button has focus, A opens **Ask Blitz**, and the arrow keys go back and forward. They do nothing while the chat is open or another tab is showing. On touch, the card follows the finger: dragging left turns it, then throws it aside for the next, and dragging right brings the previous one back (`components/learn/flip-card.tsx`). With reduced motion, all of it is instant.
 - Only the chats are saved while going through cards. They aren't scored and don't move Teach progress.
 
-A project has a **Cards** tab too, at `/projects/[projectId]/cards` (`components/projects/project-cards.tsx`). It lists the units with how many cards each has, or that they're being created or weren't, and each opens the unit's own Cards tab. `refresh.forProject` reads it. It doesn't say when a deck is out of date, because that means reading the unit's whole lesson.
+A project has a **Cards** tab too, at `/projects/[projectId]/cards` (`components/projects/project-cards.tsx`). It plays the whole project's cards in the same `CardDeck`, with `CardPicker` (`components/projects/card-picker.tsx`) above them to choose the whole project or any units.
+
+- The choice is `CardPick` in `lib/card-picks.ts`. From the whole project, pressing a unit means just that one, and more presses add to it. Choosing nothing, or every unit with cards, is the whole project.
+- Cards are dealt as the picker closes, with **Start** or by pressing outside it. Dealing the very cards the learner is part way through keeps their place. Cards that finish being written wait for the next deal.
+- A unit without cards says why. **Create** asks for them once its lesson has taught something, and an error stays on its line with **Try again**.
+- `refresh.forProject` reads every unit's latest ready deck, the topics in it that need work and its newest run. It doesn't say when a deck is out of date, because that means reading the unit's whole lesson.
 
 ## Writing a deck
 

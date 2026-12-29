@@ -194,11 +194,37 @@ export const fail = mutation({
   },
 })
 
+/** Finds a project's topics that need work in practice, by the unit they are in. */
+async function weakConceptKeys(
+  ctx: Pick<QueryCtx, "db">,
+  projectId: Id<"projects">
+): Promise<Map<Id<"units">, string[]>> {
+  const reviews = await ctx.db
+    .query("conceptReviews")
+    .withIndex("by_project_concept", (q) => q.eq("projectId", projectId))
+    .collect()
+  const keys = new Map<Id<"units">, string[]>()
+  for (const review of reviews) {
+    const strength = conceptStrength({
+      attempts: review.attemptCount,
+      correct: review.correctCount,
+      consecutiveCorrect: review.consecutiveCorrect,
+      ...(review.lastOutcome ? { lastOutcome: review.lastOutcome } : {}),
+    })
+    if (strength !== "weak") continue
+    const concept = await ctx.db.get(review.conceptId)
+    if (concept?.unitId)
+      keys.set(concept.unitId, [...(keys.get(concept.unitId) ?? []), refreshConceptKey(concept.title)])
+  }
+  return keys
+}
+
 /**
- * Where each of a project's units stands with its cards, in unit order, for
- * the project's Cards tab: how many it has, whether its lesson has taught
- * anything to write them from, and its newest run. Whether a deck is out of
- * date is left to `forUnit`, since finding out means reading the whole lesson.
+ * Each of a project's units with its cards, in unit order, for the project's
+ * Cards tab: its latest ready deck, the topics in it that need work, whether its
+ * lesson has taught anything to write cards from, and its newest run. Whether a
+ * deck is out of date is left to `forUnit`, since finding out means reading the
+ * whole lesson.
  *
  * Like `forUnit` it takes no clock; the screen compares `staleAt` with its own.
  */
@@ -209,6 +235,7 @@ export const forProject = query({
       .query("units")
       .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
       .collect()
+    const weak = await weakConceptKeys(ctx, projectId)
     return Promise.all(
       units.map(async (unit) => {
         const newest = await ctx.db
@@ -225,7 +252,15 @@ export const forProject = query({
         return {
           id: unit._id,
           title: unit.title,
-          cardCount: ready?.deck?.cards.length ?? 0,
+          deck: ready?.deck
+            ? {
+                cards: ready.deck.cards,
+                sections: ready.deck.sections,
+                writtenAt: ready.finishedAt ?? ready.startedAt,
+              }
+            : null,
+          /** Topics that need work, as `refreshConceptKey` writes them. */
+          weak: weak.get(unit._id) ?? [],
           taught: hasTaughtLesson(await latestTeachChat(ctx, unit._id)),
           run: newest ? { status: newest.status, staleAt: newest.startedAt + REFRESH_LEASE_MS } : null,
         }

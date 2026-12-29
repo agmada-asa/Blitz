@@ -14,6 +14,7 @@ import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
 import { useState } from "react"
 
+import { LiveList } from "@/components/motion/live-list"
 import { EmptyNote } from "@/components/page-container"
 import type { ProjectFileSource, ProjectFileUnit } from "@/components/projects/project-files"
 import { Button } from "@/components/ui/button"
@@ -227,7 +228,7 @@ export function SourceList({
                   {group.note ? (
                     <p className="pb-1 text-[15px] text-muted-foreground">{group.note}</p>
                   ) : null}
-                  <ul>
+                  <LiveList>
                     {group.sources.map((source) => (
                       <SourceRow
                         key={String(source._id)}
@@ -245,7 +246,7 @@ export function SourceList({
                         }
                       />
                     ))}
-                  </ul>
+                  </LiveList>
                 </CollapsibleContent>
               </section>
             </Collapsible>

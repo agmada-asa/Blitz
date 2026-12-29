@@ -40,6 +40,7 @@ const REACT = `
     if (changed(own.deps, deps)) effects.push(run)
     own.deps = deps
   }
+  export const useEffect = useLayoutEffect
   export const mount = () => { slots = [] }
   export const draw = (hook) => {
     at = 0; effects = []
@@ -82,11 +83,34 @@ async function loadHook() {
 const { useFollowLatest: hook, draw, mount } = await loadHook()
 /** Reports a change of size to the hook, as the browser does after laying the page out. */
 let resized = (): void => {}
+/** Presses a key with nothing in focus, or in what was given. */
+let press = (_: { key: string; shiftKey?: boolean; target?: object }): void => {}
+/** An element, as far as finding where a key was pressed goes. */
+class FakeElement {
+  isContentEditable = false
+  field: boolean
+  /** @param field Whether it is somewhere to type. */
+  constructor(field: boolean) {
+    this.field = field
+  }
+  /** Finds itself when it is a field, which is all it is asked. */
+  closest() {
+    return this.field ? this : null
+  }
+}
+const body = new FakeElement(false)
 Object.assign(globalThis, {
   window: {
     requestAnimationFrame: (run: () => void) => run(),
     matchMedia: () => ({ matches: false }),
+    addEventListener: (name: string, listener: (event: object) => void) => {
+      if (name === "keydown") press = (event) => listener({ target: body, ...event })
+    },
+    removeEventListener: () => {},
   },
+  document: { body },
+  HTMLElement: FakeElement,
+  Node: FakeElement,
   ResizeObserver: class {
     /** Keeps the newest observer's callback; the hook has one at a time. */
     constructor(callback: () => void) {
@@ -97,8 +121,8 @@ Object.assign(globalThis, {
   },
 })
 
-/** Opens a conversation of a given height, read from the top as chats open. */
-function openChat(height: number) {
+/** Opens a conversation of a given height, read from the top as chats open, on its own or beside a lesson. */
+function openChat(height: number, beside = false) {
   mount()
   const scroller = {
     scrollTop: 0,
@@ -114,6 +138,14 @@ function openChat(height: number) {
       this.heading = behavior === "smooth" ? target : undefined
       if (behavior !== "smooth") this.scrollTop = target
     },
+    /** What the hook listens for, by event. */
+    listeners: new Map<string, (event: object) => void>(),
+    addEventListener(name: string, listener: (event: object) => void) {
+      this.listeners.set(name, listener)
+    },
+    removeEventListener(name: string) {
+      this.listeners.delete(name)
+    },
   }
   let count = 4
   let latest = "Reply"
@@ -121,7 +153,7 @@ function openChat(height: number) {
   let follow: ReturnType<typeof useFollowLatest>
   /** Draws the conversation as it now is. */
   const render = (): void => {
-    const { result, commit } = draw(() => hook(count, latest, writing))
+    const { result, commit } = draw(() => hook(count, latest, writing, beside))
     follow = result
     follow.scrollerRef.current = scroller as unknown as HTMLDivElement
     commit()
@@ -232,6 +264,77 @@ test("scrolling up while a reply is written stops following until the end is rea
   assert.equal(chat.scroller.scrollTop, 2_500)
   chat.scroll(9_999)
   chat.write(400)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("new content is glided to over several frames, which the reader can stop", () => {
+  const { requestAnimationFrame } = window
+  const frames: (() => void)[] = []
+  /** Lets the browser draw this many frames, telling the hook about the scrolling as it does. */
+  const draws = (count: number): void => {
+    for (let frame = 0; frame < count; frame += 1) {
+      frames.shift()?.()
+      chat.follow().onScroll()
+    }
+  }
+  window.requestAnimationFrame = (run) => frames.push(run as () => void)
+  const chat = openChat(3_000)
+  try {
+    chat.scroll(9_999)
+    chat.add(300)
+    assert.equal(chat.fromEnd(), 300)
+    draws(4)
+    assert.ok(chat.fromEnd() < 300 && chat.fromEnd() > 0)
+    // More arrives on the way, and the same glide goes on to it.
+    chat.write(100)
+    assert.equal(frames.length, 1)
+    assert.equal(chat.follow().scrolledUp, false)
+    draws(200)
+    assert.equal(chat.fromEnd(), 0)
+
+    chat.write(300)
+    draws(4)
+    chat.scroller.listeners.get("wheel")!({ deltaY: -3 })
+    const { scrollTop } = chat.scroller
+    draws(4)
+    chat.write(100)
+    draws(4)
+    assert.equal(chat.scroller.scrollTop, scrollTop)
+    // Going on towards the end asks to follow again.
+    chat.scroll(9_999)
+    chat.write(100)
+    draws(200)
+    assert.equal(chat.fromEnd(), 0)
+  } finally {
+    window.requestAnimationFrame = requestAnimationFrame
+  }
+})
+
+test("a key that scrolls up stops following, but not one pressed while typing", () => {
+  const chat = openChat(3_000)
+  chat.scroll(9_999)
+  chat.add(300)
+  press({ key: "ArrowUp", target: new FakeElement(true) })
+  press({ key: " " })
+  chat.write(100)
+  assert.equal(chat.fromEnd(), 0)
+  for (const key of [{ key: "ArrowUp" }, { key: "PageUp" }, { key: " ", shiftKey: true }]) {
+    press(key)
+    const { scrollTop } = chat.scroller
+    chat.write(100)
+    assert.equal(chat.scroller.scrollTop, scrollTop, key.key)
+    chat.scroll(9_999)
+    chat.write(100)
+    assert.equal(chat.fromEnd(), 0)
+  }
+})
+
+test("a key that scrolls the lesson beside a chat doesn't stop the chat following", () => {
+  const chat = openChat(3_000, true)
+  chat.scroll(9_999)
+  chat.add(300)
+  press({ key: "PageUp" })
+  chat.write(100)
   assert.equal(chat.fromEnd(), 0)
 })
 

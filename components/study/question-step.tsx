@@ -17,6 +17,8 @@ import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
+import { Fold } from "@/components/motion/fold"
+import { NextStep } from "@/components/motion/next-step"
 import { QuestionHeading, QuestionView } from "@/components/study/question-view"
 import { StudyButton, StudyLink, StudyScreen } from "@/components/study/study-screen"
 import { vibrateForAnswer } from "@/components/ui/interactive-blocks/answer-feedback"
@@ -236,25 +238,29 @@ export function QuestionStep({
           )
         }
       >
-        <QuestionHeading position={position} source={source} text={question.question} />
-        <div aria-live="polite">
-          {shown ? (
-            <div className="mt-5 md:mt-6.5">
-              <span className="sr-only">Answer: </span>
-              <div className="text-xl leading-relaxed md:text-[23px]">
-                {plainMarkdownRenderer(shown.answer, { inline: true })}
+        <NextStep>
+          <div>
+            <QuestionHeading position={position} source={source} text={question.question} />
+          </div>
+          <div aria-live="polite">
+            {shown ? (
+              <div className="settle-in mt-5 md:mt-6.5">
+                <span className="sr-only">Answer: </span>
+                <div className="text-xl leading-relaxed md:text-[23px]">
+                  {plainMarkdownRenderer(shown.answer, { inline: true })}
+                </div>
+                {shown.body ? (
+                  <div className="mt-1 text-[17px] md:text-lg">{plainMarkdownRenderer(shown.body)}</div>
+                ) : null}
               </div>
-              {shown.body ? (
-                <div className="mt-1 text-[17px] md:text-lg">{plainMarkdownRenderer(shown.body)}</div>
-              ) : null}
-            </div>
-          ) : (
-            <p className="mt-2.5 text-[17px] text-muted-foreground md:mt-3.5 md:text-lg">
-              Think of your answer, then compare.
-            </p>
-          )}
-        </div>
-        {problem}
+            ) : (
+              <p className="mt-2.5 text-[17px] text-muted-foreground md:mt-3.5 md:text-lg">
+                Think of your answer, then compare.
+              </p>
+            )}
+          </div>
+          {problem}
+        </NextStep>
       </StudyScreen>
     )
 
@@ -282,11 +288,11 @@ export function QuestionStep({
       actions={
         checked ? (
           <>
-            <StudyButton variant="secondary" onClick={(event) => onAsk(event.currentTarget)}>
+            <StudyButton variant="secondary" className="settle-in" onClick={(event) => onAsk(event.currentTarget)}>
               <BlitzLogo mono size={18} className="size-4.5 text-brand" />
               Ask Blitz
             </StudyButton>
-            <StudyButton ref={nextRef} variant="brand" onClick={onNext}>
+            <StudyButton ref={nextRef} variant="brand" className="settle-in" onClick={onNext}>
               {nextLabel}
             </StudyButton>
           </>
@@ -307,40 +313,44 @@ export function QuestionStep({
         ) : undefined
       }
     >
-      <QuestionView
-        question={question}
-        position={position}
-        source={source}
-        answer={answer}
-        checked={checked}
-        locked={pending}
-        pending={pending}
-        cue={checked ? (checked.correct ? "correct" : "wrong") : undefined}
-        onPick={pick}
-        onChange={setAnswer}
-      />
-      <div aria-live="polite">
-        {checked ? (
-          <div className="mt-6 animate-in duration-300 fade-in slide-in-from-bottom-2 motion-reduce:animate-none">
-            {/* Rows mark a choice; other types say it in words. */}
-            <p
-              className={
-                choice
-                  ? "sr-only"
-                  : checked.correct
-                    ? "mb-2 text-lg font-semibold text-success"
-                    : "mb-2 text-lg font-semibold text-destructive"
-              }
-            >
-              {checked.correct ? "Correct" : "Incorrect"}
-            </p>
-            {checked.explanation ? (
-              <div className="text-[17px] md:text-lg">{plainMarkdownRenderer(checked.explanation)}</div>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      {problem}
+      <NextStep>
+        <QuestionView
+          question={question}
+          position={position}
+          source={source}
+          answer={answer}
+          checked={checked}
+          locked={pending}
+          pending={pending}
+          cue={checked ? (checked.correct ? "correct" : "wrong") : undefined}
+          onPick={pick}
+          onChange={setAnswer}
+        />
+        <div aria-live="polite">
+          {checked ? (
+            <Fold open appear>
+              <div className="pt-6">
+                {/* Rows mark a choice; other types say it in words. */}
+                <p
+                  className={
+                    choice
+                      ? "sr-only"
+                      : checked.correct
+                        ? "mb-2 text-lg font-semibold text-success"
+                        : "mb-2 text-lg font-semibold text-destructive"
+                  }
+                >
+                  {checked.correct ? "Correct" : "Incorrect"}
+                </p>
+                {checked.explanation ? (
+                  <div className="text-[17px] md:text-lg">{plainMarkdownRenderer(checked.explanation)}</div>
+                ) : null}
+              </div>
+            </Fold>
+          ) : null}
+        </div>
+        {problem}
+      </NextStep>
     </StudyScreen>
   )
 }

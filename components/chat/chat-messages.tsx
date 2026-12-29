@@ -9,7 +9,7 @@
  * hooks' own objects, which are new on every render.
  */
 
-import { memo, useState } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { AnnotatedAssistantMessage } from "@/components/chat/annotated-assistant-message"
 import type {
@@ -42,10 +42,13 @@ import {
 } from "@/components/ui/interactive-blocks"
 import { type ChatAnnotation } from "@/components/ui/markdown"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useSmoothText } from "@/hooks/use-smooth-text"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import type { AgentRequest } from "@/lib/agent-request"
 import { linkableAnnotations } from "@/lib/annotation-links"
 import type { ChatMention } from "@/lib/chat-mentions"
+import type { CitationLink } from "@/lib/citations"
+import { liftSent } from "@/lib/client/motion"
 import { agentRequestFromValue } from "@/lib/client/workspace-chat-events"
 import type { LabBlock } from "@/lib/interactive-blocks"
 import { LESSON_SECTION_LABEL_PREFIX } from "@/lib/lesson-passage"
@@ -186,6 +189,8 @@ type RowActions = {
   saveAnnotation: (id: string, note: string, withEnter?: boolean) => void
   removeAnnotation: DraftAnnotations["remove"]
   toggleAnnotation: DraftAnnotations["toggle"]
+  /** Notes that a reply's words are still coming in, or that they are all there. */
+  setRevealing: (revealing: boolean) => void
 }
 
 /** Why the chat's latest reply stopped, and who was writing it. */
@@ -266,6 +271,19 @@ function ReplyBody({
   reply: ReplyFacts
 }) {
   const { findPage, quizSaving, failure } = reply
+  const { shown, writing } = useSmoothText(message.content, message.status === "running")
+  // Only the newest reply is followed, so one before it that ends later mustn't say it is over.
+  const followed = writing && latest
+  useEffect(() => {
+    if (!followed) return
+    actions.setRevealing(true)
+    return () => actions.setRevealing(false)
+  }, [followed, actions])
+  /** Opens a source of this reply. Kept the same, so the parts already written aren't drawn again. */
+  const openCitation = useCallback(
+    (citation: CitationLink): void => actions.openSource(message.id, citation.id),
+    [actions, message.id]
+  )
   const requests = message.agentRequests
     .map((value) => agentRequestFromValue(value))
     .filter(
@@ -283,7 +301,7 @@ function ReplyBody({
   }
 
   const blocks: InteractiveBlocksContextValue = {
-    streaming: message.status === "running",
+    streaming: writing,
     quizSaving: quizSaving && {
       ...quizSaving,
       onSave: (quizIds, unitId) => actions.saveQuiz(message.id, quizIds, unitId),
@@ -318,6 +336,7 @@ function ReplyBody({
         thought={message.thought}
         durationMs={message.durationMs}
         status={message.status}
+        writing={Boolean(message.content)}
         startedAt={message.createdAt}
         events={reply.liveEvents ?? message.providerEvents}
         requests={requests}
@@ -327,7 +346,7 @@ function ReplyBody({
         <InteractiveBlocksProvider value={blocks}>
           <AnnotatedAssistantMessage
             messageId={message.id}
-            content={message.content}
+            content={shown}
             citations={message.citations}
             citationsSpanFiles={message.citationsSpanFiles}
             annotations={reply.annotations}
@@ -335,7 +354,7 @@ function ReplyBody({
             expandedAnnotationId={reply.expandedAnnotationId}
             isReadOnly={running}
             onToggleExpand={actions.toggleAnnotation}
-            onCitation={(citation) => actions.openSource(message.id, citation.id)}
+            onCitation={openCitation}
             onAddAnnotation={(selectedText, typed) =>
               actions.addAnnotation(message.id, selectedText, typed)
             }
@@ -454,6 +473,11 @@ export const MessageRow = memo(function MessageRow({
 }: MessageRowProps) {
   const fromLearner = message.role === "user"
   const beingEdited = editText !== undefined
+  const bubbleRef = useRef<HTMLDivElement>(null)
+  const sentText = fromLearner ? message.content : undefined
+  useLayoutEffect(() => {
+    if (sentText && bubbleRef.current) liftSent(sentText, bubbleRef.current)
+  }, [sentText])
   return (
     <article
       // Found by `use-message-markers`, which jumps between the learner's messages.
@@ -477,6 +501,7 @@ export const MessageRow = memo(function MessageRow({
         />
       ) : null}
       <div
+        ref={bubbleRef}
         data-message-bubble={fromLearner || undefined}
         className={cn(
           fromLearner && "rounded-[18px] bg-muted px-4 py-3 font-medium",
@@ -547,6 +572,7 @@ export const MessageRow = memo(function MessageRow({
  * @param props.onAnnotated - Called as Enter saves an annotation, so the next one can send it.
  * @param props.onEditing - Called as a message opens for editing.
  * @param props.onCopyFailed - Called when a message couldn't be copied.
+ * @param props.onRevealing - Called as a reply's words start coming in, and once they are all there.
  */
 export function ChatMessages({
   chat,
@@ -564,6 +590,7 @@ export function ChatMessages({
   onAnnotated,
   onEditing,
   onCopyFailed,
+  onRevealing,
 }: {
   chat: SavedChat
   embedded: boolean
@@ -580,6 +607,7 @@ export function ChatMessages({
   onAnnotated: () => void
   onEditing: () => void
   onCopyFailed: () => void
+  onRevealing: (revealing: boolean) => void
 }) {
   const { messages } = chat
   const [copiedId, setCopiedId] = useState<string>()
@@ -619,6 +647,7 @@ export function ChatMessages({
     },
     removeAnnotation: annotations.remove,
     toggleAnnotation: annotations.toggle,
+    setRevealing: onRevealing,
   })
 
   /** Gathers what one reply shows from the rest of the chat. */

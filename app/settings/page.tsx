@@ -57,7 +57,7 @@ export default async function SettingsPage({
         titleAsHeading
         center={<HeaderTabs label="Settings" tabs={tabs} current={current} />}
       />
-      <PageContainer width="narrow">
+      <PageContainer key={current} step={tabs.findIndex((item) => item.value === current)} width="narrow">
         {current === "general" ? (
           <>
             <StudyGoalSettings />

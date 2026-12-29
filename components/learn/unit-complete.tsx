@@ -16,14 +16,22 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 
-/** Renders the finished unit's ways to carry on. */
+/**
+ * Renders the finished unit's ways to carry on.
+ * @param justFinished Brings each part in after the last, when the lesson ended while it was open.
+ */
 export function UnitComplete({
   unit,
   nextUnit,
+  justFinished,
 }: {
   unit: UnitContext
   nextUnit: { id: string; title: string } | null
+  justFinished: boolean
 }) {
+  /** Brings a part in, by its place in line. */
+  const arrive = (place: number) =>
+    justFinished ? { className: "settle-in", style: { animationDelay: `${200 + place * 90}ms` } } : {}
   const data = useQuery(api.refresh.forUnit, { unitId: unit.id })
   const cardCount = data?.deck?.cards.length
   const { speak } = useSpeech()
@@ -44,15 +52,17 @@ export function UnitComplete({
   ]
   return (
     <section aria-labelledby="unit-complete" className="mt-18 border-t border-border pt-10 md:mt-22 md:pt-13">
-      <h2
-        id="unit-complete"
-        className="font-heading text-[26px] leading-tight font-semibold tracking-[-0.022em] md:text-[32px]"
-      >
-        Unit complete
-      </h2>
+      <div {...arrive(0)}>
+        <h2
+          id="unit-complete"
+          className="font-heading text-[26px] leading-tight font-semibold tracking-[-0.022em] md:text-[32px]"
+        >
+          Unit complete
+        </h2>
+      </div>
       <ul className={cn("mt-6 grid gap-2.5", speak ? "md:grid-cols-3" : "md:grid-cols-2")}>
-        {ways.map((way) => (
-          <li key={way.tab}>
+        {ways.map((way, index) => (
+          <li key={way.tab} {...arrive(index + 1)}>
             <Link
               href={unitHref(String(unit.projectId), String(unit.id), way.tab)}
               className="flex h-full flex-col justify-center rounded-[18px] bg-muted px-5 py-4 transition-colors outline-none hover:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_5%)] focus-visible:ring-2 focus-visible:ring-ring md:py-5"
@@ -64,12 +74,14 @@ export function UnitComplete({
         ))}
       </ul>
       {nextUnit ? (
-        <Button asChild variant="ghost" size="pill" className="mt-5 -ml-5 max-w-full text-brand hover:text-brand">
-          <Link href={unitHref(String(unit.projectId), nextUnit.id)}>
-            <span className="min-w-0 truncate">Next unit: {nextUnit.title}</span>
-            <ArrowRightIcon aria-hidden="true" className="size-4.5" />
-          </Link>
-        </Button>
+        <div {...arrive(ways.length + 1)}>
+          <Button asChild variant="ghost" size="pill" className="mt-5 -ml-5 max-w-full text-brand hover:text-brand">
+            <Link href={unitHref(String(unit.projectId), nextUnit.id)}>
+              <span className="min-w-0 truncate">Next unit: {nextUnit.title}</span>
+              <ArrowRightIcon aria-hidden="true" className="size-4.5" />
+            </Link>
+          </Button>
+        </div>
       ) : null}
     </section>
   )

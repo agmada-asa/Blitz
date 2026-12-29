@@ -9,6 +9,7 @@
 import { useQuery } from "convex/react"
 import { useState, type ReactNode } from "react"
 
+import { RollingLabel } from "@/components/motion/rolling-label"
 import { AskBlitzButton, HeaderTabs, PageHeader, TAB_ICON_CLASS } from "@/components/page-header"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { projectHref, unitHref, withoutListen, type UnitTab } from "@/components/projects/project-page"
@@ -108,7 +109,7 @@ export function UnitHeader({
           unit.title
         )
       }
-      meta={xp ? <span className="tabular-nums">{xp} XP</span> : null}
+      meta={xp ? <RollingLabel text={`${xp} XP`} className="tabular-nums" /> : null}
       center={
         <HeaderTabs
           label={unit.title}

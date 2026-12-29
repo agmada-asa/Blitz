@@ -15,15 +15,23 @@ import { useCallback, useRef, useState, type CSSProperties, type ReactNode, type
 
 import type { ChatPassage } from "@/components/chat/chat-context"
 import type { SourceSelection } from "@/components/chat/source-pane"
+import { PageLeaving, PageTransition } from "@/components/motion/page-transition"
 import {
   LearningSidePane,
   type LearningChatCard,
   type LearningSidePaneTab,
 } from "@/components/projects/learning-side-pane"
 import { ResizeHandle } from "@/components/ui/resize-handle"
+import { SidePanelLeaving } from "@/components/ui/side-panel"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useCentreGlide } from "@/hooks/use-centre-glide"
+import { useLingering } from "@/hooks/use-lingering"
 import { usePaneWidth } from "@/hooks/use-pane-width"
+import { assignRef } from "@/lib/assign-ref"
 import { cn } from "@/lib/utils"
+
+/** How long the pane stays drawn as it slides away, in milliseconds. */
+export const PANE_LEAVE_MS = 240
 
 /** Where the pane's dragged width is saved in this browser, shared by every screen that asks. */
 const PANE_WIDTH_KEY = "blitz.ask.sidePaneWidth"
@@ -298,6 +306,9 @@ export function useAskBlitz() {
   }
 }
 
+/** Whether a page fits itself to the screen, all of it or down to the app's bar on a phone. */
+export type PageFill = boolean | "above-bar"
+
 /**
  * Lays out a page with its header on top and the Ask Blitz pane beside it. On a
  * computer the page scrolls in its own column, so a long reply never moves it;
@@ -305,7 +316,8 @@ export function useAskBlitz() {
  * @param ask The page's `useAskBlitz` state.
  * @param header The page's `PageHeader`, above both the page and the pane.
  * @param fill Fits the page to the screen at every size, for screens that keep
- *   their buttons at the bottom and scroll their own content.
+ *   their buttons at the bottom and scroll their own content. `above-bar`
+ *   leaves room for the app's bar on a phone, on a page `fillsPhone` names.
  * @param pageRef The page's scrolling column on a computer.
  */
 export function AskBlitzLayout({
@@ -317,13 +329,16 @@ export function AskBlitzLayout({
 }: {
   ask: AskBlitz
   header?: ReactNode
-  fill?: boolean
+  fill?: PageFill
   pageRef?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
-  const { open } = ask
+  // The pane stays drawn while it slides away, but the page takes its room back at once.
+  const { shown: open, leaving } = useLingering(ask.open, PANE_LEAVE_MS)
   const paneWidth = usePaneWidth(PANE_WIDTH_KEY)
   const layoutRef = useRef<HTMLDivElement>(null)
+  const columnRef = useRef<HTMLDivElement>(null)
+  useCentreGlide(columnRef, ask.open !== null)
   const started = open ? ask.chats[open.subject.key] : undefined
   const drafted = open ? promptOf(open.subject) : undefined
   /** What reopens a subject's chat or unsent message, or remembers the one it starts. */
@@ -341,10 +356,14 @@ export function AskBlitzLayout({
     : undefined
 
   return (
+    <PageLeaving>
     <div
+      data-page=""
       className={cn(
         "flex min-w-0 flex-col lg:h-svh lg:overflow-hidden",
-        fill && "h-dvh overflow-hidden"
+        fill && "h-dvh overflow-hidden",
+        fill === "above-bar" &&
+          "h-[calc(100svh-68px-env(safe-area-inset-bottom))] [--study-edge:0px] md:h-svh"
       )}
     >
       {header}
@@ -352,11 +371,12 @@ export function AskBlitzLayout({
         ref={layoutRef}
         className={cn(
           // The row can't outgrow the screen, or a long reply would scroll the page's header away.
-          "grid min-w-0 flex-1 grid-cols-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)]",
+          "relative grid min-w-0 flex-1 grid-cols-1 lg:min-h-0 lg:grid-rows-[minmax(0,1fr)] lg:overflow-x-clip",
           fill && "min-h-0 grid-rows-[minmax(0,1fr)]",
           // The pane's column follows a dragged width, but never leaves the
           // page less than 30rem, even after the window shrinks.
           open &&
+            !leaving &&
             "lg:grid-cols-[minmax(0,1fr)_min(var(--side-pane-width,min(36vw,480px)),calc(100%-30rem))]"
         )}
         style={
@@ -365,14 +385,26 @@ export function AskBlitzLayout({
             : ({ "--side-pane-width": `${paneWidth.width}px` } as CSSProperties)
         }
       >
-        <div
-          ref={pageRef}
+        <PageTransition
+          ref={(element) => {
+            columnRef.current = element
+            return assignRef(pageRef, element)
+          }}
           className={cn("min-w-0", fill ? "h-full min-h-0" : "lg:h-full lg:overflow-y-auto")}
         >
           {children}
-        </div>
+        </PageTransition>
         {open ? (
-          <div className="contents lg:relative lg:block lg:h-full lg:min-w-0">
+          <SidePanelLeaving value={leaving}>
+          <div
+            inert={leaving}
+            className={cn(
+              "contents lg:block lg:h-full lg:min-w-0",
+              leaving
+                ? "lg:absolute lg:inset-y-0 lg:right-0 lg:w-[min(var(--side-pane-width,min(36vw,480px)),calc(100%-30rem))] lg:animate-out lg:duration-220 lg:ease-in lg:fill-mode-forwards lg:slide-out-to-right"
+                : "lg:relative lg:animate-in lg:duration-350 lg:ease-out lg:slide-in-from-right"
+            )}
+          >
             {/* Only the desktop pane resizes; on smaller screens it is a full-screen dialog. */}
             <ResizeHandle
               label="Resize side panel"
@@ -396,9 +428,11 @@ export function AskBlitzLayout({
               onOpenSource={ask.openSource}
             />
           </div>
+          </SidePanelLeaving>
         ) : null}
       </div>
     </div>
+    </PageLeaving>
   )
 }
 

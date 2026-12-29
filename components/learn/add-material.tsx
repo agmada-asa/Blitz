@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TabPanels, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -429,95 +429,97 @@ export function AddMaterial({
             <TabsTrigger value="paste" className="h-9 flex-1 rounded-full text-[15px]">Paste</TabsTrigger>
             <TabsTrigger value="link" className="h-9 flex-1 rounded-full text-[15px]">Link</TabsTrigger>
           </TabsList>
-          <TabsContent value="files" className="mt-3">
-            <div
-              onDragEnter={(event) => {
-                if (!event.dataTransfer.types.includes("Files")) return
-                event.preventDefault()
-                setDragging(true)
-              }}
-              onDragOver={(event) => event.preventDefault()}
-              onDragLeave={() => setDragging(false)}
-              onDrop={onDrop}
-              className={cn(
-                "flex flex-col items-center gap-3 rounded-2xl border border-dashed border-input px-4 py-8 text-center transition-colors",
-                dragging && "border-brand bg-brand/5"
-              )}
-            >
-              <FileIcon aria-hidden="true" className="size-6 text-muted-foreground" />
-              <p className="text-base text-pretty text-muted-foreground">
-                Drop PDFs, slides, transcripts (.txt, .vtt, .srt) or notes here
-              </p>
+          <TabPanels>
+            <TabsContent value="files" className="mt-3">
+              <div
+                onDragEnter={(event) => {
+                  if (!event.dataTransfer.types.includes("Files")) return
+                  event.preventDefault()
+                  setDragging(true)
+                }}
+                onDragOver={(event) => event.preventDefault()}
+                onDragLeave={() => setDragging(false)}
+                onDrop={onDrop}
+                className={cn(
+                  "flex flex-col items-center gap-3 rounded-2xl border border-dashed border-input px-4 py-8 text-center transition-colors",
+                  dragging && "border-brand bg-brand/5"
+                )}
+              >
+                <FileIcon aria-hidden="true" className="size-6 text-muted-foreground" />
+                <p className="text-base text-pretty text-muted-foreground">
+                  Drop PDFs, slides, transcripts (.txt, .vtt, .srt) or notes here
+                </p>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="pill"
+                  disabled={busy}
+                  onClick={() => inputRef.current?.click()}
+                >
+                  Choose files
+                </Button>
+                <input
+                  ref={inputRef}
+                  type="file"
+                  multiple
+                  accept={SOURCE_ACCEPT}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(event) => {
+                    addFiles(Array.from(event.target.files ?? []))
+                    event.target.value = ""
+                  }}
+                />
+              </div>
+            </TabsContent>
+            <TabsContent value="paste" className="mt-3 space-y-3">
+              <label htmlFor="material-paste" className="sr-only">
+                Notes to add
+              </label>
+              <Textarea
+                id="material-paste"
+                value={paste}
+                onChange={(event) => setPaste(event.target.value)}
+                placeholder="Paste lecture notes or a transcript"
+                className="min-h-40 rounded-xl px-3.5 text-base md:text-base"
+                disabled={busy}
+              />
               <Button
                 type="button"
-                variant="secondary"
+                variant="brand"
                 size="pill"
-                disabled={busy}
-                onClick={() => inputRef.current?.click()}
+                disabled={busy || !paste.trim()}
+                onClick={addPaste}
               >
-                Choose files
+                Add notes
               </Button>
-              <input
-                ref={inputRef}
-                type="file"
-                multiple
-                accept={SOURCE_ACCEPT}
-                className="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(event) => {
-                  addFiles(Array.from(event.target.files ?? []))
-                  event.target.value = ""
-                }}
+            </TabsContent>
+            <TabsContent value="link" className="mt-3 space-y-3">
+              <label htmlFor="material-link" className="sr-only">
+                Link to add
+              </label>
+              <Input
+                id="material-link"
+                type="url"
+                inputMode="url"
+                value={url}
+                onChange={(event) => setUrl(event.target.value)}
+                placeholder="https://"
+                className="h-11 rounded-xl px-3.5 text-base md:text-base"
+                disabled={busy}
               />
-            </div>
-          </TabsContent>
-          <TabsContent value="paste" className="mt-3 space-y-3">
-            <label htmlFor="material-paste" className="sr-only">
-              Notes to add
-            </label>
-            <Textarea
-              id="material-paste"
-              value={paste}
-              onChange={(event) => setPaste(event.target.value)}
-              placeholder="Paste lecture notes or a transcript"
-              className="min-h-40 rounded-xl px-3.5 text-base md:text-base"
-              disabled={busy}
-            />
-            <Button
-              type="button"
-              variant="brand"
-              size="pill"
-              disabled={busy || !paste.trim()}
-              onClick={addPaste}
-            >
-              Add notes
-            </Button>
-          </TabsContent>
-          <TabsContent value="link" className="mt-3 space-y-3">
-            <label htmlFor="material-link" className="sr-only">
-              Link to add
-            </label>
-            <Input
-              id="material-link"
-              type="url"
-              inputMode="url"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://"
-              className="h-11 rounded-xl px-3.5 text-base md:text-base"
-              disabled={busy}
-            />
-            <Button
-              type="button"
-              variant="brand"
-              size="pill"
-              disabled={busy || !url.trim()}
-              onClick={addLink}
-            >
-              Add link
-            </Button>
-          </TabsContent>
+              <Button
+                type="button"
+                variant="brand"
+                size="pill"
+                disabled={busy || !url.trim()}
+                onClick={addLink}
+              >
+                Add link
+              </Button>
+            </TabsContent>
+          </TabPanels>
         </Tabs>
 
         {shownRows.length ? (

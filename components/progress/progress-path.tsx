@@ -1,3 +1,5 @@
+"use client"
+
 /**
  * The progress visuals shared by every screen that shows a learner's way
  * through material: a segmented bar (one segment per section or unit) and a
@@ -8,7 +10,9 @@
  * Both are decorative: callers always state the same progress in text.
  */
 
-import { CheckIcon } from "@/components/ui/icon"
+import { useState } from "react"
+
+import { DrawnMark } from "@/components/motion/drawn-mark"
 import { cn } from "@/lib/utils"
 
 /** Where one step of a path stands for the learner. */
@@ -84,7 +88,8 @@ export function pathSegments(steps: Array<{ key: string; state: PathState }>): B
 
 /**
  * The round marker for one step of a path: a tick when done, a tinted number
- * when current, and a grey number when ahead.
+ * when current, and a grey number when ahead. The tick draws itself when the
+ * step is done while the marker is on screen.
  * @param state The step's state.
  * @param number The one-based step number shown when not done.
  * @param size `sm` for dense outlines, `md` for list rows.
@@ -100,11 +105,12 @@ export function PathMarker({
   size?: "sm" | "md"
   className?: string
 }) {
+  const [doneAtFirst] = useState(state === "done")
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "relative flex shrink-0 items-center justify-center rounded-full font-medium tabular-nums",
+        "relative flex shrink-0 items-center justify-center rounded-full font-medium tabular-nums transition-colors duration-400 motion-reduce:transition-none",
         size === "sm" ? "size-6.5 text-[13px]" : "size-8 text-sm",
         state === "done" && "bg-brand text-brand-foreground",
         state === "current" && "bg-brand/22 text-brand",
@@ -112,7 +118,11 @@ export function PathMarker({
         className
       )}
     >
-      {state === "done" ? <CheckIcon className={size === "sm" ? "size-3.5" : "size-4"} /> : number}
+      {state === "done" ? (
+        <DrawnMark kind="tick" still={doneAtFirst} className={size === "sm" ? "size-3.5" : "size-4"} />
+      ) : (
+        number
+      )}
     </span>
   )
 }

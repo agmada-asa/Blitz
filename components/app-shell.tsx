@@ -14,8 +14,9 @@ import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import type { ReactNode } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
+import { SlidingPill } from "@/components/motion/sliding-pill"
 import { useNotifications } from "@/components/notifications/notification-provider"
-import { isStudyRoute } from "@/lib/study-routes"
+import { fillsPhone, isStudyRoute } from "@/lib/study-routes"
 import { cn } from "@/lib/utils"
 
 /** Content rendered inside the shared shell. */
@@ -37,7 +38,7 @@ export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname()
   const { unreadCount } = useNotifications()
   const studying = isStudyRoute(pathname)
-  const isFullHeightMobileRoute = studying || pathname === "/chat"
+  const isFullHeightMobileRoute = studying || fillsPhone(pathname)
   const links: NavLink[] = [
     {
       // The Library is the start page; Review is reached from its Today panel.
@@ -88,12 +89,14 @@ export function AppShell({ children }: AppShellProps) {
       <div
         className={cn(
           isFullHeightMobileRoute ? "pb-0" : "pb-[calc(84px+env(safe-area-inset-bottom))]",
-          "min-w-0 md:ml-[76px] md:pb-0"
+          // Clipped, or a page sliding in would widen a phone's screen for a moment.
+          "min-w-0 overflow-x-clip md:ml-[76px] md:pb-0"
         )}
       >
         {children}
       </div>
       <nav
+        data-app-bar=""
         aria-label="Primary navigation"
         className={cn(
           "fixed inset-x-0 bottom-0 z-40 grid h-[calc(68px+env(safe-area-inset-bottom))] grid-cols-4 border-t border-border/70 bg-background/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden",
@@ -116,11 +119,14 @@ function NavItem({ href, label, icon, active, count, mobile }: NavLink & { mobil
       aria-current={active ? "page" : undefined}
       title={label}
       className={cn(
-        "relative flex min-h-12 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+        "relative isolate flex min-h-12 items-center justify-center rounded-xl text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
         mobile && "my-2 h-12",
-        active && "bg-brand/10 text-brand hover:text-brand"
+        active ? "text-brand" : "hover:bg-muted hover:text-foreground"
       )}
     >
+      {active ? (
+        <SlidingPill group={mobile ? "app-bar" : "app-rail"} className="rounded-xl bg-brand/10" />
+      ) : null}
       <HugeiconsIcon icon={icon} size={mobile ? 24 : 21} strokeWidth={active ? 2 : 1.8} />
       <span className="sr-only">{label}</span>
       {count ? (

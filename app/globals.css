@@ -9,6 +9,16 @@
 @import "shadcn/tailwind.css";
 @import "./theme.css";
 
+/* How everything moves: quick off the mark with a long, soft stop. Scripts use
+   the same curve (`lib/client/motion.ts`). The spring runs a little past its end
+   and settles, for small things pressed directly, such as a switch. */
+@theme {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: linear(0, 0.018, 0.069, 0.142 7%, 0.44 15.5%, 0.717 24%, 0.894 31.6%, 1.011 40.5%, 1.037 46.5%, 1.04 52%, 1.014 68%, 1.002 82%, 1);
+  --default-transition-duration: 200ms;
+  --default-transition-timing-function: var(--ease-out);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -62,20 +72,17 @@
   100% {
     transform: translateX(0);
   }
-  15% {
-    transform: translateX(-6px);
-  }
-  30% {
-    transform: translateX(6px);
-  }
-  45% {
+  20% {
     transform: translateX(-5px);
   }
-  60% {
+  40% {
     transform: translateX(4px);
   }
-  75% {
-    transform: translateX(-2px);
+  60% {
+    transform: translateX(-2.5px);
+  }
+  80% {
+    transform: translateX(1px);
   }
 }
 
@@ -84,7 +91,7 @@
 }
 
 .answer-shake {
-  animation: answer-shake 350ms ease-in-out;
+  animation: answer-shake 380ms ease-out;
 }
 
 /* The streak bolt glows once when today's goal is first met; see components/progress/today-panel.tsx. */
@@ -140,12 +147,116 @@
   animation: message-landed 2000ms ease-out;
 }
 
+/* Page changes; see components/motion/page-transition.tsx. Only a picture of the
+   old page moves here. Everything else shows its new state at once, and stays live. */
+::view-transition {
+  /* Presses reach the page while it moves. */
+  pointer-events: none;
+}
+
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-group(.page) {
+  animation: none;
+}
+
+::view-transition-old(.page) {
+  /* The header and the phone's bar of buttons stay above it. */
+  clip-path: inset(var(--page-start, 0) 0 var(--page-end, 0) 0);
+  animation: page-out 130ms ease-out both;
+  mix-blend-mode: normal;
+}
+
+@keyframes page-out {
+  to {
+    transform: translateX(calc(var(--page-way, 1) * -14px));
+    opacity: 0;
+  }
+}
+
+/* The whole window fades to a new theme or accent; see lib/client/fade-window.ts. */
+html[data-fade]::view-transition-old(root) {
+  display: block;
+  animation: window-out 260ms ease both;
+  mix-blend-mode: normal;
+  z-index: 1;
+}
+
+@keyframes window-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A tick or cross draws itself; see components/motion/drawn-mark.tsx. */
+@keyframes draw-mark {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+.draw-mark {
+  stroke-dasharray: 1;
+  animation: draw-mark 320ms var(--ease-out) both;
+}
+
+/* New words of a reply fade in as they are written; see components/ui/markdown.tsx. */
+@keyframes word-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.word-in {
+  animation: word-in 420ms ease-out backwards;
+}
+
+/* A copy of something that has gone, on its way out. It mustn't play how it arrived again. */
+.leaving-copy,
+.leaving-copy * {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* Something that has just arrived rises into its place. */
+@keyframes settle-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+}
+
+.settle-in {
+  animation: settle-in 380ms var(--ease-out) backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .answer-pulse,
   .answer-shake,
   .goal-met-glow,
-  .combo-chip {
+  .combo-chip,
+  .draw-mark,
+  .word-in,
+  .settle-in {
     animation: none;
+  }
+
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  html[data-fade]::view-transition-old(root) {
+    animation: none !important;
+  }
+
+  ::view-transition-old(*),
+  html[data-fade]::view-transition-old(root) {
+    display: none;
   }
 }
 

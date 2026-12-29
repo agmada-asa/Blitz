@@ -12,9 +12,13 @@
  */
 
 import { FocusScope } from "radix-ui/internal"
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
 
+import { SheetGrip } from "@/components/motion/sheet-grip"
 import { cn } from "@/lib/utils"
+
+/** Set around a panel that has been closed and is only still drawn to slide away. */
+export const SidePanelLeaving = createContext(false)
 
 /** Props for {@link SidePanel}. */
 type SidePanelProps = {
@@ -69,8 +73,11 @@ function isolate(panel: HTMLElement): () => void {
  * page it closes on Escape only when focus is inside it. It never moves focus
  * when it closes; the page that opened it knows where focus belongs.
  */
-export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) {
+export function SidePanel({ modal: sheet, label, onEscape, children }: SidePanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
+  // A sheet on its way out gives the page back at once, and only looks like one.
+  const leaving = useContext(SidePanelLeaving)
+  const modal = sheet && !leaving
 
   useLayoutEffect(() => {
     const panel = panelRef.current
@@ -104,12 +111,17 @@ export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) 
   return (
     <>
     {/* Shows the page the panel is about, dimmed, and closes the panel when tapped. */}
-    {modal ? (
+    {sheet ? (
       <div
         aria-hidden="true"
         data-side-panel-backdrop=""
-        onClick={onEscape}
-        className="fixed inset-0 z-40 bg-black/40 duration-150 animate-in fade-in-0 motion-reduce:animate-none"
+        onClick={leaving ? undefined : onEscape}
+        className={cn(
+          "fixed inset-0 z-40 bg-black/40",
+          leaving
+            ? "pointer-events-none duration-200 animate-out fade-out-0 fill-mode-forwards"
+            : "duration-250 animate-in fade-in-0"
+        )}
       />
     ) : null}
     <FocusScope.Root
@@ -128,8 +140,13 @@ export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) 
         data-state={modal ? "open" : undefined}
         className={cn(
           "flex min-h-0 min-w-0 flex-col outline-none",
-          modal
-            ? "fixed inset-x-0 bottom-0 z-50 h-[82dvh] overflow-hidden rounded-t-3xl border-t bg-background text-sm text-foreground shadow-2xl duration-200 data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-10 motion-reduce:animate-none"
+          sheet
+            ? [
+                "fixed inset-x-0 bottom-0 z-50 h-[82dvh] overflow-hidden rounded-t-3xl border-t bg-background pt-5 text-sm text-foreground shadow-2xl",
+                leaving
+                  ? "duration-220 ease-in animate-out fill-mode-forwards slide-out-to-bottom"
+                  : "duration-380 ease-out animate-in slide-in-from-bottom",
+              ]
             : "h-full border-l bg-background"
         )}
         onKeyDown={(event) => {
@@ -138,6 +155,7 @@ export function SidePanel({ modal, label, onEscape, children }: SidePanelProps) 
             onEscape()
         }}
       >
+        {sheet ? <SheetGrip onClose={onEscape} /> : null}
         {children}
       </div>
     </FocusScope.Root>

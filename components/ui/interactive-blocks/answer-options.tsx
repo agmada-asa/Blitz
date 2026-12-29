@@ -7,12 +7,14 @@
  *
  * Rows sit on the muted colour, or on `--answer-row` when a parent sets it, as
  * the lesson's question card does. Once answered, the right answer turns green
- * with a tick, a wrong pick red with a cross, and the rest fade.
+ * with a tick, a wrong pick red with a cross, and the rest fade. Checked just
+ * now, the marks draw themselves, and a wrong pick is seen before the right one.
  */
 
 import { useRef, type KeyboardEvent } from "react"
 
-import { CancelIcon, CheckIcon, LoadingIcon } from "@/components/ui/icon"
+import { DrawnMark } from "@/components/motion/drawn-mark"
+import { LoadingIcon } from "@/components/ui/icon"
 import {
   answerCueClass,
   type AnswerCue,
@@ -22,6 +24,9 @@ import { cn } from "@/lib/utils"
 
 /** What a row says once the question is answered. */
 type RowState = "correct" | "incorrect" | "other"
+
+/** How long after a wrong pick is marked the right answer is, in milliseconds. */
+const RIGHT_ANSWER_DELAY = 260
 
 /** Text read out for a marked row. */
 function rowLabel(state: RowState, selected: boolean): string {
@@ -36,7 +41,7 @@ function rowLabel(state: RowState, selected: boolean): string {
  */
 export function answerRowClass(state: RowState | undefined, selected = false): string {
   return cn(
-    "rounded-2xl bg-(--answer-row,var(--muted)) text-foreground ring-inset transition-[background-color,box-shadow,opacity]",
+    "rounded-2xl bg-(--answer-row,var(--muted)) text-foreground ring-inset transition-[background-color,box-shadow,opacity] duration-250",
     state === undefined && selected && "bg-brand/18 ring-[1.5px] ring-brand",
     state === "correct" && "bg-success/18",
     state === "incorrect" && "bg-destructive/18",
@@ -51,7 +56,7 @@ export function answerRowClass(state: RowState | undefined, selected = false): s
  * @param correctIds The right answers; pass them only once the answer is checked.
  * @param locked Stops further changes, while checking and once answered.
  * @param pending Shows that the picked option is being checked.
- * @param cue Plays the pulse or shake once, on the render the answer was checked.
+ * @param cue Draws the marks, and shakes a wrong pick, once the answer has just been checked.
  * @param showLabels Writes "Your answer" and "Correct answer" on marked rows,
  *   for lists of past questions.
  * @param onPick Called with the option pressed; the caller selects or toggles it.
@@ -129,7 +134,7 @@ export function AnswerOptions({
               ? "incorrect"
               : "other"
         const said = state ? rowLabel(state, picked) : ""
-        const Mark = state === "correct" ? CheckIcon : CancelIcon
+        const delay = cue === "wrong" && state === "correct" ? RIGHT_ANSWER_DELAY : 0
         return (
           <button
             key={option.id}
@@ -149,8 +154,10 @@ export function AnswerOptions({
               answerRowClass(state, picked),
               locked ? "cursor-default" : "cursor-pointer hover:ring-1 hover:ring-brand",
               state === "incorrect" && "text-destructive",
-              picked && answerCueClass(cue)
+              // A right answer has its tick; the pulse is for answers without one.
+              state === "incorrect" && cue === "wrong" && answerCueClass(cue)
             )}
+            style={delay ? { transitionDelay: `${delay}ms` } : undefined}
           >
             {type === "true-false" ? null : (
               <span
@@ -182,7 +189,12 @@ export function AnswerOptions({
                 {showLabels ? (
                   <span aria-hidden="true">{picked ? "Your answer" : "Correct answer"}</span>
                 ) : null}
-                <Mark size={18} aria-hidden="true" />
+                <DrawnMark
+                  kind={state === "correct" ? "tick" : "cross"}
+                  still={!cue}
+                  delay={delay}
+                  className="size-4.5"
+                />
               </span>
             ) : null}
           </button>

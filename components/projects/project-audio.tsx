@@ -31,7 +31,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TabPanels, Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
   Select,
   SelectContent,
@@ -480,102 +480,104 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                 Audiobook
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="podcast" className="mt-4 w-full space-y-4">
-              <p className="text-muted-foreground">Two hosts talk through the material.</p>
-              {podcastUnits.length && !unitId ? (
+            <TabPanels>
+              <TabsContent value="podcast" className="mt-4 w-full space-y-4">
+                <p className="text-muted-foreground">Two hosts talk through the material.</p>
+                {podcastUnits.length && !unitId ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="podcast-scope">Covers</Label>
+                    <Select value={podcastScope} onValueChange={setPodcastScope}>
+                      <SelectTrigger id="podcast-scope" className="min-h-11 w-full text-[15px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={WHOLE_PROJECT}>The whole project</SelectItem>
+                        {podcastUnits.map((unit) => (
+                          <SelectItem key={unit.id} value={unit.id}>
+                            {unit.title}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
                 <div className="space-y-2">
-                  <Label htmlFor="podcast-scope">Covers</Label>
-                  <Select value={podcastScope} onValueChange={setPodcastScope}>
-                    <SelectTrigger id="podcast-scope" className="min-h-11 w-full text-[15px]">
+                  <Label htmlFor="podcast-length">Length</Label>
+                  <Select
+                    value={String(durationMinutes)}
+                    onValueChange={(value) =>
+                      setDurationMinutes(Number(value) as (typeof DURATIONS)[number])
+                    }
+                  >
+                    <SelectTrigger id="podcast-length" className="min-h-11 w-full text-[15px]">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={WHOLE_PROJECT}>The whole project</SelectItem>
-                      {podcastUnits.map((unit) => (
-                        <SelectItem key={unit.id} value={unit.id}>
-                          {unit.title}
+                      {DURATIONS.map((duration) => (
+                        <SelectItem key={duration} value={String(duration)}>
+                          {duration} minutes
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                 </div>
-              ) : null}
-              <div className="space-y-2">
-                <Label htmlFor="podcast-length">Length</Label>
-                <Select
-                  value={String(durationMinutes)}
-                  onValueChange={(value) =>
-                    setDurationMinutes(Number(value) as (typeof DURATIONS)[number])
-                  }
+                <div className="space-y-2">
+                  <Label htmlFor="podcast-focus">
+                    Focus <span className="font-normal text-muted-foreground">(optional)</span>
+                  </Label>
+                  <Textarea
+                    id="podcast-focus"
+                    value={focus}
+                    onChange={(event) => setFocus(event.target.value)}
+                    maxLength={500}
+                    placeholder="What should the hosts focus on?"
+                    className="min-h-20"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  variant="brand"
+                  size="pill"
+                  className="w-full"
+                  disabled={submitting !== null || hasActiveJobs || !readySources.length}
+                  onClick={() => void createAudio("podcast")}
                 >
-                  <SelectTrigger id="podcast-length" className="min-h-11 w-full text-[15px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {DURATIONS.map((duration) => (
-                      <SelectItem key={duration} value={String(duration)}>
-                        {duration} minutes
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="podcast-focus">
-                  Focus <span className="font-normal text-muted-foreground">(optional)</span>
-                </Label>
-                <Textarea
-                  id="podcast-focus"
-                  value={focus}
-                  onChange={(event) => setFocus(event.target.value)}
-                  maxLength={500}
-                  placeholder="What should the hosts focus on?"
-                  className="min-h-20"
-                />
-              </div>
-              <Button
-                type="button"
-                variant="brand"
-                size="pill"
-                className="w-full"
-                disabled={submitting !== null || hasActiveJobs || !readySources.length}
-                onClick={() => void createAudio("podcast")}
-              >
-                {submitting === "podcast" ? "Starting…" : "Create podcast"}
-              </Button>
-            </TabsContent>
-            <TabsContent value="audiobook" className="mt-4 w-full space-y-4">
-              <p className="text-muted-foreground">One voice reads a file from start to finish.</p>
-              <div className="space-y-2">
-                <Label htmlFor="audiobook-source">Source</Label>
-                <Select
-                  value={selectedSourceId}
-                  onValueChange={setSourceId}
-                  disabled={!readySources.length}
+                  {submitting === "podcast" ? "Starting…" : "Create podcast"}
+                </Button>
+              </TabsContent>
+              <TabsContent value="audiobook" className="mt-4 w-full space-y-4">
+                <p className="text-muted-foreground">One voice reads a file from start to finish.</p>
+                <div className="space-y-2">
+                  <Label htmlFor="audiobook-source">Source</Label>
+                  <Select
+                    value={selectedSourceId}
+                    onValueChange={setSourceId}
+                    disabled={!readySources.length}
+                  >
+                    <SelectTrigger id="audiobook-source" className="min-h-11 w-full text-[15px]">
+                      <SelectValue placeholder="Choose a source" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {readySources.map((source) => (
+                        <SelectItem key={source.id} value={String(source.id)}>
+                          {sourceDisplayName(source.filename)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button
+                  type="button"
+                  variant="brand"
+                  size="pill"
+                  className="w-full"
+                  disabled={submitting !== null || hasActiveJobs || !selectedSourceId}
+                  onClick={() => void createAudio("audiobook")}
                 >
-                  <SelectTrigger id="audiobook-source" className="min-h-11 w-full text-[15px]">
-                    <SelectValue placeholder="Choose a source" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {readySources.map((source) => (
-                      <SelectItem key={source.id} value={String(source.id)}>
-                        {sourceDisplayName(source.filename)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button
-                type="button"
-                variant="brand"
-                size="pill"
-                className="w-full"
-                disabled={submitting !== null || hasActiveJobs || !selectedSourceId}
-                onClick={() => void createAudio("audiobook")}
-              >
-                {submitting === "audiobook" ? "Starting…" : "Create audiobook"}
-              </Button>
-            </TabsContent>
+                  {submitting === "audiobook" ? "Starting…" : "Create audiobook"}
+                </Button>
+              </TabsContent>
+            </TabPanels>
           </Tabs>
           {unitData && !readySources.length ? (
             <p className="text-muted-foreground">

@@ -75,6 +75,7 @@ Object.assign(globalThis, {
     HTMLIFrameElement: class {},
     addEventListener() {},
     removeEventListener() {},
+    matchMedia: () => ({ matches: true }),
   }),
 })
 
@@ -154,6 +155,7 @@ const HARNESS = `
       onOpenSource: () => {},
       onEditing: () => {},
       onCopyFailed: () => {},
+      onRevealing: (revealing) => { props.hold.revealing = revealing },
     })
   }
 
@@ -252,7 +254,11 @@ const transcript = () => ({
 function screen(chat: object = transcript()) {
   const view = mount("screen")
   mounted.push(view)
-  const hold = {} as { editing: { begin: (id: string, text: string) => void; setText: (text: string) => void } }
+  const hold = {} as {
+    editing: { begin: (id: string, text: string) => void; setText: (text: string) => void }
+    /** Whether the list last said words are still coming in. */
+    revealing?: boolean
+  }
   let props: Record<string, unknown> = {
     chat,
     hold,
@@ -287,6 +293,19 @@ test("a streamed write draws the reply being written and no other", () => {
   for (const content of ["ab", "abc", "abcd"])
     assert.equal(drawn({ chat: chat(content) }), 1)
   assert.equal(drawn({ typed: 1 }), 0)
+})
+
+test("a reply that ends after the next one has started doesn't say the next one is over", () => {
+  const saved = transcript()
+  const chat = (first: string, second: string) =>
+    mergeSavedChat(saved, [message(11, { status: first }), message(13, { status: second })])
+  const { hold, draw } = screen(mergeSavedChat(saved, [message(11, { status: "running" })]))
+  assert.equal(hold.revealing, true)
+  draw({ chat: chat("running", "running") })
+  draw({ chat: chat("completed", "running") })
+  assert.equal(hold.revealing, true)
+  draw({ chat: chat("completed", "completed") })
+  assert.equal(hold.revealing, false)
 })
 
 test("a reply starting or ending draws every message, so its buttons change", () => {

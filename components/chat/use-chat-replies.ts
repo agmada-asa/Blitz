@@ -184,6 +184,7 @@ async function stopReply(
  * @param options.pages - The chat's interactive pages; the ones used since the last message go with the next.
  * @param options.unreadRef - Chat the learner marked unread, which sending anything clears.
  * @param options.onOpenChat - Shows a saved chat; `keepQueue` carries a new chat's follow-up into it.
+ * @param options.onSending - Called with the words in the composer just before it is emptied to send them.
  * @param options.onSent - Called once a message of the learner's is saved in the chat on screen, however it
  *   was sent. Continuing a reply without a note adds no message, so it isn't called for that.
  * @param options.onError - Shows a failure, or clears the last one with "".
@@ -202,6 +203,7 @@ export function useChatReplies({
   savingSettings,
   unreadRef,
   onOpenChat,
+  onSending,
   onSent,
   onError,
   onCardChatStarting,
@@ -220,6 +222,7 @@ export function useChatReplies({
   savingSettings: boolean
   unreadRef: RefObject<Id<"workspaceChats"> | undefined>
   onOpenChat: (chatId: Id<"workspaceChats">, keepQueue?: boolean) => void
+  onSending: (message: string) => void
   onSent: () => void
   onError: (message: string) => void
   onCardChatStarting?: (starting: boolean) => void
@@ -436,6 +439,7 @@ export function useChatReplies({
     const attachments = carriesPages
       ? [...gathered.attachments, ...pages.takeAttachments({ asking: options.page })]
       : gathered.attachments
+    if (fromComposer && message) onSending(message)
     emptyComposer(options, fromComposer, startsCardChat)
     onError("")
     live.clearEvents()

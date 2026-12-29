@@ -12,9 +12,11 @@ import Link from "next/link"
 import type { MouseEvent, ReactNode, Ref } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
+import { SlidingPill } from "@/components/motion/sliding-pill"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { Button } from "@/components/ui/button"
 import { ArrowLeftIcon } from "@/components/ui/icon"
+import { rememberEverything } from "@/lib/client/motion"
 import { cn } from "@/lib/utils"
 
 /** Where the header's back arrow goes, and what it says to screen readers. */
@@ -55,7 +57,7 @@ export function PageHeader({
 }: PageHeaderProps) {
   const Title = titleAsHeading ? "h1" : "p"
   return (
-    <header className="sticky top-0 z-30 shrink-0 bg-background text-foreground">
+    <header data-page-header="" className="sticky top-0 z-30 shrink-0 bg-background text-foreground">
       <div
         className={cn(
           "grid min-h-14 items-center gap-x-2 pr-2 pl-1 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 md:pr-4 md:pl-2.5",
@@ -121,7 +123,7 @@ function ProgressLine({
         >
           <span
             className={cn(
-              "absolute inset-y-0 left-0 transition-[width,background-color] duration-300 motion-reduce:transition-none",
+              "absolute inset-y-0 left-0 transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none",
               segment.tone ?? "bg-brand"
             )}
             style={{ width: `${Math.round(Math.min(1, Math.max(0, segment.fill)) * 100)}%` }}
@@ -217,6 +219,7 @@ export function HeaderTabs({
   function onClick(event: MouseEvent<HTMLAnchorElement>, href: string): void {
     if (!shallow || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
+    rememberEverything()
     window.history.pushState(null, "", href)
     // Pressed from the keyboard, which reports no clicks.
     if (event.detail === 0) focusShownTab(href)
@@ -235,23 +238,24 @@ export function HeaderTabs({
             title={tab.icon ? tab.label : undefined}
             onClick={(event) => onClick(event, tab.href)}
             className={cn(
-              "flex min-w-0 items-center justify-center rounded-full text-[15px] font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:flex-none",
+              "relative isolate flex min-w-0 items-center justify-center rounded-full text-[15px] font-medium whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:h-9 md:flex-none",
               tab.icon
                 ? [
-                    "h-10 transition-[color,background-color,flex-grow] duration-300 ease-out motion-reduce:transition-none",
+                    "h-10 transition-[color,flex-grow] duration-400 ease-out motion-reduce:transition-none",
                     open ? "flex-[2.9_1_0%] starting:grow md:px-4" : "flex-1 md:w-11",
                     sizes.tab,
                   ]
                 : "h-9.5 flex-1 gap-2 px-1 transition-colors md:min-w-22 md:px-4.5",
-              open ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground"
+              open ? "text-foreground" : "text-muted-foreground hover:text-foreground"
             )}
           >
+            {open ? <SlidingPill group={`tabs:${label}`} /> : null}
             {tab.icon ? (
               <>
                 {tab.icon}
                 <span
                   className={cn(
-                    "grid transition-[grid-template-columns,margin,opacity] duration-300 ease-out motion-reduce:transition-none",
+                    "grid transition-[grid-template-columns,margin,opacity] duration-400 ease-out motion-reduce:transition-none",
                     open
                       ? [
                           "ml-2 grid-cols-[1fr] starting:ml-0 starting:grid-cols-[0fr] starting:opacity-0",

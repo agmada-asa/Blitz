@@ -5,6 +5,7 @@
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
+import { SheetGrip } from "@/components/motion/sheet-grip"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
@@ -46,12 +47,27 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-black/50 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-50 bg-black/50 ease-out data-closed:fill-mode-forwards data-open:animate-in data-open:duration-250 data-closed:duration-180 data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className
       )}
       {...props}
     />
   )
+}
+
+/**
+ * Makes a dialog grow out of whatever opened it, by scaling it about that
+ * point. Runs as the dialog is added, before anything inside takes focus.
+ */
+function growFromOpener(content: HTMLElement | null): void {
+  const opener = document.activeElement
+  if (!content || !opener || opener === document.body || content.contains(opener)) return
+  const { left, top, width, height } = opener.getBoundingClientRect()
+  if (!width) return
+  // The dialog is centred, so its own middle is the window's.
+  const x = Math.round(left + width / 2 - window.innerWidth / 2)
+  const y = Math.round(top + height / 2 - window.innerHeight / 2)
+  content.style.setProperty("--dialog-origin", `calc(50% + ${x}px) calc(50% + ${y}px)`)
 }
 
 /**
@@ -79,6 +95,7 @@ function DialogContent({
     <DialogPortal container={container}>
       <DialogOverlay className={cn(container && "absolute")} />
       <DialogPrimitive.Content
+        ref={container ? undefined : growFromOpener}
         data-slot="dialog-content"
         onOpenAutoFocus={(event) => {
           openerRef.current = document.activeElement
@@ -94,16 +111,23 @@ function DialogContent({
           opener.focus()
         }}
         className={cn(
-          "fixed z-50 grid w-full gap-5 overflow-y-auto bg-popover p-5 text-[15px] text-popover-foreground ring-1 ring-foreground/10 duration-150 outline-none data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+          "fixed z-50 grid w-full gap-5 overflow-y-auto bg-popover p-5 text-[15px] text-popover-foreground ring-1 ring-foreground/10 ease-out outline-none data-closed:fill-mode-forwards data-open:animate-in data-open:duration-350 data-open:fade-in-0 data-closed:animate-out data-closed:duration-180 data-closed:fade-out-0",
           // A sheet from the bottom on a phone, within reach of a thumb.
-          "max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:rounded-t-3xl max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-sm:data-open:slide-in-from-bottom-8 max-sm:data-closed:slide-out-to-bottom-8",
+          "max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:rounded-t-3xl max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-sm:data-open:slide-in-from-bottom max-sm:data-closed:slide-out-to-bottom",
           // Centred on a computer.
-          "sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:p-6 sm:data-open:zoom-in-95 sm:data-closed:zoom-out-95",
+          "sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:origin-(--dialog-origin,center) sm:rounded-2xl sm:p-6 sm:data-open:zoom-in-95 sm:data-closed:zoom-out-95",
           container && "absolute",
           className
         )}
         {...props}
       >
+        {/* The dialog's own Escape, so one that can't be closed yet stays. */}
+        <SheetGrip
+          className="sm:hidden"
+          onClose={(sheet) =>
+            sheet.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+          }
+        />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>

@@ -48,6 +48,7 @@ import {
 import { api } from "@/convex/_generated/api"
 import heroImage from "@/docs/images/blitz-hero.png"
 import phonesImage from "@/docs/images/blitz-phones.png"
+import { useEasedHeight } from "@/hooks/use-eased-height"
 import { AI_PROVIDER_OPTIONS } from "@/lib/ai-model-settings"
 import { hasConnectedProvider, providerStatus } from "@/lib/provider-status"
 import type { ProviderAvailability } from "@/lib/server/providers/types"
@@ -69,7 +70,7 @@ type WalkthroughStep = {
   image?: { src: StaticImageData; alt: string }
   /** Best practices, shown as a scannable list. */
   tips?: WalkthroughTip[]
-  /** Lets the learner choose the theme, accent colour and message box. */
+  /** Lets the learner choose the theme, accent colour, message box and where project icons show. */
   look?: true
   /** Shows which AI agents are signed in, and offers to connect one. */
   agents?: true
@@ -336,38 +337,41 @@ function WalkthroughDialog({
         // A step without a body has no description; the tips that follow speak for it.
         {...(current.body ? {} : { "aria-describedby": undefined })}
       >
-        <DialogHeader className="pr-10">
-          <DialogTitle>{current.title}</DialogTitle>
-          {current.body ? (
-            <DialogDescription className="text-base leading-relaxed">{current.body}</DialogDescription>
+        <StepContent step={step}>
+          <DialogHeader className="pr-10">
+            <DialogTitle>{current.title}</DialogTitle>
+            {current.body ? (
+              <DialogDescription className="text-base leading-relaxed">{current.body}</DialogDescription>
+            ) : null}
+          </DialogHeader>
+          {current.look ? <AppearanceChoices /> : null}
+          {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
+          {current.access ? <NewChatAccessChoice /> : null}
+          {current.tips ? (
+            <ul className="space-y-4">
+              {current.tips.map(({ icon: Icon, title, text }) => (
+                <li key={title} className="flex gap-3.5">
+                  <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-brand" />
+                  <div>
+                    <p className="text-base font-medium">{title}</p>
+                    <p className="mt-0.5 text-[15px] leading-snug text-muted-foreground">{text}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
           ) : null}
-        </DialogHeader>
-        {current.look ? <AppearanceChoices /> : null}
-        {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
-        {current.access ? <NewChatAccessChoice /> : null}
-        {current.tips ? (
-          <ul className="space-y-4">
-            {current.tips.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="flex gap-3.5">
-                <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-brand" />
-                <div>
-                  <p className="text-base font-medium">{title}</p>
-                  <p className="mt-0.5 text-[15px] leading-snug text-muted-foreground">{text}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {current.image ? (
-          <Image
-            src={current.image.src}
-            alt={current.image.alt}
-            sizes="(min-width: 640px) 480px, 100vw"
-            className="h-auto w-full rounded-xl ring-1 ring-foreground/10"
-            placeholder="blur"
-          />
-        ) : null}
-        <DialogFooter className="items-center">
+          {current.image ? (
+            <Image
+              src={current.image.src}
+              alt={current.image.alt}
+              sizes="(min-width: 640px) 480px, 100vw"
+              className="h-auto w-full rounded-xl ring-1 ring-foreground/10"
+              placeholder="blur"
+            />
+          ) : null}
+        </StepContent>
+        {/* Stays in reach at the bottom while a step taller than the window scrolls behind it. */}
+        <DialogFooter className="sticky -bottom-5 z-10 -mx-5 -mb-5 items-center bg-popover px-5 pt-3 pb-5 max-sm:-bottom-[calc(1.25rem+env(safe-area-inset-bottom))] sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
           <p className="text-[15px] text-muted-foreground max-sm:basis-full max-sm:text-center sm:mr-auto">
             Step {step + 1} of {STEPS.length}
           </p>
@@ -408,6 +412,16 @@ function WalkthroughDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** Holds what a step shows above its buttons, easing the dialog to the next step's height. */
+function StepContent({ step, children }: { step: number; children: ReactNode }) {
+  const ref = useEasedHeight<HTMLDivElement>(step)
+  return (
+    <div ref={ref} className="grid min-w-0 gap-5">
+      {children}
+    </div>
   )
 }
 

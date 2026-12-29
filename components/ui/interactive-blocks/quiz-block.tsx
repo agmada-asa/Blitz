@@ -22,6 +22,7 @@ import {
   type QuizBlock,
 } from "@/lib/interactive-blocks"
 import { cn } from "@/lib/utils"
+import { Fold } from "@/components/motion/fold"
 import { Button } from "@/components/ui/button"
 import {
   CancelIcon,
@@ -326,7 +327,9 @@ export function QuizBlockView({
         </p>
 
         {attempt.status === "answered" && block.explanation ? (
-          <div className="text-base">{renderMarkdown(block.explanation)}</div>
+          <Fold open appear={cue !== undefined}>
+            <div className="text-base">{renderMarkdown(block.explanation)}</div>
+          </Fold>
         ) : null}
 
         {attempt.status === "answered" && !attempt.correct ? (
