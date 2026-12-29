@@ -60,7 +60,7 @@ function questionMark(item: ReviewItem): { mark: string; tone: ResultTone } {
   const awarded = item.awardedMarks ?? 0
   return {
     mark: `${formatMarks(awarded)} of ${formatMarks(item.marks)}`,
-    tone: awarded >= item.marks ? "good" : awarded === 0 ? "bad" : "neutral",
+    tone: awarded >= item.marks ? "good" : awarded === 0 ? "bad" : "partial",
   }
 }
 
@@ -331,11 +331,35 @@ function TopicBar({ percentage }: { percentage: number }) {
   )
 }
 
-/** A labelled part of a written answer's review. */
-function ReviewPart({ title, children }: { title: string; children: ReactNode }) {
+/**
+ * How each part of a review is coloured, so it is clear at a glance where the
+ * learner's own words end and what was made of them begins: feedback has the
+ * accent colour, and the model answer the green of a correct option.
+ */
+const PART_TONES = {
+  answer: { panel: "bg-muted", title: "text-muted-foreground" },
+  feedback: { panel: "bg-brand/10", title: "text-brand" },
+  model: { panel: "bg-success/10", title: "text-success" },
+  scheme: { panel: "bg-muted/50", title: "text-muted-foreground" },
+} as const
+
+/**
+ * A labelled part of a question's review, on a panel of its own.
+ * @param tone Which part it is, which sets its colour.
+ */
+function ReviewPart({
+  title,
+  tone,
+  children,
+}: {
+  title: string
+  tone: keyof typeof PART_TONES
+  children: ReactNode
+}) {
+  const { panel, title: titleColour } = PART_TONES[tone]
   return (
-    <div className="mt-5">
-      <h4 className="mb-1.5 text-[15px] font-medium text-muted-foreground">{title}</h4>
+    <div className={cn("mt-2.5 rounded-2xl px-4 py-3.5", panel)}>
+      <h4 className={cn("mb-1 text-[15px] font-semibold", titleColour)}>{title}</h4>
       <div className="min-w-0 text-[17px] leading-relaxed">{children}</div>
     </div>
   )
@@ -348,23 +372,25 @@ function ReviewedQuestion({ item }: { item: ReviewItem }) {
       <div className="min-w-0 text-[17px]">{plainMarkdownRenderer(item.prompt)}</div>
       {item.type === "written" ? (
         <>
-          <ReviewPart title="Your answer">
+          <ReviewPart title="Your answer" tone="answer">
             {item.text.trim() ? (
-              <p className="rounded-2xl bg-muted px-4 py-3 break-words whitespace-pre-wrap">{item.text}</p>
+              <p className="break-words whitespace-pre-wrap">{item.text}</p>
             ) : (
               <p>Not answered</p>
             )}
           </ReviewPart>
           {item.feedback ? (
-            <ReviewPart title="Feedback">
+            <ReviewPart title="Feedback" tone="feedback">
               <p className="break-words">{item.feedback}</p>
             </ReviewPart>
           ) : null}
           {item.modelAnswer ? (
-            <ReviewPart title="Model answer">{plainMarkdownRenderer(item.modelAnswer)}</ReviewPart>
+            <ReviewPart title="Model answer" tone="model">
+              {plainMarkdownRenderer(item.modelAnswer)}
+            </ReviewPart>
           ) : null}
           {item.markScheme.length ? (
-            <ReviewPart title="Mark scheme">
+            <ReviewPart title="Mark scheme" tone="scheme">
               <MarkScheme points={item.markScheme} />
             </ReviewPart>
           ) : null}
@@ -384,7 +410,9 @@ function ReviewedQuestion({ item }: { item: ReviewItem }) {
             />
           </div>
           {item.explanation ? (
-            <div className="mt-4 text-base">{plainMarkdownRenderer(item.explanation)}</div>
+            <ReviewPart title="Explanation" tone="feedback">
+              {plainMarkdownRenderer(item.explanation)}
+            </ReviewPart>
           ) : null}
         </>
       )}

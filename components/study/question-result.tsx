@@ -15,11 +15,12 @@ import { ArrowDownIcon } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 
 /** How a mark is coloured; the words always say it too. */
-export type ResultTone = "good" | "bad" | "neutral"
+export type ResultTone = "good" | "partial" | "bad" | "neutral"
 
 /** Text colour for each tone. */
 const toneClass: Record<ResultTone, string> = {
   good: "text-success",
+  partial: "text-warning",
   bad: "text-destructive",
   neutral: "text-muted-foreground",
 }
