@@ -1,6 +1,7 @@
 /**
  * Settings, in four tabs: General, Audio, AI and Guide. The open tab is in the
- * address (`/settings?tab=ai`), so a link or a reload lands on it.
+ * address (`/settings?tab=ai`), so a link or a reload lands on it. Search opens
+ * one setting with `&setting=`.
  */
 
 import type { Metadata } from "next"
@@ -12,6 +13,7 @@ import { DesktopLinkSettings } from "@/components/settings/desktop-link-settings
 import { GuideSummary } from "@/components/settings/guide-summary"
 import { VoiceSettings } from "@/components/settings/voice-settings"
 import { ModelSettingsForm } from "@/components/settings/model-settings-form"
+import { OpenAt } from "@/components/settings/open-at"
 import { ProviderConnections } from "@/components/settings/provider-connections"
 import { StudyGoalSettings } from "@/components/settings/study-goal-settings"
 import { UpdateSettings } from "@/components/settings/update-settings"
@@ -75,6 +77,7 @@ export default async function SettingsPage({
         ) : (
           <GuideSummary />
         )}
+        <OpenAt kind="setting" />
       </PageContainer>
     </>
   )
