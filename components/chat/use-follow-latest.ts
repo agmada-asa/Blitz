@@ -245,9 +245,10 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
      * following stops until the reader goes on towards it.
      *
      * @param top - Where to put the top of the screen, in pixels from the conversation's start.
+     * @param glide - Whether to scroll there in view, rather than be there at once.
      * @returns Where that will be, which is short of `top` when the conversation ends first.
      */
-    jumpTo: useCallback((top: number): number => {
+    jumpTo: useCallback((top: number, glide = true): number => {
       const scroller = scrollerRef.current
       if (!scroller) return 0
       const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
@@ -262,7 +263,7 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
       }
       followingRef.current = false
       // Older Safari never reports where scrolling ends, so there a jump is immediate.
-      const reported = "onscrollend" in scroller
+      const reported = glide && "onscrollend" in scroller
       jumpFromRef.current = reported ? scroller.scrollTop : undefined
       const smooth =
         reported && !window.matchMedia("(prefers-reduced-motion: reduce)").matches

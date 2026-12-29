@@ -82,31 +82,37 @@ function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttac
  * @param options.inputRef - The text field.
  * @param options.subject - What the chat was opened about.
  * @param options.initialPrompt - Unsent text the owning panel offers, which can change while open.
+ * @param options.initialMentions - What the names in that text point at, when it comes from search.
  * @param options.initialChatId - The chat the owning panel's text belongs to.
  * @param options.uploadProjectId - Project that uploads are saved into, when the chat has one.
  * @param options.lessonQuote - Passage quoted from a lesson, which is ready to be asked about.
+ * @param options.lessonDraft - The start of a question asked from search over a lesson.
  * @param options.onDraftEdited - Tells the owning panel what was typed.
  */
 export function useChatComposer({
   inputRef,
   subject,
   initialPrompt,
+  initialMentions,
   initialChatId,
   chatId,
   chatIdRef,
   uploadProjectId,
   lessonQuote,
+  lessonDraft,
   onDraftEdited,
   onError,
 }: {
   inputRef: RefObject<HTMLTextAreaElement | null>
   subject: ChatSubject
   initialPrompt: string | undefined
+  initialMentions?: readonly DraftMention[]
   initialChatId: Id<"workspaceChats"> | undefined
   chatId: Id<"workspaceChats"> | undefined
   chatIdRef: RefObject<Id<"workspaceChats"> | undefined>
   uploadProjectId: Id<"projects"> | undefined
   lessonQuote: ChatLessonContext["quote"]
+  lessonDraft: ChatLessonContext["draft"]
   onDraftEdited: ((text: string) => void) | undefined
   onError: (message: string) => void
 }) {
@@ -144,7 +150,9 @@ export function useChatComposer({
   const annotations = useDraftAnnotations()
   // Kept after a name is deleted, so that undoing that mentions it again. A side pane's text can
   // come from one closed earlier, and so can what it mentions.
-  const [picked, setPicked] = useState<readonly DraftMention[]>(() => draftMentions(text))
+  const [picked, setPicked] = useState<readonly DraftMention[]>(
+    () => initialMentions ?? draftMentions(text)
+  )
   /** What the text mentions now. */
   const mentions = useMemo(() => mentionsIn(text, picked), [text, picked])
   /** Stands for this composer among the unsent messages remembered. */
@@ -172,13 +180,23 @@ export function useChatComposer({
     if (quoteTyped)
       setText((current) => (current.trim() ? `${current.trimEnd()} ${quoteTyped}` : quoteTyped))
   }
-  // A newly quoted passage is ready for its question straight away.
+  // The start of a question from search goes there too, with what it names.
+  const lessonDraftId = lessonDraft?.id
+  const [startedDraftId, setStartedDraftId] = useState<number>()
+  if (lessonDraftId !== startedDraftId) {
+    setStartedDraftId(lessonDraftId)
+    if (lessonDraft) {
+      setText((current) => (current.trim() ? `${current.trimEnd()} ${lessonDraft.text}` : lessonDraft.text))
+      setPicked((current) => lessonDraft.mentions.reduce(withMention, current))
+    }
+  }
+  // Either is ready for its question straight away.
   useEffect(() => {
     const field = inputRef.current
-    if (!lessonQuoteId || !field) return
+    if (!(lessonQuoteId || lessonDraftId) || !field) return
     field.focus()
-    if (quoteTyped) field.setSelectionRange(field.value.length, field.value.length)
-  }, [inputRef, lessonQuoteId, quoteTyped])
+    if (quoteTyped || lessonDraftId) field.setSelectionRange(field.value.length, field.value.length)
+  }, [inputRef, lessonDraftId, lessonQuoteId, quoteTyped])
 
   return {
     text,

@@ -5,6 +5,7 @@ import type { ReactNode } from "react"
 
 import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import type { ChatMention } from "@/lib/chat-mentions"
 
 /** A saved chat with its messages, as the chat screen loads it. */
 export type SavedChat = NonNullable<
@@ -46,6 +47,8 @@ export type ChatLessonContext = {
    * lesson content.
    */
   ask?: { id: number; text: string } | null
+  /** The start of a question from search, put after anything already typed. A new id is a new one. */
+  draft?: { id: number; text: string; mentions: readonly ChatMention[] }
   /**
    * The suggested question was sent, or couldn't be, in which case it is left in the composer.
    * Either way it is settled, and a reopened panel never sends it again.
