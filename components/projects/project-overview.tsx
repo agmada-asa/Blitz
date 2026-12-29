@@ -12,6 +12,7 @@ import { useState } from "react"
 
 import { AddMaterial } from "@/components/learn/add-material"
 import { Carried } from "@/components/motion/carried"
+import { LiveList } from "@/components/motion/live-list"
 import { EmptyPage, PageContainer, PageTitle, SectionHeading } from "@/components/page-container"
 import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { useIconsShown } from "@/components/projects/icon-visibility"
@@ -219,7 +220,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
           >
             Units
           </SectionHeading>
-          <ol aria-labelledby="units-heading">
+          <LiveList ordered aria-labelledby="units-heading">
             {units.map((unit, index) => (
               <UnitListItem
                 key={unit.id}
@@ -235,7 +236,7 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
                 onAddMaterial={() => setAdding({ unitId: unit.id })}
               />
             ))}
-          </ol>
+          </LiveList>
           {unsorted ? (
             <div className="mt-6 flex flex-col gap-3 border-t border-border pt-5 md:flex-row md:items-center md:justify-between">
               <p className="text-base text-muted-foreground">

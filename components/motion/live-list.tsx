@@ -46,8 +46,13 @@ function closeRow(list: HTMLElement, row: HTMLElement, height: number, before: N
   else copy.remove()
 }
 
-/** Renders the list as a `ul`, taking the same props as one. Its rows must be its own children. */
-export function LiveList(props: ComponentProps<"ul">) {
+/**
+ * Renders the list, taking the same props as a `ul`. Its rows must be its own children.
+ * @param ordered Makes it an `ol`, for rows with a set order.
+ */
+export function LiveList({ ordered = false, ...props }: ComponentProps<"ul"> & { ordered?: boolean }) {
+  // Both take the same props; only the tag differs.
+  const List = (ordered ? "ol" : "ul") as "ul"
   const ref = useRef<HTMLUListElement>(null)
 
   useLayoutEffect(() => {
@@ -95,5 +100,5 @@ export function LiveList(props: ComponentProps<"ul">) {
     }
   }, [])
 
-  return <ul ref={ref} {...props} />
+  return <List ref={ref} {...props} />
 }
