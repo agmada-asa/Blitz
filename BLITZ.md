@@ -42,7 +42,7 @@ The sidebar (or the bar at the bottom on a phone) has four places:
 - **Library**: the start page, with your streak, the lesson to continue, Review and your projects.
 - **Chat**: conversations about your material, or anything else.
 - **Notifications**: finished questions, exam papers, marking, searches, web imports and chat replies, each linking to its result.
-- **Settings**: **General** (daily goal, reminder, theme and accent colour, and updates when Blitz was installed from GitHub), **Audio** (voices), **AI** (agents and models) and **Guide**.
+- **Settings**: **General** (daily goal, reminder, appearance, and updates when Blitz was installed from GitHub), **Audio** (voices), **AI** (agents and models) and **Guide**.
 
 ### Projects and units
 
@@ -213,6 +213,14 @@ Blitz doesn't need an API key. It uses an AI coding agent you already have insta
 - **Models** sets the model and reasoning for lessons and chat, for labs, for practice questions, and for finding sources. Labs use the lessons and chat model until you pick one for them. Until you pick one for the others, each uses your agent's middle-tier model (Sonnet on Claude Code, the newest Terra on Codex), or a cheaper one (Haiku, Luna) if your plan doesn't have it. The page shows which model that is.
 - **Access in chat** sets the access new chats start with, which is Auto until you change it here or in the walkthrough. Lessons and background work never change files.
 - If Claude Code uses an API key, a spending limit caps what one background task can use.
+
+### How Blitz looks
+
+You choose this in the walkthrough, and can change it in **Settings › General › Appearance**. Each device or browser keeps its own choices.
+
+- **Theme** is light, dark, or whichever your device is using.
+- **Accent colour** is the colour of buttons, links and highlights.
+- **Message box** is **Glass**, which lets the page show through it, or **Solid**, which doesn't. It applies wherever you write to Blitz: chat, Ask Blitz, labs and mock exams.
 
 ### Your data
 
