@@ -262,17 +262,52 @@ test("a project's lesson is found however many newer chats it has", async () => 
   assert.deepEqual([found.lessons.map(({ messageId }) => messageId), found.chats.map(({ messageId }) => messageId)], [["m1"], ["m2"]])
 })
 
+test("every section of a lesson is found, in one project as in all", async () => {
+  const sections = Array.from({ length: 8 }, (_, index) => ({ id: `s${index}`, title: `Part ${index}` }))
+  const own = Array.from({ length: 12 }, (_, index) => message(`m${index}`, "lesson", "leaky bucket?", { role: "user" }))
+  const db = memoryDb({
+    projects,
+    workspaceChats: [chat("lesson", { purpose: "teach", unitId: "u1", title: "Traffic", teachOutline: { sections } })],
+    workspaceChatMessages: [...own, ...sections.map(({ id }, index) => message(`m${20 + index}`, "lesson", `\`\`\`section\n${id}\n\`\`\`\nA leaky bucket`))],
+  })
+  for (const projectId of [undefined, "open"]) {
+    const { lessons } = (await conversations({ db }, { text: "leaky bucket", projectId })) as { lessons: unknown[] }
+    assert.equal(lessons.length, 8)
+  }
+})
+
+test("a project's many lessons leave room for its chats", async () => {
+  const ids = Array.from({ length: 40 }, (_, index) => `l${index}`)
+  const db = memoryDb({
+    projects,
+    workspaceChats: [chat("c"), ...ids.map((id) => chat(id, { purpose: "teach", unitId: id }))],
+    workspaceChatMessages: [message("m1", "c", "leaky bucket"), ...ids.flatMap((id) => Array.from({ length: 50 }, (_, index) => message(`${id}m${index}`, id, "leaky bucket")))],
+  })
+  const { chats } = (await conversations({ db }, { text: "leaky bucket", projectId: "open" })) as { chats: unknown[] }
+  assert.equal(chats.length, 1)
+})
+
+test("one long chat doesn't hide the others", async () => {
+  const db = memoryDb({
+    projects,
+    workspaceChats: [chat("long"), chat("short")],
+    workspaceChatMessages: [...Array.from({ length: 300 }, (_, index) => message(`m${index}`, "long", "leaky bucket")), message("m900", "short", "leaky bucket")],
+  })
+  const { chats } = (await conversations({ db }, { text: "leaky bucket" })) as { chats: Array<{ chatId: string }> }
+  assert.deepEqual(chats.map(({ chatId }) => chatId), ["long", "short"])
+})
+
 test("a search stops before it reads more than a query may", async () => {
-  const activity = [{ kind: "tool", output: "x".repeat(900_000) }]
+  const saved = [{ providerEvents: [{ output: "x".repeat(900_000) }] }, { citations: [{ text: "x".repeat(900_000) }] }]
   const ids = Array.from({ length: 30 }, (_, index) => `c${index}`)
   const db = memoryDb({
     projects,
     workspaceChats: ids.map((id) => chat(id)),
-    workspaceChatMessages: ids.map((id, index) => message(`m${index}`, id, "leaky bucket", { providerEvents: activity })),
+    workspaceChatMessages: ids.map((id, index) => message(`m${index}`, id, "leaky bucket", saved[index % 2])),
   })
   for (const projectId of [undefined, "open"]) {
     const { chats } = (await conversations({ db }, { text: "leaky bucket", projectId })) as { chats: unknown[] }
-    assert.equal(chats.length, 5, "five replies are over four million characters")
+    assert.equal(chats.length, 9, "nine replies are over eight million bytes, whatever is saved on them")
   }
 })
 
