@@ -54,6 +54,8 @@ const ARRIVALS: Record<CardArrival, Keyframe> = {
 
 /** One drag as it happens. */
 type Drag = {
+  /** The finger doing it; another one on the card changes nothing. */
+  pointer: number
   x: number
   y: number
   lastX: number
@@ -142,9 +144,11 @@ export function FlipCard({ card, flipped, hasPrevious, arrival, onFlip, onThrow 
 
   /** Starts following a touch or pen. A mouse presses the card instead. */
   function onPointerDown(event: PointerEvent): void {
+    if (!event.isPrimary) return
     swiped.current = false
-    if (event.pointerType === "mouse" || !event.isPrimary) return
+    if (event.pointerType === "mouse") return
     drag.current = {
+      pointer: event.pointerId,
       x: event.clientX,
       y: event.clientY,
       lastX: event.clientX,
@@ -159,7 +163,7 @@ export function FlipCard({ card, flipped, hasPrevious, arrival, onFlip, onThrow 
     const now = drag.current
     const mover = moverRef.current
     const article = articleRef.current
-    if (!now || !mover || !article) return
+    if (!now || !mover || !article || event.pointerId !== now.pointer) return
     const x = event.clientX - now.x
     if (!now.sideways) {
       const y = Math.abs(event.clientY - now.y)
@@ -191,8 +195,9 @@ export function FlipCard({ card, flipped, hasPrevious, arrival, onFlip, onThrow 
   /** Ends a drag, acting on it when it went far enough or was quick enough. */
   function onPointerUp(event: PointerEvent): void {
     const now = drag.current
+    if (event.pointerId !== now?.pointer) return
     drag.current = null
-    if (!now?.sideways) return
+    if (!now.sideways) return
     const x = event.clientX - now.x
     const isSwipe = Math.abs(x) >= SWIPE_DISTANCE || (Math.abs(now.speed) > SWIPE_SPEED && Math.abs(x) > 16)
     if (isSwipe && x < 0 && !flipped) return onFlip()
@@ -211,7 +216,8 @@ export function FlipCard({ card, flipped, hasPrevious, arrival, onFlip, onThrow 
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => {
+      onPointerCancel={(event) => {
+        if (event.pointerId !== drag.current?.pointer) return
         drag.current = null
         settle()
       }}

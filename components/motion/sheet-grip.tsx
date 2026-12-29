@@ -21,11 +21,12 @@ const CLOSE_SPEED = 0.5
 const SETTLE_MS = 60
 
 /** One drag as it happens. */
-type Drag = { sheet: HTMLElement; startY: number; lastY: number; lastAt: number; speed: number }
+type Drag = { pointer: number; sheet: HTMLElement; startY: number; lastY: number; lastAt: number; speed: number }
 
 /**
  * Renders the bar. Its parent sheet needs a `data-slot` of `dialog-content` or
- * `side-panel`, and a `data-state` of `open` for as long as it is.
+ * `side-panel`, a `data-state` of `open` for as long as it is, and 20 pixels of
+ * space at the top, so the bar never covers something to press.
  * @param onClose Closes the sheet. One that refuses, such as while saving, slides back up.
  */
 export function SheetGrip({
@@ -51,13 +52,20 @@ export function SheetGrip({
     )
     if (!sheet || !event.isPrimary || event.button !== 0) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { sheet, startY: event.clientY, lastY: event.clientY, lastAt: event.timeStamp, speed: 0 }
+    drag.current = {
+      pointer: event.pointerId,
+      sheet,
+      startY: event.clientY,
+      lastY: event.clientY,
+      lastAt: event.timeStamp,
+      speed: 0,
+    }
   }
 
   /** Moves the sheet with the finger, never above where it belongs. */
   function onPointerMove(event: PointerEvent<HTMLDivElement>): void {
     const now = drag.current
-    if (!now) return
+    if (event.pointerId !== now?.pointer) return
     const elapsed = event.timeStamp - now.lastAt
     if (elapsed > 0) now.speed = (event.clientY - now.lastY) / elapsed
     now.lastY = event.clientY
@@ -68,8 +76,8 @@ export function SheetGrip({
   /** Closes the sheet or lets it back up. */
   function onPointerUp(event: PointerEvent<HTMLDivElement>): void {
     const now = drag.current
+    if (event.pointerId !== now?.pointer) return
     drag.current = null
-    if (!now) return
     const distance = event.clientY - now.startY
     const { sheet } = now
     if (distance < CLOSE_DISTANCE && !(now.speed > CLOSE_SPEED && distance > 16)) return settle(sheet)
@@ -85,12 +93,14 @@ export function SheetGrip({
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => {
-        if (drag.current) settle(drag.current.sheet)
+      onPointerCancel={(event) => {
+        const now = drag.current
+        if (event.pointerId !== now?.pointer) return
         drag.current = null
+        settle(now.sheet)
       }}
       className={cn(
-        "absolute top-0 left-1/2 z-10 flex h-7 w-28 -translate-x-1/2 cursor-grab touch-none justify-center pt-2",
+        "absolute top-0 left-1/2 z-10 flex h-5 w-40 -translate-x-1/2 cursor-grab touch-none justify-center pt-2",
         className
       )}
     >

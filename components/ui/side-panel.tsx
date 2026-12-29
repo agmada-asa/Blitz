@@ -142,7 +142,7 @@ export function SidePanel({ modal: sheet, label, onEscape, children }: SidePanel
           "flex min-h-0 min-w-0 flex-col outline-none",
           sheet
             ? [
-                "fixed inset-x-0 bottom-0 z-50 h-[82dvh] overflow-hidden rounded-t-3xl border-t bg-background text-sm text-foreground shadow-2xl",
+                "fixed inset-x-0 bottom-0 z-50 h-[82dvh] overflow-hidden rounded-t-3xl border-t bg-background pt-5 text-sm text-foreground shadow-2xl",
                 leaving
                   ? "duration-220 ease-in animate-out fill-mode-forwards slide-out-to-bottom"
                   : "duration-380 ease-out animate-in slide-in-from-bottom",
