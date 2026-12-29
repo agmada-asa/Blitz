@@ -19,7 +19,7 @@ import {
   Pin02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -193,6 +193,7 @@ function ChatRow({
   onSelect: () => void
 }) {
   const project = showProject ? chat.projectTitle : null
+  const closedByPointer = useRef(false)
   return (
     <li className="group/chat relative min-w-0">
       <ContextMenu>
@@ -208,7 +209,8 @@ function ChatRow({
               selected && "md:bg-muted md:hover:bg-muted"
             )}
           >
-            <span className="flex min-w-0 items-center gap-2">
+            {/* While the menu button shows, the title stops short of it and it takes the marks' place. */}
+            <span className="flex min-w-0 items-center gap-2 group-hover/chat:pr-7 group-has-[[data-chat-options]:is(:focus-visible,[data-state=open])]/chat:pr-7">
               <span
                 className={cn(
                   "min-w-0 flex-1 truncate text-base leading-snug",
@@ -217,18 +219,20 @@ function ChatRow({
               >
                 {chat.title}
               </span>
-              {chat.status === "running" ? (
-                <HugeiconsIcon
-                  icon={Loading03Icon}
-                  size={15}
-                  strokeWidth={2}
-                  className="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
-                  aria-label="Reply in progress"
-                />
-              ) : null}
-              {chat.isUnread ? (
-                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand" />
-              ) : null}
+              <span className="flex shrink-0 items-center gap-2 empty:hidden group-hover/chat:hidden group-has-[[data-chat-options]:is(:focus-visible,[data-state=open])]/chat:hidden">
+                {chat.status === "running" ? (
+                  <HugeiconsIcon
+                    icon={Loading03Icon}
+                    size={15}
+                    strokeWidth={2}
+                    className="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                    aria-label="Reply in progress"
+                  />
+                ) : null}
+                {chat.isUnread ? (
+                  <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand" />
+                ) : null}
+              </span>
             </span>
             {project ? (
               <span className="mt-0.5 block truncate text-sm text-muted-foreground">{project}</span>
@@ -244,20 +248,31 @@ function ChatRow({
           />
         </ContextMenuContent>
       </ContextMenu>
-      {/* A touch screen opens the same menu with a long press on the row. */}
-      <div className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-full bg-muted opacity-0 transition-opacity group-hover/chat:opacity-100 focus-within:opacity-100 has-data-[state=open]:opacity-100 [@media(hover:none)]:hidden">
+      {/* Centred on the title's line, not the row. A touch screen opens the same menu with a long press. */}
+      <div className="absolute top-1.25 right-1.5 opacity-0 group-hover/chat:opacity-100 has-focus-visible:opacity-100 has-data-[state=open]:opacity-100 [@media(hover:none)]:hidden">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
               type="button"
               variant="ghost"
+              data-chat-options=""
               className="size-8 rounded-full p-0 text-muted-foreground hover:text-foreground"
               aria-label={`Options for ${chat.title}`}
             >
               <HugeiconsIcon icon={MoreHorizontalIcon} />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            onKeyDown={() => (closedByPointer.current = false)}
+            onPointerDown={() => (closedByPointer.current = true)}
+            onPointerDownOutside={() => (closedByPointer.current = true)}
+            // Focus returns to the button for a keyboard. After a click it would keep the button
+            // showing, over the unread dot the click may just have added.
+            onCloseAutoFocus={(event) => {
+              if (closedByPointer.current) event.preventDefault()
+            }}
+          >
             <ChatMenuItems
               chat={chat}
               actions={actions}
