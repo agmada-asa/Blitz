@@ -38,12 +38,14 @@ export function RollingLabel({
     const now = nowRef.current
     if (!box || !now) return
     const before = last.current
+    // A roll still going would measure as its width part way.
+    if (before && before.text !== text)
+      for (const animation of [...box.getAnimations(), ...now.getAnimations()]) animation.cancel()
     const width = now.offsetWidth
     last.current = { text, width, copy: now.cloneNode(true) as HTMLElement }
     // Nothing to roll from the first time, and nothing to see while hidden.
     if (!before || before.text === text || !before.width || !width || prefersStill()) return
 
-    for (const animation of box.getAnimations()) animation.cancel()
     box.querySelectorAll("[data-leaving]").forEach((old) => old.remove())
     const step = direction === "up" ? 1 : -1
     // The old words leave on a copy, which React knows nothing about and which never outlives the box.
@@ -63,8 +65,12 @@ export function RollingLabel({
       duration: 320,
       delay: 40,
     })
-    if (Math.abs(width - before.width) > 1)
+    if (Math.abs(width - before.width) > 1) {
       play(box, [{ width: `${before.width}px` }, { width: `${width}px` }], { duration: 320 })
+      // The words keep their own width meanwhile, so a box still growing doesn't cut them to "Ne…".
+      const held = { width: `${width}px`, maxWidth: "none" }
+      play(now, [held, held], { duration: 320 })
+    }
   }, [text, direction])
 
   return (
