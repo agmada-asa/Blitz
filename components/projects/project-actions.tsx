@@ -1,6 +1,6 @@
 "use client"
 
-/** The project menu used by the library cards and the project page: rename, share, archive and confirmed deletion. */
+/** The project menu used by the library cards and the project page: share, rename, icon and colour, archive and confirmed deletion. */
 
 import { useRef, useState } from "react"
 import { useMutation } from "convex/react"
@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useBackgroundNotice } from "@/components/background-notices"
+import { ProjectLookDialog } from "@/components/projects/project-look-dialog"
 import { Button } from "@/components/ui/button"
 import { stopLabApps } from "@/lib/client/labs"
 import { openShare } from "@/lib/client/share"
@@ -38,7 +39,7 @@ export function ProjectActions({
   project,
   returnToLibrary = false,
 }: {
-  project: { _id: string; title: string; archivedAt?: number }
+  project: { _id: string; title: string; archivedAt?: number; colour?: string; icon?: string }
   returnToLibrary?: boolean
 }) {
   const router = useRouter()
@@ -48,6 +49,7 @@ export function ProjectActions({
   const notify = useBackgroundNotice()
   const trigger = useRef<HTMLButtonElement>(null)
   const [action, setAction] = useState<"rename" | "delete" | null>(null)
+  const [lookOpen, setLookOpen] = useState(false)
   const [title, setTitle] = useState(project.title)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -120,6 +122,9 @@ export function ProjectActions({
           <DropdownMenuItem onSelect={() => open("rename")}>
             Rename project
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setLookOpen(true)}>
+            Icon and colour
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void toggleArchive()}>
             {isArchived(project) ? "Unarchive project" : "Archive project"}
           </DropdownMenuItem>
@@ -131,6 +136,15 @@ export function ProjectActions({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <ProjectLookDialog
+        project={project}
+        open={lookOpen}
+        onOpenChange={setLookOpen}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          trigger.current?.focus()
+        }}
+      />
       <Dialog
         open={action !== null}
         onOpenChange={(next) => {
