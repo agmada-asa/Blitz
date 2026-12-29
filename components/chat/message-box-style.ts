@@ -33,12 +33,15 @@ const DEFAULT_STYLE: MessageBoxStyle = "glass"
 /** Told when the choice changes in this tab, which the browser's own storage event doesn't cover. */
 const listeners = new Set<() => void>()
 
-/** The choice made in this tab, which still applies where browser storage is blocked. */
-let chosen: MessageBoxStyle | undefined
+/**
+ * A choice that couldn't be saved, which still applies in this tab until the page is closed. A saved
+ * one isn't kept here, or this tab could miss a later change made in another.
+ */
+let unsaved: MessageBoxStyle | undefined
 
 /** Reads the choice, falling back to the default when it is missing, unknown or unreadable. */
 function readStyle(): MessageBoxStyle {
-  if (chosen) return chosen
+  if (unsaved) return unsaved
   try {
     return window.localStorage.getItem(STORAGE_KEY) === "solid" ? "solid" : DEFAULT_STYLE
   } catch {
@@ -59,7 +62,7 @@ function subscribe(listener: () => void): () => void {
   /** Takes a choice made in another tab over the one made here. A null key means storage was cleared. */
   function onStorage(event: StorageEvent) {
     if (event.key !== STORAGE_KEY && event.key !== null) return
-    chosen = undefined
+    unsaved = undefined
     listener()
   }
   listeners.add(listener)
@@ -72,11 +75,11 @@ function subscribe(listener: () => void): () => void {
 
 /** Saves the choice and redraws every message box in this tab. */
 export function setMessageBoxStyle(style: MessageBoxStyle): void {
-  chosen = style
   try {
     window.localStorage.setItem(STORAGE_KEY, style)
+    unsaved = undefined
   } catch {
-    // The choice still applies until the page is closed.
+    unsaved = style
   }
   listeners.forEach((listener) => listener())
 }
