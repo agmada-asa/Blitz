@@ -3,13 +3,13 @@
 /**
  * Lets the learner choose Blitz's theme, accent colour and message box, and
  * whether project icons show. Settings shows the choices as a section, and the
- * walkthrough shows the same rows in a step, without the icon switches.
+ * walkthrough shows the same rows in a step, without the icon choices.
  */
 
 import { SendIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "next-themes"
-import { useSyncExternalStore } from "react"
+import { useSyncExternalStore, type ComponentType, type ReactNode } from "react"
 
 import { ACCENT_OPTIONS, useAccent } from "@/components/accent-provider"
 import {
@@ -25,9 +25,9 @@ import {
   useIconsShown,
   type IconPlace,
 } from "@/components/projects/icon-visibility"
+import { ProjectIcon, type ProjectLook } from "@/components/projects/project-icon"
 import { SettingList, SettingRow } from "@/components/settings/setting-row"
 import { SegmentedControl } from "@/components/ui/segmented-control"
-import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
 /** Themes offered, named as `next-themes` stores them. */
@@ -47,24 +47,130 @@ export function AppearanceSettings() {
       <SectionHeading id="appearance-heading">Appearance</SectionHeading>
       <AppearanceChoices />
       <SettingList className="border-t border-border">
-        <IconSwitch place="projects" title="Project icons" detail="On the Library and project pages." />
-        <IconSwitch place="chats" title="Icons in chats" detail="Beside chats in the list and the chat’s title." />
+        <IconChoice place="projects" title="Project icons" Preview={ProjectCardPreview} />
+        <IconChoice place="chats" title="Icons in chats" Preview={ChatRowsPreview} />
       </SettingList>
     </section>
   )
 }
 
 /**
- * Renders one switch for whether project icons show in a place. The saved choice is only known
- * in the browser, so the switch shows icons on until then, which is the default.
+ * Renders the choice of whether project icons show in a place, as a picture of each. The saved
+ * choice is only known in the browser, so icons are marked as on until then, which is the default.
+ * @param Preview Draws the place with or without its icons.
  */
-function IconSwitch({ place, title, detail }: { place: IconPlace; title: string; detail: string }) {
+function IconChoice({
+  place,
+  title,
+  Preview,
+}: {
+  place: IconPlace
+  title: string
+  Preview: ComponentType<{ icons: boolean }>
+}) {
   const shown = useIconsShown(place)
-  const id = `${place}-icons`
   return (
-    <SettingRow title={title} detail={detail} htmlFor={id}>
-      <Switch id={id} checked={shown} onCheckedChange={(next) => setIconsShown(place, next)} />
+    <SettingRow title={title} stack>
+      <div role="group" aria-label={title} className="flex gap-3">
+        <PictureChoice label="On" selected={shown} onSelect={() => setIconsShown(place, true)}>
+          <Preview icons />
+        </PictureChoice>
+        <PictureChoice label="Off" selected={!shown} onSelect={() => setIconsShown(place, false)}>
+          <Preview icons={false} />
+        </PictureChoice>
+      </div>
     </SettingRow>
+  )
+}
+
+/** A made-up project for the card preview, so it looks the same before the learner has any. */
+const PREVIEW_PROJECT: ProjectLook = {
+  _id: "preview-card",
+  title: "Organic Chemistry",
+  colour: "green",
+  icon: "flask",
+}
+
+/** Made-up chats for the chat list preview, with names short enough to show whole beside an icon. */
+const PREVIEW_CHATS: { title: string; project: ProjectLook }[] = [
+  { title: "Benzene rings", project: { _id: "preview-1", title: "Chemistry", colour: "green", icon: "flask" } },
+  { title: "Magna Carta", project: { _id: "preview-2", title: "History", colour: "orange", icon: "castle" } },
+]
+
+/** Draws a small Library card, with its icon or without. */
+function ProjectCardPreview({ icons }: { icons: boolean }) {
+  const project = PREVIEW_PROJECT
+  return (
+    <span className="flex h-full flex-col justify-between p-3">
+      <span className="flex items-center gap-2 text-[13px] leading-[1.2] font-medium text-foreground">
+        {icons ? <ProjectIcon project={project} size="md" /> : null}
+        <span className="min-w-0">{project.title}</span>
+      </span>
+      <span className="flex gap-1">
+        <span className="h-1 flex-1 rounded-full bg-brand" />
+        <span className="h-1 flex-1 rounded-full bg-muted" />
+        <span className="h-1 flex-1 rounded-full bg-muted" />
+      </span>
+    </span>
+  )
+}
+
+/** Draws two rows of the chat list, with their icons or without. */
+function ChatRowsPreview({ icons }: { icons: boolean }) {
+  return (
+    <span className="flex h-full flex-col justify-center gap-2.5 px-3">
+      {PREVIEW_CHATS.map(({ title, project }) => (
+        <span key={project._id} className="flex items-center gap-2">
+          {icons ? <ProjectIcon project={project} size="sm" /> : null}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[11px] leading-3.5 font-medium text-foreground">{title}</span>
+            <span className="block truncate text-[10px] leading-3 font-normal text-muted-foreground">
+              {project.title}
+            </span>
+          </span>
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/**
+ * Renders one choice as a picture of how Blitz looks with it, over its name.
+ * @param selected Whether this is the learner's current choice, which outlines the picture.
+ * @param children The picture. It is decorative: the label names the choice.
+ */
+function PictureChoice({
+  label,
+  selected,
+  onSelect,
+  children,
+}: {
+  label: string
+  selected: boolean
+  onSelect: () => void
+  children: ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        "group min-w-0 flex-1 cursor-pointer rounded-2xl text-center text-[15px] font-medium outline-none sm:w-36 sm:flex-none",
+        selected ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          "relative block h-22 overflow-hidden rounded-2xl border border-border bg-background text-left group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          selected && "border-brand ring-1 ring-brand"
+        )}
+      >
+        {children}
+      </span>
+      <span className="mt-1.5 block">{label}</span>
+    </button>
   )
 }
 
@@ -114,19 +220,14 @@ export function AppearanceChoices() {
       <SettingRow title="Message box" stack>
         <div role="group" aria-label="Message box" className="flex gap-3">
           {MESSAGE_BOX_STYLES.map((option) => (
-            <button
+            <PictureChoice
               key={option.value}
-              type="button"
-              aria-pressed={messageBox === option.value}
-              onClick={() => setMessageBoxStyle(option.value)}
-              className={cn(
-                "group min-w-0 flex-1 cursor-pointer rounded-2xl text-center text-[15px] font-medium outline-none sm:w-36 sm:flex-none",
-                messageBox === option.value ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-              )}
+              label={option.label}
+              selected={messageBox === option.value}
+              onSelect={() => setMessageBoxStyle(option.value)}
             >
-              <MessageBoxPreview style={option.value} selected={messageBox === option.value} />
-              <span className="mt-1.5 block">{option.label}</span>
-            </button>
+              <MessageBoxPreview style={option.value} />
+            </PictureChoice>
           ))}
         </div>
       </SettingRow>
@@ -141,19 +242,12 @@ const PREVIEW_TEXT =
 /**
  * Draws a small message box over a reply, as a picture for one of the choices.
  * @param style The fill to show, drawn with the real box's classes.
- * @param selected Whether this is the learner's current choice, which outlines it.
  */
-function MessageBoxPreview({ style, selected }: { style: MessageBoxStyle; selected: boolean }) {
+function MessageBoxPreview({ style }: { style: MessageBoxStyle }) {
   return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "relative block h-22 overflow-hidden rounded-2xl border border-border bg-background px-3 pt-2 text-left group-focus-visible:ring-2 group-focus-visible:ring-ring",
-        selected && "border-brand ring-1 ring-brand"
-      )}
-    >
+    <>
       {/* Four lines: two above the box and two behind it, with none below, as in a chat. */}
-      <span className="block h-16 overflow-hidden text-[11px] leading-4 font-normal text-foreground">
+      <span className="mx-3 mt-2 block h-16 overflow-hidden text-[11px] leading-4 font-normal text-foreground">
         {PREVIEW_TEXT}
       </span>
       <span
@@ -166,6 +260,6 @@ function MessageBoxPreview({ style, selected }: { style: MessageBoxStyle; select
           <HugeiconsIcon icon={SendIcon} size={12} strokeWidth={2} />
         </span>
       </span>
-    </span>
+    </>
   )
 }

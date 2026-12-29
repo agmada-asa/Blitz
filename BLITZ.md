@@ -226,7 +226,7 @@ You choose this in the walkthrough, and can change it in **Settings › General 
 - **Theme** is light, dark, or whichever your device is using.
 - **Accent colour** is the colour of buttons, links and highlights.
 - **Message box** is **Glass**, which lets the page show through it, or **Solid**, which doesn't. It applies in chat, Ask Blitz and labs. The box for a mock exam is always solid.
-- **Project icons** and **Icons in chats** turn project icons off on the Library and project pages, and in the chat list and a chat's title. Each works on its own, and both are only in Settings.
+- **Project icons** and **Icons in chats** are each **On** or **Off**, with a picture of both. The first covers the Library and project pages, the second the chat list and a chat's title. Each works on its own, and both are only in Settings.
 
 ### Your data
 
