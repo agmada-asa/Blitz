@@ -9,6 +9,7 @@ How Blitz works, for anyone changing it. Start with [architecture](architecture.
 - [Architecture](architecture.md): processes, the background worker, code layout and data model
 - [Development](development.md): running a checkout, tests, CI and the website
 - [Test host](test-host.md): an isolated Blitz with sample data, for trying a change and taking screenshots
+- [Motion](motion.md): how screens move, and the shared pieces to use
 - [Configuration](configuration.md): the environment variables you can set
 - [Releasing](releasing.md): publishing a version
 

@@ -1,0 +1,22 @@
+# Motion
+
+Parts of Blitz move from where they were to where they are, so a change is easy to follow. The timing and the shared pieces are in one place. Use them instead of new keyframes.
+
+- **One curve.** Tailwind's `ease-out` and `EASE_OUT` in `lib/client/motion.ts` are the same. Short changes take 150 to 250 ms, things that travel 300 to 500 ms.
+- **`play`** in `lib/client/motion.ts` runs keyframes from a layout effect. It does nothing under reduced motion, so the finished state must already be in the markup.
+- **Nothing waits for an animation.** Buttons work while things move, and a new page can be pressed from its first frame. What leaves is a copy, or is `inert`, and has the `leaving-copy` class so it doesn't play its arrival again.
+
+| Piece | For |
+| --- | --- |
+| `PageTransition`, `PageLeaving` (`components/motion/page-transition.tsx`) | A page or tab sliding in, and the old one leaving. `PageContainer` and `AskBlitzLayout` already use them |
+| `Carried`, `useCarried` | Something that is on both sides of a change, such as a project's icon and name |
+| `SlidingPill` | The background of the chosen tab or option |
+| `RollingLabel` | Words that change in place. A `Button` that is only words does this by itself |
+| `Fold` | Opening and closing something by its height |
+| `LiveList` | Rows that open and close as they are added and removed. `PageList` is one |
+| `NextStep` | One question following another |
+| `DrawnMark` | A tick or cross that draws itself |
+| `SheetGrip` | Dragging a phone's sheet closed |
+| `fadeWindow` (`lib/client/fade-window.ts`) | A change of theme or accent |
+
+A reply's words come in at a steady pace however unevenly they arrive (`hooks/use-smooth-text.ts`, `lib/reveal-text.ts`), and the page glides after them (`components/chat/use-follow-latest.ts`).
