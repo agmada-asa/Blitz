@@ -1,0 +1,10 @@
+ok   even passages cut at 16,000 | {"results":2,"chars":16000,"halves":0}
+ok   even question cut at 500 in Convex | 2
+ok   even question cut at 500 by the app | 2
+ok   even earlier reply cut at 8,000 | {"lengths":[5,8000],"halves":0}
+ok   even earlier file cut at 24,000 | {"lengths":[24000],"halves":0}
+FAIL odd  passages cut at 16,000 | Server Error Function chatCitations.js:projectPassages failed. Could not parse return value as json: unexpected end of hex escape at line 1 column 32298 
+ok   odd  question cut at 500 in Convex | 2
+FAIL odd  question cut at 500 by the app | Server Error Invalid arguments provided 
+FAIL odd  earlier reply cut at 8,000 | Server Error Function workspaceChats.js:startTurn failed. Could not parse return value as json: unexpected end of hex escape at line 1 column 16415 
+FAIL odd  earlier file cut at 24,000 | Server Error Function workspaceChats.js:startTurn failed. Could not parse return value as json: unexpected end of hex escape at line 1 column 48375 

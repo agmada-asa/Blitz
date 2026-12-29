@@ -1,0 +1,10 @@
+ok   even passages cut at 16,000 | {"results":2,"chars":16000,"halves":0}
+ok   even question cut at 500 in Convex | 2
+ok   even question cut at 500 by the app | 2
+ok   even earlier reply cut at 8,000 | {"lengths":[5,8000],"halves":0}
+ok   even earlier file cut at 24,000 | {"lengths":[24000],"halves":0}
+ok   odd  passages cut at 16,000 | {"results":2,"chars":15999,"halves":0}
+ok   odd  question cut at 500 in Convex | 2
+ok   odd  question cut at 500 by the app | 2
+ok   odd  earlier reply cut at 8,000 | {"lengths":[5,7999],"halves":0}
+ok   odd  earlier file cut at 24,000 | {"lengths":[23999],"halves":0}
