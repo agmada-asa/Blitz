@@ -1223,3 +1223,35 @@ test("a message with only a file starts a chat named after it, and is sent again
     "These are subnetting notes.",
   ])
 })
+
+test("titles, saved files and a rebuilt conversation are cut between characters", async () => {
+  const api = await handlers()
+  // Two offsets one code unit apart, so one of them puts each cut inside an emoji.
+  for (const offset of ["", "x"]) {
+    const db = new MemoryDb()
+    const text = offset + "😀".repeat(30_000)
+    const start = (args: Record<string, unknown>) =>
+      api.startTurn!({ db }, { attachments: [], ...args }) as Promise<{
+        chatId: string
+        assistantMessageId: string
+        replayContext: { messages: { content: string }[]; attachments: { text: string }[] }
+      }>
+    const first = await start({
+      clientMessageId: "one",
+      message: text.slice(0, 200 + offset.length),
+      attachments: ["a.md", "b.md", "c.md", "d.md", "e.md"].map((label) => ({ kind: "file", label, text })),
+    })
+    await db.patch(first.assistantMessageId, { status: "completed", content: text })
+    await db.patch(first.chatId, { status: "idle", activeMessageId: undefined })
+    const { replayContext } = await start({ chatId: first.chatId, clientMessageId: "two", message: "Go on" })
+
+    // Convex refuses half a character, so nothing saved or returned may hold one.
+    for (const row of db.rows)
+      for (const [field, value] of Object.entries(row))
+        assert.ok(typeof value !== "string" || value.isWellFormed(), `${row.table}.${field}`)
+    assert.ok(replayContext.messages.every(({ content }) => content.isWellFormed()))
+    assert.equal(replayContext.messages.length, 2)
+    // Room too small for one character doesn't add an empty file.
+    assert.ok(replayContext.attachments.every(({ text }) => text && text.isWellFormed()))
+  }
+})

@@ -6,6 +6,7 @@ import { isChatAccess, type ChatAccess } from "../chat-access.ts"
 import { isChatFolderId } from "../chat-folder.ts"
 import { parseMentions, type ChatMention } from "../chat-mentions.ts"
 import { requestText } from "../chat-request-text.ts"
+import { characterBoundary, cutText } from "../cut-text.ts"
 import {
   CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
@@ -561,7 +562,7 @@ export function parseWorkspaceChatRequest(
 function boundedText(value: string, maximum: number): string {
   if (value.length <= maximum) return value
   const marker = "\n[remaining context omitted by Blitz]"
-  return `${value.slice(0, maximum - marker.length)}${marker}`
+  return `${cutText(value, maximum - marker.length)}${marker}`
 }
 
 /** What the learner asks by sending only files, links or a card. */
@@ -598,7 +599,9 @@ export function overflowContinuationMessage(
   message: string,
   partial: string
 ): string {
-  const tail = partial.slice(-OVERFLOW_TAIL_CHARACTERS).trim()
+  const tail = partial
+    .slice(characterBoundary(partial, Math.max(0, partial.length - OVERFLOW_TAIL_CHARACTERS)))
+    .trim()
   if (!tail) return message
   return `${message}\n\nYour reply to this was cut off because the conversation ran out of room, and it was compacted to free space. The reply so far ended with:\nPARTIAL REPLY END BEGIN\n${tail}\nPARTIAL REPLY END END\nContinue from exactly where it stopped. Do not repeat anything already written and do not restart the reply.`
 }
@@ -608,7 +611,7 @@ export function combineWorkspaceChatContinuation(
   prefix: string,
   continuation: string
 ): string {
-  return `${prefix}${continuation}`.slice(0, 250_000)
+  return cutText(`${prefix}${continuation}`, 250_000)
 }
 
 /**
@@ -651,7 +654,9 @@ export function mergeWorkspaceChatReplay(
     )
       continue
     else files += 1
-    const text = attachment.text.slice(0, remainingCharacters)
+    const text = cutText(attachment.text, remainingCharacters)
+    // The last code unit of room can be too little for a whole character.
+    if (!text) break
     earlier.push({ ...attachment, text })
     remainingCharacters -= text.length
   }
@@ -866,6 +871,6 @@ export function chatSearches(
     ...(annotations ?? []).map((annotation) => annotation.selectedText),
   ].join(" ")
   return [asked, card ? `${card.title} ${card.question ?? ""}` : ""]
-    .map((text) => text.slice(0, 500).trim())
+    .map((text) => cutText(text, 500).trim())
     .filter(Boolean)
 }

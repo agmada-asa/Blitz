@@ -1,5 +1,7 @@
 /** Contains deterministic, deployment independent retrieval ranking and context bounds. */
 
+import { cutText } from "./cut-text.ts"
+
 /** Maximum chunks returned by one retrieval request. */
 export const MAX_RETRIEVAL_RESULTS = 20
 /** Maximum characters allowed in assembled cited context. */
@@ -31,12 +33,9 @@ export function appendBoundedResult<
   const prefixLength = result.citation.sourceFilename.length + 2
   if (remaining <= prefixLength) return count
   const textBudget = remaining - prefixLength
-  results.push(
-    result.text.length <= textBudget
-      ? result
-      : { ...result, text: result.text.slice(0, textBudget) }
-  )
-  return count + prefixLength + Math.min(result.text.length, textBudget)
+  const text = cutText(result.text, textBudget)
+  results.push(text === result.text ? result : { ...result, text })
+  return count + prefixLength + text.length
 }
 
 /** Deduplicates cited results in order while enforcing a hard context character cap. */

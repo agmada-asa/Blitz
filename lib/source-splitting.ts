@@ -1,5 +1,7 @@
 /** Splits large extracted source text into bounded, attributed upload parts. */
 
+import { characterBoundary } from "./cut-text.ts"
+
 /** Maximum extracted text accepted before asking the user to choose smaller files. */
 export const MAX_SPLITTABLE_SOURCE_LENGTH = 2_000_000
 
@@ -19,25 +21,13 @@ export type SourcePart = {
   text: string
 }
 
-/** Moves a hard boundary away from the middle of a UTF-16 surrogate pair. */
-function safeCodeUnitBoundary(text: string, boundary: number): number {
-  if (
-    boundary > 0 &&
-    boundary < text.length &&
-    /[\uD800-\uDBFF]/.test(text[boundary - 1]!) &&
-    /[\uDC00-\uDFFF]/.test(text[boundary]!)
-  )
-    return boundary - 1
-  return boundary
-}
-
 /** Chooses a nearby line or whitespace boundary without dropping characters. */
 function choosePartEnd(
   text: string,
   start: number,
   maxBodyLength: number
 ): number {
-  const hardEnd = safeCodeUnitBoundary(
+  const hardEnd = characterBoundary(
     text,
     Math.min(text.length, start + maxBodyLength)
   )
@@ -52,7 +42,7 @@ function choosePartEnd(
   for (let index = hardEnd; index > preferredStart; index -= 1) {
     if (/\s/.test(text[index - 1]!)) return index
   }
-  return hardEnd > start ? hardEnd : safeCodeUnitBoundary(text, start + 1)
+  return hardEnd > start ? hardEnd : characterBoundary(text, start + 1)
 }
 
 /** Returns bounded parts whose concatenated bodies exactly equal the input. */

@@ -1,5 +1,6 @@
 /** Maps workspace chat errors to safe recovery copy for the stream and saved transcript. */
 
+import { cutText } from "../cut-text.ts"
 import { SavedModelSettingsError } from "./ai-model-settings.ts"
 import { CardChatError } from "./card-chat.ts"
 
@@ -89,5 +90,5 @@ export function workspaceChatFailureDetail(error: unknown): string | undefined {
         : undefined
   }
   const detail = messages.join(": ").replace(/\s+/g, " ")
-  return detail ? detail.slice(0, MAX_FAILURE_DETAIL_LENGTH) : undefined
+  return detail ? cutText(detail, MAX_FAILURE_DETAIL_LENGTH) : undefined
 }

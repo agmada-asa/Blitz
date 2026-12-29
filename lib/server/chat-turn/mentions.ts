@@ -14,6 +14,7 @@ import type { Id } from "../../../convex/_generated/dataModel.js"
 import { MENTION_KINDS, type ChatMention } from "../../chat-mentions.ts"
 import { requestText } from "../../chat-request-text.ts"
 import { citationLinkProse, passageScore, sourcePassages } from "../../citations.ts"
+import { cutText } from "../../cut-text.ts"
 import { readTaughtLesson, withoutCitationLabels } from "../../refresh.ts"
 import { CardChatError } from "../card-chat.ts"
 import { labFolderPath, readLabManifest } from "../labs/app-folders.ts"
@@ -82,7 +83,7 @@ export function mentionExcerpt(text: string, limit: number, question: string): s
     .sort((a, b) => b.score - a.score)
     .forEach(({ index }) => take(index))
   // One passage can be longer than all the room there is.
-  if (!chosen.size) return text.slice(0, limit)
+  if (!chosen.size) return cutText(text, limit)
   let written = ""
   let previous = -1
   for (const index of [...chosen].sort((a, b) => a - b)) {
@@ -200,7 +201,7 @@ async function lessonMention(
       const filesLength = lesson.files.reduce((sum, { text }) => sum + text.length, 0)
       const [lessonRoom, fileRoom] = shareRoom([lessonText.length, filesLength], room - answerRoom)
       const rooms = shareRoom(lesson.files.map(({ text }) => text.length), fileRoom)
-      return write({
+      const text = write({
         lesson: mentionExcerpt(lessonText, lessonRoom, question),
         // Whole answers only, latest first.
         answers:
@@ -208,7 +209,8 @@ async function lessonMention(
             ? answers
             : answers.slice(0, Math.max(0, answers.lastIndexOf("\n- ", answerRoom))),
         files: lesson.files.map((file, index) => fileWithin(file, rooms[index], question)),
-      }).slice(0, limit)
+      })
+      return cutText(text, limit)
     },
     full: write({
       lesson: lessonText,
@@ -247,10 +249,11 @@ async function labMention(
     projectId: lab.projectId,
     within: (limit) => {
       const [workRoom, codeRoom] = shareRoom([work.length, code.length], Math.max(0, limit - headings))
-      return write({
+      const text = write({
         work: mentionExcerpt(work, workRoom, question),
         code: mentionExcerpt(code, codeRoom, question),
-      }).slice(0, limit)
+      })
+      return cutText(text, limit)
     },
     full: write({ work, code }),
   }
@@ -381,7 +384,7 @@ export async function withMentions(
         text,
         mention: { type: mention.type, id: mention.id },
         ...(found.projectId ? { projectId: found.projectId } : {}),
-        ...(found.full.length > text.length ? { fullText: found.full.slice(0, MAX_FULL_TEXT) } : {}),
+        ...(found.full.length > text.length ? { fullText: cutText(found.full, MAX_FULL_TEXT) } : {}),
         ...(found.partial || found.full.length > MAX_FULL_TEXT ? { fullTextPartial: true } : {}),
         ...(found.chunkIds?.length ? { chunkIds: found.chunkIds } : {}),
       }

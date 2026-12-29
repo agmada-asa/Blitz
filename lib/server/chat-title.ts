@@ -15,6 +15,7 @@ import {
   resolveCheapestAiModelSelection,
   type AiProviderId,
 } from "../ai-model-settings.ts"
+import { cutText } from "../cut-text.ts"
 import { getCodexModelCatalog } from "./providers/codex-models.ts"
 import { runProviderTextTurn } from "./providers/run-text-turn.ts"
 
@@ -38,7 +39,7 @@ export function buildChatTitlePrompt(
   message: string,
   contextLabels: readonly string[] = []
 ): string {
-  const cleanMessage = message.trim().slice(0, 2_000)
+  const cleanMessage = cutText(message.trim(), 2_000)
   const contextSnippet = contextLabels.length
     ? `Context items attached to this chat: ${contextLabels.join(", ")}\n\n`
     : ""
