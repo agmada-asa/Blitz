@@ -10,12 +10,14 @@ import { useQuery, type ConvexReactClient } from "convex/react"
 import { useMemo, useState } from "react"
 
 import { api } from "@/convex/_generated/api"
+import { useLastResult } from "@/hooks/use-last-result"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { localDayStart, summarizeToday } from "@/lib/progress"
 
 /**
  * Returns today's summary in the shape of `api.progress.today`, or undefined
- * while it loads. `dueConcepts` is counted only up to one review session, so
+ * until it first loads; each new minute keeps the last summary until its own
+ * arrives. `dueConcepts` is counted only up to one review session, so
  * `review.waiting` is always 0; a screen that shows the whole backlog needs
  * `api.progress.today`.
  */
@@ -26,10 +28,13 @@ export function useToday() {
   const dayStart = localDayStart(now, tzOffsetMinutes)
   const history = useQuery(api.progress.todayHistory, { dayStart, tzOffsetMinutes })
   const live = useQuery(api.progress.todayLive, { dayStart, now })
-  return useMemo(
+  const summary = useMemo(
     () => (history && live ? summarizeToday(history, live, tzOffsetMinutes, now) : undefined),
     [history, live, tzOffsetMinutes, now]
   )
+  // The finished summary is kept, not its two halves: at midnight they can
+  // arrive apart, and joining different days would count some XP on the wrong one.
+  return useLastResult(summary, "today")
 }
 
 /** Reads the same summary once, outside a subscription. */

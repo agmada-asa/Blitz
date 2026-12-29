@@ -13,13 +13,15 @@ import { PageContainer } from "@/components/page-container"
 import { TodayPanel } from "@/components/progress/today-panel"
 import { ProjectGrid } from "@/components/projects/project-grid"
 import { api } from "@/convex/_generated/api"
+import { useLastResult } from "@/hooks/use-last-result"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 
 /** Renders the first-time steps, or the Today panel and the live project library. */
 export default function Page() {
   const now = useMinuteClock()
   const projects = useQuery(api.projects.listProjects)
-  const progress = useQuery(api.units.libraryProgress, { now })
+  // Kept through each new minute, or the cards would lose their progress and change order.
+  const progress = useLastResult(useQuery(api.units.libraryProgress, { now }), "library")
   const newProject = useNewProjectDialog()
   const firstTime = projects?.length === 0
 
