@@ -8,6 +8,7 @@
 
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from "react"
 
+import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
 import { prefersStill } from "@/lib/client/motion"
 
 /** How far from the end, in pixels, still counts as reading the newest message. */
@@ -155,10 +156,19 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     const onTouchMove = (event: TouchEvent): void => {
       if ((event.touches[0]?.clientY ?? 0) - touchY > 4) hold()
     }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const { key, target } = event
+      const up = key === "ArrowUp" || key === "PageUp" || key === "Home" || (key === " " && event.shiftKey)
+      if (!up || event.defaultPrevented || isTypingTarget(target) || scroller.scrollTop <= 0) return
+      // Keys pressed with nothing in focus scroll the page's only scroller, which is this one.
+      if (target === document.body || (target instanceof Node && scroller.contains(target))) hold()
+    }
+    window.addEventListener("keydown", onKeyDown)
     scroller.addEventListener("wheel", onWheel, { passive: true })
     scroller.addEventListener("touchstart", onTouchStart, { passive: true })
     scroller.addEventListener("touchmove", onTouchMove, { passive: true })
     return () => {
+      window.removeEventListener("keydown", onKeyDown)
       scroller.removeEventListener("wheel", onWheel)
       scroller.removeEventListener("touchstart", onTouchStart)
       scroller.removeEventListener("touchmove", onTouchMove)

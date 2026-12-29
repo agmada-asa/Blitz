@@ -40,6 +40,7 @@ const REACT = `
     if (changed(own.deps, deps)) effects.push(run)
     own.deps = deps
   }
+  export const useEffect = useLayoutEffect
   export const mount = () => { slots = [] }
   export const draw = (hook) => {
     at = 0; effects = []
@@ -82,11 +83,34 @@ async function loadHook() {
 const { useFollowLatest: hook, draw, mount } = await loadHook()
 /** Reports a change of size to the hook, as the browser does after laying the page out. */
 let resized = (): void => {}
+/** Presses a key with nothing in focus, or in what was given. */
+let press = (_: { key: string; shiftKey?: boolean; target?: object }): void => {}
+/** An element, as far as finding where a key was pressed goes. */
+class FakeElement {
+  isContentEditable = false
+  field: boolean
+  /** @param field Whether it is somewhere to type. */
+  constructor(field: boolean) {
+    this.field = field
+  }
+  /** Finds itself when it is a field, which is all it is asked. */
+  closest() {
+    return this.field ? this : null
+  }
+}
+const body = new FakeElement(false)
 Object.assign(globalThis, {
   window: {
     requestAnimationFrame: (run: () => void) => run(),
     matchMedia: () => ({ matches: false }),
+    addEventListener: (name: string, listener: (event: object) => void) => {
+      if (name === "keydown") press = (event) => listener({ target: body, ...event })
+    },
+    removeEventListener: () => {},
   },
+  document: { body },
+  HTMLElement: FakeElement,
+  Node: FakeElement,
   ResizeObserver: class {
     /** Keeps the newest observer's callback; the hook has one at a time. */
     constructor(callback: () => void) {
@@ -283,6 +307,25 @@ test("new content is glided to over several frames, which the reader can stop", 
     assert.equal(chat.fromEnd(), 0)
   } finally {
     window.requestAnimationFrame = requestAnimationFrame
+  }
+})
+
+test("a key that scrolls up stops following, but not one pressed while typing", () => {
+  const chat = openChat(3_000)
+  chat.scroll(9_999)
+  chat.add(300)
+  press({ key: "ArrowUp", target: new FakeElement(true) })
+  press({ key: " " })
+  chat.write(100)
+  assert.equal(chat.fromEnd(), 0)
+  for (const key of [{ key: "ArrowUp" }, { key: "PageUp" }, { key: " ", shiftKey: true }]) {
+    press(key)
+    const { scrollTop } = chat.scroller
+    chat.write(100)
+    assert.equal(chat.scroller.scrollTop, scrollTop, key.key)
+    chat.scroll(9_999)
+    chat.write(100)
+    assert.equal(chat.fromEnd(), 0)
   }
 })
 
