@@ -121,8 +121,8 @@ Object.assign(globalThis, {
   },
 })
 
-/** Opens a conversation of a given height, read from the top as chats open. */
-function openChat(height: number) {
+/** Opens a conversation of a given height, read from the top as chats open, on its own or beside a lesson. */
+function openChat(height: number, beside = false) {
   mount()
   const scroller = {
     scrollTop: 0,
@@ -153,7 +153,7 @@ function openChat(height: number) {
   let follow: ReturnType<typeof useFollowLatest>
   /** Draws the conversation as it now is. */
   const render = (): void => {
-    const { result, commit } = draw(() => hook(count, latest, writing))
+    const { result, commit } = draw(() => hook(count, latest, writing, beside))
     follow = result
     follow.scrollerRef.current = scroller as unknown as HTMLDivElement
     commit()
@@ -327,6 +327,15 @@ test("a key that scrolls up stops following, but not one pressed while typing", 
     chat.write(100)
     assert.equal(chat.fromEnd(), 0)
   }
+})
+
+test("a key that scrolls the lesson beside a chat doesn't stop the chat following", () => {
+  const chat = openChat(3_000, true)
+  chat.scroll(9_999)
+  chat.add(300)
+  press({ key: "PageUp" })
+  chat.write(100)
+  assert.equal(chat.fromEnd(), 0)
 })
 
 test("a jump to an earlier message isn't pulled back by a reply being written", () => {

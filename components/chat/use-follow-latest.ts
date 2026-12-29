@@ -40,10 +40,11 @@ function distanceFromEnd(scroller: HTMLElement): number {
  * @param count - Messages in the conversation; 0 while it loads or is empty.
  * @param latest - Text of the newest one, which grows as it is written.
  * @param writing - Whether the newest one is a reply still being written.
+ * @param beside - Whether something else on the page scrolls too, such as a lesson the chat is beside.
  * @returns The scroller's ref and handlers, and ways to start and stop following. The
  *   messages must be the scroller's first child.
  */
-export function useFollowLatest(count: number, latest: string | undefined, writing: boolean) {
+export function useFollowLatest(count: number, latest: string | undefined, writing: boolean, beside = false) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [scrolledUp, setScrolledUp] = useState(false)
   /** Whether new content takes the reader with it. */
@@ -160,8 +161,9 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
       const { key, target } = event
       const up = key === "ArrowUp" || key === "PageUp" || key === "Home" || (key === " " && event.shiftKey)
       if (!up || event.defaultPrevented || isTypingTarget(target) || scroller.scrollTop <= 0) return
-      // Keys pressed with nothing in focus scroll the page's only scroller, which is this one.
-      if (target === document.body || (target instanceof Node && scroller.contains(target))) hold()
+      // With nothing in focus they scroll the page, which is this chat unless it is beside something.
+      const isHere = target === document.body ? !beside : target instanceof Node && scroller.contains(target)
+      if (isHere) hold()
     }
     window.addEventListener("keydown", onKeyDown)
     scroller.addEventListener("wheel", onWheel, { passive: true })
@@ -173,7 +175,7 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
       scroller.removeEventListener("touchstart", onTouchStart)
       scroller.removeEventListener("touchmove", onTouchMove)
     }
-  }, [writing, hold])
+  }, [writing, beside, hold])
 
   // Catches what the text above doesn't show: thoughts and tool activity making the reply taller, and
   // a chat coming back into sight. A finished chat is left alone, as what grows there is being used.

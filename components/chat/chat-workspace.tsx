@@ -281,7 +281,8 @@ export function ChatWorkspace({
     messages.length,
     messages.at(-1)?.content,
     // The last phrases are still coming in for a while after the reply has ended.
-    useStaysOn(revealing || messages.at(-1)?.status === "running", REPLY_SETTLES_MS)
+    useStaysOn(revealing || messages.at(-1)?.status === "running", REPLY_SETTLES_MS),
+    embedded
   )
   const showScrollbar = useFadingScrollbar(scrollerRef)
   const { markers, hasRoom, reading, jump } = useMessageMarkers(messages, {
