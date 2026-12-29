@@ -68,7 +68,7 @@ import { useStaysOn } from "@/hooks/use-stays-on"
 import { rememberSent } from "@/lib/client/motion"
 import { cn } from "@/lib/utils"
 
-/** How long the end of a reply can still be arriving on screen after it was written, in milliseconds. */
+/** How long the page still follows once a reply's last words are shown, while its line of work folds away, in milliseconds. */
 const REPLY_SETTLES_MS = 900
 
 /** Openers offered on a new chat; pressing one puts it in the composer to edit or send. */
@@ -263,6 +263,8 @@ export function ChatWorkspace({
   const live = useLiveReply({ chatId, chat, onError: setError })
   const editing = useMessageEditing()
   const messages = chat?.messages ?? NO_MESSAGES
+  /** Whether a reply's words are still coming in, which goes on after it has been written. */
+  const [revealing, setRevealing] = useState(false)
   const {
     scrollerRef,
     scrolledUp,
@@ -278,8 +280,8 @@ export function ChatWorkspace({
   } = useFollowLatest(
     messages.length,
     messages.at(-1)?.content,
-    // The last phrases are still being shown for a moment after the reply has ended.
-    useStaysOn(messages.at(-1)?.status === "running", REPLY_SETTLES_MS)
+    // The last phrases are still coming in for a while after the reply has ended.
+    useStaysOn(revealing || messages.at(-1)?.status === "running", REPLY_SETTLES_MS)
   )
   const showScrollbar = useFadingScrollbar(scrollerRef)
   const { markers, hasRoom, reading, jump } = useMessageMarkers(messages, {
@@ -613,6 +615,7 @@ export function ChatWorkspace({
                 onAnnotated={composer.focus}
                 onEditing={() => setError("")}
                 onCopyFailed={() => setError("This message could not be copied.")}
+                onRevealing={setRevealing}
               />
             ) : (
               <EmptyConversation

@@ -9,7 +9,7 @@
  * hooks' own objects, which are new on every render.
  */
 
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { AnnotatedAssistantMessage } from "@/components/chat/annotated-assistant-message"
 import type {
@@ -189,6 +189,8 @@ type RowActions = {
   saveAnnotation: (id: string, note: string, withEnter?: boolean) => void
   removeAnnotation: DraftAnnotations["remove"]
   toggleAnnotation: DraftAnnotations["toggle"]
+  /** Notes that a reply's words are still coming in, or that they are all there. */
+  setRevealing: (revealing: boolean) => void
 }
 
 /** Why the chat's latest reply stopped, and who was writing it. */
@@ -270,6 +272,11 @@ function ReplyBody({
 }) {
   const { findPage, quizSaving, failure } = reply
   const { shown, writing } = useSmoothText(message.content, message.status === "running")
+  useEffect(() => {
+    if (!writing) return
+    actions.setRevealing(true)
+    return () => actions.setRevealing(false)
+  }, [writing, actions])
   /** Opens a source of this reply. Kept the same, so the parts already written aren't drawn again. */
   const openCitation = useCallback(
     (citation: CitationLink): void => actions.openSource(message.id, citation.id),
@@ -563,6 +570,7 @@ export const MessageRow = memo(function MessageRow({
  * @param props.onAnnotated - Called as Enter saves an annotation, so the next one can send it.
  * @param props.onEditing - Called as a message opens for editing.
  * @param props.onCopyFailed - Called when a message couldn't be copied.
+ * @param props.onRevealing - Called as a reply's words start coming in, and once they are all there.
  */
 export function ChatMessages({
   chat,
@@ -580,6 +588,7 @@ export function ChatMessages({
   onAnnotated,
   onEditing,
   onCopyFailed,
+  onRevealing,
 }: {
   chat: SavedChat
   embedded: boolean
@@ -596,6 +605,7 @@ export function ChatMessages({
   onAnnotated: () => void
   onEditing: () => void
   onCopyFailed: () => void
+  onRevealing: (revealing: boolean) => void
 }) {
   const { messages } = chat
   const [copiedId, setCopiedId] = useState<string>()
@@ -635,6 +645,7 @@ export function ChatMessages({
     },
     removeAnnotation: annotations.remove,
     toggleAnnotation: annotations.toggle,
+    setRevealing: onRevealing,
   })
 
   /** Gathers what one reply shows from the rest of the chat. */

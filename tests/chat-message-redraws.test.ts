@@ -155,6 +155,7 @@ const HARNESS = `
       onOpenSource: () => {},
       onEditing: () => {},
       onCopyFailed: () => {},
+      onRevealing: () => {},
     })
   }
 
