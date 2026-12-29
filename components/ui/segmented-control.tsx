@@ -1,5 +1,5 @@
 /**
- * A pill of two to four choices where one is always on, such as how a list is
+ * A pill of a few short choices where one is always on, such as how a list is
  * grouped or which theme is used. It matches the tabs in a page's header; use
  * those instead when each choice has its own address.
  */

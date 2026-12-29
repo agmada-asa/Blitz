@@ -49,8 +49,8 @@ has an outline (`startFirstQuestionBank` in `lib/server/question-bank.ts`,
 called from the Teach turn in `lib/server/chat-turn/teach.ts`), so
 Practice and Review have questions by the time the pre-check is done. When the
 outline lists concepts, every generated question is tagged with one of them.
-Later batches are written on request, from the unit's menu under **Questions by
-unit** on the Practice tab.
+Later batches are written on request, by choosing the unit in the practice
+quiz's card on the Practice tab.
 
 ## Saving chat quizzes
 
@@ -65,11 +65,22 @@ same question, and `practice.chatQuizTargets` tells the chat which quizzes are
 already saved. Saved questions are drilled and shown in the feed like
 generated ones.
 
-## Drills
+## Practice quizzes
 
-`/projects/[projectId]/practice/drill` asks ten questions, optionally for one
-unit (`?unit=`), only weak topics (`?focus=weak`), or only chosen concepts
-(`?concepts=<id>,<id>`, at most 30). A unit's **Test** tab is the same drill
+A practice quiz is called a drill in the code and in its address, which keeps
+older links working. `/projects/[projectId]/practice/drill` asks ten questions,
+or up to 100 with `?count=`, optionally for one unit (`?unit=`), only topics of
+some strengths (`?strength=weak,new`), or only chosen concepts
+(`?concepts=<id>,<id>`, at most 30). `?focus=weak` is the earlier way to write
+`?strength=weak`. `lib/practice-quiz.ts` writes and reads these.
+
+The card on the Practice tab (`components/practice/practice-quiz-panel.tsx`)
+counts topics and questions by strength from `practice.overview`, for the
+project or the chosen unit. It offers only amounts there are enough questions
+for, ending in **All** while one quiz can hold them. A topic only exam papers
+cover counts as a topic but has no questions to ask.
+
+A unit's **Test** tab is the same drill, with ten questions
 over that unit. `practice.drill` orders them with `selectDrillQuestions`
 (`lib/drill.ts`): questions answered wrongly first, then concepts due for
 review, then unanswered questions on weak concepts, then the rest, avoiding the
@@ -87,7 +98,7 @@ its review history.
 
 ## The question screen
 
-Drills, a unit's Test tab, Review and Questions share one
+Practice quizzes, a unit's Test tab, Review and Questions share one
 screen in `components/study/`:
 
 - `StudyScreen` is the frame: one reading column, and a bar at the bottom that
@@ -118,7 +129,7 @@ hold the pane for all of them.
 | Asked from | Attached | Message |
 | --- | --- | --- |
 | A question answered incorrectly | The question, as the chat's card | `missedQuestionPrompt` (`lib/drill.ts`) |
-| The results of a drill, test or Review round | The score and the questions answered incorrectly as text, and the project | `roundPrompt` |
+| The results of a practice quiz, test or Review round | The score and the questions answered incorrectly as text, and the project | `roundPrompt` |
 | A page with nothing more particular on it | The project and what the page is, as text | None |
 | A topic in exam results | The topic, its units, score and questions that lost marks as text, and the project | `topicPrompt` |
 | An exam choice question that lost marks | The question, as the chat's card | `examQuestionPrompt` |
@@ -250,8 +261,8 @@ the few before each sitting that can affect its combo bonus.
 
 **Exam readiness** on the Practice tab (`progress.readiness`) is the share
 of the module's concepts the learner would likely recall today: the mean FSRS
-recall probability with never-answered concepts counted as zero, shown with
-how many concepts are practised and the recall on those.
+recall probability with never-answered concepts counted as zero. It covers the
+whole module, whichever unit the practice quiz is set to.
 
 The Today panel (`components/progress/today-panel.tsx`) sits above the projects
 in the Library (`/`). It links to the Teach session to continue and to a

@@ -45,11 +45,11 @@ To test and record a flow, use the same browser from a script:
 ```js
 import { openTestHost } from "/path/to/worktree/scripts/test-host/browser.mjs"
 
-const host = await openTestHost({ size: "phone", out: "evidence", record: "drill" })
+const host = await openTestHost({ size: "phone", out: "evidence", record: "quiz" })
 await host.go("practice")
-await host.page.getByRole("link", { name: "Start drill" }).click()
+await host.page.getByRole("link", { name: /^Start/ }).click()
 await host.settle()
-await host.shot("drill")
+await host.shot("quiz")
 console.log(await host.close(), host.errors)
 ```
 

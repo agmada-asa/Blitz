@@ -24,8 +24,8 @@ import { cn } from "@/lib/utils"
 /** Goal presets, described by roughly what each takes. */
 const GOALS = [
   { xp: 30, detail: "A few questions" },
-  { xp: 50, detail: "One section and a short drill" },
-  { xp: 100, detail: "Two sections and a drill" },
+  { xp: 50, detail: "One section and a short practice quiz" },
+  { xp: 100, detail: "Two sections and a practice quiz" },
   { xp: 150, detail: "A whole unit" },
 ] as const
 

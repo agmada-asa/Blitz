@@ -17,7 +17,7 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 ## Practise
 
 - **Review** brings back questions from all your projects when it's time to see them again.
-- A drill picks questions from one project and favours your weak topics.
+- A practice quiz picks questions from one project and favours your weak topics.
 - A mock exam is written to your own request, such as a quick timed test or written questions only.
 
 ## Exams
@@ -104,12 +104,14 @@ These tabs sit beside every unit's lesson.
 
 ### Practice
 
-A project's **Practice** tab has two things to do, a **Drill** and a **Mock exam**, then how ready you are and your exams.
+A project's **Practice** tab has two things to do, a **Practice quiz** and a **Mock exam**, then your exams.
 
-- **Drill** runs 10 questions and favours the topics you get wrong most. Choose the whole project or one unit, then **Start**.
-- A unit with no questions yet shows **Create**, which writes some. While they're being written it shows how many there are so far, and you can drill those straight away; the next drill picks up the newer ones. If writing stops part way, the questions already written stay. **Create 15 more** adds to a unit that has some.
+- **Practice quiz** asks questions on the topics you get wrong most first. It also shows how ready you are for an exam, and how many topics are **Strong**, **Learning**, **Needs work** or **Not practised**.
+- To practise only some topics, press one or more of those, such as **Needs work** and **Not practised**. Press one again to take it off.
+- Choose the whole project or one unit, and 10, 15, 25, 50 or 100 questions, then **Start**. **All** asks every question there is.
+- A unit with no questions yet has **Create 15 questions**. While they're being written it shows how many there are so far, and you can start on those straight away; the next quiz picks up the newer ones. If writing stops part way, the questions already written stay. **Create 15 more questions** adds to a unit that has some.
+- At the end of a quiz, **Retry incorrect** asks the ones you got wrong again.
 - **Mock exam** writes a paper from your material to your own request: see [Exams](#exams).
-- At the end of a drill, **Retry incorrect** asks the ones you got wrong again.
 
 Questions are mostly single choice, multiple answers or true and false, with fill-in-the-blank, ordering, matching and code output where they fit. Reading a question or skipping it never counts as answering it.
 
@@ -168,7 +170,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
 - A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
-- Under a reply, **Start drill** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
+- Under a reply, **Start practice quiz** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
 - To change a message you've sent, press the pencil under it. The new version replaces it, and the replies and messages after it are removed. To keep them, choose **Continue in a new chat** first and edit the message there.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - Access is how much the agent can do before it asks you. It belongs to the chat, and you can change it at any time for the next message:
@@ -247,7 +249,7 @@ These apply to Blitz installed from GitHub. The downloaded Mac app doesn't have 
 
 - **"Can't reach Blitz" or "Reconnecting to Blitz…"**: the page has lost the computer running Blitz. Check that it's awake and Blitz is open. On a phone, check that both are on the same Wi‑Fi or Tailscale.
 - **Lessons and chat won't start**: open **Settings › AI** and check that an agent is connected and up to date.
-- **You've hit a usage limit**: choose another agent where Blitz offers one, or wait for your plan's limit to reset. Review, drills and tests on questions you already have don't use your plan.
+- **You've hit a usage limit**: choose another agent where Blitz offers one, or wait for your plan's limit to reset. Review, practice quizzes and tests on questions you already have don't use your plan.
 - **A PDF can't be read**: it's probably a scan. Run OCR on it elsewhere and add it again.
 - **There's no microphone or Talk button**: the computer running Blitz isn't an Apple silicon Mac.
 - **An older Blitz won't open your data**: a newer version has already changed it. Install the newest version.

@@ -30,15 +30,13 @@ import {
   type DrillCandidate,
 } from "../lib/drill"
 import type { FeedUnitRanking } from "../lib/feed-plan"
+import { DEFAULT_QUIZ_LENGTH, MAX_QUIZ_LENGTH } from "../lib/practice-quiz"
 
 /** A generation run older than this is treated as abandoned. */
 const GENERATION_LEASE_MS = 10 * 60 * 1000
 
 /** Characters of extracted text per source returned for a generation prompt. */
 const MAX_GENERATION_SOURCE_TEXT = 300_000
-
-/** Most questions a drill returns at once. */
-const MAX_DRILL_QUESTIONS = 30
 
 /** Question formats a drill can ask. */
 const QUESTION_TYPES = new Set([
@@ -489,6 +487,8 @@ type ConceptSummary = {
   strength: ConceptStrength
   attempts: number
   accuracy: number | null
+  /** Questions a practice quiz can ask on it. None when only exam papers cover it. */
+  questionCount: number
 }
 
 /**
@@ -537,7 +537,9 @@ export const overview = query({
         if (item.lastOutcome === "correct") correct += 1
         else missed += 1
       }
-      const drillableConcepts = new Set(items.map((item) => String(item.conceptId)))
+      const questionCounts = new Map<string, number>()
+      for (const { conceptId } of items)
+        questionCounts.set(String(conceptId), (questionCounts.get(String(conceptId)) ?? 0) + 1)
       const concepts: ConceptSummary[] = []
       for (const conceptId of [...new Set(allQuestions.map((item) => item.conceptId))]) {
         const concept = await ctx.db.get(conceptId)
@@ -551,6 +553,7 @@ export const overview = query({
           strength: conceptStrength(history),
           attempts: history.attempts,
           accuracy: history.attempts ? history.correct / history.attempts : null,
+          questionCount: questionCounts.get(String(conceptId)) ?? 0,
         }
         concepts.push(summary)
         if (summary.strength === "weak")
@@ -558,7 +561,7 @@ export const overview = query({
             ...summary,
             unitId: unit._id,
             unitTitle: unit.title,
-            drillable: drillableConcepts.has(String(conceptId)),
+            drillable: summary.questionCount > 0,
           })
       }
       const generation = await ctx.db
@@ -606,8 +609,10 @@ const drillArgs = {
   limit: v.optional(v.number()),
   /** Client clock, so concepts that fell due recently count as due. */
   now: v.number(),
-  /** `weak` keeps only questions on concepts that are not sticking, for the Weak topics drill. */
-  focus: v.optional(v.literal("weak")),
+  /** Keeps only questions on concepts of these strengths; an empty list means no limit. */
+  strengths: v.optional(
+    v.array(v.union(v.literal("strong"), v.literal("learning"), v.literal("weak"), v.literal("new")))
+  ),
   /**
    * Keeps only questions on these concepts, for drilling the ideas a learner
    * asked about in a refresher. At most 30; an empty list means no limit.
@@ -618,8 +623,9 @@ const drillArgs = {
 /**
  * Picks a drill's questions in order: questions answered wrongly first, then
  * concepts due for review, then unanswered questions on weak concepts, then
- * the rest (`selectDrillQuestions`). With `focus: "weak"`, only questions on
- * weak concepts are considered; with `conceptIds`, only questions on those.
+ * the rest (`selectDrillQuestions`). With `strengths`, only questions on
+ * concepts that strong are considered; with `conceptIds`, only questions on those.
+ * @param limit Questions wanted, up to `MAX_QUIZ_LENGTH`.
  * @returns Each question's item, its unit title, and its last outcome.
  */
 async function drillQuestions(
@@ -629,14 +635,14 @@ async function drillQuestions(
     unitId,
     limit,
     now,
-    focus,
+    strengths,
     conceptIds,
   }: {
     projectId: Id<"projects">
     unitId?: Id<"units">
     limit?: number
     now: number
-    focus?: "weak"
+    strengths?: ConceptStrength[]
     conceptIds?: Id<"concepts">[]
   }
 ) {
@@ -664,7 +670,7 @@ async function drillQuestions(
     if (onlyConcepts && !onlyConcepts.has(String(item.conceptId))) continue
     const review = reviews.get(String(item.conceptId))
     const strength = conceptStrength(historyOf(review))
-    if (focus === "weak" && strength !== "weak") continue
+    if (strengths?.length && !strengths.includes(strength)) continue
     candidates.push({
       itemId: String(item._id),
       conceptId: String(item.conceptId),
@@ -679,7 +685,7 @@ async function drillQuestions(
   const order = selectDrillQuestions(
     candidates,
     now,
-    Math.max(1, Math.min(MAX_DRILL_QUESTIONS, Math.round(limit ?? 10)))
+    Math.max(1, Math.min(MAX_QUIZ_LENGTH, Math.round(limit ?? DEFAULT_QUIZ_LENGTH)))
   )
   const byId = new Map(items.map((item) => [String(item._id), item]))
   return order.map((id) => {

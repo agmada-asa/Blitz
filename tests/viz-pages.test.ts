@@ -135,7 +135,7 @@ test("Blitz names the places a page offers, and a question's button is what it s
     readVizOffers([{ ask: "Why not B yet?", label: "Continue" }, { open: "drill", label: "Free money" }, { open: "lesson", unit: "Routing" }, { ask: "Fourth" }]),
     [
       { kind: "ask", label: "Why not B yet?" },
-      { kind: "open", place: "drill", label: "Start drill" },
+      { kind: "open", place: "drill", label: "Start practice quiz" },
       { kind: "open", place: "lesson", unit: "Routing", label: "Open “Routing”" },
     ]
   )
