@@ -28,3 +28,14 @@ export function characterBoundary(text: string, boundary: number): number {
 export function cutText(text: string, limit: number): string {
   return text.slice(0, characterBoundary(text, limit))
 }
+
+/**
+ * Returns the end of a text, in whole characters.
+ *
+ * @param limit - Most code units to keep. The result is one shorter when the
+ *   limit falls inside a character.
+ */
+export function cutTextToEnd(text: string, limit: number): string {
+  const start = Math.max(0, text.length - limit)
+  return text.slice(characterBoundary(text, start) === start ? start : start + 1)
+}

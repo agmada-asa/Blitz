@@ -373,7 +373,7 @@ export function parseWorkspaceChatRequest(
     throw new Error("Spoken must be on or off")
   if (input.voiceNote !== undefined && (typeof input.voiceNote !== "string" || input.voiceNote.length > 2_500))
     throw new Error("Voice note is invalid")
-  const voiceNote = input.spoken === true && typeof input.voiceNote === "string" ? input.voiceNote.trim() : ""
+  const voiceNote = input.spoken === true && typeof input.voiceNote === "string" ? input.voiceNote.trim().toWellFormed() : ""
   const agentSettings = parseChatAgentSettings(input)
 
   const chatId =
@@ -419,11 +419,11 @@ export function parseWorkspaceChatRequest(
   let steeringPrompt: string | undefined
   if (continuationOf) {
     if (typeof input.steeringPrompt === "string") {
-      const trimmed = input.steeringPrompt.trim()
+      const trimmed = input.steeringPrompt.trim().toWellFormed()
       if (trimmed.length > 2_000) throw new Error("Steering notes are too long")
       steeringPrompt = trimmed || undefined
     } else if (typeof input.message === "string" && input.message.trim()) {
-      const trimmed = input.message.trim()
+      const trimmed = input.message.trim().toWellFormed()
       if (trimmed.length > 2_000) throw new Error("Steering notes are too long")
       steeringPrompt = trimmed
     }

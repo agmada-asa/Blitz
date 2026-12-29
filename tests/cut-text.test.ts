@@ -11,8 +11,9 @@ import test from "node:test"
 
 import { labContext } from "../lib/ask-blitz.ts"
 import { sourcePassages } from "../lib/citations.ts"
-import { characterBoundary, cutText } from "../lib/cut-text.ts"
+import { characterBoundary, cutText, cutTextToEnd } from "../lib/cut-text.ts"
 import { quizAnswerText } from "../lib/drill.ts"
+import { labFixMessage, parseLabManifest } from "../lib/labs/app.ts"
 import { normalizePassage } from "../lib/lesson-passage.ts"
 import { normalizeProviderActivity } from "../lib/provider-activity.ts"
 import { planDeclinedMessage, planRequest } from "../lib/server/agent-request.ts"
@@ -45,6 +46,25 @@ test("a cut keeps whole characters and never exceeds its limit", () => {
   assert.equal(characterBoundary("a😀b", 2), 1)
   // Text that arrived already broken is left as it was.
   assert.equal(cutText("a\uD83Db", 2), "a\uD83D")
+})
+
+test("the end of a text keeps whole characters and never exceeds its limit", () => {
+  assert.equal(cutTextToEnd("a😀b", 0), "")
+  assert.equal(cutTextToEnd("a😀b", 1), "b")
+  assert.equal(cutTextToEnd("a😀b", 2), "b")
+  assert.equal(cutTextToEnd("a😀b", 3), "😀b")
+  assert.equal(cutTextToEnd("a😀b", 99), "a😀b")
+})
+
+test("a lab's title, summary and output stay whole", () => {
+  for (const text of runs(3_000)) {
+    const lab = parseLabManifest(JSON.stringify({ title: text, summary: text }))!
+    assert.ok(lab.title.isWellFormed() && lab.summary.isWellFormed())
+    assert.ok(labFixMessage("Lab", "lab", text).isWellFormed())
+    assert.ok(labFixMessage("Lab", "lab", `${text}a`).isWellFormed())
+  }
+  // An older version could save half a character in the file.
+  assert.equal(parseLabManifest('{"title":"Heaps \\ud83d"}')?.title, "Heaps \uFFFD")
 })
 
 test("retrieved passages cut to the context budget stay whole and are counted as cut", () => {
@@ -163,10 +183,12 @@ test("half a character sent by the browser is replaced, not passed on", () => {
     message: half,
     projectIds: [],
     attachments: [{ kind: "file", label: half, text: half }],
+    spoken: true,
+    voiceNote: half,
     annotations: [{ id: "n1", messageId: "m1", selectedText: half, note: half }],
   })
   const [file] = request.attachments
   const [annotation] = request.annotations!
-  for (const text of [request.message, file.label, file.text, annotation.selectedText, annotation.note])
+  for (const text of [request.message, request.voiceNote, file.label, file.text, annotation.selectedText, annotation.note])
     assert.equal(text, "Look \uFFFD")
 })
