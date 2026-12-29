@@ -63,6 +63,7 @@ import {
 import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useFadingScrollbar } from "@/hooks/use-fading-scrollbar"
 import { cn } from "@/lib/utils"
 
 /** Openers offered on a new chat; pressing one puts it in the composer to edit or send. */
@@ -268,11 +269,13 @@ export function ChatWorkspace({
     scrollToLatest,
     jumpTo,
     isJumping,
+    isFollowing,
   } = useFollowLatest(
     messages.length,
     messages.at(-1)?.content,
     messages.at(-1)?.status === "running"
   )
+  const showScrollbar = useFadingScrollbar(scrollerRef)
   const { markers, hasRoom, reading, jump } = useMessageMarkers(messages, {
     scrollerRef,
     jumpTo,
@@ -532,15 +535,16 @@ export function ChatWorkspace({
           />
         ) : null}
 
-        {/*
-          The composer sticks to the bottom of this scroller, so messages pass behind it.
-          Its scroll bar is hidden: it would run beside the composer and the message ticks.
-        */}
+        {/* The composer sticks to the bottom of this scroller, so messages pass behind it. */}
         <div
           ref={scrollerRef}
-          onScroll={onScroll}
+          onScroll={() => {
+            onScroll()
+            // A reply scrolls the chat as it is written, which would keep the bar on screen.
+            if (!isFollowing()) showScrollbar()
+          }}
           onScrollEnd={onScrollEnd}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none]"
+          className="fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto"
         >
           <section
             aria-label="Conversation"

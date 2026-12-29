@@ -129,6 +129,16 @@ export function useFollowLatest(count: number, latest: string | undefined, writi
     /** Whether a jump is still moving. */
     isJumping: useCallback((): boolean => jumpFromRef.current !== undefined, []),
     /**
+     * Whether the conversation is scrolling itself to new content, rather than being scrolled by the
+     * reader. Between sending a message and its reply starting, being put at the very end says so.
+     */
+    isFollowing: useCallback((): boolean => {
+      const scroller = scrollerRef.current
+      return Boolean(
+        scroller && followingRef.current && (writing || distanceFromEnd(scroller) < 1)
+      )
+    }, [writing]),
+    /**
      * Scrolls to a place in the conversation, even while a reply is written. Unless that is the end,
      * following stops until the reader goes on towards it.
      *

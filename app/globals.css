@@ -160,6 +160,17 @@
   }
 }
 
+/* A scroll bar with no track, shown while `hooks/use-fading-scrollbar.ts` marks its scroller. */
+@property --scrollbar-thumb {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.fading-scrollbar { scrollbar-color: var(--scrollbar-thumb) transparent; transition: --scrollbar-thumb 250ms ease-out; }
+.fading-scrollbar[data-scrolling] { --scrollbar-thumb: color-mix(in srgb, var(--foreground) 35%, transparent); transition-duration: 0ms; }
+/* The colour is inherited, and would hide the bars of what scrolls inside, such as wide code. */
+.fading-scrollbar > * { scrollbar-color: auto; }
+
 /* Chat Markdown keeps generated structure readable inside narrow reply panels. */
 .chat-markdown { overflow-wrap: anywhere; min-width: 0; line-height: 1.65; }
 .chat-markdown > * + * { margin-top: .85em; }
