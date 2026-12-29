@@ -275,7 +275,8 @@ export function PracticeQuizPanel({
               value={String(length)}
               onChange={(value) => setWanted(value === "all" ? "all" : Number(value))}
               // Chosen in the text colour rather than the page's, so it stands out on the card.
-              className="tabular-nums *:h-10 *:px-1 *:aria-pressed:bg-foreground *:aria-pressed:text-background @3xl:w-88"
+              pillClassName="bg-foreground"
+              className="tabular-nums *:h-10 *:px-1 *:aria-pressed:text-background @3xl:w-88"
             />
           ) : null}
           {unit && !total ? (
