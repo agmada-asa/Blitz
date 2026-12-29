@@ -1,0 +1,19 @@
+Built from fix/chat-scrollbar 558864c1. macOS 'always show scroll bars' forced on.
+new chat {"bar":0,"top":0,"end":0,"sideways":0}
+open {"bar":0,"top":0,"end":2049,"sideways":0}
+short chat {"bar":0,"top":0,"end":0,"sideways":0}
+light {"bar":0,"top":700,"end":2049,"sideways":0}
+wheel over messages {"bar":0,"top":500,"end":2049,"sideways":0}
+new chat, 60 line draft {"bar":0,"top":0,"end":0,"sideways":0}
+wheel over ticks {"bar":0,"top":600,"end":2049,"sideways":0}
+key PageDown {"bar":0,"top":1395,"end":2049,"sideways":0}
+key PageUp {"bar":0,"top":600,"end":2049,"sideways":0}
+key End {"bar":0,"top":2049,"end":2049,"sideways":0}
+key Home {"bar":0,"top":0,"end":2049,"sideways":0}
+key ArrowDown {"bar":0,"top":40,"end":2049,"sideways":0}
+key Space {"bar":0,"top":835,"end":2049,"sideways":0}
+jump to last tick {"bar":0,"top":2049,"end":2049,"sideways":0}
+jump to first tick {"bar":0,"top":16,"end":2049,"sideways":0}
+latest button {"bar":0,"top":2049,"end":2049,"sideways":0}
+resized narrow {"bar":0,"top":2049,"end":2692,"sideways":0}
+after reload {"bar":0,"top":0,"end":2692,"sideways":0}
