@@ -21,6 +21,7 @@ import { useDraftAnnotations } from "@/components/chat/use-draft-annotations"
 import { useDictation } from "@/components/learn/teach-voice"
 import type { Id } from "@/convex/_generated/dataModel"
 import { mentionsIn } from "@/lib/chat-mentions"
+import { cutText } from "@/lib/cut-text"
 
 /** Longest message the composer holds. */
 export const MAX_MESSAGE_LENGTH = 4_000
@@ -65,8 +66,8 @@ function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttac
       {
         id: passage.id,
         kind: "file",
-        label: passage.title.slice(0, 255),
-        text: passage.text.slice(0, MAX_ATTACHMENT_TEXT),
+        label: cutText(passage.title, 255),
+        text: cutText(passage.text, MAX_ATTACHMENT_TEXT),
       },
       ...(passage.projectTitle
         ? [projectAttachment({ _id: passage.projectId, title: passage.projectTitle })]
@@ -110,18 +111,18 @@ export function useChatComposer({
   onError: (message: string) => void
 }) {
   const [text, setText] = useState(
-    () => initialPrompt?.slice(0, MAX_MESSAGE_LENGTH) ?? ""
+    () => cutText(initialPrompt ?? "", MAX_MESSAGE_LENGTH)
   )
   // A new prompt about the card, after another wrong answer, takes the place of the last one. It never
   // replaces what the learner typed or lands in a different chat opened here.
   const [offeredPrompt, setOfferedPrompt] = useState(initialPrompt)
   /** Whether the composer is empty or still holds the prompt it was given. */
   const untouched =
-    !text.trim() || text === offeredPrompt?.slice(0, MAX_MESSAGE_LENGTH)
+    !text.trim() || text === cutText(offeredPrompt ?? "", MAX_MESSAGE_LENGTH)
   if (initialPrompt !== offeredPrompt) {
     setOfferedPrompt(initialPrompt)
     if (untouched && chatId === initialChatId)
-      setText(initialPrompt?.slice(0, MAX_MESSAGE_LENGTH) ?? "")
+      setText(cutText(initialPrompt ?? "", MAX_MESSAGE_LENGTH))
   }
   /** Tells the owning panel what is typed about its card or passage, unless another chat is showing. */
   const keep = (value: string): void => {

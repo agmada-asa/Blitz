@@ -7,6 +7,7 @@
  * browser: reading `lab.json`, naming folders, and the message that asks for a
  * lab. `lib/server/labs/app-guide.ts` has the instructions the agent follows.
  */
+import { cutText, cutTextToEnd } from "../cut-text.ts"
 import { parseLabCover, type LabCoverChoice } from "./cover.ts"
 
 /** Folder of labs inside a project's folder. */
@@ -34,10 +35,15 @@ export type LabManifest = {
 /** Most characters of a title, summary and start command. */
 export const MANIFEST_LIMITS = { title: 80, summary: 240, start: 500 } as const
 
-/** Returns a string field on one line, or nothing when it is missing or empty. */
+/**
+ * Returns a string field on one line, or nothing when it is missing or empty.
+ * Half a character an agent or an older cut left in the file is replaced.
+ */
 function field(value: unknown, maximum: number): string | undefined {
   if (typeof value !== "string") return undefined
-  return value.replace(/\s+/g, " ").trim().slice(0, maximum) || undefined
+  // Convex compiles this file too, without `toWellFormed`. With `u`, this matches only half characters.
+  const line = value.replace(/\s+/g, " ").trim().replace(/\p{Surrogate}/gu, "\uFFFD")
+  return cutText(line, maximum) || undefined
 }
 
 /**
@@ -135,7 +141,7 @@ export function labChangeMessage(request: string, title: string, folder: string)
 
 /** Quotes the end of what a lab printed, or nothing when it printed nothing. */
 function labOutput(log: string): string {
-  const output = log.trim().slice(-2_500)
+  const output = cutTextToEnd(log.trim(), 2_500)
   return output ? `This is the end of its output:\n\n\`\`\`text\n${output.replaceAll("```", "'''")}\n\`\`\`` : ""
 }
 

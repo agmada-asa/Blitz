@@ -9,6 +9,7 @@
  * be tested without a browser.
  */
 
+import { cutText } from "./cut-text.ts"
 import { missedQuestionPrompt, quizAnswerText, type QuizAnswerKey } from "./drill.ts"
 import { inlineMathToText } from "./math-text.ts"
 import { withoutCitationLabels, type RefreshCard } from "./refresh.ts"
@@ -31,7 +32,7 @@ const MAX_TOPIC_CHARACTERS = 22_000
 /** Puts text on one line and shortens it to `maximum` characters. */
 function oneLine(text: string, maximum = MAX_NAME_CHARACTERS): string {
   const line = text.replace(/\s+/g, " ").trim()
-  return line.length > maximum ? `${line.slice(0, maximum - 1)}…` : line
+  return line.length > maximum ? `${cutText(line, maximum - 1)}…` : line
 }
 
 /**
@@ -286,7 +287,7 @@ export function labContext(lab: AskLab): string {
     `Lab: ${oneLine(lab.title)}`,
     lab.summary ? `What it is: ${oneLine(lab.summary, 300)}` : "",
     lab.screen.trim()
-      ? `On the lab's screen now:\n${lab.screen.trim().slice(0, MAX_TOPIC_CHARACTERS)}`
+      ? `On the lab's screen now:\n${cutText(lab.screen.trim(), MAX_TOPIC_CHARACTERS)}`
       : "",
   ]
     .filter(Boolean)

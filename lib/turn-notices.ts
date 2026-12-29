@@ -10,6 +10,8 @@
  * chat and Teach screens agree on the same rules and wording.
  */
 
+import { cutText } from "./cut-text.ts"
+
 /** The notice kinds a learner sees. Every other kind stays in the server log. */
 export const SHOWN_NOTICE_KINDS = [
   "refusal",
@@ -43,7 +45,7 @@ const MAX_NOTICE_DETAILS = 200
 function bounded(value: unknown, maximum: number): string | undefined {
   if (typeof value !== "string") return undefined
   const text = value.replace(/\s+/g, " ").trim()
-  return text ? text.slice(0, maximum) : undefined
+  return text ? cutText(text, maximum) : undefined
 }
 
 /**
@@ -81,7 +83,7 @@ const MAX_NOTICE_NAME = 60
 export function unseenImagesNotice(names: readonly string[]): TurnNotice {
   const shown: string[] = []
   for (const name of names) {
-    const short = name.length > MAX_NOTICE_NAME ? `${name.slice(0, MAX_NOTICE_NAME - 1)}…` : name
+    const short = name.length > MAX_NOTICE_NAME ? `${cutText(name, MAX_NOTICE_NAME - 1)}…` : name
     // Leaves room for the count of the rest.
     if ([...shown, short].join(", ").length > MAX_NOTICE_MESSAGE - 20) break
     shown.push(short)

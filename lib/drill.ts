@@ -1,10 +1,11 @@
 /**
  * Decides which practice questions come next and how strong each concept is,
  * so weak and forgotten material returns first, and drafts the message sent
- * with a missed question to Ask Blitz. Dependency-free so Convex queries and
+ * with a missed question to Ask Blitz. Free of outside packages so Convex queries and
  * clients can share it.
  */
 
+import { cutText } from "./cut-text.ts"
 import type { QuizBlock } from "./interactive-blocks.ts"
 
 /** Learner-facing strength of one concept, from its answer history. */
@@ -160,7 +161,7 @@ export function quizAnswerText(quiz: QuizAnswerKey, answer: readonly string[]): 
   // Line breaks are part of a program's output, and can be why an answer was wrong.
   const line = quiz.type === "code-output" ? text.trim() : text.replace(/\s+/g, " ").trim()
   return line.length > MAX_QUOTED_ANSWER_CHARACTERS
-    ? `${line.slice(0, MAX_QUOTED_ANSWER_CHARACTERS - 1)}…`
+    ? `${cutText(line, MAX_QUOTED_ANSWER_CHARACTERS - 1)}…`
     : line
 }
 

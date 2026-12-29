@@ -1,5 +1,7 @@
 /** Coalesces assistant fragments and thoughts into ordered, bounded persistence writes. */
 
+import { cutText } from "../cut-text.ts"
+
 /** Creates a writer that saves at most four snapshots per second and drains before terminal writes. */
 export function createChatProgress(
   save: (reply: string, thought?: string) => Promise<unknown>,
@@ -39,13 +41,13 @@ export function createChatProgress(
     /** Appends transport text without blocking the transport or queuing stale snapshots. */
     append(delta: string) {
       if (stopped || !delta) return
-      text = (text + delta).slice(0, 250_000)
+      text = cutText(text + delta, 250_000)
       if (!timer && !pending) timer = setTimeout(() => void write(), 250)
     },
     /** Appends thought trace text without blocking the transport or queuing stale snapshots. */
     appendThought(delta: string) {
       if (stopped || !delta) return
-      thought = (thought + delta).slice(0, 250_000)
+      thought = cutText(thought + delta, 250_000)
       if (!timer && !pending) timer = setTimeout(() => void write(), 250)
     },
     /** Drains remaining text and thoughts before completion, failure, or lease release. */

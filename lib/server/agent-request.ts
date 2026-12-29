@@ -26,6 +26,8 @@ import type {
   AgentRequestQuestion,
 } from "../agent-request.ts"
 
+import { cutText } from "../cut-text.ts"
+
 /** One native request handled by Blitz itself: a Codex dynamic tool call or an MCP elicitation. */
 type NativeRequest = {
   /** Native request or call identifier, when the runtime supplied one. */
@@ -279,10 +281,10 @@ export function planRequest(plan: string): AgentRequestSpec {
   return {
     method: PLAN_METHOD,
     kind: "approval",
-    title: heading ? `Plan: ${heading}`.slice(0, 120) : agentRequestTitle(PLAN_METHOD),
+    title: heading ? cutText(`Plan: ${heading}`, 120) : agentRequestTitle(PLAN_METHOD),
     details:
       text.length > MAX_PLAN_CHARS
-        ? `${text.slice(0, MAX_PLAN_CHARS)}\n\n(The rest of the plan was cut for length.)`
+        ? `${cutText(text, MAX_PLAN_CHARS)}\n\n(The rest of the plan was cut for length.)`
         : text,
     // Approving moves the chat from Plan to Accept edits.
     prompt:
@@ -298,7 +300,7 @@ export function planRequest(plan: string): AgentRequestSpec {
  */
 export function planDeclinedMessage(feedback?: string): string {
   return feedback?.trim()
-    ? `The learner sent the plan back with this note. Revise the plan and propose it again; do not change any files yet.\n\n${feedback.trim().slice(0, 4_000)}`
+    ? `The learner sent the plan back with this note. Revise the plan and propose it again; do not change any files yet.\n\n${cutText(feedback.trim(), 4_000)}`
     : PLAN_STOPPED_MESSAGE
 }
 

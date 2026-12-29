@@ -10,6 +10,7 @@
 import { lstat, readdir, readFile, stat } from "node:fs/promises"
 import { extname, join } from "node:path"
 
+import { cutText } from "../../cut-text.ts"
 import { LAB_MANIFEST } from "../../labs/app.ts"
 import { NOT_CODE, WRITTEN_BY_LAB } from "./app-folders.ts"
 
@@ -95,7 +96,7 @@ async function textFile(path: string): Promise<string | null> {
   const info = await stat(path).catch(() => null)
   if (!info?.size || info.size > MAX_FILE_BYTES) return null
   const text = await readFile(path, "utf8").catch(() => null)
-  return text?.includes("\0") ? null : (text?.slice(0, MAX_FILE_CHARACTERS).trim() ?? null)
+  return text?.includes("\0") ? null : (text === null ? null : cutText(text, MAX_FILE_CHARACTERS).trim())
 }
 
 /** Writes one value of a row for JSON, cutting a long one. */
@@ -103,7 +104,7 @@ function rowValue(_: string, value: unknown): unknown {
   if (typeof value === "bigint") return Number.isSafeInteger(Number(value)) ? Number(value) : String(value)
   if (value instanceof Uint8Array) return "[binary]"
   return typeof value === "string" && value.length > MAX_VALUE_CHARACTERS
-    ? `${value.slice(0, MAX_VALUE_CHARACTERS)}…`
+    ? `${cutText(value, MAX_VALUE_CHARACTERS)}…`
     : value
 }
 

@@ -12,6 +12,7 @@ import type { Doc, Id, TableNames } from "./_generated/dataModel"
 import { ConvexError, v } from "convex/values"
 import { AUTO_AI_MODEL } from "../lib/ai-model-settings"
 import { chatAutonomy } from "../lib/chat-access"
+import { cutText } from "../lib/cut-text"
 import {
   MAX_PROVIDER_ACTIVITY_DETAIL,
   MAX_PROVIDER_ACTIVITY_EVENTS,
@@ -191,7 +192,7 @@ const MAX_FAILURE_DETAIL_LENGTH = 500
 /** Adds a compact branch marker without exceeding the chat title bound. */
 function titleForBranch(title: string): string {
   const suffix = " · branch"
-  return `${title.slice(0, 64 - suffix.length).trimEnd()}${suffix}`
+  return `${cutText(title, 64 - suffix.length).trimEnd()}${suffix}`
 }
 
 /** Returns chat summaries in most-recently-active order for the history sidebar. */
@@ -1453,7 +1454,7 @@ export const fail = mutation({
         ? args.reason
         : "unknown"
     const detail =
-      args.detail?.trim().slice(0, MAX_FAILURE_DETAIL_LENGTH) || undefined
+      cutText(args.detail?.trim() ?? "", MAX_FAILURE_DETAIL_LENGTH) || undefined
     const chat = await ctx.db.get(args.chatId)
     const message = await ctx.db.get(args.messageId)
     if (!chat || !message || chat.activeMessageId !== message._id) return
@@ -1484,9 +1485,9 @@ export const addNotice = mutation({
       return
     const notice = {
       kind: args.notice.kind,
-      message: args.notice.message.trim().slice(0, 300),
+      message: cutText(args.notice.message.trim(), 300),
       ...(args.notice.details?.trim()
-        ? { details: args.notice.details.trim().slice(0, 200) }
+        ? { details: cutText(args.notice.details.trim(), 200) }
         : {}),
     }
     const notices = addTurnNotice(message.notices ?? [], notice)

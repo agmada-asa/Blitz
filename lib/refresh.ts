@@ -16,6 +16,7 @@
 import { lexer, type Token } from "marked"
 
 import { citationLinkProse, type ChatCitation } from "./citations.ts"
+import { cutText } from "./cut-text.ts"
 import { INTERACTIVE_BLOCK_LANGUAGES } from "./interactive-blocks.ts"
 import {
   arrayOf,
@@ -162,12 +163,12 @@ function lessonBlocks(markdown: string): string[] {
       if (EXERCISE_LANGUAGES.has(language) || raw.length > MAX_PARAGRAPH_CHARACTERS) continue
     }
     if (token.type === "heading") {
-      heading = (heading ? `${heading}\n\n${raw}` : raw).slice(0, MAX_HEADING_CHARACTERS)
+      heading = cutText(heading ? `${heading}\n\n${raw}` : raw, MAX_HEADING_CHARACTERS)
       continue
     }
     const block = heading ? `${heading}\n\n${raw}` : raw
     heading = ""
-    blocks.push(token.type === "code" ? block : block.slice(0, MAX_PARAGRAPH_CHARACTERS))
+    blocks.push(token.type === "code" ? block : cutText(block, MAX_PARAGRAPH_CHARACTERS))
   }
   return blocks
 }

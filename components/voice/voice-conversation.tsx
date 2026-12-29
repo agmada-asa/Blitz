@@ -17,6 +17,7 @@ import { VoiceBolt, type BoltState } from "@/components/voice/voice-bolt"
 import { VoiceConnection } from "@/lib/client/voice-connection"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { duckSpeech, speechOutputLevel, unlockSpeech, warmSpeechVoice } from "@/lib/client/speech-playback"
+import { cutTextToEnd } from "@/lib/cut-text"
 import { DEFAULT_VOICE } from "@/lib/voices"
 import { cn } from "@/lib/utils"
 
@@ -33,7 +34,7 @@ export type VoiceCut = { heard: string }
 export function voiceCutNote(cut: VoiceCut | null): string {
   if (!cut) return ""
   return cut.heard
-    ? `The learner cut in while your last reply was being read aloud. They heard only: "${cut.heard.slice(-2000)}". Carry on from what they say now.`
+    ? `The learner cut in while your last reply was being read aloud. They heard only: "${cutTextToEnd(cut.heard, 2000)}". Carry on from what they say now.`
     : "The learner said this before hearing any of your last reply, which was stopped. Answer their last two messages together."
 }
 

@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
 import { quizFromItem } from "./quizFields"
 import { retrieveProjectContext } from "./sourceRetrieval"
+import { cutText } from "../lib/cut-text"
 import { correctAnswerText } from "../lib/drill"
 import { cardOptionsForDisplay } from "../lib/option-order"
 
@@ -48,7 +49,7 @@ async function requirePreparedCard(
     source: {
       filename: source.filename,
       kind: source.kind,
-      extractedText: source.extractedText.slice(0, MAX_CARD_CONTEXT_CHARACTERS),
+      extractedText: cutText(source.extractedText, MAX_CARD_CONTEXT_CHARACTERS),
     },
   }
 }

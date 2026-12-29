@@ -15,6 +15,7 @@ import type { LessonSidePanelState } from "@/components/learn/lesson-side-panel"
 import { spokenReplyText } from "@/components/learn/teach-voice"
 import type { LessonChat } from "@/components/learn/use-lesson-progress"
 import { useVoiceSession, voiceCutNote, type VoiceReply } from "@/components/voice/voice-conversation"
+import { cutTextToEnd } from "@/lib/cut-text"
 import { TEACH_QUICK_REPLIES, type TeachOutline } from "@/lib/teach"
 
 /**
@@ -81,7 +82,7 @@ export function useLessonVoice({
       if (!ask) keepSideChat.current = panel.chatOpen
       const note = !cut?.heard ? "" : ask
         ? voiceCutNote(cut)
-        : `The learner paused the lesson being read aloud to ask this, just after hearing: "${cut.heard.slice(-1500)}".`
+        : `The learner paused the lesson being read aloud to ask this, just after hearing: "${cutTextToEnd(cut.heard, 1500)}".`
       setAsk({ id: ++askCount.current, text, note })
       panel.openChat()
     },

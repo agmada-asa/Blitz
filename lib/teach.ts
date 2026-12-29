@@ -10,6 +10,7 @@
 
 import { lexer, type Token } from "marked"
 
+import { cutText } from "./cut-text.ts"
 import { INTERACTIVE_BLOCKS_PROMPT } from "./interactive-blocks.ts"
 import { MAX_SECTION_CONCEPTS, MAX_TEACH_SECTIONS } from "./teach-limits.ts"
 import { LESSON_TEACHING_GUIDANCE, TUTOR_REPLY_GUIDANCE } from "./teaching-voice.ts"
@@ -190,12 +191,12 @@ export function parseTeachOutline(markdown: string): TeachOutline | undefined {
         const names = conceptNames(concepts)
         parsed.push({
           id,
-          title: sectionTitle.trim().slice(0, 160),
+          title: cutText(sectionTitle.trim(), 160),
           ...(names.length ? { concepts: names } : {}),
         })
       }
       if (parsed.length)
-        return { title: title.trim().slice(0, 160), sections: parsed }
+        return { title: cutText(title.trim(), 160), sections: parsed }
     } catch {
       // An unfinished streamed block is not JSON yet.
     }
@@ -210,7 +211,7 @@ function conceptNames(value: unknown): string[] {
   const names: string[] = []
   for (const entry of value) {
     if (typeof entry !== "string") continue
-    const name = entry.replace(/\s+/g, " ").trim().slice(0, 80)
+    const name = cutText(entry.replace(/\s+/g, " ").trim(), 80)
     if (!name || seen.has(name.toLowerCase())) continue
     seen.add(name.toLowerCase())
     names.push(name)
@@ -323,7 +324,7 @@ export function suggestUnitTitle(filenames: string[], unitNumber: number): strin
     if (best && best[1] * 2 >= names.length)
       return `${capitalise(label)} ${best[0]}`
   }
-  if (names.length === 1) return capitalise(names[0]).slice(0, 120)
+  if (names.length === 1) return cutText(capitalise(names[0]), 120)
   const words = names.map((name) => name.split(" "))
   const shared: string[] = []
   for (let index = 0; index < words[0].length; index++) {
@@ -334,7 +335,7 @@ export function suggestUnitTitle(filenames: string[], unitNumber: number): strin
   }
   const prefix = shared.join(" ").trim()
   if (prefix.length >= 4 && /[A-Za-z]/.test(prefix))
-    return capitalise(prefix).slice(0, 120)
+    return cutText(capitalise(prefix), 120)
   return `Unit ${unitNumber}`
 }
 
@@ -346,7 +347,7 @@ export function teachUnitTitle(autoTitle: string, outlineTitle: string): string 
   const label = /^(Week|Lecture|Topic|Chapter|Unit|Session) \d+$/.exec(autoTitle)
   if (!label || outlineTitle.toLowerCase().startsWith(autoTitle.toLowerCase()))
     return outlineTitle
-  return `${autoTitle}: ${outlineTitle}`.slice(0, 160)
+  return cutText(`${autoTitle}: ${outlineTitle}`, 160)
 }
 
 /** One unit source as supplied to the tutor. */
@@ -454,7 +455,7 @@ function precheckBlock(precheck: TeachPromptInput["precheck"]): string[] {
 function precheckLines(precheck: TeachPrecheckResult[]): string[] {
   return precheck.map(
     (result) =>
-      `- ${result.correct ? (result.guessed ? "RIGHT BUT GUESSED (treat as not known)" : "RIGHT") : "WRONG"} [${result.concept}] ${result.question.replace(/\s+/g, " ").slice(0, 300)}`
+      `- ${result.correct ? (result.guessed ? "RIGHT BUT GUESSED (treat as not known)" : "RIGHT") : "WRONG"} [${result.concept}] ${cutText(result.question.replace(/\s+/g, " "), 300)}`
   )
 }
 
@@ -511,7 +512,7 @@ export function budgetSources<T extends { text: string }>(sources: T[], budget: 
     const limit = allowance.get(index) ?? 0
     return {
       ...source,
-      text: source.text.slice(0, limit),
+      text: cutText(source.text, limit),
       truncated: source.text.length > limit,
     }
   })
@@ -607,7 +608,7 @@ export function buildTeachPrompt(input: TeachPromptInput): string {
       JSON.stringify(
         input.history.map((entry) => ({
           role: entry.role,
-          content: entry.content.slice(0, 12_000),
+          content: cutText(entry.content, 12_000),
         }))
       ),
       "CONVERSATION HISTORY JSON END"

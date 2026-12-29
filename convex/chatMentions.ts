@@ -15,6 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { quizFromItem } from "./quizFields"
 import { sourcesInUnit } from "./sourceUnits"
 import { chunkLocation } from "../lib/citations"
+import { cutText } from "../lib/cut-text"
 import { correctAnswerText, quizAnswerText } from "../lib/drill"
 
 /** Most passages found past the part of a long file kept on its row. */
@@ -37,7 +38,7 @@ async function laterPassages(
     .query("sourceChunks")
     .withSearchIndex("search_text", (q) =>
       q
-        .search("text", question.slice(0, 500))
+        .search("text", cutText(question, 500))
         .eq("projectId", source.projectId)
         .eq("sourceId", source._id)
     )

@@ -4,6 +4,7 @@ import { serverConvexClient } from "@/lib/server/convex"
 import { randomBytes } from "node:crypto"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { cutText } from "@/lib/cut-text"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import {
   chatStorageId,
@@ -179,9 +180,9 @@ export async function POST(request: Request): Promise<Response> {
               .trim()
             if (decoded) {
               if (stored.size > sampleBytes.byteLength) {
-                extractedText = `${decoded.slice(0, 480_000)}\n[remaining text preview omitted; full file (${formatFileSize(stored.size)}) available in workspace]`
+                extractedText = `${cutText(decoded, 480_000)}\n[remaining text preview omitted; full file (${formatFileSize(stored.size)}) available in workspace]`
               } else {
-                extractedText = decoded.slice(0, 480_000)
+                extractedText = cutText(decoded, 480_000)
               }
             }
           }
@@ -205,7 +206,7 @@ export async function POST(request: Request): Promise<Response> {
         await storeProjectFile(storageId, textKey, extractedText)
         cleanup.textKey = textKey
       }
-      extractedText = `${extractedText.slice(0, TEXT_PREVIEW_CHARACTERS)}${
+      extractedText = `${cutText(extractedText, TEXT_PREVIEW_CHARACTERS)}${
         textKey
           ? "\n[Preview ends here. The full page-marked text is in a separate attached file.]"
           : ""

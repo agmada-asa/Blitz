@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel"
 import type { QueryCtx } from "./_generated/server"
 import { AI_PROVIDER_IDS } from "../lib/ai-model-settings"
 import type { ChatCitation, CitationLink } from "../lib/citations"
+import { cutText } from "../lib/cut-text"
 import { draftLines } from "../lib/markdown-draft"
 import { vizAttachmentPage } from "../lib/viz-pages"
 import { chatAccessField } from "./accessFields"
@@ -193,7 +194,7 @@ export function titleForMessage(
   if (!firstLine) return "Annotation on reply"
   return firstLine.length <= 64
     ? firstLine
-    : `${firstLine.slice(0, 63).trimEnd()}…`
+    : `${cutText(firstLine, 63).trimEnd()}…`
 }
 
 /**

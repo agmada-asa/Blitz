@@ -4,6 +4,7 @@ import { v } from "convex/values"
 
 import { query } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
+import { cutText } from "../lib/cut-text"
 
 /** Maximum records read for each indexed status. */
 const MAX_ROWS_PER_STATUS = 8
@@ -50,7 +51,7 @@ function compact(value: string, maximum = 96): string {
   const text = value.trim().replace(/\s+/g, " ")
   return text.length <= maximum
     ? text
-    : `${text.slice(0, maximum - 1).trimEnd()}…`
+    : `${cutText(text, maximum - 1).trimEnd()}…`
 }
 
 /** Maps a terminal row to a fixed elapsed duration and an active row to a timer. */

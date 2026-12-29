@@ -18,6 +18,7 @@ import {
 } from "agent-engines"
 
 import type { AiProviderId } from "../ai-model-settings.ts"
+import { characterBoundary, cutText } from "../cut-text.ts"
 import { createProviderEngine } from "./providers/engines.ts"
 import {
   createAcpProviderEngine,
@@ -49,7 +50,7 @@ export interface ProviderHandoff {
 function shorten(text: string, limit: number): string {
   if (text.length <= limit) return text
   const half = Math.floor((limit - 3) / 2)
-  return `${text.slice(0, half)}\n…\n${text.slice(-half)}`
+  return `${cutText(text, half)}\n…\n${text.slice(characterBoundary(text, text.length - half + 1))}`
 }
 
 /**
@@ -199,7 +200,8 @@ export function handoffPrompt(
   fromProviderName: string,
   stoppedReply: string
 ): string {
-  const tail = stoppedReply.trim().slice(-2_000)
+  const stopped = stoppedReply.trim()
+  const tail = stopped.slice(characterBoundary(stopped, Math.max(0, stopped.length - 2_000)))
   const note = tail
     ? `The earlier conversation was with ${fromProviderName}, which stopped partway through its last reply. That reply ended with:\n<stopped_reply>\n${tail}\n</stopped_reply>`
     : `The earlier conversation was with ${fromProviderName}, which stopped before it could answer the last message.`

@@ -490,3 +490,16 @@ test("compares lesson text without links, emphasis, case or typographic marks", 
   assert.notEqual(plainLessonText("`time*cycles`"), plainLessonText("timecycles"), "an operator cannot be dropped")
   assert.equal(plainLessonText("``x```y``"), "x```y", "a longer backtick run inside a code span is code")
 })
+
+test("a long heading or paragraph is cut between characters", () => {
+  // Two offsets one code unit apart, so one of them puts each cut inside an emoji.
+  for (const offset of ["", "x"]) {
+    const text = offset + "😀".repeat(3_000)
+    const lesson = readTaughtLesson(outline, [
+      message("a1", "assistant", `\`\`\`section\ns1\n\`\`\`\n\n# ${text}\n\n${text}\n\n${text}`),
+    ])
+    const paragraphs = lesson.sections[0]?.paragraphs ?? []
+    assert.equal(paragraphs.length, 2)
+    assert.ok(paragraphs.every(({ markdown }) => markdown.length < text.length && markdown.isWellFormed()))
+  }
+})

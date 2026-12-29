@@ -6,6 +6,7 @@ import { isChatAccess, type ChatAccess } from "../chat-access.ts"
 import { isChatFolderId } from "../chat-folder.ts"
 import { parseMentions, type ChatMention } from "../chat-mentions.ts"
 import { requestText } from "../chat-request-text.ts"
+import { characterBoundary, cutText } from "../cut-text.ts"
 import {
   CHAT_INTERACTIVE_BLOCKS_GUIDANCE,
   CHAT_INTERACTIVE_BLOCKS_REMINDER,
@@ -190,7 +191,11 @@ export interface WorkspaceChatPromptInput {
   card?: WorkspaceChatCardReference
 }
 
-/** Returns a trimmed required string under the supplied size bound. */
+/**
+ * Returns a trimmed required string under the supplied size bound. Half a
+ * character, left where the browser cut the text, becomes a replacement mark,
+ * since Convex rejects the whole request otherwise.
+ */
 function requiredString(
   value: unknown,
   label: string,
@@ -198,7 +203,7 @@ function requiredString(
 ): string {
   if (typeof value !== "string" || !value.trim())
     throw new Error(`${label} is required`)
-  const text = value.trim()
+  const text = value.trim().toWellFormed()
   if (text.length > maximum) throw new Error(`${label} is too long`)
   return text
 }
@@ -368,7 +373,7 @@ export function parseWorkspaceChatRequest(
     throw new Error("Spoken must be on or off")
   if (input.voiceNote !== undefined && (typeof input.voiceNote !== "string" || input.voiceNote.length > 2_500))
     throw new Error("Voice note is invalid")
-  const voiceNote = input.spoken === true && typeof input.voiceNote === "string" ? input.voiceNote.trim() : ""
+  const voiceNote = input.spoken === true && typeof input.voiceNote === "string" ? input.voiceNote.trim().toWellFormed() : ""
   const agentSettings = parseChatAgentSettings(input)
 
   const chatId =
@@ -414,11 +419,11 @@ export function parseWorkspaceChatRequest(
   let steeringPrompt: string | undefined
   if (continuationOf) {
     if (typeof input.steeringPrompt === "string") {
-      const trimmed = input.steeringPrompt.trim()
+      const trimmed = input.steeringPrompt.trim().toWellFormed()
       if (trimmed.length > 2_000) throw new Error("Steering notes are too long")
       steeringPrompt = trimmed || undefined
     } else if (typeof input.message === "string" && input.message.trim()) {
-      const trimmed = input.message.trim()
+      const trimmed = input.message.trim().toWellFormed()
       if (trimmed.length > 2_000) throw new Error("Steering notes are too long")
       steeringPrompt = trimmed
     }
@@ -449,7 +454,7 @@ export function parseWorkspaceChatRequest(
     // The server resends the replaced request; any message text is ignored.
     message = ""
   } else if (typeof input.message === "string") {
-    message = input.message.trim()
+    message = input.message.trim().toWellFormed()
     if (message.length > MAX_WORKSPACE_CHAT_MESSAGE_LENGTH) {
       throw new Error("Message is too long")
     }
@@ -514,7 +519,7 @@ export function parseWorkspaceChatRequest(
           "Quoted text",
           1_000
         )
-        const note = typeof item.note === "string" ? item.note.trim() : ""
+        const note = typeof item.note === "string" ? item.note.trim().toWellFormed() : ""
         if (note.length > 2_000)
           throw new Error("Annotation note must be 2,000 characters or fewer")
         const number =
@@ -561,7 +566,7 @@ export function parseWorkspaceChatRequest(
 function boundedText(value: string, maximum: number): string {
   if (value.length <= maximum) return value
   const marker = "\n[remaining context omitted by Blitz]"
-  return `${value.slice(0, maximum - marker.length)}${marker}`
+  return `${cutText(value, maximum - marker.length)}${marker}`
 }
 
 /** What the learner asks by sending only files, links or a card. */
@@ -598,7 +603,9 @@ export function overflowContinuationMessage(
   message: string,
   partial: string
 ): string {
-  const tail = partial.slice(-OVERFLOW_TAIL_CHARACTERS).trim()
+  const tail = partial
+    .slice(characterBoundary(partial, Math.max(0, partial.length - OVERFLOW_TAIL_CHARACTERS)))
+    .trim()
   if (!tail) return message
   return `${message}\n\nYour reply to this was cut off because the conversation ran out of room, and it was compacted to free space. The reply so far ended with:\nPARTIAL REPLY END BEGIN\n${tail}\nPARTIAL REPLY END END\nContinue from exactly where it stopped. Do not repeat anything already written and do not restart the reply.`
 }
@@ -608,7 +615,7 @@ export function combineWorkspaceChatContinuation(
   prefix: string,
   continuation: string
 ): string {
-  return `${prefix}${continuation}`.slice(0, 250_000)
+  return cutText(`${prefix}${continuation}`, 250_000)
 }
 
 /**
@@ -651,7 +658,9 @@ export function mergeWorkspaceChatReplay(
     )
       continue
     else files += 1
-    const text = attachment.text.slice(0, remainingCharacters)
+    const text = cutText(attachment.text, remainingCharacters)
+    // The last code unit of room can be too little for a whole character.
+    if (!text) break
     earlier.push({ ...attachment, text })
     remainingCharacters -= text.length
   }
@@ -866,6 +875,6 @@ export function chatSearches(
     ...(annotations ?? []).map((annotation) => annotation.selectedText),
   ].join(" ")
   return [asked, card ? `${card.title} ${card.question ?? ""}` : ""]
-    .map((text) => text.slice(0, 500).trim())
+    .map((text) => cutText(text, 500).trim())
     .filter(Boolean)
 }

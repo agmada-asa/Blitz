@@ -16,6 +16,7 @@ import { chatAutonomy } from "../lib/chat-access"
 import { isChatFolderId } from "../lib/chat-folder"
 import { MAX_REPLAY_ATTACHMENTS } from "../lib/chat-replay"
 import { shouldCompactBeforeTurn } from "../lib/context-usage"
+import { cutText } from "../lib/cut-text"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { requestText } from "../lib/chat-request-text"
 import { stoppedRequestToResend } from "../lib/stopped-reply"
@@ -118,7 +119,7 @@ function replayMessages(messages: readonly ReplayMessage[]): ReplayMessage[] {
   const selected: ReplayMessage[] = []
   for (const message of messages) {
     if (remaining <= 0) break
-    const content = replayText(message).slice(0, Math.min(8_000, remaining))
+    const content = cutText(replayText(message), Math.min(8_000, remaining))
     if (!content) continue
     selected.push({
       role: message.role,
@@ -164,7 +165,9 @@ function replayAttachments(attachments: Doc<"workspaceChatAttachments">[]): {
       remaining <= 0
     )
       continue
-    const text = attachment.text.slice(0, Math.min(24_000, remaining))
+    const text = cutText(attachment.text, Math.min(24_000, remaining))
+    // The last code unit of room can be too little for a whole character.
+    if (!text) continue
     inline.push({
       ...(attachment.documentId ? { documentId: attachment.documentId } : {}),
       kind: attachment.kind,
@@ -732,11 +735,11 @@ async function saveAttachments(
       if (draftOwned) await ctx.db.patch(document._id, { chatId })
     }
     const label = boundedText(attachment.label, "Attachment label", 255)
-    const text = (
-      attachment.text?.trim() ||
-      document?.text.trim() ||
-      undefined
-    )?.slice(0, MAX_ATTACHMENT_CHARACTERS)
+    const text =
+      cutText(
+        attachment.text?.trim() || document?.text.trim() || "",
+        MAX_ATTACHMENT_CHARACTERS
+      ) || undefined
     const mimeType =
       attachment.mimeType ??
       (document?.mimeType === "image/png" ||

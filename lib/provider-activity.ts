@@ -1,5 +1,7 @@
 /** Normalizes provider tool lifecycle frames into a bounded, user-safe activity record. */
 
+import { cutText } from "./cut-text.ts"
+
 /** Maximum number of tool records retained on one assistant message. */
 export const MAX_PROVIDER_ACTIVITY_EVENTS = 64
 /** Maximum visible title length retained from provider metadata. */
@@ -29,7 +31,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
 function text(value: unknown, maximum: number): string | undefined {
   if (typeof value !== "string") return undefined
   const result = value.trim()
-  return result ? result.slice(0, maximum) : undefined
+  return result ? cutText(result, maximum) : undefined
 }
 
 /** Maps native lifecycle statuses to the three display states. */

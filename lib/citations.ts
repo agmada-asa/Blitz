@@ -9,6 +9,7 @@
  * anchor that opens the original at the cited place.
  */
 
+import { characterBoundary, cutText } from "./cut-text.ts"
 import { timestampSeconds, youtubeAtTime } from "./source-viewers.ts"
 
 /** A saved passage supplied to the model, with a server-resolved source location. */
@@ -154,7 +155,7 @@ function passageMarkers(
     if (heading)
       markers.push({
         offset: lineOffset,
-        heading: heading[1].slice(0, MAX_LABEL_CHARACTERS),
+        heading: cutText(heading[1], MAX_LABEL_CHARACTERS),
       })
   }
   return markers
@@ -218,7 +219,7 @@ export function sourcePassages(
         if (split > cursor + MIN_SPLIT_CHARACTERS) limit = split
         else {
           const space = text.lastIndexOf(" ", limit)
-          if (space > cursor + MIN_SPLIT_CHARACTERS) limit = space
+          limit = space > cursor + MIN_SPLIT_CHARACTERS ? space : characterBoundary(text, limit)
         }
       }
       const raw = text.slice(cursor, limit)

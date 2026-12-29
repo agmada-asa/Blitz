@@ -12,6 +12,7 @@ import { v } from "convex/values"
 
 import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+import { cutText } from "../lib/cut-text"
 import { quizFields, quizItemFields } from "./quizFields"
 import { sourcesInUnit } from "./sourceUnits"
 
@@ -20,7 +21,7 @@ const teachQuizValidator = v.object({ id: v.string(), ...quizFields })
 
 /** Normalises a concept title for matching without changing how it is shown. */
 function conceptKey(title: string): string {
-  return title.replace(/\s+/g, " ").trim().slice(0, 120)
+  return cutText(title.replace(/\s+/g, " ").trim(), 120)
 }
 
 /**

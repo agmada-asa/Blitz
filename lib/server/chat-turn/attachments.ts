@@ -11,6 +11,7 @@ import { isAbsolute, join, resolve } from "node:path"
 
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
+import { cutText } from "../../cut-text.ts"
 import {
   CHAT_IMAGE_MIME_TYPES,
   MAX_CHAT_IMAGE_BYTES,
@@ -271,7 +272,7 @@ export async function resolveSubmittedAttachments(
           stagedPath: () => attachment.workspacePath,
         })
     }
-    attachment.text = document.text.slice(0, Math.min(24_000, attachmentBudget))
+    attachment.text = cutText(document.text, Math.min(24_000, attachmentBudget))
     if (!attachment.text) attachment.text = `[Attached file: ${document.filename}]`
     attachmentBudget = Math.max(0, attachmentBudget - attachment.text.length)
   }

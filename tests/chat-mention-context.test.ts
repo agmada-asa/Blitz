@@ -329,3 +329,18 @@ test("a lab's database is read as its latest rows", async (context) => {
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("a long mentioned chat starts on a whole character and keeps to its room", async () => {
+  // Two offsets one code unit apart, so one of them puts the cut inside an emoji.
+  for (const offset of ["", "x"]) {
+    const content = `${"😀".repeat(20_000)}${offset}`
+    const sent = await withMentions(
+      client({ "workspaceChats:get": () => ({ messages: [{ role: "assistant", content, citations: [] }] }) }),
+      request("Carry on from @Old chat", [{ type: "chat", id: "c1", label: "Old chat" }])
+    )
+    const { text } = sent.attachments[0]
+    assert.ok(text.length <= 24_000 && text.length >= 23_998)
+    assert.ok(text.startsWith("[…]\n\n😀"))
+    assert.ok(text.isWellFormed())
+  }
+})
