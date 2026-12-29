@@ -1,0 +1,6 @@
+[your new note](annotation:65a30aff-89f2-4557-88ad-0f7342b55868)
+[Your earlier note on the sliding window](annotation:79a929e1-080c-4a82-87ef-ddeca67a86e8)
+[Your very first note, on the initial sequence number](annotation:2f907d01-6cc3-4cea-bdaa-f3749ec6f344)
+1:2f907d01 initial sequence number, 2:2fc4978e the client then sends an ACK
+1:79a929e1 sliding window
+1:65a30aff acknowledgement comes back
