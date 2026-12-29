@@ -29,6 +29,7 @@ import {
   type PlotRange,
 } from "@/lib/graph-plot"
 import { Slider } from "@/components/ui/slider"
+import { SourceDetails } from "@/components/ui/source-details"
 import { ExpandFigureButton } from "@/components/ui/interactive-blocks/expand-figure"
 
 /** Space around the plot area for tick labels and axis titles, in CSS pixels. */
@@ -558,10 +559,7 @@ export function GraphBlockView({
         <ExpandFigureButton title={title}>{body(EXPANDED_HEIGHT)}</ExpandFigureButton>
       </div>
       {body(INLINE_HEIGHT)}
-      <details className="markdown-diagram-source">
-        <summary>View source</summary>
-        {children}
-      </details>
+      <SourceDetails label="View source">{children}</SourceDetails>
     </figure>
   )
 }

@@ -14,6 +14,7 @@ import {
 } from "react"
 import DOMPurify from "dompurify"
 import { ExpandFigureButton } from "@/components/ui/interactive-blocks/expand-figure"
+import { SourceDetails } from "@/components/ui/source-details"
 import { subscribeToThemeAttributes } from "@/lib/client/theme-attributes"
 
 /** Serializes theme initialization and drawing because Mermaid has global configuration. */
@@ -294,10 +295,7 @@ export function MarkdownMermaid({
       {current?.failed ? (
         children
       ) : (
-        <details className="markdown-diagram-source">
-          <summary>View diagram source</summary>
-          {children}
-        </details>
+        <SourceDetails label="View diagram source">{children}</SourceDetails>
       )}
     </div>
   )
