@@ -17,6 +17,7 @@ import type { FunctionReturnType } from "convex/server"
 
 import { useBackgroundNotice } from "@/components/background-notices"
 import { api } from "@/convex/_generated/api"
+import { useLastResult } from "@/hooks/use-last-result"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { localStore } from "@/lib/client/browser-storage"
 import { sidePaneChats } from "@/lib/client/chat-presence"
@@ -143,7 +144,8 @@ function announceInBrowser(item: NotificationRow): void {
 /** Provides live task state, unread tracking, and in-app or browser alerts. */
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const now = useMinuteClock()
-  const snapshot = useQuery(api.activity.list, { now })
+  // Kept through each new minute, or the unread count would drop to nothing and come back.
+  const snapshot = useLastResult(useQuery(api.activity.list, { now }), "activity")
   const notifyBackground = useBackgroundNotice()
   const pathname = usePathname()
   const deliveredIds = useRef<Set<string> | null>(null)
