@@ -953,7 +953,8 @@ function countedFields(message: Doc<"workspaceChatMessages">): TeachCountedMessa
  * chosen one: only a project whose name matched no icon, and only the first time one matches.
  * @param projectId The project the lesson belongs to; nothing happens without one.
  * @param unitTitle The unit's title, read along with the plan.
- * @param outline The lesson plan whose title and section titles are matched.
+ * @param outline The lesson plan whose title is matched. Section titles are left out: incidental
+ *   ones like "Further reading" would pick an icon for the wrong subject, and it would then stay.
  */
 async function iconFromPlan(
   ctx: MutationCtx,
@@ -963,8 +964,7 @@ async function iconFromPlan(
 ): Promise<void> {
   const project = projectId ? await ctx.db.get(projectId) : null
   if (!project || project.icon || project.iconChosen) return
-  const text = [unitTitle, outline.title, ...outline.sections.map((section) => section.title)]
-  const icon = iconForText(text.filter(Boolean).join("\n"))
+  const icon = iconForText([unitTitle, outline.title].filter(Boolean).join("\n"))
   if (icon) await ctx.db.patch(project._id, { icon })
 }
 

@@ -126,7 +126,7 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "atom",
         label: "Atom",
-        words: String.raw`physics|quantum|nuclear|material`,
+        words: String.raw`physics|quantum|nuclear|materials? science`,
       },
       { key: "flask", label: "Flask", words: String.raw`chemi` },
       { key: "dna", label: "DNA", words: String.raw`biolog|genetic|genom` },
@@ -148,12 +148,12 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "plant",
         label: "Plant",
-        words: String.raw`plant|ecolog|environment|botany|agricult`,
+        words: String.raw`plants?\b|ecolog|environment|botany|agricult`,
       },
       {
         key: "telescope",
         label: "Telescope",
-        words: String.raw`astro|space|cosmolog`,
+        words: String.raw`astro|cosmolog|planet|outer space|space science|spaceflight`,
       },
     ],
   },
@@ -168,7 +168,7 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "flash",
         label: "Electricity",
-        words: String.raw`electric|electronic|circuit|energy|power`,
+        words: String.raw`electric|electronic|circuit|energy|power\b|power systems`,
       },
       {
         key: "robot",
@@ -243,7 +243,7 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "theatre",
         label: "Theatre",
-        words: String.raw`drama|theatre|acting|classics`,
+        words: String.raw`drama|theatre|acting\b|classics`,
       },
     ],
   },
@@ -268,7 +268,7 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "megaphone",
         label: "Megaphone",
-        words: String.raw`marketing|advertis|communication|media`,
+        words: String.raw`marketing|advertis|communication|media\b`,
       },
       {
         key: "paint",
@@ -327,11 +327,14 @@ const TRIED_FIRST = [
   "bank",
 ]
 
-/** Every icon with its words compiled, in the order they are tried. */
+/**
+ * Every icon with its words compiled, in the order they are tried. Each word must start a word in
+ * the text, so "interacting" doesn't count as acting or "implants" as plant.
+ */
 const MATCHERS = [...ICONS_BY_KEY.values()]
   .map((option) => ({
     key: option.key,
-    pattern: new RegExp(option.words, "i"),
+    pattern: new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${option.words})`, "iu"),
   }))
   .sort((a, b) => rank(a.key) - rank(b.key))
 

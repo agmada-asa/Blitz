@@ -119,6 +119,14 @@ test("names choose the icon for their subject, narrow subjects first", () => {
     ["Year 2 stuff", undefined],
     // Words inside other words don't count.
     ["Maintenance", undefined],
+    ["Memory\nInteracting with devices", undefined],
+    ["Teeth implants", undefined],
+    ["Disastrous decisions", undefined],
+    ["PowerPoint skills", undefined],
+    ["COMP15212\nVirtual memory and address spaces", undefined],
+    ["Astrophysics", "telescope"],
+    ["Power electronics", "flash"],
+    ["Plant biology", "dna"],
   ]
   for (const [name, icon] of cases) assert.equal(iconForText(name), icon, name)
 })
