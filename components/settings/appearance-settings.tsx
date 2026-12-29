@@ -3,7 +3,7 @@
 /**
  * Lets the learner choose Blitz's theme, accent colour and message box, and
  * whether project icons show. Settings shows the choices as a section, and the
- * walkthrough shows the same rows in a step, without the icon choices.
+ * walkthrough shows the same rows in a step.
  */
 
 import { SendIcon } from "@hugeicons/core-free-icons"
@@ -48,10 +48,6 @@ export function AppearanceSettings() {
     <section aria-labelledby="appearance-heading">
       <SectionHeading id="appearance-heading">Appearance</SectionHeading>
       <AppearanceChoices />
-      <SettingList className="border-t border-border">
-        <IconChoice place="projects" title="Project icons" Preview={ProjectCardPreview} />
-        <IconChoice place="chats" title="Icons in chats" Preview={ChatRowsPreview} />
-      </SettingList>
     </section>
   )
 }
@@ -236,6 +232,8 @@ export function AppearanceChoices() {
           ))}
         </div>
       </SettingRow>
+      <IconChoice place="projects" title="Project icons" Preview={ProjectCardPreview} />
+      <IconChoice place="chats" title="Icons in chats" Preview={ChatRowsPreview} />
     </SettingList>
   )
 }
