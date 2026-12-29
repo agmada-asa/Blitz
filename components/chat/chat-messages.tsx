@@ -272,11 +272,13 @@ function ReplyBody({
 }) {
   const { findPage, quizSaving, failure } = reply
   const { shown, writing } = useSmoothText(message.content, message.status === "running")
+  // Only the newest reply is followed, so one before it that ends later mustn't say it is over.
+  const followed = writing && latest
   useEffect(() => {
-    if (!writing) return
+    if (!followed) return
     actions.setRevealing(true)
     return () => actions.setRevealing(false)
-  }, [writing, actions])
+  }, [followed, actions])
   /** Opens a source of this reply. Kept the same, so the parts already written aren't drawn again. */
   const openCitation = useCallback(
     (citation: CitationLink): void => actions.openSource(message.id, citation.id),
