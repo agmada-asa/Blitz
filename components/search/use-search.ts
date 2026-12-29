@@ -158,12 +158,15 @@ async function load(convex: ReturnType<typeof useConvex>): Promise<void> {
     orNothing(convex.query(api.workspaceChats.list, { archived: false })),
   ])
   const open = (listed ?? []).filter(({ archivedAt }) => !archivedAt)
+  // Archiving a project leaves its chats as they were, so they are left out with it.
+  const away = new Set<string>((listed ?? []).flatMap(({ _id, archivedAt }) => (archivedAt ? [_id] : [])))
+  const chatting = chatEntries((chats ?? []).filter(({ projectId }) => !projectId || !away.has(projectId)))
   const projects = new Map<string, SearchProject>()
   const found = new Map<string, SearchEntry[]>()
   let complete = Boolean(listed && chats)
   /** Lists projects in their own order, however their answers came in. */
   const ordered = (): Pick<Catalogue, "entries" | "projects"> => ({
-    entries: [...chatEntries(chats ?? []), ...about, ...open.flatMap(({ _id }) => found.get(_id) ?? [])],
+    entries: [...chatting, ...about, ...open.flatMap(({ _id }) => found.get(_id) ?? [])],
     projects: new Map(open.flatMap(({ _id }) => (projects.has(_id) ? [[_id, projects.get(_id)!]] : []))),
   })
   const waiting = [...open]
