@@ -64,15 +64,18 @@ test("a search drops filler words and finds other endings of the same word", () 
 })
 
 test("symbols, blank and very long input are read without failing", () => {
-  for (const text of ["", "   ", "((((", "%$#@!\\", "📚", "[a-z]+", "*", "C++", "it's"])
+  for (const text of ["", "   ", "((((", "%$#@!\\", "📚", "[a-z]+", "*", "C++", "C#", "f#", "a#b+c", "it's", ...String.raw`!"$%&'()*+,-./:;<=>?@[\]^_{|}~#`].map((typed) => `x${typed}y ${typed}`).concat("C#"))
     assert.doesNotThrow(() => {
       const query = readSearch(text)
       searchEntries([entry("lesson", "C++ and it’s cost")], query, NONE)
+      indexWords(query)
+      passageAround("C++ and it’s cost", query.terms)
       markText("C++ and it’s cost", query.terms)
       linkedWordsMatcher(text)
     }, text)
   assert.equal(readSearch("x".repeat(2_000)).text.length, MAX_SEARCH_LENGTH)
   assert.deepEqual(titles([entry("lesson", "C++ basics"), entry("lesson", "Cats")], "c++"), ["C++ basics"])
+  assert.deepEqual(titles([entry("lesson", "C# basics"), entry("lesson", "C basics")], "c#"), ["C# basics"])
   assert.deepEqual(titles([entry("lesson", "図書館の本")], "書館"), ["図書館の本"])
 })
 

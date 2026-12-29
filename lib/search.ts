@@ -252,7 +252,8 @@ export function withoutKindWord({ text, kind }: Pick<SearchQuery, "text" | "kind
 
 /** Writes a term for a regular expression, taking either kind of apostrophe. */
 function termSource(term: string): string {
-  const letters = term.replace(/[+#.*?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "['’]")
+  // `#` is left alone: escaping a character that needs none is an error in a Unicode expression.
+  const letters = term.replace(/[+.*?^${}()|[\]\\]/g, "\\$&").replace(/'/g, "['’]")
   return SPACELESS.test(term) ? letters : `(?<![\\p{L}\\p{N}])${letters}`
 }
 
