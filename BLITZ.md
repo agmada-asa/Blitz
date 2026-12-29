@@ -220,7 +220,7 @@ You choose this in the walkthrough, and can change it in **Settings › General 
 
 - **Theme** is light, dark, or whichever your device is using.
 - **Accent colour** is the colour of buttons, links and highlights.
-- **Message box** is **Glass**, which lets the page show through it, or **Solid**, which doesn't. It applies wherever you write to Blitz: chat, Ask Blitz, labs and mock exams.
+- **Message box** is **Glass**, which lets the page show through it, or **Solid**, which doesn't. It applies in chat, Ask Blitz and labs. The box for a mock exam is always solid.
 
 ### Your data
 
