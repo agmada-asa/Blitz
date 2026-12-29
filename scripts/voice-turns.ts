@@ -226,7 +226,8 @@ export class VoiceTurns {
   /** Starts a speculative transcript at a pause in speech so a confirmed turn can finish sooner. */
   pause(): void {
     this.stopCaptions()
-    if (this.active && Date.now() - this.voicedAt >= 96) {
+    // While the detector is behind, what has arrived goes on past this pause.
+    if (this.active && !this.behind && Date.now() - this.voicedAt >= 96) {
       this.early = this.host.transcribe(this.speechSoFar(), this.context())
       this.earlyUntil = this.received
       this.early.catch(() => undefined)
@@ -336,8 +337,11 @@ export class VoiceTurns {
     this.transcribing = true
     const generation = this.generation
     // After committed segments, a remainder without detected speech is only silence.
+    // Stopping can overtake the detector, so words after the head start may not have been reported yet: in
+    // dictation it's used only when nothing came after it.
+    const early = dictating && this.received > this.earlyUntil ? undefined : this.early
     const rest = this.bytes && (!dictating || this.active || !(this.committed || this.pendingCommits))
-      ? this.early || this.host.transcribe(this.speechSoFar(), this.context())
+      ? early || this.host.transcribe(this.speechSoFar(), this.context())
       : Promise.resolve("")
     rest.catch(() => undefined)
     // A caption may already have stopped the reply for this turn; it is stopped only once.

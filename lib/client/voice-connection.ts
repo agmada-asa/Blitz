@@ -18,6 +18,10 @@ const MAX_QUEUED_BYTES = 128_000
  * been used, and several seconds on a busy Mac.
  */
 const MAX_WAITING_PACKETS = 1875
+/** Longest a dictation already stopped waits for the models: another minute. */
+const MAX_STOP_WAIT_MS = 60_000
+/** Shown when the models still aren't ready after those waits. */
+const SLOW_START_MESSAGE = "Speech is taking too long to start. Try again in a moment."
 
 /** Owns a socket and microphone, releasing both on errors, cancellation, or a hidden page. */
 export class VoiceConnection {
@@ -35,6 +39,8 @@ export class VoiceConnection {
   /** Pieces of replies announced to the service so far. */
   private pieces = 0
   private readyTimer?: ReturnType<typeof setTimeout>
+  /** Ends a dictation stopped before the models were ready, if they never are. */
+  private stopTimer?: ReturnType<typeof setTimeout>
   private receive: (event: VoiceEvent) => void
   private open: MicOpener
   /** Latest microphone loudness (RMS, 0..1), read each frame by the voice bolt; 0 while muted. */
@@ -133,13 +139,14 @@ export class VoiceConnection {
     }
     this.waiting.push(packet)
     if (this.ready) this.passOn()
-    if (this.waiting.length > MAX_WAITING_PACKETS) this.fail("Speech is taking too long to start. Try again in a moment.")
+    if (this.waiting.length > MAX_WAITING_PACKETS) this.fail(SLOW_START_MESSAGE)
   }
 
   /** Hands over what was heard while the models loaded, and the stop if the learner has already asked for it. */
   private serviceReady(): void {
     if (this.closed) return
     this.ready = true
+    clearTimeout(this.stopTimer)
     const samples = this.waiting.reduce((total, packet) => total + packet.length, 0)
     // The service tells speech in this apart from live audio, which it hears as it happens.
     if (samples) this.send({ type: "held", samples })
@@ -173,7 +180,11 @@ export class VoiceConnection {
   finish(): void {
     this.mic?.stop(); this.mic = undefined
     this.stopping = true
-    if (!this.ready) return
+    if (!this.ready) {
+      // With the microphone closed nothing else ends a stalled load, and the learner can only wait.
+      this.stopTimer = setTimeout(() => this.fail(SLOW_START_MESSAGE), MAX_STOP_WAIT_MS)
+      return
+    }
     this.passOn(true)
     this.send({ type: "stop" })
   }
@@ -194,7 +205,7 @@ export class VoiceConnection {
   close(): void {
     if (this.closed) return
     this.closed = true
-    clearTimeout(this.readyTimer)
+    clearTimeout(this.readyTimer); clearTimeout(this.stopTimer)
     this.waiting = []
     this.mic?.stop(); this.mic = undefined; this.socket?.close()
     document.removeEventListener("visibilitychange", this.visibility)

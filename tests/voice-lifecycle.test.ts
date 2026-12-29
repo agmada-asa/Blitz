@@ -273,6 +273,53 @@ test("a sentence begun while the last pause is judged keeps its first word", asy
   turns.clear()
 })
 
+test("stopping keeps words said after the last pause that the detector hasn't reported", async () => {
+  const fake = host()
+  const turns = new VoiceTurns(fake.value, { captionMs: 60_000 })
+  const heard: number[] = []
+  fake.value.transcribe = async pcm => { heard.push(pcm.length / 32000); return `${heard.at(-1)} seconds` }
+  turns.speech(0, Date.now() - 1000)
+  turns.audio(Buffer.alloc(32000))
+  turns.pause()
+  turns.audio(Buffer.alloc(32000))
+  await turns.take()
+  assert.deepEqual(heard, [1, 2])
+  assert.equal(fake.sent.find(message => message.type === "user")?.text, "2 seconds")
+  // With nothing after the pause, the head start is the answer.
+  turns.speech(2, Date.now() - 1000)
+  turns.audio(Buffer.alloc(32000))
+  turns.pause()
+  await turns.take()
+  assert.equal(heard.length, 3)
+})
+
+test("a pause reported while the detector is behind starts no transcript", () => {
+  const fake = host()
+  const turns = new VoiceTurns(fake.value, { captionMs: 60_000 })
+  turns.heldBack(16000 * 5)
+  for (let second = 0; second < 5; second++) turns.audio(Buffer.alloc(32000))
+  turns.speech(0, Date.now() - 1000)
+  turns.pause()
+  assert.equal(fake.pending.length, 0)
+  turns.clear()
+})
+
+test("a dictation stopped before the models are ready gives up if they never are", async t => {
+  browser(t)
+  const mic = recorder()
+  const events: VoiceEvent[] = []
+  const connection = new VoiceConnection(event => events.push(event), mic.open)
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  await connection.start("dictate")
+  // Lets the socket be made, which sets its own timer.
+  await new Promise(resolve => setImmediate(resolve))
+  connection.finish()
+  t.mock.timers.tick(59_000)
+  assert.equal(events.length, 0)
+  t.mock.timers.tick(1_000)
+  assert.deepEqual(events.map(event => event.type), ["error", "closed"])
+})
+
 /** A turn host whose transcriptions finish only when the test resolves them. */
 function host() {
   const sent: Array<{ type: string; text?: string; state?: string; message?: string }> = []
