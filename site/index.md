@@ -17,7 +17,7 @@ highlights:
     link: https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md#lessons
   - icon: list-checks
     title: Practice
-    details: Drill the topics you keep missing, then revisit questions when they're due.
+    details: Take a quiz on the topics you keep missing, then revisit questions when they're due.
     link: https://github.com/agmada-asa/Blitz/blob/main/BLITZ.md#practice
   - icon: timer
     title: Mock exams

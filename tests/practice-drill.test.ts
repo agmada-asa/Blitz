@@ -1,9 +1,9 @@
 /**
- * Verifies the Weak topics drill end to end against the Practice queries: the
- * overview marks which weak concepts a drill can ask about, and the drill with
- * `focus: "weak"` asks only about weak concepts. Concepts that only exam paper
- * questions cover can be weak but have no practice questions, so the Practice
- * screen must not promise to drill them.
+ * Verifies the practice quiz against the Practice queries: the overview counts
+ * the questions a quiz can ask on each concept, and a quiz on chosen strengths
+ * asks only about concepts that strong. Concepts that only exam paper questions
+ * cover can be weak but have no practice questions, so the Practice screen must
+ * not promise to ask about them.
  */
 
 import assert from "node:assert/strict"
@@ -174,15 +174,50 @@ test("the overview marks exam-only weak concepts as not drillable", async () => 
   )
 })
 
-test("the weak-topics drill asks only about weak concepts", async () => {
-  const { drill } = await practiceHandlers()
-  const all = (await drill({ db: project() }, { projectId: "p1", now: 10 })) as Array<{ itemId: string }>
-  assert.deepEqual(all.map((entry) => entry.itemId).sort(), ["q-strong", "q-weak"])
-  const weak = (await drill({ db: project() }, { projectId: "p1", now: 10, focus: "weak" })) as Array<{
-    itemId: string
-  }>
+test("the overview counts the questions a quiz can ask on each concept", async () => {
+  const { overview } = await practiceHandlers()
+  const result = (await overview({ db: project() }, { projectId: "p1", now: 10 })) as {
+    units: Array<{ questionCount: number; concepts: Array<{ title: string; strength: string; questionCount: number }> }>
+  }
+  assert.equal(result.units[0].questionCount, 2)
   assert.deepEqual(
-    weak.map((entry) => entry.itemId),
-    ["q-weak"]
+    result.units[0].concepts.map(({ title, strength, questionCount }) => [title, strength, questionCount]),
+    [
+      ["Heaps", "weak", 1],
+      ["Stacks", "strong", 1],
+      ["Tries", "weak", 0],
+    ]
   )
+})
+
+test("a quiz on chosen strengths asks only about concepts that strong", async () => {
+  const { drill } = await practiceHandlers()
+  /** The questions a quiz on these strengths asks, in a stable order. */
+  const asked = async (strengths?: string[]) =>
+    ((await drill({ db: project() }, { projectId: "p1", now: 10, strengths })) as Array<{ itemId: string }>)
+      .map((entry) => entry.itemId)
+      .sort()
+  assert.deepEqual(await asked(), ["q-strong", "q-weak"])
+  assert.deepEqual(await asked([]), ["q-strong", "q-weak"])
+  assert.deepEqual(await asked(["weak"]), ["q-weak"])
+  assert.deepEqual(await asked(["weak", "strong"]), ["q-strong", "q-weak"])
+  assert.deepEqual(await asked(["new", "learning"]), [])
+})
+
+test("a quiz asks ten questions unless told otherwise, and at most a hundred", async () => {
+  const { drill } = await practiceHandlers()
+  const db = memoryDb({
+    units: [{ _id: "u1", projectId: "p1", title: "Week 1", order: 0 }],
+    learningItems: Array.from({ length: 130 }, (_, index) => question(`q-${index}`, `c-${index % 7}`)),
+  })
+  /** How many different questions come back for a limit. */
+  const count = async (limit?: number) => {
+    const entries = (await drill({ db }, { projectId: "p1", now: 10, limit })) as Array<{ itemId: string }>
+    assert.equal(new Set(entries.map((entry) => entry.itemId)).size, entries.length)
+    return entries.length
+  }
+  assert.equal(await count(), 10)
+  assert.equal(await count(50), 50)
+  assert.equal(await count(100), 100)
+  assert.equal(await count(500), 100)
 })

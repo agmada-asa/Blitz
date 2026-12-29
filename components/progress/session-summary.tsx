@@ -8,7 +8,7 @@
 
 import { useQuery } from "convex/react"
 
-import { strengthStyle } from "@/components/practice/practice-hub"
+import { strengthStyle } from "@/components/practice/strength-style"
 import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"

@@ -68,7 +68,7 @@ const APPS_EXTENSION = "io.modelcontextprotocol/ui"
 
 /** Read by the agent when it connects: what Blitz is and how its tools fit together. */
 const INSTRUCTIONS =
-  "Blitz is the user's study app on their Mac. It teaches their course material back in live Teach sessions, drills it and runs mock exams. " +
+  "Blitz is the user's study app on their Mac. It teaches their course material back in live Teach sessions, quizzes them on it and runs mock exams. " +
   "A module is a course (e.g. a university module); a unit is a week or a lecture within it. " +
   "To put new material in Blitz: list_modules, read_module to see the existing units, then add_material with an existing unit's title or a new one. " +
   "Downloads that need a sign-in (Canvas, Blackboard) must be saved to a local file first and added as files. " +
@@ -79,7 +79,7 @@ const INSTRUCTIONS =
   "The make tools and find_sources run in the background on the user's AI plan, so start one only when the user asks; list_made (or exams, for papers) shows how it got on, and retry tries a failed one again. " +
   "organise renames, archives and moves things, but only when the user asks. " +
   "delete and restart_lesson can't be undone: use them only when the user has named exactly what to delete or start over, and prefer organise's archive_module when they only want a module out of the way. " +
-  "Studying happens in the app: give the user the link to teach a unit, drill, sit an exam or make a lab. " +
+  "Studying happens in the app: give the user the link to teach a unit, take a practice quiz, sit an exam or make a lab. " +
   "When the user asks how Blitz works or where something is in it, read how_blitz_works first. " +
   "Every other tool needs Blitz running on the Mac; if it isn't, say so rather than retrying."
 

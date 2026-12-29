@@ -50,7 +50,7 @@ Blitz is built on a Mac, so Windows and Linux have had less real use.
 ## What it does
 
 - **Lessons**: each unit (a week or a lecture) is taught section by section, with quick questions along the way and citations back to your own slides.
-- **Practice**: drills that favour what you get wrong, mock exams written to your own request, and cards made from the lesson you were taught.
+- **Practice**: quizzes that favour what you get wrong, mock exams written to your own request, and cards made from the lesson you were taught.
 - **Review**: a short round of questions from all your projects, picked by what you're likely to forget next.
 - **Exams**: sit past papers or mock exams against the clock and get written answers marked.
 - **Ask Blitz**: ask about whatever is on screen in a chat beside it. The lesson keeps its place.
