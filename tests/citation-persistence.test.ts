@@ -32,6 +32,10 @@ class MemoryDb {
   async patch(id: string, data: Record<string, unknown>) {
     Object.assign((await this.get(id))!, data)
   }
+  /** Removes a document. */
+  async delete(id: string) {
+    this.rows = this.rows.filter((row) => row._id !== id)
+  }
   /** Inserts a document through the same implementation as fixtures. */
   async insert(table: string, data: Record<string, unknown>) {
     return this.seed(table, data)
@@ -261,7 +265,7 @@ test("ad hoc passages survive completion, follow-up, and branching; cross-chat r
   await db.patch(chatId, { status: "idle" })
   const branch = (await api.branch(
     { db },
-    { chatId, messageId, includeMessage: true }
+    { chatId, messageId }
   )) as { chatId: string }
   const branchedMessage = db.rows.find(
     (row) =>
@@ -603,7 +607,7 @@ test("a file mentioned in message after message is read once and cited once", as
   assert.deepEqual(citations.map(({ filename }) => filename), ["graphs.pdf"])
 })
 
-test("a mention is saved with its message, cited from the file itself, and copied to a branch but not an edit", async () => {
+test("a mention is saved with its message, cited from the file itself, copied to a branch, and dropped by an edit without it", async () => {
   const api = await handlers()
   const db = new MemoryDb()
   const projectId = db.seed("projects", { title: "Algorithms" })
@@ -651,7 +655,7 @@ test("a mention is saved with its message, cited from the file itself, and copie
     for (let index = 0; index < 120; index += 1)
       db.seed("workspaceChatAttachments", { chatId: started.chatId, clientMessageId: "one", kind: "file", label: "a", text: "a", createdAt: 5, ...extra })
     try {
-      await api.branch({ db }, { chatId: started.chatId, messageId: started.assistantMessageId, includeMessage: true })
+      await api.branch({ db }, { chatId: started.chatId, messageId: started.assistantMessageId })
     } finally {
       db.rows = rows
     }
@@ -661,13 +665,13 @@ test("a mention is saved with its message, cited from the file itself, and copie
 
   const branch = (await api.branch(
     { db },
-    { chatId: started.chatId, messageId: started.assistantMessageId, includeMessage: true }
+    { chatId: started.chatId, messageId: started.assistantMessageId }
   )) as { chatId: string }
   assert.deepEqual(saved(branch.chatId), saved(started.chatId))
   const asked = db.rows.find((row) => row.table === "workspaceChatMessages" && row.role === "user")!
-  const edit = (await api.branch(
+  await api.start(
     { db },
-    { chatId: started.chatId, messageId: asked._id, includeMessage: false, editedMessage: "Never mind" }
-  )) as { chatId: string }
-  assert.deepEqual(saved(edit.chatId), [])
+    { chatId: started.chatId, message: "Never mind", attachments: [], clientMessageId: "two", editOf: asked._id }
+  )
+  assert.deepEqual(saved(started.chatId), [])
 })

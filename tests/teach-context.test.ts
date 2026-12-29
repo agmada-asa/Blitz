@@ -221,6 +221,17 @@ test("redo requests are parsed, and need a chat and a known style", () => {
   )
 })
 
+test("an edited message is parsed with the one it replaces, and needs a chat and some text", () => {
+  const base = { clientMessageId: "client_1", projectIds: [], attachments: [], editOf: "message_1" }
+  const parsed = parseWorkspaceChatRequest({ ...base, chatId: "chat_1", message: "Again" })
+  assert.equal(parsed.editOf, "message_1")
+  assert.throws(() => parseWorkspaceChatRequest({ ...base, message: "Again" }), /needs its chat/)
+  assert.throws(
+    () => parseWorkspaceChatRequest({ ...base, chatId: "chat_1", continuationOf: "message_2" }),
+    /needs its chat/
+  )
+})
+
 test("a reply cut off by a full context is continued from its last words", () => {
   assert.equal(overflowContinuationMessage("Next section", ""), "Next section")
   const message = overflowContinuationMessage("Next section", `${"x".repeat(5_000)}the pattern in`)

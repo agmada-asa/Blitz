@@ -75,6 +75,8 @@ export const startWorkspaceTurn = makeFunctionReference<
     message: string
     attachments: PersistedAttachment[]
     annotations?: PersistedAnnotation[]
+    /** Earlier message this one replaces, with everything after it. */
+    editOf?: Id<"workspaceChatMessages">
     redoOf?: Id<"workspaceChatMessages">
     redoStyle?: TeachRedoStyle
     after?: Id<"workspaceChatMessages">
@@ -93,7 +95,7 @@ export const startWorkspaceTurn = makeFunctionReference<
     shouldReplayContext: boolean
     /** Chat whose folder the agent works in; null for the chat's own. */
     workspaceFolderId: string | null
-    /** Runtime session a branch copies on this first turn, when it can. */
+    /** Runtime session to copy, for a branch's first turn or an edited message, when it can be. */
     fork: { sessionId: string; throughTurnId: string } | null
     /** Whether a Teach turn compacts first and restates its context. */
     context: { compactFirst: boolean; restate: boolean }

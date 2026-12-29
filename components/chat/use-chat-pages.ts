@@ -224,11 +224,11 @@ export function useChatPages({
       options: { asking?: AskingPage; before?: string } = {}
     ): DraftAttachment[] => {
       const taken = attachments(latestReports(), options)
-      flush()
+      void flush()
       return taken
     },
 
-    /** Saves what the learner has just done, for a copy of the chat about to be made. */
+    /** Saves what the learner has just done, for a copy of the chat or an edit about to be made. */
     flush,
 
     /** Takes a page off the next message, until the learner uses it again. */

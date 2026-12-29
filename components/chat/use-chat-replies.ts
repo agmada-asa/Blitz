@@ -54,6 +54,15 @@ export type SendMessageOptions = {
   buildIn?: Id<"projects">
   /** Interactive page the message comes from, which goes with it even if the learner hasn't used it. */
   page?: AskingPage
+  /**
+   * An earlier message this one replaces, with everything after it. It has a
+   * field of its own, so the composer is left alone.
+   */
+  edit?: {
+    messageId: Id<"workspaceChatMessages">
+    /** Called once it is saved, if its chat is still on screen, to close the field. */
+    onSaved: () => void
+  }
 }
 
 /** One reply this workspace is streaming. */
@@ -126,6 +135,24 @@ function lessonSectionAttachment(
   const label = `${LESSON_SECTION_LABEL_PREFIX}${section.title}`.slice(0, 255)
   if (chat?.attachments.some((item) => item.label === label)) return []
   return [{ id: `lesson:${label}`, kind: "file", label, text: section.text }]
+}
+
+/** Keeps what a chat has left when one of its messages is edited: the messages before it, and what is attached to them or to it. */
+function beforeEdit(chat: SavedChat, messageId: string): SavedChat {
+  const index = chat.messages.findIndex(({ id }) => id === messageId)
+  if (index < 0) return chat
+  const removed = new Set(
+    chat.messages.slice(index + 1).map(({ clientMessageId }) => clientMessageId)
+  )
+  // Its reply shares its ID.
+  removed.delete(chat.messages[index]!.clientMessageId)
+  return {
+    ...chat,
+    messages: chat.messages.slice(0, index),
+    attachments: chat.attachments.filter(
+      ({ clientMessageId }) => !clientMessageId || !removed.has(clientMessageId)
+    ),
+  }
 }
 
 /**
@@ -325,6 +352,7 @@ export function useChatReplies({
         ? [...notes, ...lessonQuoteAnnotation(lesson?.quote, message, notes)]
         : [])
     const attached = options.attachments ?? (fromComposer ? composer.carried : [])
+    const known = chat && options.edit ? beforeEdit(chat, options.edit.messageId) : chat
     return {
       fromComposer,
       typed,
@@ -337,12 +365,13 @@ export function useChatReplies({
         ...attached,
         ...(options.continuationOf
           ? []
-          : lessonSectionAttachment(lesson?.section, chat)),
+          : lessonSectionAttachment(lesson?.section, known)),
       ],
-      /** Whether the message goes to the chat on screen, whose pages it can tell the tutor about. */
+      /** Whether the message goes to the chat on screen, whose pages it can tell the tutor about. An edited one brings its own. */
       carriesPages:
         !options.continuationOf &&
         !options.buildIn &&
+        !options.edit &&
         (options.chatId ?? chatId) === chatId,
     }
   }
@@ -353,8 +382,8 @@ export function useChatReplies({
     fromComposer: boolean,
     startsCardChat: boolean
   ): void => {
-    // Sent from a card in the chat, so what is being written stays as it is.
-    if (options.buildIn || options.page) return
+    // Sent from a card or a message in the chat, so what is being written stays as it is.
+    if (options.buildIn || options.page || options.edit) return
     if (options.continuationOf) {
       if (options.steeringPrompt) composer.write("")
       return
@@ -458,6 +487,7 @@ export function useChatReplies({
       // Now rather than on pressing send, so a message the server refuses leaves the learner where they were.
       if (!options.continuationOf || options.steeringPrompt) onSent()
       if (options.buildIn) return agent.showBuildAccess(options.buildIn)
+      if (options.edit) return options.edit.onSaved()
       if (!targetChatId) createdChatIdRef.current = startedChatId
       onOpenChat(startedChatId, true)
     }
@@ -468,7 +498,7 @@ export function useChatReplies({
         if (options.steeringPrompt) composer.write(options.steeringPrompt)
         return
       }
-      if (options.buildIn || options.page) return
+      if (options.buildIn || options.page || options.edit) return
       // A rejected first turn has not saved its context for a retry.
       // Pages go with the next message by themselves.
       composer.files.setAttachments(
@@ -500,6 +530,7 @@ export function useChatReplies({
                 projectId: targetChatId ? undefined : agent.newChatProjectId,
                 continuationOf: options.continuationOf,
                 steeringPrompt: options.steeringPrompt,
+                editOf: options.edit?.messageId,
                 attachments,
                 annotations,
                 spoken: options.spoken,
@@ -682,28 +713,64 @@ export function useChatReplies({
   }
 
   /**
-   * Copies the transcript up to a message into a new saved chat and opens it,
-   * then does `after` there.
+   * Sends an edited message in place of the original. The original and
+   * everything after it leave the chat as the edited one is saved, so if it
+   * can't be sent the chat stays as it was, with the edit still open.
    *
-   * @param failure - What to say when it can't be copied.
+   * @param onSaved - Closes the edit field.
    */
-  const branch = async (
+  const saveEdit = async (
     messageId: Id<"workspaceChatMessages">,
-    copy: { includeMessage: boolean; editedMessage?: string },
-    failure: string,
-    after?: (chatId: Id<"workspaceChats">) => Promise<unknown>
+    text: string,
+    onSaved: () => void
   ): Promise<void> => {
+    const message = text.trim()
+    const index = chat?.messages.findIndex(({ id }) => id === messageId) ?? -1
+    const original = chat?.messages[index]
+    if (!message || !chatId || !chat || !original || running) return
+    setActionId(messageId)
+    onError("")
+    try {
+      const attachments = [
+        ...pages.takeAttachments({ before: messageId }),
+        // Read again, since what they point at may have changed. A name edited out is left behind.
+        ...mentionsIn(message, mentionedBy(original, chat)).map(mentionAttachment),
+      ]
+      // The server takes the pages back to before the message, so it needs the latest of them first.
+      await pages.flush()
+      await send({
+        message,
+        chatId,
+        attachments,
+        annotations: original.annotations as FloatingAnnotation[],
+        edit: {
+          messageId,
+          onSaved: () => {
+            composer.annotations.removeFrom(
+              new Set(chat.messages.slice(index).map(({ id }) => id))
+            )
+            endAction(messageId)
+            onSaved()
+          },
+        },
+      })
+    } finally {
+      endAction(messageId)
+    }
+  }
+
+  /** Copies the transcript through one model response into a new saved chat and opens it. */
+  const branchFrom = async (messageId: Id<"workspaceChatMessages">): Promise<void> => {
     if (!chatId || running) return
     setActionId(messageId)
     onError("")
     try {
       // Sent first, and the server takes them in order, so the copy has the latest.
-      pages.flush()
-      const branched = await branchChat({ chatId, messageId, ...copy })
+      void pages.flush()
+      const branched = await branchChat({ chatId, messageId })
       onOpenChat(branched.chatId)
-      await after?.(branched.chatId)
     } catch (cause) {
-      onError(messageForError(cause, failure))
+      onError(messageForError(cause, "That response could not be branched."))
     } finally {
       endAction(messageId)
     }
@@ -723,36 +790,8 @@ export function useChatReplies({
     pause,
     continueReply,
     steer,
-
-    /** Creates a preserved branch, then submits the edited user message there. */
-    saveEdit: async (
-      messageId: Id<"workspaceChatMessages">,
-      text: string
-    ): Promise<void> => {
-      const message = text.trim()
-      if (!message) return
-      const original = chat?.messages.find(({ id }) => id === messageId)
-      const mentioned = original && chat ? mentionedBy(original, chat) : []
-      const attachments = [
-        ...pages.takeAttachments({ before: messageId }),
-        // Read again, since what they point at may have changed. A name edited out is left behind.
-        ...mentionsIn(message, mentioned).map(mentionAttachment),
-      ]
-      await branch(
-        messageId,
-        { includeMessage: false, editedMessage: message },
-        "That message could not be edited.",
-        (branched) => send({ message, chatId: branched, attachments })
-      )
-    },
-
-    /** Copies the transcript through one model response into a new saved chat. */
-    branchFrom: (messageId: Id<"workspaceChatMessages">): Promise<void> =>
-      branch(
-        messageId,
-        { includeMessage: true },
-        "That response could not be branched."
-      ),
+    saveEdit,
+    branchFrom,
 
     /**
      * Opens the agent for the next message, as typing starts or while the microphone opens, so its

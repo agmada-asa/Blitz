@@ -160,6 +160,7 @@ export async function startTurn(
       message: input.message,
       attachments: context.attachments,
       ...(input.annotations?.length ? { annotations: input.annotations } : {}),
+      ...(input.editOf ? { editOf: input.editOf } : {}),
       ...(input.redo
         ? { redoOf: input.redo.messageId, redoStyle: input.redo.style }
         : {}),

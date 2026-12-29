@@ -83,6 +83,18 @@ function createReports() {
     clear: (): void => {
       now = new Map()
     },
+    /**
+     * Forgets saved reports of pages the chat no longer has as they were reported.
+     * @returns Whether there were any.
+     */
+    dropOutdated: (pages: ReadonlyMap<string, { version: number }>): boolean => {
+      const current = [...now].filter(
+        ([key, { version, unsaved }]) => unsaved || version <= (pages.get(key)?.version ?? 0)
+      )
+      if (current.length === now.size) return false
+      now = new Map(current)
+      return true
+    },
     show: (): void => {
       shown = now
       for (const listener of listeners) listener()
@@ -135,15 +147,25 @@ export function useSavedPages(
   const reports = useSyncExternalStore(store.subscribe, store.shown, store.shown)
   const timerRef = useRef<number | undefined>(undefined)
   const savedAtRef = useRef(0)
+  /** Settles once every save sent so far has. */
+  const savingRef = useRef<Promise<unknown>>(Promise.resolve())
 
-  /** Saves everything waiting to be. */
-  const flush = useCallback((): void => {
+  // Editing a message takes away the replies after it, and what they did to a page. The server puts the
+  // saved state back to match, so what was reported about the later version mustn't outlast it here.
+  useEffect(() => {
+    if (store.dropOutdated(pages)) store.show()
+  }, [pages, store])
+
+  /**
+   * Saves everything waiting to be.
+   * @returns Once everything sent so far has been saved, or couldn't be.
+   */
+  const flush = useCallback((): Promise<unknown> => {
     window.clearTimeout(timerRef.current)
     savedAtRef.current = Date.now()
-    if (!chatId) return
-    const waiting = [...store.now()].filter(([, report]) => report.unsaved)
-    if (!waiting.length) return
-    for (const [key, report] of waiting) {
+    const waiting = chatId ? [...store.now()].filter(([, report]) => report.unsaved) : []
+    if (!chatId || !waiting.length) return savingRef.current
+    const saves = waiting.map(([key, report]) => {
       const sent: PageReport = { ...report, unsaved: false }
       store.set(key, sent)
       /** Notes how the save went, unless the page has changed again since. */
@@ -153,14 +175,22 @@ export function useSavedPages(
         store.show()
       }
       const { version, state, note } = report
-      save({ chatId, key, version, state: JSON.stringify(state), ...(note ? { note } : {}) }).then(
+      return save({
+        chatId,
+        key,
+        version,
+        state: JSON.stringify(state),
+        ...(note ? { note } : {}),
+      }).then(
         // Nothing saved means there is a newer version somewhere, which any time is later than.
         (updatedAt) => settle({ updatedAt: updatedAt ?? 0 }),
         // Kept here meanwhile, and sent again with the next change.
         () => settle({ unsaved: true })
       )
-    }
+    })
+    savingRef.current = Promise.all([savingRef.current, ...saves])
     store.show()
+    return savingRef.current
   }, [chatId, save, store])
 
   // Leaving the chat, closing the tab or putting the phone away mustn't lose the last thing done.

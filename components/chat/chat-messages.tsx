@@ -247,6 +247,8 @@ export type MessageRowProps = {
   copied: boolean
   /** The text in the edit field, while this message is being edited. */
   editText?: string
+  /** Whether sending that edit removes later messages of the learner's. */
+  editRemovesLater?: boolean
   attachments: SavedChatAttachment[]
   /** What it mentions with `@`. */
   mentions: ChatMention[]
@@ -376,9 +378,10 @@ function ReplyBody({
   )
 }
 
-/** The learner's message as it is edited, sent again from a branch of the chat. */
+/** The learner's message as it is edited. Sending it takes the chat back to that point and carries on from there. */
 function EditMessage({
   text,
+  removesLater,
   mentions,
   pending,
   onChange,
@@ -386,6 +389,8 @@ function EditMessage({
   onSave,
 }: {
   text: string
+  /** Whether the learner sent more after it, which sending it removes. */
+  removesLater: boolean
   /** What the message was sent mentioning. Names still in the text are sent with it again. */
   mentions: readonly ChatMention[]
   pending: boolean
@@ -408,6 +413,11 @@ function EditMessage({
           onChange={(event) => onChange(event.target.value)}
         />
       </div>
+      {removesLater ? (
+        <p className="px-1 text-[13px] font-normal text-muted-foreground">
+          The messages after this one will be removed.
+        </p>
+      ) : null}
       <div className="flex justify-end gap-2">
         <Button
           type="button"
@@ -452,6 +462,7 @@ export const MessageRow = memo(function MessageRow({
   pending,
   copied,
   editText,
+  editRemovesLater = false,
   attachments,
   mentions,
   drillHref,
@@ -504,6 +515,7 @@ export const MessageRow = memo(function MessageRow({
         ) : beingEdited ? (
           <EditMessage
             text={editText}
+            removesLater={editRemovesLater}
             mentions={mentions}
             pending={pending}
             onChange={actions.setEditText}
@@ -608,7 +620,8 @@ export function ChatMessages({
     },
     setEditText: editing.setText,
     cancelEdit: editing.cancel,
-    saveEdit: (messageId) => void replies.saveEdit(messageId, editing.text),
+    saveEdit: (messageId) =>
+      void replies.saveEdit(messageId, editing.text, editing.cancel),
     send: replies.send,
     continueReply: (messageId) => void replies.continueReply(messageId),
     branchFrom: (messageId) => void replies.branchFrom(messageId),
@@ -673,6 +686,10 @@ export function ChatMessages({
             pending={actionId === message.id}
             copied={copiedId === message.id}
             editText={editing.messageId === message.id ? editing.text : undefined}
+            editRemovesLater={
+              editing.messageId === message.id &&
+              messages.slice(index + 1).some(({ role }) => role === "user")
+            }
             attachments={attachmentsSentWith(message, chat)}
             mentions={mentionedBy(message, chat)}
             // Beside a page being studied, a drill would take the learner away from it.

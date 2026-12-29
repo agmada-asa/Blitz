@@ -197,22 +197,12 @@ test("a branch copies the runtime session through its reply and shares the folde
       { request: "Two", reply: "Second", turnId: "turn_2" },
     ]
   )
-  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as {
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1] })) as {
     chatId: string
   }
   const branched = await db.get(branch.chatId)
   assert.deepEqual(branched?.forkSource, { sessionId: "session_a", throughTurnId: "turn_1" })
   assert.equal(branched?.workspaceFolderId, chatId)
-
-  // Editing the second request copies through the reply before it.
-  const edit = (await api.branch!(
-    { db },
-    { chatId, messageId: ids[2], includeMessage: false, editedMessage: "Two, again" }
-  )) as { chatId: string }
-  assert.deepEqual((await db.get(edit.chatId))?.forkSource, {
-    sessionId: "session_a",
-    throughTurnId: "turn_1",
-  })
 
   // The branch's first turn copies the session; binding the copy clears it.
   const turn = (await api.startTurn!(
@@ -264,7 +254,7 @@ test("a page's progress is saved once, checked, and goes along with a branch tha
 
   // Branching before the change takes the page back a version, so the branch can still save it, and
   // leaves behind the page the branch doesn't have.
-  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as {
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1] })) as {
     chatId: string
   }
   assert.deepEqual(await saved(branch.chatId), [
@@ -276,7 +266,7 @@ test("a page's progress is saved once, checked, and goes along with a branch tha
     Math.max(...db.rows.filter((row) => row.table === table && row.chatId === id).map((row) => Number(row[at])))
   assert.ok(latest(branch.chatId, "vizStates", "updatedAt") > latest(branch.chatId, "workspaceChatMessages", "createdAt"))
   await db.patch(db.rows.find((row) => row.key === "paths" && row.chatId === chatId)!._id, { updatedAt: 1 })
-  const told = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as { chatId: string }
+  const told = (await api.branch!({ db }, { chatId, messageId: ids[1] })) as { chatId: string }
   assert.ok(latest(told.chatId, "vizStates", "updatedAt") < latest(told.chatId, "workspaceChatMessages", "createdAt"))
 
   // A page still open when its chat is deleted saves nothing.
@@ -439,7 +429,7 @@ test("a branch keeps working in the source's project, with its access", async ()
     },
     [{ request: "One", reply: "First", turnId: "turn_1" }]
   )
-  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1], includeMessage: true })) as {
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1] })) as {
     chatId: string
   }
   const branched = await db.get(branch.chatId)
@@ -462,7 +452,7 @@ test("branches replay instead where a copy would not resume", async () => {
   )
   const fromProject = (await api.branch!(
     { db },
-    { chatId: project.chatId, messageId: project.ids[1], includeMessage: true }
+    { chatId: project.chatId, messageId: project.ids[1] }
   )) as { chatId: string }
   assert.equal((await db.get(fromProject.chatId))?.forkSource, undefined)
   // Codex resumes a copied thread from any folder.
@@ -473,7 +463,7 @@ test("branches replay instead where a copy would not resume", async () => {
   )
   const fromCodex = (await api.branch!(
     { db },
-    { chatId: codex.chatId, messageId: codex.ids[1], includeMessage: true }
+    { chatId: codex.chatId, messageId: codex.ids[1] }
   )) as { chatId: string }
   assert.ok((await db.get(fromCodex.chatId))?.forkSource)
   // OpenCode has no fork; editing the first request has nothing to copy.
@@ -482,14 +472,202 @@ test("branches replay instead where a copy would not resume", async () => {
   ])
   const fromOpenCode = (await api.branch!(
     { db },
-    { chatId: opencode.chatId, messageId: opencode.ids[1], includeMessage: true }
+    { chatId: opencode.chatId, messageId: opencode.ids[1] }
   )) as { chatId: string }
   assert.equal((await db.get(fromOpenCode.chatId))?.forkSource, undefined)
-  const firstEdit = (await api.branch!(
+})
+
+/** Sends an edited version of one of a chat's messages. */
+async function sendEdit(
+  api: Record<string, Handler>,
+  db: MemoryDb,
+  chatId: string,
+  editOf: string,
+  message: string,
+  extra: Record<string, unknown> = {}
+) {
+  return (await api.startTurn!(
     { db },
-    { chatId: codex.chatId, messageId: codex.ids[0], includeMessage: false, editedMessage: "Zero" }
-  )) as { chatId: string }
-  assert.equal((await db.get(firstEdit.chatId))?.forkSource, undefined)
+    { chatId, clientMessageId: `edit of ${editOf}: ${message}`, message, attachments: [], editOf, ...extra }
+  )) as {
+    chatId: string
+    assistantMessageId: string
+    fork: unknown
+    providerId: string
+    providerSessionId: string | null
+    shouldReplayContext: boolean
+    replayContext: { messages: Array<{ content: string }>; attachments: Array<{ label: string }> }
+  }
+}
+
+/** Lists what a chat's messages say, oldest first. */
+const contents = (db: MemoryDb, chatId: string) =>
+  db.rows
+    .filter((row) => row.table === "workspaceChatMessages" && row.chatId === chatId)
+    .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+    .map(({ content }) => content)
+
+test("an edited message takes the original's place in the same chat", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(
+    db,
+    { title: "Mine", providerId: "claude-code", providerSessionId: "session_a", workingProjectId: "projects_x" },
+    [
+      { request: "One", reply: "First", turnId: "turn_1" },
+      { request: "Two", reply: "Second", turnId: "turn_2" },
+      { request: "Three", reply: "Third", turnId: "turn_3" },
+    ]
+  )
+  const turn = await sendEdit(api, db, chatId, ids[2]!, "Two, again")
+  assert.equal(turn.chatId, chatId)
+  assert.equal(db.rows.filter((row) => row.table === "workspaceChats").length, 1, "no second chat")
+  assert.deepEqual(contents(db, chatId), ["One", "First", "Two, again", ""])
+  assert.equal((await db.get(chatId))?.title, "Mine")
+
+  // The session is copied from before the message, so the model forgets what was removed.
+  assert.deepEqual(turn.fork, { sessionId: "session_a", throughTurnId: "turn_1" })
+  assert.equal(turn.providerSessionId, null)
+  assert.deepEqual(turn.replayContext.messages.map(({ content }) => content), ["One", "First"])
+
+  // Its turn fails before the runtime takes it. Editing it again still copies the same session.
+  await api.fail!({ db }, { chatId, messageId: turn.assistantMessageId, error: "No connection" })
+  const edited = db.rows.find((row) => row.content === "Two, again")!
+  const again = await sendEdit(api, db, chatId, edited._id, "Two, once more")
+  assert.deepEqual(again.fork, { sessionId: "session_a", throughTurnId: "turn_1" })
+  assert.deepEqual(contents(db, chatId), ["One", "First", "Two, once more", ""])
+
+  // Only once the copy is bound does the old session go.
+  const jobs = () =>
+    db.rows.filter((row) => row.table === "runtimeThreadJobs" && row.kind === "delete").map(({ threadId }) => threadId)
+  assert.deepEqual(jobs(), [])
+  await api.bindTurn!(
+    { db },
+    { chatId, messageId: again.assistantMessageId, providerSessionId: "session_b", providerTurnId: "turn_b" }
+  )
+  assert.deepEqual(jobs(), ["session_a"])
+  const bound = await db.get(chatId)
+  assert.equal(bound?.providerSessionId, "session_b")
+  assert.equal(bound?.forkSource, undefined)
+  assert.equal(bound?.replacedThread, undefined)
+})
+
+test("an edit starts a new session where the old one can't be cut before the message", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  // An older chat that is only known as Codex's by its thread stays on Codex.
+  const first = seedChat(db, { codexThreadId: "thread_a" }, [
+    { request: "One", reply: "First", turnId: "turn_1" },
+  ])
+  const fromStart = await sendEdit(api, db, first.chatId, first.ids[0]!, "Zero", { providerId: "codex" })
+  assert.equal(fromStart.fork, null)
+  assert.equal(fromStart.providerSessionId, null)
+  assert.equal(fromStart.shouldReplayContext, true)
+  assert.deepEqual(fromStart.replayContext.messages, [])
+  assert.equal((await db.get(first.chatId))?.providerId, "codex")
+  assert.equal((fromStart as { initialTitle?: string }).initialTitle, undefined)
+
+  // A chat still named after its first message is named after the edited one.
+  const quoting = seedChat(db, { title: "One", providerId: "codex" }, [{ request: "One", reply: "First", turnId: "turn_1" }])
+  const named = await sendEdit(api, db, quoting.chatId, quoting.ids[0]!, "Zero", { providerId: "codex" })
+  assert.equal((named as { initialTitle?: string }).initialTitle, "Zero")
+  assert.equal((await db.get(quoting.chatId))?.title, "Zero")
+
+  const opencode = seedChat(db, { providerId: "opencode", providerSessionId: "u" }, [
+    { request: "One", reply: "First", turnId: "turn_1" },
+    { request: "Two", reply: "Second", turnId: "turn_2" },
+  ])
+  const replayed = await sendEdit(api, db, opencode.chatId, opencode.ids[2]!, "Two, again")
+  assert.equal(replayed.fork, null)
+  assert.equal(replayed.providerSessionId, null)
+  assert.deepEqual(replayed.replayContext.messages.map(({ content }) => content), ["One", "First"])
+
+  // A handoff that hasn't run would bring back what the edit removed.
+  const moved = seedChat(
+    db,
+    { providerId: "claude-code", codexContextReady: false, providerHandoff: { fromProviderId: "codex", fromSessionId: "old" } },
+    [
+      { request: "One", reply: "First", turnId: "turn_1" },
+      { request: "Two", reply: "Second" },
+    ]
+  )
+  const after = (await sendEdit(api, db, moved.chatId, moved.ids[2]!, "Two, again")) as unknown as {
+    providerHandoff: unknown
+    fork: unknown
+  }
+  assert.equal(after.providerHandoff, null)
+  assert.equal(after.fork, null)
+})
+
+test("an edit keeps the message's own files, and drops what came with later ones", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(db, { providerId: "codex", providerSessionId: "thread_a" }, [
+    { request: "One", reply: "First", turnId: "turn_1" },
+    { request: "Two", reply: "Second", turnId: "turn_2" },
+    { request: "Three", reply: "Third", turnId: "turn_3" },
+  ])
+  const attach = (index: number, label: string, extra: object = {}) =>
+    db.seed("workspaceChatAttachments", {
+      chatId,
+      clientMessageId: `client_${index}`,
+      kind: "file",
+      label,
+      text: label,
+      createdAt: 10 + index * 10,
+      ...extra,
+    })
+  attach(0, "kept.md")
+  attach(1, "mine.md")
+  attach(1, "Week 1", { mention: { type: "lesson", id: "units_1" } })
+  attach(2, "later.md")
+  const turn = await sendEdit(api, db, chatId, ids[2]!, "Two, again")
+  assert.deepEqual(
+    db.rows
+      .filter((row) => row.table === "workspaceChatAttachments")
+      .map(({ label, clientMessageId }) => [label, clientMessageId]),
+    [
+      ["kept.md", "client_0"],
+      ["mine.md", `edit of ${ids[2]}: Two, again`],
+    ]
+  )
+  // Only a replay sends a file again, so the session isn't copied without it.
+  assert.equal(turn.fork, null)
+  assert.deepEqual(turn.replayContext.attachments.map(({ label }) => label), ["kept.md", "mine.md"])
+})
+
+test("an edit takes interactive pages back to before the replies it removes", async () => {
+  const api = await handlers()
+  const pages = await handlers("vizStates")
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(db, { providerId: "codex" }, [
+    { request: "Make one", reply: "```viz #paths Paths\n<p>One</p>\n```" },
+    { request: "Change it", reply: '```viz #paths\n{"current":"C"}\n```' },
+    { request: "Another", reply: "```viz #later Later\n<p>Two</p>\n```" },
+  ])
+  await pages.save!({ db }, { chatId, key: "paths", version: 2, state: '{"done":2}' })
+  await pages.save!({ db }, { chatId, key: "later", version: 1, state: "{}" })
+  await sendEdit(api, db, chatId, ids[2]!, "Leave it")
+  assert.deepEqual(
+    ((await pages.list!({ db }, { chatId })) as Array<Record<string, unknown>>).map(
+      ({ key, version, state }) => ({ key, version, state })
+    ),
+    [{ key: "paths", version: 1, state: '{"done":2}' }]
+  )
+})
+
+test("only the learner's own message in an ordinary, idle chat can be edited", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const turns = [{ request: "One", reply: "First", turnId: "turn_1" }]
+  const { chatId, ids } = seedChat(db, { providerId: "codex" }, turns)
+  const lesson = seedChat(db, { providerId: "codex", purpose: "teach" }, turns)
+  await assert.rejects(sendEdit(api, db, chatId, ids[1]!, "x"), /Only your own messages/)
+  await assert.rejects(sendEdit(api, db, chatId, lesson.ids[0]!, "x"), /no longer in this chat/)
+  await assert.rejects(sendEdit(api, db, lesson.chatId, lesson.ids[0]!, "x"), /in a lesson/)
+  // Convex undoes everything a refused mutation wrote; this database doesn't, so it is checked last.
+  await db.patch(chatId, { status: "running", updatedAt: Date.now() })
+  await assert.rejects(sendEdit(api, db, chatId, ids[0]!, "x"), /Wait for the active reply/)
 })
 
 test("a redo resends the replaced request and removes the pair once rewound", async () => {

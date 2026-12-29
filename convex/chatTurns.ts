@@ -261,6 +261,8 @@ function checkRequest(args: StartTurnArgs): void {
     throw new Error("A redone reply cannot add context")
   if (args.redoOf && !args.redoStyle)
     throw new Error("Choose how to explain it again")
+  if (args.editOf && (!args.chatId || args.continuationOf || args.redoOf))
+    throw new Error("An edited message must be sent to its own chat")
   if (message.length > 4_000) throw new Error("Message is too long")
   if (args.folderId !== undefined && (args.chatId || !isChatFolderId(args.folderId)))
     throw new Error("Chat folder is invalid")
@@ -426,7 +428,7 @@ async function startReply(
     context: { compactFirst: boolean; restate: boolean }
     replay: readonly ReplayMessage[]
     redo?: TurnRedo
-    /** Runtime session a branch copies on its first turn. */
+    /** Runtime session to copy, for a branch's first turn or an edited message. */
     fork?: Chat["forkSource"]
     /** Text the reply already has. */
     replyPrefix?: string
@@ -813,7 +815,8 @@ async function answerMessage(
     chatId,
     assistantMessageId,
     resumes: true,
-    // A branch copies its source's runtime session on its first turn.
+    // A branch copies its source's runtime session on its first turn, and a
+    // chat with an edited message copies its own from before that message.
     fork:
       chat && !(chat.providerSessionId ?? chat.codexThreadId)
         ? chat.forkSource
