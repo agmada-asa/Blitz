@@ -30,6 +30,19 @@ const TURN_MS = 640
 /** Turning starts quickly, as if pushed. */
 const TURN_EASING = "cubic-bezier(0.3, 0.9, 0.3, 1)"
 
+/** How many steps a turn is worked out in, since the card moves back and forward as it goes round. */
+const TURN_STEPS = 12
+
+/**
+ * The card part way round, moved back far enough that its near edge never comes
+ * out of the page, where it would be taller than the space and get cut off.
+ * @param angle How far round it is, in degrees.
+ */
+function turned(article: HTMLElement, angle: number): string {
+  const back = (Math.abs(Math.sin((angle * Math.PI) / 180)) * article.offsetWidth) / 2
+  return `translateZ(${-back.toFixed(2)}px) rotateY(${angle}deg)`
+}
+
 /** How a card comes in: from behind the one leaving, or up from below as a new pass is dealt. */
 export type CardArrival = "behind" | "dealt"
 
@@ -105,7 +118,8 @@ export function FlipCard({ card, flipped, hasPrevious, arrival, onFlip, onThrow 
   /** Turns the card the rest of the way. Both faces stay drawn when it starts part way round. */
   function turnTo(article: HTMLElement, from: number, to: number): void {
     article.style.transform = ""
-    const turn = play(article, [{ transform: `rotateY(${from}deg)` }, { transform: `rotateY(${to}deg)` }], {
+    const angles = Array.from({ length: TURN_STEPS + 1 }, (_, step) => from + ((to - from) * step) / TURN_STEPS)
+    const turn = play(article, angles.map((at) => ({ transform: turned(article, at) })), {
       duration: TURN_MS,
       easing: TURN_EASING,
     })
@@ -168,7 +182,7 @@ export function FlipCard({ card, flipped, hasPrevious, arrival, onFlip, onThrow 
     const rest = flipped ? 180 : 0
     angle.current = turns ? Math.min(180, (-x / (mover.offsetWidth || 1)) * 240) : rest
     article.dataset.held = ""
-    article.style.transform = turns ? `rotateY(${angle.current}deg)` : ""
+    article.style.transform = turns ? turned(article, angle.current) : ""
     // With nothing before it, the card only gives a little.
     const carried = turns ? 0 : x > 0 && !hasPrevious ? x * 0.25 : x
     mover.style.transform = carried ? `translateX(${carried}px) rotate(${carried * 0.02}deg)` : ""
