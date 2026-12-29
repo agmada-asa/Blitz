@@ -287,6 +287,39 @@ test("a project's many lessons leave room for its chats", async () => {
   assert.equal(chats.length, 1)
 })
 
+test("long lessons with some of the words don't hide an older one with them all, or a chat", async () => {
+  // As Convex does, the best match of a lesson comes first.
+  const ids = Array.from({ length: 25 }, (_, index) => `l${index}`)
+  const sections = Array.from({ length: 8 }, (_, index) => index)
+  const long = { citations: [{ text: "x".repeat(80_000) }] }
+  const db = memoryDb({
+    projects,
+    workspaceChats: [...ids.map((id) => chat(id, { purpose: "teach", unitId: id })), chat("c")],
+    workspaceChatMessages: [
+      ...ids.flatMap((id) => sections.map((index) => message(`${id}m${index}`, id, `\`\`\`section\ns${index}\n\`\`\`\n${id === "l0" && !index ? "sliding" : "congestion"} window`, long))),
+      message("m9999", "c", "sliding window"),
+    ],
+  })
+  type Result = { lessons: Array<{ unitId: string }>; chats: unknown[] }
+  const exact = (await conversations({ db }, { text: "sliding window", projectId: "open" })) as Result
+  assert.deepEqual([exact.lessons.map(({ unitId }) => unitId), exact.chats.length], [["l0"], 1])
+})
+
+test("a project's many matching sections don't use up its chats' places", async () => {
+  const ids = Array.from({ length: 20 }, (_, index) => `l${index}`)
+  const db = memoryDb({
+    projects,
+    workspaceChats: [chat("c"), ...ids.map((id) => chat(id, { purpose: "teach", unitId: id }))],
+    workspaceChatMessages: [
+      message("m9999", "c", "leaky bucket"),
+      ...ids.flatMap((id) => Array.from({ length: 8 }, (_, index) => message(`${id}m${index}`, id, `\`\`\`section\ns${index}\n\`\`\`\nleaky bucket`))),
+    ],
+  })
+  const found = (await conversations({ db }, { text: "leaky bucket", projectId: "open" })) as { lessons: Array<{ unitId: string }>; chats: unknown[] }
+  assert.equal(found.chats.length, 1)
+  assert.equal(new Set(found.lessons.map(({ unitId }) => unitId)).size, 20, "every lesson is there")
+})
+
 test("one long chat doesn't hide the others", async () => {
   const db = memoryDb({
     projects,

@@ -41,8 +41,9 @@ const MAX_BYTES = 8_000_000
 const MAX_FILES = 40
 const PASSAGES_PER_FILE = 20
 
-/** Chats and lesson sections kept for one search. */
-const MAX_CONVERSATIONS = 120
+/** Chats kept for one search, and lesson sections. Each has its own limit, so neither can hide the other. */
+const MAX_CHATS = 120
+const MAX_SECTIONS = 120
 
 /** Chats of one project looked through, and how many besides lessons are looked in. */
 const MAX_PROJECT_CHATS = 800
@@ -52,7 +53,7 @@ const MAX_CHATS_LOOKED_IN = 160
 const MESSAGES_PER_CHAT = 12
 const MESSAGES_PER_LESSON = 40
 
-/** How much of what a search may read goes to one project's lessons, so its other chats are looked in too. */
+/** How much of what a search may read goes to one project's lessons before its other chats are looked in. */
 const LESSON_SHARE = 0.7
 
 /** Questions kept for one search. */
@@ -121,6 +122,11 @@ function sizeOf(row: object): number {
 function readEnough(reading: Reading, row: object): boolean {
   reading.rows += 1
   reading.bytes += sizeOf(row)
+  return isFull(reading)
+}
+
+/** Whether a search has read all it may. */
+function isFull(reading: Reading): boolean {
   return reading.rows >= MAX_ROWS || reading.bytes >= MAX_BYTES
 }
 
@@ -218,17 +224,21 @@ export const files = query({
   },
 })
 
+/** What a search has found so far, so it doesn't read on for what it can't use. */
+type Found = { hasChat: (chatId: Id<"workspaceChats">) => boolean; hasEverySection: () => boolean }
+
 /**
  * Reads messages with the words in them, best first, in one project's chats or
- * in all, until there is no more room. In one project it goes on to the next
- * chat once `listed` says this one is among the results.
+ * in all, until there is no more room. In one project it reads the best reply
+ * of every lesson, then the next best of each, so none is left out because
+ * others are long, and its chats before the lessons have used all the room.
  */
 async function* messagesWith(
   ctx: ReadContext,
   search: Search,
   projectId: Id<"projects"> | undefined,
   reading: Reading,
-  listed: (chatId: Id<"workspaceChats">) => boolean
+  found: Found
 ): AsyncGenerator<Doc<"workspaceChatMessages">> {
   if (!projectId) {
     for await (const message of ctx.db
@@ -239,8 +249,7 @@ async function* messagesWith(
     }
     return
   }
-  // Messages don't say which project they are in, so its chats are looked in one
-  // by one: lessons first, so many newer chats can't hide them, then the newest.
+  // Messages don't say which project they are in, so its chats are looked in one by one.
   const lessons: Id<"workspaceChats">[] = []
   const others: Id<"workspaceChats">[] = []
   let looked = 0
@@ -254,20 +263,42 @@ async function* messagesWith(
     // Leaves room for the messages, which are what is searched.
     if (looked >= MAX_PROJECT_CHATS || reading.bytes >= MAX_BYTES / 2) break
   }
-  for (const [index, chatId] of [...lessons, ...others].slice(0, lessons.length + MAX_CHATS_LOOKED_IN).entries()) {
-    const isLesson = index < lessons.length
-    if (isLesson && (reading.rows >= MAX_ROWS * LESSON_SHARE || reading.bytes >= MAX_BYTES * LESSON_SHARE)) continue
-    const most = isLesson ? MESSAGES_PER_LESSON : MESSAGES_PER_CHAT
-    let read = 0
-    for await (const message of ctx.db
+  /** Finds one chat's messages with the words in them, best first. */
+  const messagesOf = (chatId: Id<"workspaceChats">) =>
+    ctx.db
       .query("workspaceChatMessages")
-      .withSearchIndex("search_content", (q) => q.search("content", search.words).eq("chatId", chatId))) {
+      .withSearchIndex("search_content", (q) => q.search("content", search.words).eq("chatId", chatId))
+
+  let unread = lessons.map((chatId) => messagesOf(chatId)[Symbol.asyncIterator]())
+  let depth = 0
+  /** Reads the next best reply of every lesson, round after round, while `goOn` allows another. */
+  async function* readLessons(goOn: () => boolean): AsyncGenerator<Doc<"workspaceChatMessages">> {
+    while (unread.length && depth < MESSAGES_PER_LESSON && !found.hasEverySection() && goOn()) {
+      depth += 1
+      const more: typeof unread = []
+      for (const lesson of unread) {
+        const { value, done } = await lesson.next()
+        if (done) continue
+        yield value
+        if (readEnough(reading, value)) return
+        more.push(lesson)
+      }
+      unread = more
+    }
+  }
+
+  yield* readLessons(() => reading.rows < MAX_ROWS * LESSON_SHARE && reading.bytes < MAX_BYTES * LESSON_SHARE)
+  if (isFull(reading)) return
+  for (const chatId of others.slice(0, MAX_CHATS_LOOKED_IN)) {
+    let read = 0
+    for await (const message of messagesOf(chatId)) {
       yield message
       if (readEnough(reading, message)) return
       read += 1
-      if (read >= most || listed(chatId)) break
+      if (read >= MESSAGES_PER_CHAT || found.hasChat(chatId)) break
     }
   }
+  yield* readLessons(() => true)
 }
 
 /** Whether a lesson reply has been taught again, so another stands in its place. */
@@ -366,8 +397,8 @@ export const conversations = query({
 
     const reading: Reading = { rows: 0, bytes: 0 }
     let lookups = 0
-    for await (const message of messagesWith(ctx, search, projectId, reading, (chatId) => chats.has(chatId))) {
-      if (chats.size + lessons.size >= MAX_CONVERSATIONS) break
+    const soFar: Found = { hasChat: (chatId) => chats.has(chatId), hasEverySection: () => lessons.size >= MAX_SECTIONS }
+    for await (const message of messagesWith(ctx, search, projectId, reading, soFar)) {
       if (message.status === "running") continue
       const row = await readChat(message.chatId)
       if (!row) continue
@@ -375,7 +406,7 @@ export const conversations = query({
       const words = readableText(message.content)
       const passage = passageAround(words, search.query.terms)
       if (chat.purpose !== "teach") {
-        const found = chats.has(chat._id) ? null : search.found(words, chat.title)
+        const found = chats.has(chat._id) || chats.size >= MAX_CHATS ? null : search.found(words, chat.title)
         if (!found) continue
         chats.set(chat._id, {
           chatId: chat._id,
@@ -390,7 +421,7 @@ export const conversations = query({
         continue
       }
       // A lesson is its replies: what the learner sent is only how they moved through it.
-      if (message.role !== "assistant" || !chat.unitId || !chat.projectId) continue
+      if (message.role !== "assistant" || !chat.unitId || !chat.projectId || lessons.size >= MAX_SECTIONS) continue
       if (parseTeachOutline(message.content) && !parseTeachSectionMarker(message.content)) continue
       if (isTeachPrecheck(message.content)) continue
       if (message.replacesMessageId && message.status === "failed") continue
