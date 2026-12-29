@@ -6,8 +6,9 @@
  * data is always valid for the checkout's schema, and `scripts/smoke-start.mjs`
  * fails in CI when a change breaks it. The module covers the states most screens
  * need: a lesson part way through and its refresher cards, a unit not started, an
- * empty unit, weak and strong topics, reviews due, a marked mock exam, an
- * ordinary chat and one long enough to get lost in.
+ * empty unit, a finished unit with cards, a lesson without any, weak and strong
+ * topics, reviews due, a marked mock exam, an ordinary chat and one long enough
+ * to get lost in.
  */
 
 import { createHash, randomUUID } from "node:crypto"
@@ -129,6 +130,63 @@ const REFRESH_DECK = {
     },
   ],
 }
+
+/**
+ * Two units with only a short lesson: one finished and with cards of its own, so
+ * cards can be mixed across units, and one part way through without any.
+ */
+const SHORT_UNITS = [
+  {
+    title: "Finding names with DNS",
+    notes: [
+      {
+        title: "Resolving a name",
+        text: "DNS turns a name such as example.com into an IP address. A resolver asks a root server, then the server for the top-level domain, then the authoritative server, and caches the answer for as long as its time to live allows.",
+      },
+    ],
+    sections: [{ id: "s1", title: "Resolving a name", concepts: ["DNS resolver", "DNS caching"] }],
+    text: "A name such as **example.com** has to become an address before anything can be sent. Your resolver asks the root server, then the top-level domain's server, then the authoritative server.\n\nIt keeps the answer for its time to live, so the next lookup is instant.",
+    deck: {
+      intro: { lede: "How a name becomes an address.", thread: "Who knows where example.com is?" },
+      sections: [{ id: "s1", title: "Resolving a name", why: "Every connection by name starts here." }],
+      cards: [
+        {
+          sectionId: "s1",
+          concept: "DNS resolver",
+          front: "What does a DNS resolver do?",
+          idea: "It finds the address for a name by asking one server after another.",
+          example: "For example.com it asks a root server, then the .com server, then example.com's own server.",
+          passage: "Your resolver asks the root server, then the top-level domain's server, then the authoritative server.",
+          citations: [],
+        },
+        {
+          sectionId: "s1",
+          concept: "DNS caching",
+          front: "Why is the second lookup of a name instant?",
+          idea: "The resolver kept the first answer, and may use it until its time to live runs out.",
+          fromLesson: "It keeps the answer for its time to live, so the next lookup is instant.",
+          watchOut: "A changed address can take until then to be noticed.",
+          passage: "It keeps the answer for its time to live, so the next lookup is instant.",
+          citations: [],
+        },
+      ],
+    },
+  },
+  {
+    title: "Links, frames and error detection",
+    notes: [
+      {
+        title: "Frames",
+        text: "The link layer wraps each datagram in a frame and moves it to the next node. A frame ends with a checksum, so a receiver can tell when bits were changed on the way.",
+      },
+    ],
+    sections: [
+      { id: "s1", title: "Frames", concepts: ["Framing"] },
+      { id: "s2", title: "Checking for errors", concepts: ["Error detection"] },
+    ],
+    text: "The link layer has one job: get a datagram across **one link**. It wraps the datagram in a **frame**, with the next node's address at the front and a checksum at the end.",
+  },
+]
 
 /** Practice questions, with how many days ago each was answered; unanswered ones have no `picked`. */
 const BANK = [
@@ -282,6 +340,8 @@ export async function seedSampleModule(url) {
     deck: REFRESH_DECK,
   })
 
+  await addShortUnits(url, projectId)
+
   // The question bank, part answered so Practice shows weak and strong topics.
   const { generationId } = await mutate("practice:startGeneration", { unitId: taught, count: BANK.length })
   await mutate("practice:saveGeneratedQuestions", {
@@ -367,6 +427,35 @@ export async function seedSampleModule(url) {
     chat: `/chat?chatId=${chat.chatId}`,
     longchat: `/chat?chatId=${longChatId}`,
     settings: "/settings",
+  }
+}
+
+/**
+ * Adds `SHORT_UNITS` to a module, each with its first section taught.
+ * @param {string} url The local Convex URL.
+ * @param {string} projectId The module.
+ */
+export async function addShortUnits(url, projectId) {
+  /** Runs one mutation. */
+  const mutate = (path, args) => callConvex(url, "mutation", path, args)
+  for (const { title, notes, sections, text, deck } of SHORT_UNITS) {
+    const unitId = await mutate("units:create", { projectId, title })
+    const sourceId = await addNotes(mutate, projectId, unitId, `${notes[0].title}.md`, notes)
+    const { chatId } = await mutate("units:startTeach", { unitId })
+    const outline = { title, sections }
+    const reply = `${fence("outline", JSON.stringify(outline))}\n\n${fence("section", "s1")}\n\n${text}`
+    const { assistantMessageId } = await addTurn(mutate, { chatId }, "Teach me this unit.", reply)
+    await mutate("units:recordTeachProgress", {
+      chatId,
+      messageId: assistantMessageId,
+      outline,
+      sectionId: "s1",
+      coveredSourceIds: [sourceId],
+    })
+    if (!deck) continue
+    const { deckId } = await mutate("refresh:start", { unitId })
+    const { lessonKey } = await callConvex(url, "query", "refresh:lessonContext", { unitId })
+    await mutate("refresh:save", { deckId, chatId, lessonAt: Date.now(), lessonKey, deck })
   }
 }
 
