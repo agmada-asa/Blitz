@@ -153,6 +153,7 @@ export function CardDeck({
     const same =
       position < order.length &&
       order.length === cards.length &&
+      dealt.cards.length === cards.length &&
       cards.every(({ key }, place) => key === dealt.cards[place]?.key)
     setDealt({ deal, cards })
     if (!same) restart(cards.map((_, place) => place))
@@ -252,7 +253,9 @@ export function CardDeck({
       <RollingLabel text={String(position + 1)} /> of <RollingLabel text={String(order.length)} />
     </span>
   ) : null
-  const needsWork = entry?.needsWork ? (
+  // The cards stay as they were dealt, but how their topics are going is as it is now.
+  const latest = entry && (cards.find(({ key }) => key === entry.key) ?? entry)
+  const needsWork = latest?.needsWork ? (
     <span className="flex shrink-0 items-center gap-1.5">
       <span aria-hidden="true" className={cn("size-2 rounded-full", strengthStyle.weak.dot)} />
       {strengthStyle.weak.label}
