@@ -532,12 +532,15 @@ export function ChatWorkspace({
           />
         ) : null}
 
-        {/* The composer sticks to the bottom of this scroller, so messages pass behind it. */}
+        {/*
+          The composer sticks to the bottom of this scroller, so messages pass behind it.
+          Its scroll bar is hidden: it would run beside the composer and the message ticks.
+        */}
         <div
           ref={scrollerRef}
           onScroll={onScroll}
           onScrollEnd={onScrollEnd}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-width:none]"
         >
           <section
             aria-label="Conversation"
