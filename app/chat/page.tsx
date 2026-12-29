@@ -68,6 +68,8 @@ function ChatRoute({ searchParams }: ChatPageProps) {
   const [asked, setAsked] = useState({ arrivals: 0, ask: readAsk(undefined) })
   // Read once for each link, since the message doesn't outlast it.
   if (asked.arrivals !== arrivals) setAsked({ arrivals, ask: readAsk(place.ask) })
+  // It was for a new chat, so going on to another one leaves it behind.
+  else if (asked.ask && (chatId || projectId || cardId)) setAsked({ arrivals, ask: undefined })
   const newCard = useQuery(
     api.conversations.getAttachment,
     cardProjectId && cardId
