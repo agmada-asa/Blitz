@@ -44,7 +44,7 @@ export function roundAskSubject({
 }: {
   projectId: string
   projectTitle: string
-  /** The page's name, such as "Drill". */
+  /** The page's name, such as "Practice quiz". */
   page: string
   correct: number
   total: number

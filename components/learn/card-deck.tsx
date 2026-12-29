@@ -18,7 +18,7 @@ import Link from "next/link"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import type { RenderUnitHeader, UnitContext } from "@/components/learn/unit-header"
-import { strengthStyle } from "@/components/practice/practice-hub"
+import { strengthStyle } from "@/components/practice/strength-style"
 import type { BarSegment } from "@/components/progress/progress-path"
 import {
   AskBlitzLayout,

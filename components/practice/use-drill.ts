@@ -1,9 +1,10 @@
 "use client"
 
 /**
- * The state of one adaptive drill: up to ten questions, missed and weak
- * material first. The deck is fetched once a round, so answering never
- * reshuffles it part way. Drills and a unit's Test tab both use it.
+ * The state of one adaptive drill: ten questions unless more are asked for,
+ * missed and weak material first. The deck is fetched once a round, so
+ * answering never reshuffles it part way. The practice quiz and a unit's Test
+ * tab both use it.
  */
 
 import { useConvex } from "convex/react"
@@ -14,7 +15,9 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { loadToday } from "@/hooks/use-today"
 import { createClientMessageId } from "@/lib/client/teach-turn"
+import type { ConceptStrength } from "@/lib/drill"
 import type { AnswerResponse } from "@/lib/learning/client-contracts"
+import { DEFAULT_QUIZ_LENGTH } from "@/lib/practice-quiz"
 import {
   answerValue,
   checkedAnswer,
@@ -23,18 +26,17 @@ import {
   type StudyQuestion,
 } from "@/lib/study-question"
 
-/** Questions asked in one drill. */
-export const DRILL_LENGTH = 10
-
-/** Which questions a drill draws from. */
+/** Which questions a drill draws from, and how many it asks. */
 export type DrillScope = {
   projectId: string
   /** Limits it to one unit. */
   unitId?: string
-  /** Only weak topics. */
-  focus?: "weak"
+  /** Only topics of these strengths. */
+  strengths?: ConceptStrength[]
   /** Only these concepts. */
   conceptIds?: string[]
+  /** Most questions to ask, `DEFAULT_QUIZ_LENGTH` when left out. */
+  length?: number
 }
 
 /** A round in progress. */
@@ -86,7 +88,10 @@ export type Drill = ReturnType<typeof useDrill>
  * @param enabled Whether the drill is on screen. Questions load the first time
  *   it is, for a drill behind a tab that may never be opened.
  */
-export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, enabled = true) {
+export function useDrill(
+  { projectId, unitId, strengths, conceptIds, length = DEFAULT_QUIZ_LENGTH }: DrillScope,
+  enabled = true
+) {
   const convex = useConvex()
   const [round, setRound] = useState<Round | null>(null)
   const [failed, setFailed] = useState(false)
@@ -97,8 +102,9 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
   // Right answers in a row. It starts from the run the server is scoring, so
   // one carried in from Review keeps its bonus.
   const [run, setRun] = useState(0)
-  // A stable key, so a new array with the same concepts doesn't refetch the deck.
+  // Stable keys, so a new array with the same contents doesn't refetch the deck.
   const conceptKey = conceptIds?.join(",") ?? ""
+  const strengthKey = strengths?.join(",") ?? ""
 
   // A round under way stays when the drill's tab is left; an empty or failed
   // one is looked up again when the learner comes back to it.
@@ -113,9 +119,9 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
       convex.query(api.practice.drill, {
         projectId: projectId as Id<"projects">,
         ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
-        ...(focus ? { focus } : {}),
+        ...(strengthKey ? { strengths: strengthKey.split(",") as ConceptStrength[] } : {}),
         ...(concepts.length ? { conceptIds: concepts } : {}),
-        limit: DRILL_LENGTH,
+        limit: length,
         now,
       }),
       loadToday(convex),
@@ -137,7 +143,7 @@ export function useDrill({ projectId, unitId, focus, conceptIds }: DrillScope, e
     return () => {
       active = false
     }
-  }, [convex, projectId, unitId, focus, conceptKey, load, wanted])
+  }, [convex, projectId, unitId, strengthKey, conceptKey, length, load, wanted])
 
   const questions = round?.questions ?? []
   const current = questions[index]
