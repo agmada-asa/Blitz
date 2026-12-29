@@ -1,6 +1,6 @@
 /**
  * One shape for a question wherever it is asked: a drill, Review,
- * practice questions or a unit's Test tab. Each of those loads questions from a
+ * practice questions or a unit's Practice tab. Each of those loads questions from a
  * different place and learns the answer key at a different moment, so this
  * turns them all into a `StudyQuestion` and a `CheckedAnswer` for the shared
  * question screen in `components/study/`.

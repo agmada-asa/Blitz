@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * The end of a lesson: the unit's test, cards and recordings, then the next
+ * The end of a lesson: the unit's practice, cards and recordings, then the next
  * unit. Each one is a tab of the same page, so the lesson keeps its place.
  */
 
@@ -28,7 +28,7 @@ export function UnitComplete({
   const cardCount = data?.deck?.cards.length
   const { speak } = useSpeech()
   const ways: { tab: UnitTab; title: string; detail: string }[] = [
-    { tab: "test", title: "Test", detail: "Questions on this unit" },
+    { tab: "test", title: "Practice", detail: "Questions on this unit" },
     {
       tab: "cards",
       title: "Cards",

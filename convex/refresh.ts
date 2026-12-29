@@ -195,6 +195,46 @@ export const fail = mutation({
 })
 
 /**
+ * Where each of a project's units stands with its cards, in unit order, for
+ * the project's Cards tab: how many it has, whether its lesson has taught
+ * anything to write them from, and its newest run. Whether a deck is out of
+ * date is left to `forUnit`, since finding out means reading the whole lesson.
+ *
+ * Like `forUnit` it takes no clock; the screen compares `staleAt` with its own.
+ */
+export const forProject = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const units = await ctx.db
+      .query("units")
+      .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
+      .collect()
+    return Promise.all(
+      units.map(async (unit) => {
+        const newest = await ctx.db
+          .query("refreshDecks")
+          .withIndex("by_unit_startedAt", (q) => q.eq("unitId", unit._id))
+          .order("desc")
+          .first()
+        // Looked up on its own, so a newer failed or running attempt never hides a ready deck.
+        const ready = await ctx.db
+          .query("refreshDecks")
+          .withIndex("by_unit_status_startedAt", (q) => q.eq("unitId", unit._id).eq("status", "ready"))
+          .order("desc")
+          .first()
+        return {
+          id: unit._id,
+          title: unit.title,
+          cardCount: ready?.deck?.cards.length ?? 0,
+          taught: hasTaughtLesson(await latestTeachChat(ctx, unit._id)),
+          run: newest ? { status: newest.status, staleAt: newest.startedAt + REFRESH_LEASE_MS } : null,
+        }
+      })
+    )
+  },
+})
+
+/**
  * Everything the Refresh screen shows for one unit: its latest ready deck and
  * whether the lesson has moved on since, the newest run's state, the unit's
  * practice concepts (to mark cards missed in practice and link "Practise

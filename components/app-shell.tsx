@@ -6,7 +6,7 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import {
   Chat01Icon,
-  Folder01Icon,
+  LibraryBigIcon,
   Notification02Icon,
   Settings02Icon,
 } from "@hugeicons/core-free-icons"
@@ -43,7 +43,7 @@ export function AppShell({ children }: AppShellProps) {
       // The Library is the start page; Review is reached from its Today panel.
       href: "/",
       label: "Library",
-      icon: Folder01Icon,
+      icon: LibraryBigIcon,
       active: pathname === "/" || pathname === "/review" || pathname.startsWith("/projects/"),
     },
     {

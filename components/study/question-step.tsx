@@ -2,7 +2,7 @@
 
 /**
  * One question asked and checked straight away: drills, Review, practice
- * questions and a unit's Test tab. Choosing an option checks it; the other
+ * questions and a unit's Practice tab. Choosing an option checks it; the other
  * types have a Check answer button. Afterwards the explanation shows below, and
  * the bar holds Ask Blitz beside Next, with a small link back to the lesson.
  *

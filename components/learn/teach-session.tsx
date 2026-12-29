@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * A unit's page: its Lesson, and its Test, Cards and Listen tabs beside it.
+ * A unit's page: its Lesson, and its Practice, Cards and Listen tabs beside it.
  * Each tab stays loaded once opened, so moving between them never loses a
  * place, and the address holds the tab so back and reload work.
  *
@@ -11,7 +11,7 @@
  * workspace chat (`purpose: "teach"`), so replies stream through `/api/chat`
  * and render from Convex as they are saved. Nothing is written until the
  * Lesson tab is opened. `?find=<topic>` opens the lesson where it covers a
- * topic, such as one answered incorrectly in a test.
+ * topic, such as one answered incorrectly in practice.
  *
  * Opening a new session prewarms the reply provider. Where the provider
  * supports it, the unit's menu shows how full the session's context is (with

@@ -80,7 +80,7 @@ project or the chosen unit. It offers only amounts there are enough questions
 for, ending in **All** while one quiz can hold them. A topic only exam papers
 cover counts as a topic but has no questions to ask.
 
-A unit's **Test** tab is the same drill, with ten questions
+A unit's **Practice** tab (`?tab=test`) is the same drill, with ten questions
 over that unit. `practice.drill` orders them with `selectDrillQuestions`
 (`lib/drill.ts`): questions answered wrongly first, then concepts due for
 review, then unanswered questions on weak concepts, then the rest, avoiding the
@@ -98,7 +98,7 @@ its review history.
 
 ## The question screen
 
-Practice quizzes, a unit's Test tab, Review and Questions share one
+Practice quizzes, a unit's Practice tab, Review and Questions share one
 screen in `components/study/`:
 
 - `StudyScreen` is the frame: one reading column, and a bar at the bottom that

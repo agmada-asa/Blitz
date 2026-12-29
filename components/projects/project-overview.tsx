@@ -3,7 +3,7 @@
 /**
  * A project's Units tab: the lesson to carry on with, then every unit in order
  * with where it stands and a menu for its other parts and its material.
- * Practice, Labs, Sources and Listen are the project's other tabs.
+ * Practice, Cards, Labs, Sources and Listen are the project's other tabs.
  */
 
 import Link from "next/link"
@@ -414,7 +414,7 @@ function UnitListItem({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>
-            <Link href={unitHref(projectId, unit.id, "test")}>Test</Link>
+            <Link href={unitHref(projectId, unit.id, "test")}>Practice</Link>
           </DropdownMenuItem>
           {hasLesson(unit) ? (
             <DropdownMenuItem asChild>

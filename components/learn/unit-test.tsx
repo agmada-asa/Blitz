@@ -1,9 +1,10 @@
 "use client"
 
 /**
- * A unit's Test tab: a drill over the unit's own questions, on the same
- * question screen as Practice. The round starts when the tab is first opened
- * and keeps its place while the learner visits the lesson or the cards.
+ * A unit's Practice tab: a drill over the unit's own questions, on the same
+ * question screen as the project's practice quiz. The round starts when the tab
+ * is first opened and keeps its place while the learner visits the lesson or
+ * the cards. The code and the address call it `test`.
  */
 
 import Link from "next/link"
@@ -18,14 +19,14 @@ import { roundAskSubject, useQuestionAsk } from "@/components/study/use-question
 import { Button } from "@/components/ui/button"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 
-/** Renders the test for a unit. */
+/** Renders the practice questions for a unit. */
 export function UnitTest({
   unit,
   active,
   header,
 }: {
   unit: UnitContext
-  /** Whether the tab is showing; an empty test looks for questions again each time it is opened. */
+  /** Whether the tab is showing; an empty tab looks for questions again each time it is opened. */
   active: boolean
   header: RenderUnitHeader
 }) {
@@ -36,7 +37,7 @@ export function UnitTest({
     roundAskSubject({
       projectId,
       projectTitle: unit.projectTitle,
-      page: `${unit.title} test`,
+      page: `${unit.title} practice`,
       correct: drill.correctCount,
       total: drill.finished ? (drill.questions?.length ?? 0) : 0,
       incorrect: drill.incorrect,
@@ -62,10 +63,10 @@ export function UnitTest({
         empty={
           <StudyMessage
             title="No questions yet"
-            detail="Questions are added as you read the lesson. You can also create them in Practice."
+            detail="Questions are added as you read the lesson. You can also create them in the project's Practice tab."
           >
             <Button asChild variant="secondary" size="pill">
-              <Link href={projectHref(projectId, "practice")}>Go to Practice</Link>
+              <Link href={projectHref(projectId, "practice")}>Go to project practice</Link>
             </Button>
             <Button asChild variant="brand" size="pill">
               <Link href={unitHref(projectId, String(unit.id))}>Go to lesson</Link>
