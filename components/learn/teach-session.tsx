@@ -47,6 +47,10 @@ import {
 } from "@/components/learn/teach-voice"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
+import { PageLeaving, PageTransition } from "@/components/motion/page-transition"
+import { PanelShown } from "@/components/motion/panel-shown"
+import { useCarried } from "@/hooks/use-carried"
+import { useCentreGlide } from "@/hooks/use-centre-glide"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 
@@ -127,11 +131,20 @@ function reveal(
   element.scrollIntoView({ block, behavior: reduce ? "auto" : "smooth" })
 }
 
+/** Renders a unit's page, whichever of its tabs is showing as it is left. */
+export function TeachSession({ unitId }: { unitId: string }) {
+  return (
+    <PageLeaving>
+      <UnitPage unitId={unitId} />
+    </PageLeaving>
+  )
+}
+
 /**
  * Loads a unit and renders its page, or a not-found state.
  * @param unitId The unit to open.
  */
-export function TeachSession({ unitId }: { unitId: string }) {
+function UnitPage({ unitId }: { unitId: string }) {
   const unit = useQuery(api.units.get, { unitId: unitId as Id<"units"> })
   if (unit === undefined)
     return (
@@ -139,11 +152,11 @@ export function TeachSession({ unitId }: { unitId: string }) {
         <div className="flex h-14 items-center border-b-[3px] border-muted px-5 md:h-[67px]">
           <Skeleton className="h-5 w-40" />
         </div>
-        <div className="mx-auto max-w-[760px] space-y-4 px-5 pt-14">
+        <PageTransition className="mx-auto max-w-[760px] space-y-4 px-5 pt-14">
           <Skeleton className="h-12 w-3/4" />
           <Skeleton className="h-6 w-1/2" />
           <Skeleton className="mt-8 h-40 w-full rounded-2xl" />
-        </div>
+        </PageTransition>
       </div>
     )
   if (unit === null)
@@ -312,6 +325,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     outline,
     unitTitle: unit.title,
   })
+  const mainRef = useRef<HTMLElement>(null)
+  useCentreGlide(mainRef, Boolean(panel.chatOpen || panel.source))
+  const titleRef = useCarried<HTMLHeadingElement>(`unit-name:${unit.id}`)
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -748,7 +764,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     <>
     {/* `overflow-hidden` keeps the lesson exactly one screen tall, so
         scrolling a reply into view never scrolls the page behind it. */}
-    <div hidden={!inLesson} className="flex h-dvh min-h-0 flex-col overflow-hidden text-foreground md:h-svh">
+    <PanelShown shown={inLesson} step={0}>
+    <div data-page="" hidden={!inLesson} className="flex h-dvh min-h-0 flex-col overflow-hidden text-foreground md:h-svh">
       <UnitHeader
         unit={context}
         tab="lesson"
@@ -782,8 +799,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           dismissing={dismissingUpdate}
         />
       ) : null}
-      <div ref={rowRef} className="flex min-h-0 flex-1">
-        <main aria-label="Lesson" className="relative min-w-0 flex-1">
+      <PageTransition ref={rowRef} className="relative flex min-h-0 flex-1 overflow-x-clip">
+        <main ref={mainRef} aria-label="Lesson" className="relative min-w-0 flex-1">
           {/* `relative` contains KaTeX's absolutely positioned accessible copies. */}
           <div
             ref={scrollRef}
@@ -801,7 +818,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               className="mx-auto w-full max-w-[760px] px-5 pt-8 pb-40 md:pt-14"
             >
               <header>
-                <h1 className="font-heading text-[36px] leading-[1.08] font-semibold tracking-[-0.032em] text-balance break-words md:text-[52px]">
+                <h1 ref={titleRef} className="font-heading text-[36px] leading-[1.08] font-semibold tracking-[-0.032em] text-balance break-words md:text-[52px]">
                   {unit.title}
                 </h1>
                 {received && outline ? (
@@ -989,28 +1006,35 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         }
         rowRef={rowRef}
       />
-      </div>
+      </PageTransition>
     </div>
+    </PanelShown>
 
       {opened.has("test") ? (
-        <div hidden={tab !== "test"}>
-          <UnitTest unit={context} active={tab === "test"} header={(options) => tabHeader("test", options)} />
-        </div>
+        <PanelShown shown={tab === "test"} step={1}>
+          <div hidden={tab !== "test"}>
+            <UnitTest unit={context} active={tab === "test"} header={(options) => tabHeader("test", options)} />
+          </div>
+        </PanelShown>
       ) : null}
       {opened.has("cards") ? (
-        <div hidden={tab !== "cards"}>
-          <UnitCards
-            unit={context}
-            complete={complete}
-            active={tab === "cards"}
-            header={(options) => tabHeader("cards", options)}
-          />
-        </div>
+        <PanelShown shown={tab === "cards"} step={2}>
+          <div hidden={tab !== "cards"}>
+            <UnitCards
+              unit={context}
+              complete={complete}
+              active={tab === "cards"}
+              header={(options) => tabHeader("cards", options)}
+            />
+          </div>
+        </PanelShown>
       ) : null}
       {opened.has("listen") ? (
-        <div hidden={tab !== "listen"}>
-          <UnitListen unit={context} active={tab === "listen"} header={(options) => tabHeader("listen", options)} />
-        </div>
+        <PanelShown shown={tab === "listen"} step={3}>
+          <div hidden={tab !== "listen"}>
+            <UnitListen unit={context} active={tab === "listen"} header={(options) => tabHeader("listen", options)} />
+          </div>
+        </PanelShown>
       ) : null}
 
       <UnitSourcesDialog

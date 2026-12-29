@@ -7,29 +7,36 @@
 
 import type { ComponentProps, ReactNode } from "react"
 
+import { PageTransition } from "@/components/motion/page-transition"
 import { cn } from "@/lib/utils"
 
 /** Width of the column: `wide` for browsing, `narrow` for reading and forms. */
 type PageWidth = "wide" | "narrow"
 
 /**
- * Renders a page's `<main>` landmark in the shared column. Extra classes add
- * to the column, for example spacing between sections.
+ * Renders a page's `<main>` landmark in the shared column, which slides in as
+ * the page opens. Extra classes add to the column, for example spacing between
+ * sections.
+ * @param step The page's place among tabs that share one address. Give each a
+ *   `key` too, so the change between them is a new page.
  */
 export function PageContainer({
   className,
   width = "wide",
+  step,
   ...props
-}: ComponentProps<"main"> & { width?: PageWidth }) {
+}: ComponentProps<"main"> & { width?: PageWidth; step?: number }) {
   return (
-    <main
-      className={cn(
-        "mx-auto w-full px-5 pt-7 pb-12 text-foreground md:px-8 md:pt-13 md:pb-22",
-        width === "narrow" ? "max-w-[784px]" : "max-w-[960px]",
-        className
-      )}
-      {...props}
-    />
+    <PageTransition step={step}>
+      <main
+        className={cn(
+          "mx-auto w-full px-5 pt-7 pb-12 text-foreground md:px-8 md:pt-13 md:pb-22",
+          width === "narrow" ? "max-w-[784px]" : "max-w-[960px]",
+          className
+        )}
+        {...props}
+      />
+    </PageTransition>
   )
 }
 

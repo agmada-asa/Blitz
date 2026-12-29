@@ -11,6 +11,7 @@ import { useMutation, useQuery } from "convex/react"
 import { useState } from "react"
 
 import { AddMaterial } from "@/components/learn/add-material"
+import { Carried } from "@/components/motion/carried"
 import { EmptyPage, PageContainer, PageTitle, SectionHeading } from "@/components/page-container"
 import { useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { useIconsShown } from "@/components/projects/icon-visibility"
@@ -171,11 +172,17 @@ export function ProjectOverview({ projectId }: { projectId: string }) {
         <PageContainer>
           {showIcon ? (
             <div className="flex items-center gap-4 md:gap-5">
-              <ProjectIcon project={project} size="xl" />
-              <PageTitle className="min-w-0">{project.title}</PageTitle>
+              <Carried name={`project-icon:${id}`} how="scale" className="shrink-0">
+                <ProjectIcon project={project} size="xl" />
+              </Carried>
+              <PageTitle className="min-w-0">
+                <Carried name={`project-name:${id}`}>{project.title}</Carried>
+              </PageTitle>
             </div>
           ) : (
-            <PageTitle>{project.title}</PageTitle>
+            <PageTitle>
+              <Carried name={`project-name:${id}`}>{project.title}</Carried>
+            </PageTitle>
           )}
 
           {next ? (
@@ -382,7 +389,7 @@ function UnitListItem({
           aria-current={state === "current" ? "step" : undefined}
           className="block text-base leading-snug font-medium break-words after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring md:text-[17px]"
         >
-          {unit.title}
+          <Carried name={`unit-name:${unit.id}`}>{unit.title}</Carried>
           <span className="sr-only"> ({pathStateLabel(state)})</span>
         </Link>
         <p className="mt-0.5 flex flex-wrap gap-x-3.5 text-[15px] text-muted-foreground">

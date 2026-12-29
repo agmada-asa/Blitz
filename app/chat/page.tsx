@@ -8,6 +8,7 @@
 import { use, type ReactNode } from "react"
 import { useQuery } from "convex/react"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
+import { PageTransition } from "@/components/motion/page-transition"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 
@@ -29,10 +30,8 @@ function ChatPageMessage({ alert = false, children }: { alert?: boolean; childre
   )
 }
 
-/** Routes card links and legacy card links to workspace chat. */
-export default function ChatPage({
-  searchParams,
-}: {
+/** What a link to the chat page can carry. */
+type ChatPageProps = {
   searchParams: Promise<{
     projectId?: string
     itemId?: string
@@ -41,7 +40,19 @@ export default function ChatPage({
     prompt?: string
     chatId?: string
   }>
-}) {
+}
+
+/** Renders the chat, which slides in as the page opens but not as chats are switched. */
+export default function ChatPage(props: ChatPageProps) {
+  return (
+    <PageTransition>
+      <ChatRoute {...props} />
+    </PageTransition>
+  )
+}
+
+/** Routes card links and legacy card links to workspace chat. */
+function ChatRoute({ searchParams }: ChatPageProps) {
   const { projectId, itemId, cardProjectId, cardId, prompt, chatId } =
     use(searchParams)
   const newCard = useQuery(

@@ -16,15 +16,19 @@ import {
   LearningSidePane,
   type LearningSidePaneTab,
 } from "@/components/projects/learning-side-pane"
+import { PANE_LEAVE_MS } from "@/components/projects/ask-blitz-pane"
 import { ResizeHandle } from "@/components/ui/resize-handle"
+import { SidePanelLeaving } from "@/components/ui/side-panel"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useLingering } from "@/hooks/use-lingering"
 import { usePaneWidth } from "@/hooks/use-pane-width"
 import type { LessonPassage } from "@/lib/client/lesson-passage-dom"
 import { createClientMessageId } from "@/lib/client/teach-turn"
 import { cutText } from "@/lib/cut-text"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
 import { parseTeachSectionMarker, stripTeachMarkers, type TeachOutline } from "@/lib/teach"
+import { cn } from "@/lib/utils"
 
 /** Where the side panel's dragged width is saved in this browser. */
 const SIDE_PANE_WIDTH_KEY = "blitz.teach.sidePaneWidth"
@@ -219,12 +223,26 @@ export function LessonSidePanel({
   voice: LessonVoice | undefined
   rowRef: RefObject<HTMLDivElement | null>
 }) {
-  const { source, chatOpen, quote, followUp, askedSection, width } = panel
-  if (!chatOpen && !source) return null
+  const { quote, followUp, askedSection, width } = panel
+  const showing = useMemo(
+    () => (panel.chatOpen || panel.source ? { source: panel.source, chatOpen: panel.chatOpen } : null),
+    [panel.chatOpen, panel.source]
+  )
+  // Still drawn while it slides away, though the lesson takes its room back at once.
+  const { shown, leaving } = useLingering(showing, PANE_LEAVE_MS)
+  if (!shown) return null
+  const { source, chatOpen } = shown
   return (
+    <SidePanelLeaving value={leaving}>
     <div
+      inert={leaving}
       // The max width keeps a saved width from crowding the lesson after the window shrinks.
-      className="contents lg:relative lg:block lg:h-full lg:w-[min(36vw,480px)] lg:max-w-[calc(100%-30rem)] lg:min-w-96 lg:shrink-0"
+      className={cn(
+        "contents lg:block lg:h-full lg:w-[min(36vw,480px)] lg:max-w-[calc(100%-30rem)] lg:min-w-96 lg:shrink-0",
+        leaving
+          ? "lg:absolute lg:inset-y-0 lg:right-0 lg:animate-out lg:duration-220 lg:ease-in lg:fill-mode-forwards lg:slide-out-to-right"
+          : "lg:relative lg:animate-in lg:duration-350 lg:ease-out lg:slide-in-from-right"
+      )}
       style={width.width === null ? undefined : { width: width.width }}
     >
       {/* Only the desktop panel resizes; on smaller screens it is a full-screen dialog. */}
@@ -267,5 +285,6 @@ export function LessonSidePanel({
         onOpenSource={panel.showSource}
       />
     </div>
+    </SidePanelLeaving>
   )
 }
