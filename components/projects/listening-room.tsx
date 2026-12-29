@@ -35,11 +35,8 @@ import {
   type ProjectAudioSegment,
   type ProjectAudioTranscript,
 } from "@/lib/project-audio-types"
-import {
-  bindListeningProgress,
-  listeningProgressKey,
-  type ListeningProgressStorage,
-} from "@/lib/client/listening-progress"
+import { localStore } from "@/lib/client/browser-storage"
+import { bindListeningProgress, listeningProgressKey } from "@/lib/client/listening-progress"
 import { RecordingPlayback, type RecordingCopy } from "@/lib/client/recording-playback"
 import { formatPlaybackTime as formatTime } from "@/lib/playback-time"
 import { cn } from "@/lib/utils"
@@ -222,15 +219,9 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
     }
     audio.addEventListener("error", reopenIfRemade)
 
-    let storage: ListeningProgressStorage | null = null
-    try {
-      storage = window.localStorage
-    } catch {
-      // Playback remains available when the browser blocks local storage.
-    }
     const progress = bindListeningProgress({
       audio,
-      storage,
+      storage: localStore,
       key: opened.progressKey,
       onPosition: setCurrentTime,
       playback,

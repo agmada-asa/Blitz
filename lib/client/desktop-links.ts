@@ -10,6 +10,8 @@
  * another Blitz page stay put.
  */
 
+import { localStore } from "./browser-storage.ts"
+
 /** Where links to Blitz open in a Mac browser. */
 export type LinkPreference = "app" | "browser"
 
@@ -89,27 +91,20 @@ export function openInDesktopApp(link: string): void {
 }
 
 /**
- * Reads the saved link preference, or null when none is saved or storage is blocked.
+ * Reads the link preference, or null when the learner hasn't chosen one.
  */
 export function readLinkPreference(): LinkPreference | null {
-  try {
-    const saved = window.localStorage.getItem(LINK_PREFERENCE_KEY)
-    return saved === "app" || saved === "browser" ? saved : null
-  } catch {
-    return null
-  }
+  const saved = localStore.getItem(LINK_PREFERENCE_KEY)
+  return saved === "app" || saved === "browser" ? saved : null
 }
 
 /**
- * Saves the link preference for this browser and address.
+ * Saves the link preference for this browser and address. Private windows may
+ * refuse storage; the choice then lasts until the page closes.
  * @param preference Where links should open from now on.
  */
 export function saveLinkPreference(preference: LinkPreference): void {
-  try {
-    window.localStorage.setItem(LINK_PREFERENCE_KEY, preference)
-  } catch {
-    // Private windows may refuse storage; the choice then lasts for this page only.
-  }
+  localStore.setItem(LINK_PREFERENCE_KEY, preference)
 }
 
 /**

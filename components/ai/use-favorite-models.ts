@@ -9,6 +9,8 @@
 
 import { useCallback, useEffect, useState } from "react"
 
+import { localStore } from "@/lib/client/browser-storage"
+
 /** Storage key used to persist the learner's favorited AI model identifiers. */
 export const FAVORITE_MODELS_STORAGE_KEY = "blitz_favorite_models"
 
@@ -29,7 +31,7 @@ export const DEFAULT_FAVORITE_MODELS: readonly string[] = [
 function readStoredFavorites(): string[] {
   if (typeof window === "undefined") return [...DEFAULT_FAVORITE_MODELS]
   try {
-    const raw = window.localStorage.getItem(FAVORITE_MODELS_STORAGE_KEY)
+    const raw = localStore.getItem(FAVORITE_MODELS_STORAGE_KEY)
     if (!raw) return [...DEFAULT_FAVORITE_MODELS]
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed) && parsed.every((id) => typeof id === "string")) {
@@ -42,23 +44,17 @@ function readStoredFavorites(): string[] {
 }
 
 /**
- * Writes the favorite model list to localStorage and broadcasts the change locally.
+ * Writes the favorite model list to localStorage, or keeps it for this visit when
+ * it can't be saved, and broadcasts the change locally.
  *
  * @param favorites - The updated collection of favorited model IDs.
  */
 function writeStoredFavorites(favorites: string[]): void {
   if (typeof window === "undefined") return
-  try {
-    window.localStorage.setItem(
-      FAVORITE_MODELS_STORAGE_KEY,
-      JSON.stringify(favorites)
-    )
-    window.dispatchEvent(
-      new CustomEvent(FAVORITE_MODELS_EVENT, { detail: favorites })
-    )
-  } catch {
-    // Gracefully ignore local storage quota or privacy restrictions
-  }
+  localStore.setItem(FAVORITE_MODELS_STORAGE_KEY, JSON.stringify(favorites))
+  window.dispatchEvent(
+    new CustomEvent(FAVORITE_MODELS_EVENT, { detail: favorites })
+  )
 }
 
 /**
