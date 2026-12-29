@@ -7,6 +7,7 @@
 
 import type { ComponentProps, ReactNode } from "react"
 
+import { LiveList } from "@/components/motion/live-list"
 import { PageTransition } from "@/components/motion/page-transition"
 import { cn } from "@/lib/utils"
 
@@ -99,9 +100,9 @@ export function SectionHeading({
   )
 }
 
-/** A list whose rows are divided by thin lines. */
+/** A list whose rows are divided by thin lines, and open and close as they come and go. */
 export function PageList({ className, ...props }: ComponentProps<"ul">) {
-  return <ul className={cn("divide-y divide-border", className)} {...props} />
+  return <LiveList className={cn("divide-y divide-border", className)} {...props} />
 }
 
 /**

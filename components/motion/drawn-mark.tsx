@@ -11,14 +11,17 @@ const STROKES = {
 /**
  * Renders the mark in the colour around it. Say what it means in words nearby.
  * @param still Shows it finished, for something settled before this was drawn.
+ * @param delay Waits this long before it starts, in milliseconds.
  */
 export function DrawnMark({
   kind,
   still = false,
+  delay = 0,
   className,
 }: {
   kind: keyof typeof STROKES
   still?: boolean
+  delay?: number
   className?: string
 }) {
   return (
@@ -33,7 +36,7 @@ export function DrawnMark({
           strokeLinecap="round"
           strokeLinejoin="round"
           className={still ? undefined : "draw-mark"}
-          style={index ? { animationDelay: "120ms" } : undefined}
+          style={index || delay ? { animationDelay: `${delay + index * 120}ms` } : undefined}
         />
       ))}
     </svg>

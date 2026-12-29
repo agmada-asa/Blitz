@@ -4,6 +4,7 @@ import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { Slot } from "radix-ui"
 
+import { RollingLabel } from "@/components/motion/rolling-label"
 import { cn } from "@/lib/utils"
 
 /** Reusable visual variants for buttons and button-shaped links. */
@@ -52,12 +53,17 @@ const buttonVariants = cva(
   }
 )
 
-/** Renders a native button or delegates styles and behavior to its child. */
+/**
+ * Renders a native button or delegates styles and behavior to its child. A
+ * button that is only words rolls on to the next ones when they change, such as
+ * Save to Saving…, unless it is one that wraps.
+ */
 function Button({
   className,
   variant = "default",
   size = "default",
   asChild = false,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariants> & {
@@ -72,7 +78,13 @@ function Button({
       data-size={size}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+    >
+      {typeof children === "string" && !asChild && !className?.includes("whitespace-normal") ? (
+        <RollingLabel text={children} />
+      ) : (
+        children
+      )}
+    </Comp>
   )
 }
 

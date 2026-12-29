@@ -420,7 +420,7 @@ function useCardStage(shown: string) {
     const { copy, to, x } = gone
     copy.setAttribute("aria-hidden", "true")
     copy.inert = true
-    copy.classList.add("pointer-events-none", "absolute", "inset-x-0")
+    copy.classList.add("leaving-copy", "pointer-events-none", "absolute", "inset-x-0")
     // Where it was on the screen, as the one after it may be another height.
     copy.style.top = `${gone.top - stage.getBoundingClientRect().top}px`
     copy.style.transform = ""

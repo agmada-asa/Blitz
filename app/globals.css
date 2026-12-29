@@ -72,20 +72,17 @@
   100% {
     transform: translateX(0);
   }
-  15% {
-    transform: translateX(-6px);
-  }
-  30% {
-    transform: translateX(6px);
-  }
-  45% {
+  20% {
     transform: translateX(-5px);
   }
-  60% {
+  40% {
     transform: translateX(4px);
   }
-  75% {
-    transform: translateX(-2px);
+  60% {
+    transform: translateX(-2.5px);
+  }
+  80% {
+    transform: translateX(1px);
   }
 }
 
@@ -94,7 +91,7 @@
 }
 
 .answer-shake {
-  animation: answer-shake 350ms ease-in-out;
+  animation: answer-shake 380ms ease-out;
 }
 
 /* The streak bolt glows once when today's goal is first met; see components/progress/today-panel.tsx. */
@@ -219,6 +216,13 @@ html[data-fade]::view-transition-old(root) {
 
 .word-in {
   animation: word-in 420ms ease-out backwards;
+}
+
+/* A copy of something that has gone, on its way out. It mustn't play how it arrived again. */
+.leaving-copy,
+.leaving-copy * {
+  animation: none !important;
+  transition: none !important;
 }
 
 /* Something that has just arrived rises into its place. */

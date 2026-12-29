@@ -319,6 +319,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     nextTitle,
     receivedNext,
   } = useLessonProgress(unit, messages, lastUpdateAt)
+  /** Whether the lesson was still going at some point while this page was open. */
+  const [wasTeaching, setWasTeaching] = useState(false)
+  if (outline && !complete && !wasTeaching) setWasTeaching(true)
   const panel = useLessonSidePanel({
     lessonChatId: activeChatId,
     messages,
@@ -880,7 +883,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                 )}
               </div>
               {complete && chat && !running ? (
-                <UnitComplete unit={context} nextUnit={unit.nextUnit} />
+                <UnitComplete unit={context} nextUnit={unit.nextUnit} justFinished={wasTeaching} />
               ) : null}
             </div>
           </div>

@@ -11,6 +11,7 @@
 
 import { useEffect, type ReactNode } from "react"
 
+import { RollingLabel } from "@/components/motion/rolling-label"
 import { Button } from "@/components/ui/button"
 import { ArrowRightIcon, LoadingIcon } from "@/components/ui/icon"
 import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
@@ -58,6 +59,34 @@ function busyLabel(state: TeachDockState): string {
   }
 }
 
+/**
+ * What the button says, with its icon, which rolls on to the next as the lesson moves.
+ * @param live Reads changes out, for what the tutor is doing.
+ */
+function DockLabel({
+  text,
+  before,
+  after,
+  live = false,
+}: {
+  text: string
+  before?: ReactNode
+  after?: ReactNode
+  live?: boolean
+}) {
+  return (
+    <RollingLabel text={text}>
+      <span className="flex min-w-0 items-center gap-2">
+        {before}
+        <span role={live ? "status" : undefined} className="min-w-0 truncate">
+          {text}
+        </span>
+        {after}
+      </span>
+    </RollingLabel>
+  )
+}
+
 /** Renders the lesson's current action as a single button. */
 export function TeachDock({ state, error, active, onSend, onResume }: TeachDockProps) {
   const ready = active && (state.kind === "ready" || (state.kind === "paused" && Boolean(state.next)))
@@ -96,14 +125,10 @@ export function TeachDock({ state, error, active, onSend, onResume }: TeachDockP
         onClick={() => onSend(TEACH_QUICK_REPLIES.next)}
         className="w-full min-w-0 shrink"
       >
-        {title === null ? (
-          "Finish lesson"
-        ) : (
-          <>
-            <span className="min-w-0 truncate">Next: {title}</span>
-            <ArrowRightIcon aria-hidden="true" className="size-4.5" />
-          </>
-        )}
+        <DockLabel
+          text={title === null ? "Finish lesson" : `Next: ${title}`}
+          after={title === null ? null : <ArrowRightIcon aria-hidden="true" className="size-4.5" />}
+        />
       </Button>
     )
   }
@@ -159,13 +184,16 @@ export function TeachDock({ state, error, active, onSend, onResume }: TeachDockP
       default:
         return (
           <Button type="button" variant="brand" size="pill-lg" disabled className="w-full min-w-0">
-            <LoadingIcon
-              aria-hidden="true"
-              className="size-4.5 animate-spin motion-reduce:animate-none"
+            <DockLabel
+              text={busyLabel(state)}
+              live
+              before={
+                <LoadingIcon
+                  aria-hidden="true"
+                  className="size-4.5 animate-spin motion-reduce:animate-none"
+                />
+              }
             />
-            <span role="status" className="min-w-0 truncate">
-              {busyLabel(state)}
-            </span>
           </Button>
         )
     }

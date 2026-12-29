@@ -50,7 +50,7 @@ export function RollingLabel({
     const { copy } = before
     copy.dataset.leaving = ""
     copy.setAttribute("aria-hidden", "true")
-    copy.classList.add("pointer-events-none", "absolute", "top-0", "left-0")
+    copy.classList.add("leaving-copy", "pointer-events-none", "absolute", "top-0", "left-0")
     box.append(copy)
     const leaving = play(
       copy,
