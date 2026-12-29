@@ -11,6 +11,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 
 import { useBackgroundNotice } from "@/components/background-notices"
+import { SearchBoundary } from "@/components/search/search-boundary"
 import { holdAsk, type PendingAsk } from "@/lib/client/pending-ask"
 import type { SearchAsk } from "@/lib/search-ask"
 
@@ -158,7 +159,9 @@ export function SearchProvider({ children }: { children: ReactNode }) {
     <SearchContext.Provider value={controls}>
       {children}
       {everOpened && SearchDialog ? (
-        <SearchDialog key={count} open={isOpen} initialText={opened?.text ?? ""} onClose={close} onAsk={ask} />
+        <SearchBoundary key={count} fallback={null}>
+          <SearchDialog open={isOpen} initialText={opened?.text ?? ""} onClose={close} onAsk={ask} />
+        </SearchBoundary>
       ) : null}
     </SearchContext.Provider>
   )

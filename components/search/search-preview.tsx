@@ -7,13 +7,14 @@
  */
 
 import Link from "next/link"
-import { Component, useEffect, useRef, type ReactNode, type RefObject } from "react"
+import { useEffect, useRef, type ReactNode, type RefObject } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { useIconsShown } from "@/components/projects/icon-visibility"
 import { ProjectIcon } from "@/components/projects/project-icon"
 import { FilePreview } from "@/components/search/file-preview"
 import { RecordingPreview } from "@/components/search/recording-preview"
+import { SearchBoundary } from "@/components/search/search-boundary"
 import {
   AskPreview,
   CardPreview,
@@ -37,25 +38,6 @@ import type { SearchAsk } from "@/lib/search-ask"
 
 /** How soon after a preview changes its words are lit again, in milliseconds. */
 const LIGHT_AFTER_MS = 40
-
-/** Shows a line instead of a preview that can't be drawn, so search itself stays up. */
-class PreviewBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-
-  /** Notes that something in the preview failed. */
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true }
-  }
-
-  /** Draws the preview, or the line in its place. */
-  render(): ReactNode {
-    return this.state.failed ? (
-      <PreviewNote>This couldn’t be shown here. Open it to see it.</PreviewNote>
-    ) : (
-      this.props.children
-    )
-  }
-}
 
 /**
  * Lights up the words searched for in a preview, however late its parts
@@ -152,7 +134,12 @@ function PreviewFrame({
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-7 text-[17px] md:px-7"
       >
         <div className="mx-auto max-w-160">
-          <PreviewBoundary key={id}>{children}</PreviewBoundary>
+          <SearchBoundary
+            key={id}
+            fallback={<PreviewNote>This couldn’t be shown here. Open it to see it.</PreviewNote>}
+          >
+            {children}
+          </SearchBoundary>
         </div>
       </div>
     </>
