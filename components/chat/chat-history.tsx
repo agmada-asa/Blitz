@@ -39,6 +39,7 @@ import {
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { localStore } from "@/lib/client/browser-storage"
 import { groupByDay } from "@/lib/day-groups"
 import { cn } from "@/lib/utils"
 
@@ -290,13 +291,7 @@ export function ChatHistory({
   )
   const [preferredViewMode, setViewMode] = useState<ChatViewMode>(() => {
     if (typeof window === "undefined") return "chronological"
-    try {
-      const saved = localStorage.getItem(VIEW_MODE_STORAGE_KEY)
-      if (saved === "chronological" || saved === "project") return saved
-    } catch {
-      // Ignore localStorage read errors in restricted contexts.
-    }
-    return "chronological"
+    return localStore.getItem(VIEW_MODE_STORAGE_KEY) === "project" ? "project" : "chronological"
   })
   // Use the server's default for the first client render, then show the saved preference.
   const viewMode = hydrated ? preferredViewMode : "chronological"
@@ -305,11 +300,7 @@ export function ChatHistory({
   /** Updates the grouping and remembers it. */
   const changeViewMode = (mode: ChatViewMode): void => {
     setViewMode(mode)
-    try {
-      localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode)
-    } catch {
-      // Ignore localStorage write errors.
-    }
+    localStore.setItem(VIEW_MODE_STORAGE_KEY, mode)
   }
 
   /** Opens or closes one project's chats. */

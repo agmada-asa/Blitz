@@ -32,6 +32,7 @@ import { claimReadAloud } from "@/components/chat/read-aloud-button"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
+import { localStore } from "@/lib/client/browser-storage"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { warmSpeechVoice } from "@/lib/client/speech-playback"
 import { VoiceConnection } from "@/lib/client/voice-connection"
@@ -83,18 +84,14 @@ function subscribeReadReplies(listener: () => void): () => void {
   }
 }
 
-/** Reads the saved choice; storage can be unavailable, which means off. */
+/** Reads the choice, which is off until the learner turns it on. */
 function readRepliesSnapshot(): boolean {
-  try {
-    return window.localStorage.getItem(READ_REPLIES_KEY) === "on"
-  } catch {
-    return false
-  }
+  return localStore.getItem(READ_REPLIES_KEY) === "on"
 }
 
 /**
- * Keeps the learner's "Read replies aloud" choice, saved in this browser. It
- * is off during the server render.
+ * Keeps the learner's "Read replies aloud" choice, saved in this browser, or
+ * for this visit when it can't be saved. It is off during the server render.
  *
  * @returns The choice and a setter that saves it.
  */
@@ -105,11 +102,7 @@ export function useReadRepliesSetting(): [boolean, (enabled: boolean) => void] {
     () => false
   )
   const update = useCallback((next: boolean) => {
-    try {
-      window.localStorage.setItem(READ_REPLIES_KEY, next ? "on" : "off")
-    } catch {
-      // Without storage the choice cannot be kept; it stays as it was.
-    }
+    localStore.setItem(READ_REPLIES_KEY, next ? "on" : "off")
     for (const listener of settingListeners) listener()
   }, [])
   return [enabled, update]

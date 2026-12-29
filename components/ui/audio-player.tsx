@@ -32,6 +32,7 @@ import {
 import { LoadingIcon } from "@/components/ui/icon"
 import { Slider } from "@/components/ui/slider"
 import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
+import { localStore } from "@/lib/client/browser-storage"
 import type { RecordingPlayback } from "@/lib/client/recording-playback"
 import { formatPlaybackTime, spokenPlaybackTime } from "@/lib/playback-time"
 
@@ -44,14 +45,10 @@ const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2] as const
 /** Where this browser keeps the chosen speed. */
 const SPEED_KEY = "blitz_listening_speed_v1"
 
-/** Reads the speed chosen last time, or 1 when there is none or storage is blocked. */
+/** Reads the speed chosen last time, or 1 when there is none. */
 function savedSpeed(): number {
-  try {
-    const saved = Number(window.localStorage.getItem(SPEED_KEY))
-    return SPEEDS.some((speed) => speed === saved) ? saved : 1
-  } catch {
-    return 1
-  }
+  const saved = Number(localStore.getItem(SPEED_KEY))
+  return SPEEDS.some((speed) => speed === saved) ? saved : 1
 }
 
 /** Whether pressing Space there already does something, such as pressing a button. */
@@ -154,11 +151,7 @@ export function AudioPlayer({
   function changeSpeed(next: number) {
     chosenSpeed.current = next
     if (audioRef.current) audioRef.current.playbackRate = next
-    try {
-      window.localStorage.setItem(SPEED_KEY, String(next))
-    } catch {
-      // It still applies to this recording.
-    }
+    localStore.setItem(SPEED_KEY, String(next))
   }
 
   /** Changes the volume. Moving it off zero turns the sound back on. */
