@@ -6,6 +6,7 @@ import * as React from "react"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
 import { SlidingPill } from "@/components/motion/sliding-pill"
+import { useEasedHeight } from "@/hooks/use-eased-height"
 import { cn } from "@/lib/utils"
 
 /** The open tab and its row's name, for the background that slides between tabs. */
@@ -92,4 +93,23 @@ function TabsContent({
   )
 }
 
-export { Tabs, TabsContent, TabsList, TabsTrigger }
+/**
+ * Goes around the contents of tabs that differ in height, such as in a dialog.
+ * The height eases from one to the next as the new one fades in.
+ */
+function TabPanels({ className, ...props }: React.ComponentProps<"div">) {
+  const ref = useEasedHeight<HTMLDivElement>(React.useContext(OpenTab).value)
+  return (
+    <div
+      ref={ref}
+      data-slot="tab-panels"
+      className={cn(
+        "w-full motion-safe:*:animate-in motion-safe:*:duration-250 motion-safe:*:ease-out motion-safe:*:fade-in-0",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+export { TabPanels, Tabs, TabsContent, TabsList, TabsTrigger }

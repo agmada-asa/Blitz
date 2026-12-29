@@ -15,13 +15,26 @@ export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)"
 const FRESH_MS = 700
 
 /** Where something was on the screen, and until when that is worth knowing. */
-type Place = { left: number; top: number; width: number; height: number; fontSize: number; until: number }
+type Place = {
+  left: number
+  top: number
+  width: number
+  height: number
+  /** Where its row of choices was, when it was in one. */
+  row?: { left: number; top: number }
+  fontSize: number
+  until: number
+}
+
+/** The rows of choices a pill slides along. */
+const ROW = '[role="tablist"], [role="group"], nav'
 
 /**
  * How something moves. `travel` sizes it by its text, for words that may wrap
  * differently, and `scale` by its width, for icons. `stretch` moves its four
  * edges instead, so a rounded background keeps its corners; the element must be
- * absolutely positioned to its parent's edges.
+ * absolutely positioned to its parent's edges. It moves along its row of
+ * choices, wherever the change has put that row on the screen.
  */
 export type CarryStyle = "travel" | "scale" | "stretch"
 
@@ -64,6 +77,7 @@ export function rememberPlace(name: string, element: HTMLElement, keepMs = FRESH
     top,
     width,
     height,
+    row: element.closest(ROW)?.getBoundingClientRect(),
     fontSize: parseFloat(getComputedStyle(element).fontSize) || 16,
     until: now + keepMs,
   })
@@ -133,12 +147,18 @@ export function carryFrom(name: string, element: HTMLElement, how: CarryStyle): 
   if (!from) return
   const to = element.getBoundingClientRect()
   if (!to.width || !to.height) return
-  const x = from.left - to.left
-  const y = from.top - to.top
+  let x = from.left - to.left
+  let y = from.top - to.top
   let animation: Animation | undefined
   if (how === "stretch") {
-    const right = to.right - (from.left + from.width)
-    const bottom = to.bottom - (from.top + from.height)
+    // Choosing can move the row itself, as when it makes a centred dialog taller.
+    const row = from.row && element.closest(ROW)?.getBoundingClientRect()
+    if (from.row && row) {
+      x += row.left - from.row.left
+      y += row.top - from.row.top
+    }
+    const right = to.width - from.width - x
+    const bottom = to.height - from.height - y
     if (Math.max(Math.abs(x), Math.abs(y), Math.abs(right), Math.abs(bottom)) < 1) return
     animation = play(element, [
       { left: `${x}px`, top: `${y}px`, right: `${right}px`, bottom: `${bottom}px` },

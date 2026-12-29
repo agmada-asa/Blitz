@@ -10,7 +10,8 @@ Parts of Blitz move from where they were to where they are, so a change is easy 
 | --- | --- |
 | `PageTransition`, `PageLeaving` (`components/motion/page-transition.tsx`) | A page or tab sliding in, and the old one leaving. `PageContainer` and `AskBlitzLayout` already use them |
 | `Carried`, `useCarried` | Something that is on both sides of a change, such as a project's icon and name |
-| `SlidingPill` | The background of the chosen tab or option |
+| `SlidingPill` | The background of the chosen tab or option. Its row needs to be a `nav`, or have the role `tablist` or `group` |
+| `TabPanels` (`components/ui/tabs.tsx`), `useEasedHeight` | Tabs that differ in height, such as in a dialog |
 | `RollingLabel` | Words that change in place. A `Button` that is only words does this by itself |
 | `Fold` | Opening and closing something by its height |
 | `LiveList` | Rows that open and close as they are added and removed. `PageList` is one |
