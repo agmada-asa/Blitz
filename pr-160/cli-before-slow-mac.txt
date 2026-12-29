@@ -1,0 +1,10 @@
+mac library speed=6 delay=600ms: 3 minute changes, 1494 frames, 7 changes on screen, 3 times back to loading
+{"at":13948,"minute":43,"skeleton":false,"streak":"5-day streak","cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":12,"badge":"Notifications3|,Notifications3|","height":900}
+{"at":18706,"minute":44,"skeleton":true,"streak":null,"cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":2,"badge":"Notifications|,Notifications|","height":900}
+{"at":19351,"minute":44,"skeleton":false,"streak":"5-day streak","cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":2,"badge":"Notifications|,Notifications|","height":900}
+{"at":19384,"minute":44,"skeleton":false,"streak":"5-day streak","cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":12,"badge":"Notifications3|,Notifications3|","height":900}
+{"at":28712,"minute":45,"skeleton":true,"streak":null,"cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":2,"badge":"Notifications|,Notifications|","height":900}
+{"at":29348,"minute":45,"skeleton":false,"streak":"5-day streak","cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":2,"badge":"Notifications|,Notifications|","height":900}
+{"at":29382,"minute":45,"skeleton":false,"streak":"5-day streak","cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":12,"badge":"Notifications3|,Notifications3|","height":900}
+{"at":38709,"minute":46,"skeleton":true,"streak":null,"cards":["Sample module: Computer Networks","Sample module: nothing added yet"],"bars":2,"badge":"Notifications|,Notifications|","height":900}
+errors: []
