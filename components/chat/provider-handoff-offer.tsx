@@ -137,7 +137,8 @@ export function ProviderHandoffOffer({
   return (
     <section
       aria-labelledby={`handoff-${messageId}`}
-      className="mt-3 rounded-2xl border border-border p-4 text-foreground"
+      // Solid, as it floats over the text in a lesson.
+      className="mt-3 rounded-2xl border border-border bg-popover p-4 text-popover-foreground shadow-lg"
     >
       <h3 id={`handoff-${messageId}`} className="font-medium">
         {modelGone
