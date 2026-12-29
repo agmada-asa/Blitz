@@ -21,6 +21,8 @@ import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-cont
 import type { ChatHistoryItem } from "@/components/chat/chat-history"
 import type { ChatManagement } from "@/components/chat/chat-management"
 import { AttachmentChip } from "@/components/chat/chat-message-chips"
+import { useIconsShown } from "@/components/projects/icon-visibility"
+import { ProjectIcon, type ProjectLook } from "@/components/projects/project-icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -112,6 +114,7 @@ function ChatActionsMenu({
  *
  * @param props.context - Cards and projects the chat holds, named under its title.
  * @param props.lessonProjectId - Project whose lesson the chat's card came from, to go back to.
+ * @param props.project - The chat's project, whose icon goes before the title unless icons in chats are off.
  * @param props.newChatPage - Whether the Chat page shows a chat that hasn't been started.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
  * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
@@ -130,6 +133,7 @@ export function ChatHeader({
   onShowMessages,
   onExport,
   onClose,
+  project,
 }: {
   chat: SavedChat | null | undefined
   listed: ChatHistoryItem | undefined
@@ -144,7 +148,9 @@ export function ChatHeader({
   onShowMessages: (() => void) | undefined
   onExport: () => void
   onClose?: () => void
+  project?: ProjectLook
 }) {
+  const showIcon = useIconsShown("chats")
   return (
     <header
       className={cn(
@@ -174,6 +180,9 @@ export function ChatHeader({
               <ArrowLeftIcon aria-hidden="true" />
             )}
           </Button>
+          {project && showIcon ? (
+            <ProjectIcon project={project} size="sm" className="mr-1.5 ml-1 md:ml-0" />
+          ) : null}
           <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-base">
             {chat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
           </h1>
