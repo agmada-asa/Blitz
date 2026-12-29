@@ -56,7 +56,8 @@ const buttonVariants = cva(
 /**
  * Renders a native button or delegates styles and behavior to its child. A
  * button that is only words rolls on to the next ones when they change, such as
- * Save to Saving…, unless it is one that wraps.
+ * Save to Saving…, unless it is one that wraps or a link, whose underline a
+ * rolling label wouldn't get.
  */
 function Button({
   className,
@@ -70,6 +71,7 @@ function Button({
     asChild?: boolean
   }) {
   const Comp = asChild ? Slot.Root : "button"
+  const rolls = !asChild && variant !== "link" && !className?.includes("whitespace-normal")
 
   return (
     <Comp
@@ -79,11 +81,7 @@ function Button({
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     >
-      {typeof children === "string" && !asChild && !className?.includes("whitespace-normal") ? (
-        <RollingLabel text={children} />
-      ) : (
-        children
-      )}
+      {rolls && typeof children === "string" ? <RollingLabel text={children} /> : children}
     </Comp>
   )
 }
