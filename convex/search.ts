@@ -1,0 +1,477 @@
+/**
+ * What search reads from the database: the words inside files, lessons, chats
+ * and questions, and the lesson sections and cards whose names the browser
+ * matches itself.
+ *
+ * Each query reads the typed text with `lib/search.ts`, as the browser does,
+ * and returns short passages rather than whole rows. They are asked for once
+ * per search and never subscribed to, so a reply being written doesn't rerun
+ * them. Things in archived projects, archived chats, exam questions and lesson
+ * replies that were taught again are left out.
+ */
+
+import { v } from "convex/values"
+
+import { query, type QueryCtx } from "./_generated/server"
+import type { Doc, Id } from "./_generated/dataModel"
+import { isPracticeQuestion } from "./practice"
+import { quizFromItem } from "./quizFields"
+import {
+  indexWords,
+  passageAround,
+  readSearch,
+  termTest,
+  termsNeeded,
+  withoutKind,
+  type SearchQuery,
+} from "../lib/search"
+import { readableText } from "../lib/search-text"
+import { parseTeachOutline, parseTeachSectionMarker, isTeachPrecheck } from "../lib/teach"
+
+/** File passages looked at for one search. */
+const MAX_CHUNKS = 80
+
+/** Messages looked at for one search of every chat and lesson. */
+const MAX_MESSAGES = 120
+
+/** Characters of messages read for one search, since a reply's saved activity can be large. */
+const MAX_MESSAGE_CHARACTERS = 6_000_000
+
+/** Chats of one project looked in, newest first, and messages looked at in each. */
+const MAX_PROJECT_CHATS = 120
+const MESSAGES_PER_CHAT = 4
+
+/** Questions looked at for one search. */
+const MAX_QUESTIONS = 80
+
+/** Chats looked at by title. */
+const MAX_TITLES = 40
+
+/** Lesson replies without a section marker whose section is looked up, and how far back. */
+const MAX_SECTION_LOOKUPS = 8
+const SECTION_LOOK_BACK = 10
+
+/** Arguments every text search takes. */
+const searchArgs = { text: v.string(), projectId: v.optional(v.id("projects")) }
+
+/** The part of the context these functions read with. */
+type ReadContext = Pick<QueryCtx, "db">
+
+/** What one search looks for, worked out once. */
+type Search = {
+  query: SearchQuery
+  /** Words for a full-text index; empty when the search is too short for one. */
+  words: string
+  /**
+   * Lists the terms a text has, or null when it has too few to match. The rest
+   * can be in `title`, what the text belongs to, but not all of them.
+   */
+  found: (text: string, title?: string) => string[] | null
+}
+
+/** Reads the typed text and prepares its tests. */
+function searchFor(text: string): Search {
+  const query = readSearch(text)
+  // The browser may take the word for a kind back, so that word is looked for too.
+  const every = [...new Set([...query.terms, ...withoutKind(query).terms])]
+  const tests = every.map((term) => ({ term, test: termTest(term) }))
+  const needed = termsNeeded(query)
+  return {
+    query,
+    words: indexWords(query),
+    found(value, title = "") {
+      const inText = tests.filter(({ test }) => test.test(value)).map(({ term }) => term)
+      if (!inText.some((term) => query.terms.includes(term))) return null
+      const either = tests.filter(({ term, test }) => inText.includes(term) || test.test(title))
+      return either.filter(({ term }) => query.terms.includes(term)).length >= needed ? inText : null
+    },
+  }
+}
+
+/** Joins a lesson's name and its sections' names, or only one section's. */
+function lessonTitles(chat: Doc<"workspaceChats">, sectionId?: string | null): string {
+  const sections = chat.teachOutline?.sections ?? []
+  const named = sectionId === undefined ? sections : sections.filter(({ id }) => id === sectionId)
+  return [chat.title, ...named.map(({ title }) => title)].join(" ")
+}
+
+/** Reads projects by ID, each once, and leaves out archived ones. */
+function openProjects(ctx: ReadContext) {
+  const seen = new Map<Id<"projects">, Promise<Doc<"projects"> | null>>()
+  return (projectId: Id<"projects">): Promise<Doc<"projects"> | null> => {
+    const known = seen.get(projectId)
+    if (known) return known
+    const project = ctx.db.get(projectId).then((row) => (row && !row.archivedAt ? row : null))
+    seen.set(projectId, project)
+    return project
+  }
+}
+
+/** Removes the page, slide and time markers that extraction adds to a file's text. */
+function withoutMarkers(text: string): string {
+  return text.replace(/\[(?:Page|Slide|Part)\s[^\]\n]{1,24}\]|\[(?:\d{1,2}:)?\d{1,2}:\d{2}\]/gi, " ")
+}
+
+/** Lists the pages or slides of a passage that have the words searched for. */
+function matchingParts(
+  chunk: Doc<"sourceChunks">,
+  search: Search
+): { part: "page" | "slide"; parts: number[] } | null {
+  const parts: number[] = []
+  let part: "page" | "slide" | null = null
+  for (const { kind, value, startOffset, endOffset } of chunk.references) {
+    if (kind !== "page" && kind !== "slide") continue
+    const from = Math.max(0, startOffset - chunk.startOffset)
+    const to = Math.min(chunk.text.length, endOffset - chunk.startOffset)
+    const number = Number(value)
+    if (to <= from || !Number.isSafeInteger(number) || number < 1) continue
+    if (!search.found(chunk.text.slice(from, to))) continue
+    part = kind
+    parts.push(number)
+  }
+  return part ? { part, parts } : null
+}
+
+/** Finds files with the words in their text, best first, with the pages or slides that have them. */
+export const files = query({
+  args: searchArgs,
+  handler: async (ctx, { text, projectId }) => {
+    const search = searchFor(text)
+    if (!search.words) return []
+    const chunks = await ctx.db
+      .query("sourceChunks")
+      .withSearchIndex("search_text", (q) => {
+        const words = q.search("text", search.words)
+        return projectId ? words.eq("projectId", projectId) : words
+      })
+      .take(MAX_CHUNKS)
+    const project = openProjects(ctx)
+    const files = new Map<
+      Id<"sources">,
+      {
+        sourceId: Id<"sources">
+        projectId: Id<"projects">
+        passage: string
+        found: string[]
+        part: "page" | "slide" | null
+        parts: number[]
+      }
+    >()
+    for (const chunk of chunks) {
+      const found = search.found(chunk.text, chunk.sourceFilename)
+      if (!found || !(await project(chunk.projectId))) continue
+      const pages = matchingParts(chunk, search)
+      const file = files.get(chunk.sourceId)
+      if (file) {
+        file.part ??= pages?.part ?? null
+        file.parts.push(...(pages?.parts ?? []))
+        file.found = [...new Set([...file.found, ...found])]
+        continue
+      }
+      files.set(chunk.sourceId, {
+        sourceId: chunk.sourceId,
+        projectId: chunk.projectId,
+        passage: passageAround(readableText(withoutMarkers(chunk.text)), search.query.terms),
+        found,
+        part: pages?.part ?? null,
+        parts: pages?.parts ?? [],
+      })
+    }
+    return [...files.values()].map((file) => ({
+      ...file,
+      parts: [...new Set(file.parts)].sort((a, b) => a - b),
+    }))
+  },
+})
+
+/** Finds messages with the words in them, best first, in one project's chats or in all. */
+async function messagesWith(
+  ctx: ReadContext,
+  search: Search,
+  projectId: Id<"projects"> | undefined
+): Promise<Doc<"workspaceChatMessages">[]> {
+  if (projectId) {
+    // Messages don't say which project they are in, so its chats are looked in one by one.
+    const chats = await ctx.db
+      .query("workspaceChats")
+      .withIndex("by_project_updatedAt", (q) => q.eq("projectId", projectId))
+      .order("desc")
+      .take(MAX_PROJECT_CHATS)
+    const found = await Promise.all(
+      chats
+        .filter((chat) => !chat.isArchived)
+        .map((chat) =>
+          ctx.db
+            .query("workspaceChatMessages")
+            .withSearchIndex("search_content", (q) =>
+              q.search("content", search.words).eq("chatId", chat._id)
+            )
+            .take(MESSAGES_PER_CHAT)
+        )
+    )
+    return found.flat()
+  }
+  const messages: Doc<"workspaceChatMessages">[] = []
+  let characters = 0
+  for await (const message of ctx.db
+    .query("workspaceChatMessages")
+    .withSearchIndex("search_content", (q) => q.search("content", search.words))) {
+    messages.push(message)
+    characters +=
+      message.content.length +
+      (message.thought?.length ?? 0) +
+      (message.providerEvents ? JSON.stringify(message.providerEvents).length : 0)
+    if (messages.length >= MAX_MESSAGES || characters >= MAX_MESSAGE_CHARACTERS) break
+  }
+  return messages
+}
+
+/** Whether a lesson reply has been taught again, so another stands in its place. */
+async function wasReplaced(ctx: ReadContext, message: Doc<"workspaceChatMessages">): Promise<boolean> {
+  const redone = await ctx.db
+    .query("workspaceChatMessages")
+    .withIndex("by_replaces", (q) => q.eq("replacesMessageId", message._id))
+    .collect()
+  return redone.some(
+    (reply) =>
+      reply.status === "completed" && parseTeachSectionMarker(reply.content)?.kind === "section"
+  )
+}
+
+/** Finds the section a reply without a marker of its own was written in. */
+async function sectionBefore(
+  ctx: ReadContext,
+  message: Doc<"workspaceChatMessages">
+): Promise<string | undefined> {
+  const earlier = await ctx.db
+    .query("workspaceChatMessages")
+    .withIndex("by_chat_createdAt", (q) =>
+      q.eq("chatId", message.chatId).lt("createdAt", message.createdAt)
+    )
+    .order("desc")
+    .take(SECTION_LOOK_BACK)
+  for (const { role, content } of earlier) {
+    const marker = role === "assistant" ? parseTeachSectionMarker(content) : undefined
+    if (marker) return marker.kind === "section" ? marker.id : undefined
+  }
+  return undefined
+}
+
+/**
+ * Finds lessons and chats with the words in them, best first: each lesson
+ * section once, and each chat once at its best message.
+ */
+export const conversations = query({
+  args: searchArgs,
+  handler: async (ctx, { text, projectId }) => {
+    const search = searchFor(text)
+    const project = openProjects(ctx)
+    type Lesson = {
+      projectId: Id<"projects">
+      unitId: Id<"units">
+      sectionId: string | null
+      messageId: Id<"workspaceChatMessages">
+      passage: string
+      found: string[]
+    }
+    type Chat = {
+      chatId: Id<"workspaceChats">
+      title: string
+      projectId: Id<"projects"> | null
+      projectTitle: string | null
+      messageId: Id<"workspaceChatMessages"> | null
+      passage: string
+      found: string[]
+      at: number
+    }
+    const lessons = new Map<string, Lesson>()
+    const chats = new Map<Id<"workspaceChats">, Chat>()
+    if (!search.words) return { lessons: [], chats: [] }
+
+    /** Reads a chat once, or null for one that search leaves out. */
+    const rows = new Map<Id<"workspaceChats">, { chat: Doc<"workspaceChats">; project: Doc<"projects"> | null } | null>()
+    const readChat = async (chatId: Id<"workspaceChats">) => {
+      const known = rows.get(chatId)
+      if (known !== undefined) return known
+      const chat = await ctx.db.get(chatId)
+      const owner = chat?.projectId ? await project(chat.projectId) : null
+      let kept = Boolean(chat && !chat.isArchived && (!chat.projectId || owner))
+      if (chat && kept && chat.purpose === "teach") {
+        // A lesson that was started over leaves an older session behind.
+        const latest = chat.unitId
+          ? await ctx.db
+              .query("workspaceChats")
+              .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", chat.unitId))
+              .order("desc")
+              .first()
+          : null
+        kept = latest?._id === chat._id
+      }
+      const row = chat && kept ? { chat, project: owner } : null
+      rows.set(chatId, row)
+      return row
+    }
+
+    let lookups = 0
+    for (const message of await messagesWith(ctx, search, projectId)) {
+      if (message.status === "running") continue
+      const row = await readChat(message.chatId)
+      if (!row) continue
+      const { chat } = row
+      const words = readableText(message.content)
+      const passage = passageAround(words, search.query.terms)
+      if (chat.purpose !== "teach") {
+        const found = search.found(words, chat.title)
+        if (!found || chats.has(chat._id)) continue
+        chats.set(chat._id, {
+          chatId: chat._id,
+          title: chat.title,
+          projectId: chat.projectId ?? null,
+          projectTitle: row.project?.title ?? null,
+          messageId: message._id,
+          passage,
+          found,
+          at: chat.updatedAt,
+        })
+        continue
+      }
+      // A lesson is its replies: what the learner sent is only how they moved through it.
+      if (message.role !== "assistant" || !chat.unitId || !chat.projectId) continue
+      if (parseTeachOutline(message.content) && !parseTeachSectionMarker(message.content)) continue
+      if (isTeachPrecheck(message.content)) continue
+      if (message.replacesMessageId && message.status === "failed") continue
+      if (!search.found(words, lessonTitles(chat)) || (await wasReplaced(ctx, message))) continue
+      const marker = parseTeachSectionMarker(message.content)
+      let sectionId = marker?.kind === "section" ? marker.id : undefined
+      if (!marker && lookups < MAX_SECTION_LOOKUPS) {
+        lookups += 1
+        sectionId = await sectionBefore(ctx, message)
+      }
+      const found = search.found(words, lessonTitles(chat, sectionId ?? null))
+      const key = `${chat.unitId}:${sectionId ?? ""}`
+      if (!found || lessons.has(key)) continue
+      lessons.set(key, {
+        projectId: chat.projectId,
+        unitId: chat.unitId,
+        sectionId: sectionId ?? null,
+        messageId: message._id,
+        passage,
+        found,
+      })
+    }
+
+    // Older chats than the browser lists can still be found by name.
+    const titled = await ctx.db
+      .query("workspaceChats")
+      .withSearchIndex("search_title", (q) => {
+        const words = q.search("title", search.words)
+        return projectId ? words.eq("projectId", projectId) : words
+      })
+      .take(MAX_TITLES)
+    for (const { _id } of titled) {
+      const row = await readChat(_id)
+      if (!row || row.chat.purpose === "teach" || chats.has(_id)) continue
+      chats.set(_id, {
+        chatId: _id,
+        title: row.chat.title,
+        projectId: row.chat.projectId ?? null,
+        projectTitle: row.project?.title ?? null,
+        messageId: null,
+        passage: "",
+        found: [],
+        at: row.chat.updatedAt,
+      })
+    }
+    return { lessons: [...lessons.values()], chats: [...chats.values()] }
+  },
+})
+
+/** Finds practice questions by their wording, best first, without their answers. */
+export const questions = query({
+  args: searchArgs,
+  handler: async (ctx, { text, projectId }) => {
+    const search = searchFor(text)
+    if (!search.words) return []
+    const items = await ctx.db
+      .query("learningItems")
+      .withSearchIndex("search_question", (q) => {
+        const words = q.search("question", search.words)
+        return projectId ? words.eq("projectId", projectId) : words
+      })
+      .take(MAX_QUESTIONS)
+    const project = openProjects(ctx)
+    const found = []
+    for (const item of items) {
+      // One without a unit has no quiz to open it in.
+      if (!item.unitId || !isPracticeQuestion(item)) continue
+      if (!search.found(readableText(item.question ?? ""))) continue
+      if (!(await project(item.projectId))) continue
+      const { type, question, options, prompts } = quizFromItem(item)
+      found.push({
+        itemId: item._id,
+        projectId: item.projectId,
+        unitId: item.unitId,
+        type,
+        question,
+        options,
+        prompts: prompts ?? [],
+        at: item.createdAt,
+      })
+    }
+    return found
+  },
+})
+
+/**
+ * Lists the lesson sections and cards of a project, for the browser to match by
+ * name. A card comes without its passage and citations, which search never shows.
+ * @returns Null when the project is gone.
+ */
+export const lessonsAndCards = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    if (!(await ctx.db.get(projectId))) return null
+    const units = await ctx.db
+      .query("units")
+      .withIndex("by_project_order", (q) => q.eq("projectId", projectId))
+      .collect()
+    return Promise.all(
+      units.map(async (unit) => {
+        const [chat, ready] = await Promise.all([
+          ctx.db
+            .query("workspaceChats")
+            .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unit._id))
+            .order("desc")
+            .first(),
+          ctx.db
+            .query("refreshDecks")
+            .withIndex("by_unit_status_startedAt", (q) => q.eq("unitId", unit._id).eq("status", "ready"))
+            .order("desc")
+            .first(),
+        ])
+        const taught = new Set(chat?.teachTaughtSectionIds ?? [])
+        return {
+          unitId: unit._id,
+          sections: (chat?.teachOutline?.sections ?? []).map(({ id, title, concepts }) => ({
+            id,
+            title,
+            concepts: concepts ?? [],
+            taught: taught.has(id),
+          })),
+          cards: (ready?.deck?.cards ?? []).map(
+            ({ sectionId, concept, front, idea, example, fromLesson, watchOut }) => ({
+              sectionId,
+              concept,
+              front,
+              idea,
+              ...(example ? { example } : {}),
+              ...(fromLesson ? { fromLesson } : {}),
+              ...(watchOut ? { watchOut } : {}),
+            })
+          ),
+          cardsAt: ready ? (ready.finishedAt ?? ready.startedAt) : 0,
+        }
+      })
+    )
+  },
+})
