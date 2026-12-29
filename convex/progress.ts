@@ -125,6 +125,9 @@ async function resumeLesson(ctx: Pick<QueryCtx, "db">) {
     return {
       projectId: project._id as string,
       projectTitle: project.title,
+      /** The project's look, for its icon on the card. */
+      projectColour: project.colour,
+      projectIcon: project.icon,
       unitId: unit._id as string,
       unitTitle: unit.title,
       detail: total
