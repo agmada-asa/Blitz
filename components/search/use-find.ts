@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 
 import { useSearchControls } from "@/components/search/search-provider"
-import { findRanges, lightUp, phraseMatcher, showRange } from "@/lib/client/find-text"
+import { clearArrived, findRanges, lightUp, phraseMatcher, showRange } from "@/lib/client/find-text"
 
 /** How soon after the page changes its matches are looked for again, in milliseconds. */
 const AGAIN_AFTER_MS = 120
@@ -118,6 +118,7 @@ export function useFind({
   const open = useCallback(() => {
     if (!isOpen) {
       openerRef.current = document.activeElement
+      clearArrived()
       setText("")
       ranges.current = []
       light(0)

@@ -192,6 +192,14 @@ export function showPlace(element: Element, top: number): void {
 /** How long words that a link went to stay lit, in milliseconds. */
 const ARRIVED_MS = 5_000
 
+/** Puts out the words the last link went to. */
+let clearLast: () => void = () => undefined
+
+/** Puts out words a link went to before their time is up, for Find to light its own. */
+export function clearArrived(): void {
+  clearLast()
+}
+
 /**
  * Lights up the words a link was about for a few seconds, and goes to the first.
  *
@@ -207,7 +215,9 @@ export function arriveAt(
   const ranges = findRanges(root, matcher)
   if (!ranges.length) return false
   showRange(ranges[0], scroller, scrollTo)
+  clearLast()
   const clear = lightUp("found", ranges)
+  clearLast = clear
   window.setTimeout(clear, ARRIVED_MS)
   return true
 }
