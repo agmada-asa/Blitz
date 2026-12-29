@@ -15,3 +15,15 @@ const PROJECT_STUDY_ROUTE =
 export function isStudyRoute(pathname: string): boolean {
   return pathname === "/review" || PROJECT_STUDY_ROUTE.test(pathname)
 }
+
+/** Matches a project's Cards tab. */
+const PROJECT_CARDS_ROUTE = /^\/projects\/[^/]+\/cards\/?$/
+
+/**
+ * Whether a page fits itself exactly between the top of a phone's screen and
+ * the app's navigation bar, which stays: Chat, and a project's Cards.
+ * @param pathname The address without its query, as `usePathname` returns it.
+ */
+export function fillsPhone(pathname: string): boolean {
+  return pathname === "/chat" || PROJECT_CARDS_ROUTE.test(pathname)
+}
