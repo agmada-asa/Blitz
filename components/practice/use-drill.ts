@@ -37,7 +37,7 @@ export type DrillScope = {
   conceptIds?: string[]
   /** Most questions to ask, `DEFAULT_QUIZ_LENGTH` when left out. */
   length?: number
-  /** The question to ask first, such as one opened from search. */
+  /** The question to ask first in the first round, such as one opened from search. */
   firstItemId?: string
 }
 
@@ -101,6 +101,8 @@ export function useDrill(
   /** Whether each answered question was right, by item. */
   const [results, setResults] = useState<Record<string, boolean>>({})
   const [load, setLoad] = useState(0)
+  /** The question asked for, until a round has had it. */
+  const [first, setFirst] = useState(firstItemId)
   // Right answers in a row. It starts from the run the server is scoring, so
   // one carried in from Review keeps its bonus.
   const [run, setRun] = useState(0)
@@ -123,7 +125,7 @@ export function useDrill(
         ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
         ...(strengthKey ? { strengths: strengthKey.split(",") as ConceptStrength[] } : {}),
         ...(concepts.length ? { conceptIds: concepts } : {}),
-        ...(firstItemId ? { firstItemId } : {}),
+        ...(first ? { firstItemId: first } : {}),
         limit: length,
         now,
       }),
@@ -146,7 +148,7 @@ export function useDrill(
     return () => {
       active = false
     }
-  }, [convex, projectId, unitId, strengthKey, conceptKey, length, firstItemId, load, wanted])
+  }, [convex, projectId, unitId, strengthKey, conceptKey, length, first, load, wanted])
 
   const questions = round?.questions ?? []
   const current = questions[index]
@@ -178,6 +180,7 @@ export function useDrill(
   /** Fetches a fresh deck and starts again. */
   function restart(): void {
     setFailed(false)
+    if (round) setFirst(undefined)
     setRound(null)
     setLoad((value) => value + 1)
   }
