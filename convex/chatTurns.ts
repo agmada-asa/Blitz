@@ -11,6 +11,7 @@ import type { Infer } from "convex/values"
 
 import type { MutationCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
+import { replayedAnnotationsText } from "../lib/annotation-links"
 import { chatAutonomy } from "../lib/chat-access"
 import { isChatFolderId } from "../lib/chat-folder"
 import { MAX_REPLAY_ATTACHMENTS } from "../lib/chat-replay"
@@ -101,13 +102,23 @@ type TurnRedo = {
   style: TeachRedoStyle
 }
 
+/**
+ * Returns a replayed message's text. The learner's annotations are spelled out
+ * with their links, so a reply after the rebuild can still link to them.
+ */
+function replayText(message: ReplayMessage): string {
+  if (message.role !== "user" || !message.annotations?.length) return requestText(message)
+  const notes = replayedAnnotationsText(message.annotations)
+  return message.content.trim() ? `${message.content}\n\n${notes}` : notes
+}
+
 /** Selects the newest bounded transcript slice and restores chronological order. */
 function replayMessages(messages: readonly ReplayMessage[]): ReplayMessage[] {
   let remaining = MAX_REPLAY_MESSAGE_CHARACTERS
   const selected: ReplayMessage[] = []
   for (const message of messages) {
     if (remaining <= 0) break
-    const content = requestText(message).slice(0, Math.min(8_000, remaining))
+    const content = replayText(message).slice(0, Math.min(8_000, remaining))
     if (!content) continue
     selected.push({
       role: message.role,
