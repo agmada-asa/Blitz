@@ -14,6 +14,11 @@ export type BrowserStorage = {
   setItem(key: string, value: string): boolean
   /** Forgets a value, saved or not. */
   removeItem(key: string): void
+  /**
+   * Lets go of a value kept for this visit, because another tab has since saved
+   * a newer one. A null key means the other tab cleared everything.
+   */
+  changedElsewhere(key: string | null): void
 }
 
 /**
@@ -52,11 +57,19 @@ export function browserStorage(area: () => Storage): BrowserStorage {
         // Blocked storage has nothing saved to remove.
       }
     },
+    changedElsewhere(key) {
+      if (key === null) unsaved.clear()
+      else unsaved.delete(key)
+    },
   }
 }
 
 /** This browser's `localStorage`. Write to it only in the browser, never while rendering on the server. */
 export const localStore = browserStorage(() => window.localStorage)
+
+// Added as the module loads, so it runs before the listeners components add to read the new value.
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => localStore.changedElsewhere(event.key))
 
 /** This tab's `sessionStorage`. Write to it only in the browser, never while rendering on the server. */
 export const sessionStore = browserStorage(() => window.sessionStorage)

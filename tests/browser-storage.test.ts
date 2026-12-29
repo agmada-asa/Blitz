@@ -44,6 +44,22 @@ test("blocked storage keeps values for the visit", () => {
   assert.equal(store.getItem("key"), null)
 })
 
+test("a value saved in another tab replaces one this tab couldn't save", () => {
+  const { area, values, state } = fakeArea()
+  const store = browserStorage(() => area)
+  state.full = true
+  store.setItem("a", "refused")
+  store.setItem("b", "refused")
+  values.set("a", "from another tab")
+  store.changedElsewhere("a")
+  assert.equal(store.getItem("a"), "from another tab")
+  assert.equal(store.getItem("b"), "refused")
+
+  // The other tab cleared everything.
+  store.changedElsewhere(null)
+  assert.equal(store.getItem("b"), null)
+})
+
 test("full storage prefers the value it refused until a later one is saved", () => {
   const { area, values, state } = fakeArea({ key: "saved" })
   const store = browserStorage(() => area)
