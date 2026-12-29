@@ -9,7 +9,7 @@
 import { SendIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useTheme } from "next-themes"
-import { useSyncExternalStore, type ComponentType, type ReactNode } from "react"
+import { useSyncExternalStore, type ComponentType, type CSSProperties, type ReactNode } from "react"
 
 import { ACCENT_OPTIONS, useAccent } from "@/components/accent-provider"
 import {
@@ -19,6 +19,7 @@ import {
   useMessageBoxStyle,
   type MessageBoxStyle,
 } from "@/components/chat/message-box-style"
+import { SlidingPill } from "@/components/motion/sliding-pill"
 import { SectionHeading } from "@/components/page-container"
 import {
   setIconsShown,
@@ -28,6 +29,7 @@ import {
 import { ProjectIcon, type ProjectLook } from "@/components/projects/project-icon"
 import { SettingList, SettingRow } from "@/components/settings/setting-row"
 import { SegmentedControl } from "@/components/ui/segmented-control"
+import { fadeWindow } from "@/lib/client/fade-window"
 import { cn } from "@/lib/utils"
 
 /** Themes offered, named as `next-themes` stores them. */
@@ -163,7 +165,7 @@ function PictureChoice({
       <span
         aria-hidden="true"
         className={cn(
-          "relative block h-22 overflow-hidden rounded-2xl border border-border bg-background text-left group-focus-visible:ring-2 group-focus-visible:ring-ring",
+          "relative block h-22 overflow-hidden rounded-2xl border border-border bg-background text-left transition-[border-color,box-shadow] duration-250 group-focus-visible:ring-2 group-focus-visible:ring-ring",
           selected && "border-brand ring-1 ring-brand"
         )}
       >
@@ -195,7 +197,7 @@ export function AppearanceChoices() {
           label="Theme"
           options={THEMES}
           value={(mounted ? theme : "") as ThemeValue}
-          onChange={setTheme}
+          onChange={(next) => fadeWindow(() => setTheme(next))}
         />
       </SettingRow>
       <SettingRow title="Accent colour" stack>
@@ -207,13 +209,16 @@ export function AppearanceChoices() {
               aria-label={option.label}
               aria-pressed={accent === option.id}
               title={option.label}
-              onClick={() => setAccent(option.id)}
-              className={cn(
-                "relative size-7.5 cursor-pointer rounded-full outline-none after:absolute after:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-3 focus-visible:ring-offset-background",
-                accent === option.id && "ring-2 ring-(--swatch) ring-offset-3 ring-offset-background"
-              )}
-              style={{ backgroundColor: option.swatch, "--swatch": option.swatch } as React.CSSProperties}
-            />
+              onClick={() => fadeWindow(() => setAccent(option.id))}
+              className="relative size-7.5 cursor-pointer rounded-full outline-none after:absolute after:-inset-1.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-3 focus-visible:ring-offset-background"
+              style={{ backgroundColor: option.swatch }}
+            >
+              {accent === option.id ? (
+                <span className="absolute -inset-1.25" style={{ "--swatch": option.swatch } as CSSProperties}>
+                  <SlidingPill group="accent" className="z-0 border-2 border-(--swatch) bg-transparent" />
+                </span>
+              ) : null}
+            </button>
           ))}
         </div>
       </SettingRow>
