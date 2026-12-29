@@ -18,6 +18,7 @@ import type { FunctionReturnType } from "convex/server"
 import { useBackgroundNotice } from "@/components/background-notices"
 import { api } from "@/convex/_generated/api"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
+import { localStore } from "@/lib/client/browser-storage"
 import { sidePaneChats } from "@/lib/client/chat-presence"
 import { replyAnnouncement } from "@/lib/notifications"
 import { usePathname } from "next/navigation"
@@ -68,7 +69,7 @@ const NotificationContext = createContext<NotificationContextValue | null>(null)
 
 /** Reads the persisted read notification identifiers from local storage. */
 function readStoredReadIds(): { ids: Set<string>; initialized: boolean } {
-  const stored = window.localStorage.getItem(READ_IDS_KEY)
+  const stored = localStore.getItem(READ_IDS_KEY)
   if (stored !== null) {
     try {
       const parsed = JSON.parse(stored)
@@ -89,7 +90,7 @@ function readStoredReadIds(): { ids: Set<string>; initialized: boolean } {
 
 /** Reads the delivered identifiers and whether this device has a prior baseline. */
 function readDeliveredIds(): { ids: Set<string>; initialized: boolean } {
-  const stored = window.localStorage.getItem(DELIVERED_KEY)
+  const stored = localStore.getItem(DELIVERED_KEY)
   try {
     const value = JSON.parse(stored ?? "[]")
     return {
@@ -105,6 +106,17 @@ function readDeliveredIds(): { ids: Set<string>; initialized: boolean } {
   } catch {
     return { ids: new Set(), initialized: false }
   }
+}
+
+/**
+ * Saves the delivered identifiers for the next page load. When they can't be
+ * saved, any older saved list goes too: left behind, it would have everything
+ * finished since then announced again on every load. Without a list, a load
+ * takes what is already there as announced.
+ */
+function saveDeliveredIds(ids: Set<string>): void {
+  const serialized = JSON.stringify([...ids].slice(-MAX_DELIVERED_IDS))
+  if (!localStore.setItem(DELIVERED_KEY, serialized)) localStore.removeItem(DELIVERED_KEY)
 }
 
 /** Opens a browser notification destination in the current Blitz window. */
@@ -174,9 +186,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     if (!snapshot || legacyMigrated.current || readIdsInitialized) return
     legacyMigrated.current = true
 
-    const hasStoredReadIds = window.localStorage.getItem(READ_IDS_KEY) !== null
+    const hasStoredReadIds = localStore.getItem(READ_IDS_KEY) !== null
     if (!hasStoredReadIds) {
-      const legacyStored = window.localStorage.getItem(LAST_READ_KEY)
+      const legacyStored = localStore.getItem(LAST_READ_KEY)
       const legacyLastReadAt = legacyStored
         ? Number.parseInt(legacyStored, 10)
         : null
@@ -217,10 +229,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
             (item) => item.id
           )
         )
-        window.localStorage.setItem(
-          DELIVERED_KEY,
-          JSON.stringify([...deliveredIds.current].slice(-MAX_DELIVERED_IDS))
-        )
+        saveDeliveredIds(deliveredIds.current)
         return
       }
     }
@@ -245,11 +254,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     }
     for (const item of [...snapshot.notifications, ...snapshot.chatNotifications])
       deliveredIds.current.add(item.id)
-    if (allUnseen.length)
-      window.localStorage.setItem(
-        DELIVERED_KEY,
-        JSON.stringify([...deliveredIds.current].slice(-MAX_DELIVERED_IDS))
-      )
+    if (allUnseen.length) saveDeliveredIds(deliveredIds.current)
   }, [notifyBackground, pathname, snapshot])
 
   /** Marks one notification as read and persists the updated identifiers. */
@@ -319,10 +324,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           (item) => item.id
         )
       )
-      window.localStorage.setItem(
-        DELIVERED_KEY,
-        JSON.stringify([...deliveredIds.current].slice(-MAX_DELIVERED_IDS))
-      )
+      saveDeliveredIds(deliveredIds.current)
     }
     return permission
   }, [snapshot])
