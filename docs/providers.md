@@ -132,7 +132,7 @@ On Codex and Claude Code, `engine-turn.ts` can also:
 - **compact** before a turn, or outside one with `runEngineCompaction` (**Compact now**, five minute limit);
 - **read context usage** after a turn, for the lesson's context meter.
 
-Each chat's thread takes the chat's title and is deleted with it. A branch has its own thread but runs in its source chat's folder. Deleting a chat whose handoff hasn't run also deletes the old provider's thread.
+Each chat's thread takes the chat's title and is deleted with it. A branch has its own thread but runs in its source chat's folder. Editing a message gives the chat a new thread and deletes the old one. Deleting a chat whose handoff hasn't run also deletes the old provider's thread.
 
 ## Moving to another provider
 

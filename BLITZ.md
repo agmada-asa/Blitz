@@ -169,6 +169,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
 - Under a reply, **Start drill** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
+- To change a message you've sent, press the pencil under it. The new version replaces it, and the replies and messages after it are removed. To keep them, choose **Continue in a new chat** first and edit the message there.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - Access is how much the agent can do before it asks you. It belongs to the chat, and you can change it at any time for the next message:
   - **Plan**: it reads, then writes a plan. Nothing changes until you approve it, and approving moves the chat to Accept edits.
