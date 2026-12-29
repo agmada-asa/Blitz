@@ -9,9 +9,10 @@
 
 import { ConvexError, v } from "convex/values"
 
-import { mutation, query, type QueryCtx } from "./_generated/server"
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { passageScore } from "../lib/citations"
+import { iconForText } from "../lib/project-look"
 import { teachTurnFocus } from "../lib/teach-focus"
 import { searchTerms } from "../lib/search-terms"
 import { conceptStrength } from "../lib/drill"
@@ -948,6 +949,26 @@ function countedFields(message: Doc<"workspaceChatMessages">): TeachCountedMessa
 }
 
 /**
+ * Gives a project an icon from a lesson plan's titles when it has none yet and the learner hasn't
+ * chosen one: only a project whose name matched no icon, and only the first time one matches.
+ * @param projectId The project the lesson belongs to; nothing happens without one.
+ * @param unitTitle The unit's title, read along with the plan.
+ * @param outline The lesson plan whose title is matched. Section titles are left out: incidental
+ *   ones like "Further reading" would pick an icon for the wrong subject, and it would then stay.
+ */
+async function iconFromPlan(
+  ctx: MutationCtx,
+  projectId: Id<"projects"> | undefined,
+  unitTitle: string | undefined,
+  outline: TeachOutline
+): Promise<void> {
+  const project = projectId ? await ctx.db.get(projectId) : null
+  if (!project || project.icon || project.iconChosen) return
+  const icon = iconForText([unitTitle, outline.title].filter(Boolean).join("\n"))
+  if (icon) await ctx.db.patch(project._id, { icon })
+}
+
+/**
  * Records outline progress parsed from a finished Teach reply. The first
  * outline is kept; later outlines are ignored so section ids stay stable, and
  * only a lesson update (`teachUpdates.apply`) may revise it.
@@ -1057,6 +1078,9 @@ export const recordTeachProgress = mutation({
     const startedUnit = await ctx.db.get(chat.unitId)
     if (startedUnit && !startedUnit.startedAt)
       await ctx.db.patch(startedUnit._id, { startedAt: Date.now() })
+    // A project whose name matched no icon takes one from its first lesson plan, which the
+    // model wrote from the material, so a course code like "COMP24112" still gets a picture.
+    if (!chat.teachOutline) await iconFromPlan(ctx, chat.projectId, startedUnit?.title, outline)
     // Milestones feed XP and streaks. Only sections actually taught count,
     // each once per unit, even if the unit is restarted.
     const now = Date.now()

@@ -2,14 +2,17 @@
 
 /**
  * The dialog that names and creates a project, then opens it so its first
- * material can be added. `/#new-project` opens it too, which the walkthrough
- * links to.
+ * material can be added. Beside the name it shows the icon and colour the
+ * project will get, which change as the name is typed. `/#new-project` opens
+ * it too, which the walkthrough links to.
  */
 
-import { useMutation } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { useRouter } from "next/navigation"
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 
+import { useIconsShown } from "@/components/projects/icon-visibility"
+import { ProjectIcon } from "@/components/projects/project-icon"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,6 +23,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { api } from "@/convex/_generated/api"
+import { iconForText, leastUsedColour } from "@/lib/project-look"
 
 /** The address fragment that opens the dialog. */
 const HASH = "#new-project"
@@ -61,6 +65,15 @@ export function NewProjectDialog({
   const [title, setTitle] = useState("")
   const [creating, setCreating] = useState(false)
   const [error, setError] = useState("")
+  const showIcon = useIconsShown("projects")
+  // The same rules `createProject` uses, so the preview is the look it will save.
+  const projects = useQuery(api.projects.listProjects, open && showIcon ? {} : "skip")
+  const preview = {
+    _id: "new",
+    title: title.trim(),
+    colour: leastUsedColour((projects ?? []).map((project) => project.colour)),
+    icon: iconForText(title.trim()),
+  }
 
   /** Creates the project and opens it. */
   async function create(event: FormEvent): Promise<void> {
@@ -99,16 +112,19 @@ export function NewProjectDialog({
             <label htmlFor="project-title" className="font-medium">
               Name
             </label>
-            <Input
-              id="project-title"
-              disabled={creating}
-              autoFocus
-              maxLength={200}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              placeholder="Course or module"
-              className="h-11 rounded-xl px-3.5 text-base md:text-base"
-            />
+            <div className="flex items-center gap-3">
+              {showIcon ? <ProjectIcon project={preview} size="lg" /> : null}
+              <Input
+                id="project-title"
+                disabled={creating}
+                autoFocus
+                maxLength={200}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                placeholder="Course or module"
+                className="h-11 rounded-xl px-3.5 text-base md:text-base"
+              />
+            </div>
             {error ? (
               <p role="alert" className="text-destructive">
                 {error}

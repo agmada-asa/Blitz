@@ -19,6 +19,7 @@ import {
   VizFrame,
   type VizFrameMessage,
 } from "@/components/ui/interactive-blocks/viz-frame"
+import { SourceDetails } from "@/components/ui/source-details"
 import type { VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import { cn } from "@/lib/utils"
 import {
@@ -281,10 +282,7 @@ function PageCard({
           </div>
         ) : null}
       </dialog>
-      <details className="markdown-diagram-source">
-        <summary>View source</summary>
-        {children}
-      </details>
+      <SourceDetails label="View source">{children}</SourceDetails>
     </figure>
   )
 }

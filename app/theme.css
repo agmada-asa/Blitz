@@ -66,6 +66,15 @@
   --chart-4: #eda100;
   --chart-5: #e87ba4;
   --chart-6: #008300;
+  /* Project colours, behind each project's icon (`lib/project-look.ts`). Set apart from the accent, so they don't change with it. */
+  --project-blue: #2563eb;
+  --project-orange: #c2410c;
+  --project-green: #15803d;
+  --project-violet: #7c3aed;
+  --project-yellow: #a16207;
+  --project-pink: #db2777;
+  --project-teal: #0f766e;
+  --project-indigo: #4f46e5;
 }
 
 .dark {
@@ -97,6 +106,14 @@
   --chart-4: #c98500;
   --chart-5: #d55181;
   --chart-6: #0ca30c;
+  --project-blue: #60a5fa;
+  --project-orange: #ff8a65;
+  --project-green: #4ade80;
+  --project-violet: #b794ff;
+  --project-yellow: #facc15;
+  --project-pink: #f472b6;
+  --project-teal: #2dd4bf;
+  --project-indigo: #818cf8;
 }
 
 /* Accent choices update the existing brand, primary, and focus tokens. */

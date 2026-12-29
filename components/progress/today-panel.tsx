@@ -10,6 +10,8 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 
 import { SegmentedBar, pathSegments } from "@/components/progress/progress-path"
+import { useIconsShown } from "@/components/projects/icon-visibility"
+import { ProjectIcon } from "@/components/projects/project-icon"
 import { ArrowRightIcon, CheckIcon, SnowflakeIcon, ZapIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -53,6 +55,7 @@ export function TodayPanel() {
   // Decided once per mount. The glow class then stays on while the goal is met, so it plays once and never restarts.
   const [glowArmed] = useState(() => !goalMetSeen)
   const goalMet = summary?.streak.todayMet ?? false
+  const showIcon = useIconsShown("projects")
   useEffect(() => {
     if (goalMet) goalMetSeen = true
   }, [goalMet])
@@ -105,6 +108,18 @@ export function TodayPanel() {
               aria-label={`Continue ${resume.unitTitle}, ${resume.projectTitle}. ${resume.detail}`}
               className="group flex flex-1 items-center gap-3.5 rounded-[20px] bg-brand/11 p-4.5 transition-colors hover:bg-brand/16 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:gap-6 md:px-6 md:py-5.5"
             >
+              {showIcon ? (
+                <ProjectIcon
+                  project={{
+                    _id: resume.projectId,
+                    title: resume.projectTitle,
+                    colour: resume.projectColour,
+                    icon: resume.projectIcon,
+                  }}
+                  size="xl"
+                  className="self-start"
+                />
+              ) : null}
               <span className="min-w-0 flex-1">
                 <span className="block text-[19px] leading-[1.3] font-semibold tracking-[-0.012em] text-balance break-words md:text-[21px]">
                   {resume.unitTitle}

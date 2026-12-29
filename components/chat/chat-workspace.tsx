@@ -468,6 +468,7 @@ export function ChatWorkspace({
       onDelete={management.requestDelete}
       onOpenArchived={() => setArchivedDialogOpen(true)}
       archivedCount={archivedChats?.length ?? 0}
+      projects={projects}
     />
   )
 
@@ -517,6 +518,7 @@ export function ChatWorkspace({
           onShowMessages={markers.length && !hasRoom ? showMessages : undefined}
           onExport={() => setExportDialogOpen(true)}
           onClose={onClose}
+          project={projects?.find((project) => project._id === chat?.projectId)}
         />
 
         {markers.length && hasRoom ? (

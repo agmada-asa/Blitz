@@ -4,6 +4,12 @@ import { mutation, query } from "./_generated/server"
 import { ConvexError, v } from "convex/values"
 import type { Id, TableNames } from "./_generated/dataModel"
 import {
+  iconForText,
+  isProjectColour,
+  isProjectIcon,
+  leastUsedColour,
+} from "../lib/project-look"
+import {
   deletionPlan,
   planChat,
   planRows,
@@ -30,27 +36,85 @@ export const getProject = query({
   handler: (ctx, args) => ctx.db.get(args.projectId),
 })
 
-/** Creates a project after trimming and bounding its user-visible title. */
+/** Creates a project after trimming and bounding its user-visible title, with a colour few others use and an icon matched from its name. */
 export const createProject = mutation({
   args: { title: v.string() },
   handler: async (ctx, args) => {
     const title = args.title.trim()
     if (!title) throw new Error("Project title is required")
     if (title.length > 200) throw new Error("Project title is too long")
-    return ctx.db.insert("projects", { title, createdAt: Date.now() })
+    const others = await ctx.db.query("projects").collect()
+    return ctx.db.insert("projects", {
+      title,
+      colour: leastUsedColour(others.map((project) => project.colour)),
+      icon: iconForText(title),
+      createdAt: Date.now(),
+    })
   },
 })
 
-/** Renames an existing project without changing its sources or study history. */
+/**
+ * Renames an existing project without changing its sources or study history. A project whose icon
+ * Blitz chose takes the icon the new name matches, if it matches one.
+ */
 export const renameProject = mutation({
   args: { projectId: v.id("projects"), title: v.string() },
   handler: async (ctx, args) => {
     const title = args.title.trim()
     if (!title || title.length > 200)
       throw new ConvexError("Use a project name between 1 and 200 characters.")
-    if (!(await ctx.db.get(args.projectId)))
-      throw new ConvexError("This project no longer exists.")
-    await ctx.db.patch(args.projectId, { title })
+    const project = await ctx.db.get(args.projectId)
+    if (!project) throw new ConvexError("This project no longer exists.")
+    const icon = project.iconChosen ? undefined : iconForText(title)
+    await ctx.db.patch(args.projectId, { title, ...(icon ? { icon } : {}) })
+  },
+})
+
+/**
+ * Sets the colour and icon the learner chose for a project. An empty icon means the first letters
+ * of its name. Either can be left out to keep it as it is. A chosen icon is never changed by Blitz.
+ */
+export const setProjectLook = mutation({
+  args: {
+    projectId: v.id("projects"),
+    colour: v.optional(v.string()),
+    icon: v.optional(v.string()),
+  },
+  handler: async (ctx, { projectId, colour, icon }) => {
+    if (colour !== undefined && !isProjectColour(colour))
+      throw new ConvexError("Choose one of the colours shown.")
+    if (icon !== undefined && icon !== "" && !isProjectIcon(icon))
+      throw new ConvexError("Choose one of the icons shown.")
+    if (!(await ctx.db.get(projectId))) throw new ConvexError("This project no longer exists.")
+    await ctx.db.patch(projectId, {
+      ...(colour !== undefined ? { colour } : {}),
+      // Patching undefined removes the icon, which shows letters.
+      ...(icon !== undefined ? { icon: icon || undefined, iconChosen: true } : {}),
+    })
+  },
+})
+
+/**
+ * Gives every project made before looks existed a colour and, where its name matches one, an icon,
+ * oldest first, by the same rules as a new project. Projects that have a colour are left alone, so
+ * running it again does nothing.
+ * @returns How many projects were given a look.
+ */
+export const assignProjectLooks = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const projects = await ctx.db.query("projects").withIndex("by_createdAt").collect()
+    const taken = projects.map((project) => project.colour)
+    let assigned = 0
+    for (const [index, project] of projects.entries()) {
+      if (project.colour) continue
+      const colour = leastUsedColour(taken)
+      taken[index] = colour
+      const icon = project.icon || project.iconChosen ? undefined : iconForText(project.title)
+      await ctx.db.patch(project._id, { colour, ...(icon ? { icon } : {}) })
+      assigned += 1
+    }
+    return assigned
   },
 })
 

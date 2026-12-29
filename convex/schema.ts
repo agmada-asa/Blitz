@@ -84,6 +84,15 @@ export default defineSchema({
     /** Five-step length preference copied into each new content generation job. */
     contentDepth: v.optional(v.number()),
     title: v.string(),
+    /**
+     * One of `PROJECT_COLOURS` in `lib/project-look.ts`, shown behind the project's icon. Unset on
+     * projects made before looks existed, until the Library gives them one.
+     */
+    colour: v.optional(v.string()),
+    /** One of the icon keys in `lib/project-look.ts`. Unset shows the first letters of the name. */
+    icon: v.optional(v.string()),
+    /** Set once the learner chooses an icon, or letters; after that Blitz never changes the icon. */
+    iconChosen: v.optional(v.boolean()),
     /** Set while the project is archived; archived projects keep all their data and are hidden from the Library grid. */
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { useBackgroundNotice } from "@/components/background-notices"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { ArrowDownIcon } from "@/components/ui/icon"
 import {
   Select,
   SelectContent,
@@ -248,9 +249,14 @@ function siteName(url: string): string {
 /** Renders the bounded server activity trace without exposing worker internals. */
 function ActivityDetails({ activity }: { activity: ResearchActivity[] }) {
   return (
-    <details>
-      <summary className="flex min-h-11 cursor-pointer items-center text-[15px] text-muted-foreground">
+    <details className="group/activity">
+      <summary className="flex min-h-11 w-fit cursor-pointer items-center gap-1.5 text-[15px] text-muted-foreground">
         Activity details
+        <ArrowDownIcon
+          size={16}
+          aria-hidden="true"
+          className="shrink-0 -rotate-90 transition-transform group-open/activity:rotate-0 motion-reduce:transition-none"
+        />
       </summary>
       <ol className="space-y-2 pb-3">
         {activity.map((event, index) => (
