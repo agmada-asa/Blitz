@@ -64,7 +64,12 @@ import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useFadingScrollbar } from "@/hooks/use-fading-scrollbar"
+import { useStaysOn } from "@/hooks/use-stays-on"
+import { rememberSent } from "@/lib/client/motion"
 import { cn } from "@/lib/utils"
+
+/** How long the end of a reply can still be arriving on screen after it was written, in milliseconds. */
+const REPLY_SETTLES_MS = 900
 
 /** Openers offered on a new chat; pressing one puts it in the composer to edit or send. */
 const NEW_CHAT_SUGGESTIONS = [
@@ -273,7 +278,8 @@ export function ChatWorkspace({
   } = useFollowLatest(
     messages.length,
     messages.at(-1)?.content,
-    messages.at(-1)?.status === "running"
+    // The last phrases are still being shown for a moment after the reply has ended.
+    useStaysOn(messages.at(-1)?.status === "running", REPLY_SETTLES_MS)
   )
   const showScrollbar = useFadingScrollbar(scrollerRef)
   const { markers, hasRoom, reading, jump } = useMessageMarkers(messages, {
@@ -390,6 +396,9 @@ export function ChatWorkspace({
     savingSettings,
     unreadRef,
     onOpenChat: openChat,
+    onSending: (message) => {
+      if (inputRef.current) rememberSent(message, inputRef.current)
+    },
     onSent: followSent,
     onError: setError,
     onCardChatStarting,

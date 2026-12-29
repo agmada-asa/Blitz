@@ -17,8 +17,10 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
+import { useState } from "react"
 
 import { ReadAloudButton } from "@/components/chat/read-aloud-button"
+import { RollingLabel } from "@/components/motion/rolling-label"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -27,6 +29,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { LoadingIcon, ZapIcon } from "@/components/ui/icon"
+import { cn } from "@/lib/utils"
 
 /** The message a line of actions belongs to, and what each action does. */
 type MessageActionsProps = {
@@ -74,6 +77,8 @@ export function MessageActions({
   onBranch,
 }: MessageActionsProps) {
   const own = role === "user"
+  // Only a reply seen without its words has buttons that arrive; the rest of a chat is just there.
+  const [arrives] = useState(!content)
   const completed = latest && status === "completed"
   const failed = latest && status === "failed"
   const sentAt = time ? (
@@ -118,8 +123,16 @@ export function MessageActions({
     )
 
   return (
-    <div className="mt-2 flex w-full items-center justify-between gap-2">
-      <div className="-ml-2 flex min-w-0 sm:-ml-3 flex-wrap items-center text-muted-foreground">
+    // As tall as its buttons from the start, so a reply's first words don't push the page down for them.
+    <div className="mt-2 flex min-h-10 w-full items-center justify-between gap-2">
+      <div
+        // Drawn afresh, and so faded in, as a reply gets its first words.
+        key={content ? "ready" : "waiting"}
+        className={cn(
+          "-ml-2 flex min-w-0 flex-wrap items-center text-muted-foreground sm:-ml-3",
+          arrives && "animate-in duration-300 fade-in-0 motion-reduce:animate-none"
+        )}
+      >
         {content ? (
           <>
             <Button
@@ -130,7 +143,7 @@ export function MessageActions({
               onClick={onCopy}
             >
               <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} aria-hidden="true" />
-              {copied ? "Copied" : "Copy"}
+              <RollingLabel text={copied ? "Copied" : "Copy"} />
             </Button>
             <ReadAloudButton text={content} prepare={latest} streaming={status === "running"} />
           </>

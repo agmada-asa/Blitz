@@ -218,7 +218,7 @@ html[data-fade]::view-transition-old(root) {
 }
 
 .word-in {
-  animation: word-in 260ms ease-out both;
+  animation: word-in 420ms ease-out backwards;
 }
 
 /* Something that has just arrived rises into its place. */
@@ -230,7 +230,7 @@ html[data-fade]::view-transition-old(root) {
 }
 
 .settle-in {
-  animation: settle-in 380ms var(--ease-out) both;
+  animation: settle-in 380ms var(--ease-out) backwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

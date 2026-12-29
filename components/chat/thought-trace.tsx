@@ -1,16 +1,20 @@
 "use client"
 
-/** Displays collapsible reasoning traces, provider tool activity, and agent requests in unified chronological order. */
+/**
+ * Shows how a reply was worked out. While it is worked on this is one line that
+ * rolls from step to step, so nothing below it is pushed around; the reasoning,
+ * tool activity and agent requests behind it open on a press, in the order they
+ * happened. Finished, the same line says how long it took.
+ */
 
 import { useEffect, useMemo, useState } from "react"
-import {
-  ArrowDownIcon,
-  ArrowRightIcon,
-  LoadingIcon,
-} from "@/components/ui/icon"
-import { Markdown } from "@/components/ui/markdown"
+
 import { AgentRequestPanel } from "@/components/chat/agent-request-panel"
-import { ProviderActivityRow } from "@/components/chat/provider-activity"
+import { ProviderActivityName, ProviderActivityRow } from "@/components/chat/provider-activity"
+import { Fold } from "@/components/motion/fold"
+import { RollingLabel } from "@/components/motion/rolling-label"
+import { ArrowRightIcon, LoadingIcon } from "@/components/ui/icon"
+import { Markdown } from "@/components/ui/markdown"
 import type { AgentRequest } from "@/lib/agent-request"
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
 import { cn } from "@/lib/utils"
@@ -38,6 +42,8 @@ export interface ThoughtTraceProps {
   durationMs?: number | null
   /** Message lifecycle status. */
   status?: "running" | "completed" | "failed"
+  /** Whether some of the reply has been written. */
+  writing?: boolean
   /** Epoch timestamp (ms) when the assistant message was created. */
   startedAt?: number
   /** Provider tool execution events occurring during this turn. */
@@ -55,8 +61,12 @@ type TimelineItem =
 
 /** Renders the expanded trace body: thoughts, grouped tool activity and read-only requests, in order. */
 function TimelineBody({ items }: { items: readonly TimelineItem[] }) {
+  // Steps added while this is open make room for themselves; the ones it opened with are just there.
+  const [atFirst] = useState(
+    () => new Set(items.flatMap((item) => (item.kind === "events" ? item.events.map(({ id }) => id) : [])))
+  )
   return (
-    <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border/40 pl-3 leading-relaxed text-muted-foreground/80">
+    <div className="mt-2 flex flex-col gap-2.5 border-l-2 border-border/40 pl-3 leading-relaxed text-muted-foreground/80">
       {items.map((item) => {
         if (item.kind === "thought") {
           return (
@@ -70,9 +80,13 @@ function TimelineBody({ items }: { items: readonly TimelineItem[] }) {
         }
         if (item.kind === "events") {
           return (
-            <ul key={item.id} className="space-y-1">
+            <ul key={item.id}>
               {item.events.map((event) => (
-                <ProviderActivityRow key={event.id} event={event} />
+                <li key={event.id}>
+                  <Fold open appear={!atFirst.has(event.id)}>
+                    <ProviderActivityRow event={event} />
+                  </Fold>
+                </li>
               ))}
             </ul>
           )
@@ -92,18 +106,78 @@ function TimelineBody({ items }: { items: readonly TimelineItem[] }) {
   )
 }
 
-/** Renders an active or finished agent thought trace with tool activity and approvals in chronological order. */
+/** Puts everything that happened in a turn in order, with tool activity in a row grouped together. */
+function timelineOf({
+  thought,
+  events,
+  requests,
+  startedAt = 0,
+}: Pick<ThoughtTraceProps, "thought" | "events" | "requests" | "startedAt">): TimelineItem[] {
+  type RawItem =
+    | { kind: "thought"; id: string; text: string; timestamp: number }
+    | { kind: "event"; id: string; event: ProviderActivityEvent; timestamp: number }
+    | { kind: "request"; id: string; request: AgentRequest; timestamp: number }
+
+  const raw: RawItem[] = []
+  if (thought?.trim())
+    raw.push({ kind: "thought", id: "thought", text: thought.trim(), timestamp: startedAt })
+  for (const event of events ?? [])
+    raw.push({
+      kind: "event",
+      id: event.id,
+      event,
+      timestamp: event.startedAt ?? event.completedAt ?? startedAt + 1,
+    })
+  for (const request of requests ?? [])
+    raw.push({
+      kind: "request",
+      id: request.id,
+      request,
+      timestamp: request.createdAt ?? request.completedAt ?? startedAt + 2,
+    })
+  raw.sort((a, b) => a.timestamp - b.timestamp)
+
+  const items: TimelineItem[] = []
+  for (const item of raw) {
+    if (item.kind !== "event") {
+      items.push(item)
+      continue
+    }
+    const last = items.at(-1)
+    if (last?.kind === "events") last.events.push(item.event)
+    else items.push({ kind: "events", id: `events-${item.id}`, events: [item.event] })
+  }
+  return items
+}
+
+/**
+ * Picks the step the line shows while a reply is worked on.
+ * @returns The latest step, or nothing when the reply itself is what is being written.
+ */
+function currentStep(
+  events: readonly ProviderActivityEvent[] | undefined,
+  writing: boolean
+): ProviderActivityEvent | undefined {
+  const running = events?.findLast((event) => event.status === "running")
+  return running ?? (writing ? undefined : events?.at(-1))
+}
+
+/** Renders the line for an active or finished turn, with everything behind it. */
 export function ThoughtTrace({
   thought,
   durationMs,
   status,
+  writing = false,
   startedAt,
   events,
   requests,
   className,
 }: ThoughtTraceProps) {
   const isRunning = status === "running"
-  const [userToggled, setUserToggled] = useState<boolean | null>(null)
+  // Only a line seen at work has anything to put away once it ends.
+  const [seenRunning, setSeenRunning] = useState(isRunning)
+  if (isRunning && !seenRunning) setSeenRunning(true)
+  const [isExpanded, setIsExpanded] = useState(false)
   const [now, setNow] = useState<number>(() => Date.now())
 
   // Ticks every second while the turn is actively running.
@@ -113,149 +187,92 @@ export function ThoughtTrace({
     return () => window.clearInterval(interval)
   }, [isRunning])
 
-  const timeline = useMemo<TimelineItem[]>(() => {
-    type RawItem =
-      | { kind: "thought"; id: string; text: string; timestamp: number }
-      | {
-          kind: "event"
-          id: string
-          event: ProviderActivityEvent
-          timestamp: number
-        }
-      | { kind: "request"; id: string; request: AgentRequest; timestamp: number }
+  const timeline = useMemo(
+    () => timelineOf({ thought, events, requests, startedAt }),
+    [thought, events, requests, startedAt]
+  )
+  const hasSteps = timeline.length > 0
+  // With nothing behind it, the line has nothing left to say once the turn has ended.
+  const isWorthKeeping = isRunning || hasSteps
+  if (!isWorthKeeping && !seenRunning) return null
 
-    const raw: RawItem[] = []
-
-    if (thought && thought.trim()) {
-      raw.push({
-        kind: "thought",
-        id: "thought",
-        text: thought.trim(),
-        timestamp: startedAt ?? 0,
-      })
-    }
-
-    if (events && events.length > 0) {
-      for (const evt of events) {
-        raw.push({
-          kind: "event",
-          id: evt.id,
-          event: evt,
-          timestamp: evt.startedAt ?? evt.completedAt ?? ((startedAt ?? 0) + 1),
-        })
-      }
-    }
-
-    if (requests && requests.length > 0) {
-      for (const req of requests) {
-        raw.push({
-          kind: "request",
-          id: req.id,
-          request: req,
-          timestamp:
-            req.createdAt ?? req.completedAt ?? ((startedAt ?? 0) + 2),
-        })
-      }
-    }
-
-    raw.sort((a, b) => a.timestamp - b.timestamp)
-
-    const items: TimelineItem[] = []
-    for (const item of raw) {
-      if (item.kind === "event") {
-        const last = items[items.length - 1]
-        if (last && last.kind === "events") {
-          last.events.push(item.event)
-        } else {
-          items.push({
-            kind: "events",
-            id: `events-${item.id}`,
-            events: [item.event],
-          })
-        }
-      } else {
-        items.push(item)
-      }
-    }
-
-    return items
-  }, [thought, events, requests, startedAt])
-
-  // If there are no timeline items and the turn is not running, don't render anything.
-  if (timeline.length === 0 && !isRunning) {
-    return null
-  }
-
-  const isExpanded = userToggled ?? isRunning
-
-  // Calculate duration to display.
   let durationSeconds = 0
   if (typeof durationMs === "number" && durationMs >= 0) {
     durationSeconds = Math.round(durationMs / 1000)
   } else if (isRunning && startedAt) {
     durationSeconds = Math.max(0, Math.floor((now - startedAt) / 1000))
   }
-
-  const durationText = formatDuration(durationSeconds, isRunning)
-
-  const toggleExpanded = () => {
-    setUserToggled((current) => !(current ?? isRunning))
-  }
+  const duration = formatDuration(durationSeconds, isRunning)
+  const step = isRunning ? currentStep(events, writing) : undefined
+  const words = isRunning ? (writing ? "Writing" : "Working") : `Worked for ${duration}`
 
   return (
-    <div className={cn("mb-3 rounded-lg text-sm", className)}>
-      <div className="flex flex-col gap-2">
-        {isRunning ? (
-          <button
-            type="button"
-            onClick={timeline.length > 0 ? toggleExpanded : undefined}
-            className={cn(
-              "flex items-center gap-2 font-medium text-muted-foreground select-none",
-              timeline.length > 0 &&
-                "group cursor-pointer hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-            )}
-            aria-expanded={timeline.length > 0 ? isExpanded : undefined}
-            aria-label={
-              timeline.length > 0
-                ? isExpanded
-                  ? "Collapse working activity"
-                  : "Expand working activity"
-                : undefined
-            }
-          >
-            <LoadingIcon className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" />
-            <span>Working for {durationText}</span>
-            {timeline.length > 0 ? (
-              isExpanded ? (
-                <ArrowDownIcon className="size-3 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground" />
-              ) : (
-                <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground" />
-              )
-            ) : null}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={toggleExpanded}
-            className="group inline-flex cursor-pointer items-center gap-1.5 rounded py-0.5 font-medium text-muted-foreground transition-colors select-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
-            aria-expanded={isExpanded}
-            aria-label={
-              isExpanded ? "Collapse thought trace" : "Expand thought trace"
-            }
-          >
-            <span>Worked for {durationText}</span>
-            {isExpanded ? (
-              <ArrowDownIcon className="size-3 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground" />
-            ) : (
-              <ArrowRightIcon className="size-3 shrink-0 text-muted-foreground transition-transform group-hover:text-foreground" />
-            )}
-          </button>
+    <Fold open={isWorthKeeping}>
+      <div
+        className={cn(
+          "mb-3 rounded-lg text-sm",
+          seenRunning && "animate-in duration-500 fade-in-0 motion-reduce:animate-none",
+          className
         )}
-        {isExpanded && timeline.length > 0 ? (
+      >
+        <button
+          type="button"
+          onClick={hasSteps ? () => setIsExpanded((open) => !open) : undefined}
+          className={cn(
+            "flex max-w-full items-center rounded py-0.5 text-left font-medium text-muted-foreground transition-colors select-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none",
+            hasSteps ? "cursor-pointer hover:text-foreground" : "cursor-default"
+          )}
+          aria-expanded={hasSteps ? isExpanded : undefined}
+          aria-label={
+            !hasSteps
+              ? undefined
+              : `${isExpanded ? "Collapse" : "Expand"} ${isRunning ? "working activity" : "thought trace"}`
+          }
+        >
+          {seenRunning ? (
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex w-5.5 shrink-0 transition-[width,opacity] duration-240",
+                !isRunning && "w-0 opacity-0"
+              )}
+            >
+              <LoadingIcon className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+            </span>
+          ) : null}
+          <RollingLabel text={step ? `${step.id} ${step.title} ${step.detail ?? ""}` : words}>
+            {step ? (
+              <span className="flex min-w-0 items-center gap-2">
+                <ProviderActivityName event={step} className="min-w-0 truncate" />
+              </span>
+            ) : (
+              words
+            )}
+          </RollingLabel>
+          {seenRunning ? (
+            <span
+              aria-hidden={!isRunning}
+              className={cn(
+                "max-w-24 shrink-0 overflow-hidden pl-2 whitespace-nowrap tabular-nums opacity-70 transition-[max-width,padding,opacity] duration-240",
+                !isRunning && "max-w-0 pl-0 opacity-0"
+              )}
+            >
+              {duration}
+            </span>
+          ) : null}
+          <ArrowRightIcon
+            aria-hidden="true"
+            className={cn(
+              "ml-1.5 size-3 shrink-0 transition-[rotate,opacity]",
+              isExpanded && "rotate-90",
+              !hasSteps && "opacity-0"
+            )}
+          />
+        </button>
+        <Fold open={isExpanded && hasSteps}>
           <TimelineBody items={timeline} />
-        ) : null}
+        </Fold>
       </div>
-    </div>
+    </Fold>
   )
 }
-

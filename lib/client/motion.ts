@@ -14,8 +14,8 @@ export const EASE_OUT = "cubic-bezier(0.22, 1, 0.36, 1)"
 /** How long a place is remembered after what stood there has gone, in milliseconds. */
 const FRESH_MS = 700
 
-/** Where something was on the screen. */
-type Place = { left: number; top: number; width: number; height: number; fontSize: number; at: number }
+/** Where something was on the screen, and until when that is worth knowing. */
+type Place = { left: number; top: number; width: number; height: number; fontSize: number; until: number }
 
 /**
  * How something moves. `travel` sizes it by its text, for words that may wrap
@@ -52,8 +52,11 @@ export function play(
 /**
  * Remembers where an element is, for whatever next takes the same name.
  * Something that isn't on the screen leaves no place behind.
+ * @param keepMs How long it may take for the next one to arrive.
  */
-export function rememberPlace(name: string, element: HTMLElement): void {
+export function rememberPlace(name: string, element: HTMLElement, keepMs = FRESH_MS): void {
+  const now = performance.now()
+  for (const [old, { until }] of places) if (until < now) places.delete(old)
   const { left, top, width, height } = element.getBoundingClientRect()
   if (!width || !height || top > window.innerHeight || top + height < 0) return
   places.set(name, {
@@ -62,7 +65,7 @@ export function rememberPlace(name: string, element: HTMLElement): void {
     width,
     height,
     fontSize: parseFloat(getComputedStyle(element).fontSize) || 16,
-    at: performance.now(),
+    until: now + keepMs,
   })
 }
 
@@ -91,7 +94,33 @@ export function rememberEverything(): void {
 function takePlace(name: string): Place | undefined {
   const place = places.get(name)
   places.delete(name)
-  return place && performance.now() - place.at < FRESH_MS ? place : undefined
+  return place && performance.now() < place.until ? place : undefined
+}
+
+/** The name words go by between being sent from the message box and showing in the chat. */
+const sentName = (text: string): string => `sent:${text.trim()}`
+
+/** How long a message may take to be saved and still rise from the message box, in milliseconds. */
+const SENT_MS = 4_000
+
+/** Remembers where a message was typed as it is sent. */
+export function rememberSent(text: string, box: HTMLElement): void {
+  rememberPlace(sentName(text), box, SENT_MS)
+}
+
+/** Lifts a message that has just been sent out of the message box to its place in the chat. */
+export function liftSent(text: string, bubble: HTMLElement): void {
+  const from = takePlace(sentName(text))
+  if (!from) return
+  play(
+    bubble,
+    [
+      { transform: `translateY(${from.top - bubble.getBoundingClientRect().top}px)`, opacity: 0.2 },
+      { opacity: 1, offset: 0.4 },
+      { transform: "none", opacity: 1 },
+    ],
+    { duration: 520 }
+  )
 }
 
 /**

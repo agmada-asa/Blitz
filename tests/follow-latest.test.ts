@@ -114,6 +114,14 @@ function openChat(height: number) {
       this.heading = behavior === "smooth" ? target : undefined
       if (behavior !== "smooth") this.scrollTop = target
     },
+    /** What the hook listens for, by event. */
+    listeners: new Map<string, (event: object) => void>(),
+    addEventListener(name: string, listener: (event: object) => void) {
+      this.listeners.set(name, listener)
+    },
+    removeEventListener(name: string) {
+      this.listeners.delete(name)
+    },
   }
   let count = 4
   let latest = "Reply"
@@ -233,6 +241,49 @@ test("scrolling up while a reply is written stops following until the end is rea
   chat.scroll(9_999)
   chat.write(400)
   assert.equal(chat.fromEnd(), 0)
+})
+
+test("new content is glided to over several frames, which the reader can stop", () => {
+  const { requestAnimationFrame } = window
+  const frames: (() => void)[] = []
+  /** Lets the browser draw this many frames, telling the hook about the scrolling as it does. */
+  const draws = (count: number): void => {
+    for (let frame = 0; frame < count; frame += 1) {
+      frames.shift()?.()
+      chat.follow().onScroll()
+    }
+  }
+  window.requestAnimationFrame = (run) => frames.push(run as () => void)
+  const chat = openChat(3_000)
+  try {
+    chat.scroll(9_999)
+    chat.add(300)
+    assert.equal(chat.fromEnd(), 300)
+    draws(4)
+    assert.ok(chat.fromEnd() < 300 && chat.fromEnd() > 0)
+    // More arrives on the way, and the same glide goes on to it.
+    chat.write(100)
+    assert.equal(frames.length, 1)
+    assert.equal(chat.follow().scrolledUp, false)
+    draws(200)
+    assert.equal(chat.fromEnd(), 0)
+
+    chat.write(300)
+    draws(4)
+    chat.scroller.listeners.get("wheel")!({ deltaY: -3 })
+    const { scrollTop } = chat.scroller
+    draws(4)
+    chat.write(100)
+    draws(4)
+    assert.equal(chat.scroller.scrollTop, scrollTop)
+    // Going on towards the end asks to follow again.
+    chat.scroll(9_999)
+    chat.write(100)
+    draws(200)
+    assert.equal(chat.fromEnd(), 0)
+  } finally {
+    window.requestAnimationFrame = requestAnimationFrame
+  }
 })
 
 test("a jump to an earlier message isn't pulled back by a reply being written", () => {

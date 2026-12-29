@@ -75,6 +75,7 @@ Object.assign(globalThis, {
     HTMLIFrameElement: class {},
     addEventListener() {},
     removeEventListener() {},
+    matchMedia: () => ({ matches: true }),
   }),
 })
 

@@ -13,7 +13,7 @@
  */
 
 import type { FunctionReturnType } from "convex/server"
-import { memo, useMemo } from "react"
+import { memo, useCallback, useMemo } from "react"
 
 import { ReadAloudButton } from "@/components/chat/read-aloud-button"
 import { ContinuedWithNote } from "@/components/chat/provider-handoff-offer"
@@ -25,6 +25,7 @@ import { InteractiveBlocksProvider } from "@/components/ui/interactive-blocks"
 import { Markdown } from "@/components/ui/markdown"
 import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useSmoothText } from "@/hooks/use-smooth-text"
 import type { CitationLink } from "@/lib/citations"
 import type { QuizBlock, VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import {
@@ -292,6 +293,12 @@ const TutorReply = memo(function TutorReply({
   const marker = useMemo(() => parseTeachSectionMarker(message.content), [message.content])
   const precheck = useMemo(() => isTeachPrecheck(message.content), [message.content])
   const body = useMemo(() => stripTeachMarkers(message.content), [message.content])
+  const { shown, writing } = useSmoothText(body, streaming)
+  /** Opens a source of this reply. Kept the same, so the parts already written aren't drawn again. */
+  const openCitation = useCallback(
+    (citation: CitationLink) => onCitation(message.id, citation),
+    [onCitation, message.id]
+  )
   const sectionNumber =
     marker?.kind === "section" && outline
       ? outline.sections.findIndex((section) => section.id === marker.id)
@@ -300,7 +307,7 @@ const TutorReply = memo(function TutorReply({
   const { find: findPage } = useSavedPages(chatId, useMemo(() => [message], [message]))
   const interactive = useMemo(
     () => ({
-      streaming,
+      streaming: writing,
       answeredQuizzes: answered,
       acceptsConfidence: true,
       onQuizAnswer: (block: QuizBlock, selected: string[], confidence?: "guess") =>
@@ -309,7 +316,7 @@ const TutorReply = memo(function TutorReply({
       onFollowUp: (text: string) => onFollowUp(message.id, text),
       findPage: (block: VizBlock | VizUpdateBlock) => findPage(message.id, block),
     }),
-    [streaming, answered, onQuizAnswer, onFollowUp, findPage, message.id]
+    [writing, answered, onQuizAnswer, onFollowUp, findPage, message.id]
   )
 
   return (
@@ -361,11 +368,11 @@ const TutorReply = memo(function TutorReply({
       {body.trim() ? (
         <InteractiveBlocksProvider value={interactive}>
           <Markdown
-            text={body}
+            text={shown}
             citations={message.citations}
             citationsSpanFiles={message.citationsSpanFiles}
-            streaming={streaming}
-            onCitation={(citation) => onCitation(message.id, citation)}
+            streaming={writing}
+            onCitation={openCitation}
           />
         </InteractiveBlocksProvider>
       ) : streaming ? (

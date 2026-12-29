@@ -156,7 +156,7 @@ function LatestMessageButton({
       title={label}
       disabled={streaming}
       onClick={onClick}
-      className="absolute -top-12 left-1/2 z-10 size-10 -translate-x-1/2 rounded-full"
+      className="absolute -top-12 left-1/2 z-10 size-10 -translate-x-1/2 animate-in rounded-full duration-200 zoom-in-80 fade-in-0 motion-reduce:animate-none"
     >
       {streaming ? (
         <span className="flex items-center gap-0.5" aria-hidden="true">
@@ -327,7 +327,7 @@ function SendButtons({
           variant="brand"
           size="icon-pill"
           aria-label="Pause reply"
-          className="ml-auto"
+          className="ml-auto animate-in duration-200 zoom-in-80 fade-in-0 motion-reduce:animate-none"
           disabled={busy}
           onClick={replies.pause}
         >

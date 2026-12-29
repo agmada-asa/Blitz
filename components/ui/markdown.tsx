@@ -14,6 +14,7 @@ import {
 } from "@/lib/markdown"
 import { findLinkedAnnotation, type LinkedAnnotation } from "@/lib/annotation-links"
 import { highlightCode } from "@/lib/code-highlight"
+import { sameValue } from "@/lib/same-value"
 import {
   citationLinkProse,
   resolveCitation,
@@ -25,6 +26,7 @@ import {
   parseInteractiveBlock,
   type InteractiveBlockLanguage,
 } from "@/lib/interactive-blocks"
+import { RollingLabel } from "@/components/motion/rolling-label"
 import { Button } from "@/components/ui/button"
 import {
   InteractiveBlockPlaceholder,
@@ -79,6 +81,8 @@ type RenderOptions = CitationOptions & {
   streaming: boolean
   /** False inside interactive blocks, so nested interactive fences render as plain code. */
   interactive: boolean
+  /** Whether each word fades in as it is first drawn, for the part of a reply being written. */
+  fading?: boolean
 }
 
 /** Describes a nested syntax token emitted by the highlighter. */
@@ -184,7 +188,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           title={copied ? "Copied" : "Copy code"}
         >
           <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} size={18} />
-          {copied ? "Copied" : "Copy"}
+          <RollingLabel text={copied ? "Copied" : "Copy"} />
         </Button>
       </div>
       <pre tabIndex={0}>
@@ -228,7 +232,7 @@ function CopyTableButton({ text }: { text: string }) {
       aria-label={copied ? "Table copied" : "Copy table"}
     >
       <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} size={13} />
-      {copied ? "Copied" : "Copy table"}
+      <RollingLabel text={copied ? "Copied" : "Copy table"} />
     </Button>
   )
 }
@@ -284,8 +288,21 @@ function AnnotationLink({
   )
 }
 
+/** Puts each word in an element of its own, so the ones added next are the ones that fade in. */
+function fadingWords(text: string): ReactNode {
+  return text.split(/(\s+)/).map((part, index) =>
+    part.trim() ? (
+      <span key={index} className="word-in">
+        {part}
+      </span>
+    ) : (
+      part
+    )
+  )
+}
+
 /** Renders inline formatting and disables unsupported or unsafe links and images. */
-function inline(tokens: Token[], options: CitationOptions): ReactNode {
+function inline(tokens: Token[], options: CitationOptions & Pick<RenderOptions, "fading">): ReactNode {
   return tokens.map((token, key) => {
     const children =
       "tokens" in token && token.tokens
@@ -312,7 +329,11 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
       case "del":
         return <del key={key}>{children}</del>
       case "codespan":
-        return <code key={key}>{token.text}</code>
+        return (
+          <code key={key} className={options.fading ? "word-in" : undefined}>
+            {token.text}
+          </code>
+        )
       case "br":
         return <br key={key} />
       case "checkbox":
@@ -406,7 +427,11 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
         // A name is text as it stands, so `&amp;` in one is not an ampersand.
         return <span key={key}>{options.mentions ? options.mentions.draw(token.raw) : token.raw}</span>
       default:
-        return <span key={key}>{children}</span>
+        return (
+          <span key={key}>
+            {options.fading && typeof children === "string" ? fadingWords(children) : children}
+          </span>
+        )
     }
   })
 }
@@ -419,7 +444,7 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
  * inline text that is not a single paragraph is shown as plain text.
  */
 function nestedMarkdownRenderer(options: RenderOptions): MarkdownRenderer {
-  const nested: RenderOptions = { ...options, interactive: false }
+  const nested: RenderOptions = { ...options, interactive: false, fading: false }
   return function renderNestedMarkdown(
     text,
     { inline: inlineOnly = false } = {}
@@ -445,6 +470,20 @@ export const plainMarkdownRenderer: MarkdownRenderer = nestedMarkdownRenderer({
 })
 
 /**
+ * Holds one interactive block, and marks it for lesson questions, which quote it whole.
+ * @param arriving Whether the reply is being written, when the block settles in where its placeholder was.
+ */
+function InteractiveBlockFrame({ arriving, children }: { arriving: boolean; children: ReactNode }) {
+  // Fixed as it is first drawn, so the end of the reply doesn't stop it part way.
+  const [settles] = useState(arriving)
+  return (
+    <div data-ask-block className={settles ? "settle-in" : undefined}>
+      {children}
+    </div>
+  )
+}
+
+/**
  * Renders an interactive fence, or a placeholder while it is still streaming.
  * @param token Fenced code token whose language is interactive.
  * @param language Interactive block language from the fence.
@@ -465,8 +504,7 @@ function interactiveBlock(
   const complete = !options.streaming || isClosedCodeFence(token.raw)
   if (parsed.ok && complete)
     return (
-      // Marks one component for lesson questions, which quote it whole.
-      <div key={key} data-ask-block>
+      <InteractiveBlockFrame key={key} arriving={options.streaming}>
         <InteractiveBlockView
           block={parsed.block}
           streaming={options.streaming}
@@ -478,7 +516,7 @@ function interactiveBlock(
             />
           }
         />
-      </div>
+      </InteractiveBlockFrame>
     )
   if (options.streaming)
     return (
@@ -648,6 +686,25 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
   })
 }
 
+/** How many of the last blocks of a reply being written fade in. The one before last may not have finished. */
+const FADING_BLOCKS = 2
+
+/**
+ * Draws one block of a reply. While the reply is written, the blocks above the
+ * one being added to say the same thing each time and are left alone.
+ */
+const TopLevelBlock = memo(
+  function TopLevelBlock({ token, options }: { token: Token; options: RenderOptions }) {
+    return blocks([token], options)
+  },
+  (before, after) =>
+    before.options.streaming &&
+    after.options.streaming &&
+    before.token.type === after.token.type &&
+    before.token.raw === after.token.raw &&
+    sameValue(before.options, after.options)
+)
+
 /** Displays selectable Markdown and safely reparses unfinished streaming syntax. */
 export const Markdown = memo(function Markdown({
   text,
@@ -655,13 +712,22 @@ export const Markdown = memo(function Markdown({
   ...options
 }: { text: string } & MarkdownOptions) {
   const interactive = useInteractiveBlocks()
+  const isStreaming = streaming ?? interactive.streaming ?? false
+  const tokens = parseMarkdown(text, { math: true, mentions: options.mentions?.named })
   return (
     <div className="chat-markdown">
-      {blocks(parseMarkdown(text, { math: true, mentions: options.mentions?.named }), {
-        ...options,
-        streaming: streaming ?? interactive.streaming ?? false,
-        interactive: true,
-      })}
+      {tokens.map((token, index) => (
+        <TopLevelBlock
+          key={index}
+          token={token}
+          options={{
+            ...options,
+            streaming: isStreaming,
+            interactive: true,
+            fading: isStreaming && index >= tokens.length - FADING_BLOCKS,
+          }}
+        />
+      ))}
     </div>
   )
 })
