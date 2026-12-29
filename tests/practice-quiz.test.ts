@@ -8,6 +8,7 @@ import {
   quizHref,
   quizLengthFrom,
   quizLengths,
+  quizSize,
   quizStrengthsFrom,
 } from "../lib/practice-quiz.ts"
 
@@ -39,11 +40,25 @@ test("a quiz's address says only what isn't the default, and reads back the same
     quizHref("/drill", { unitId: "u1", strengths: ["weak", "new"], length: 25 }),
     "/drill?unit=u1&strength=weak,new&count=25"
   )
-  assert.equal(quizHref("/drill", { length: "all" }), "/drill?count=100")
 
   const query = new URL(quizHref("http://x/drill", { strengths: ["learning", "weak"], length: 50 })).searchParams
   assert.deepEqual(quizStrengthsFrom(query.get("strength") ?? undefined), ["learning", "weak"])
   assert.equal(quizLengthFrom(query.get("count") ?? undefined), 50)
+})
+
+test("a quiz asks exactly what its button says, even when there are fewer than were chosen", () => {
+  for (const [wanted, available, size] of [
+    [10, 3, 3],
+    [10, 10, 10],
+    [50, 40, 40],
+    [25, 320, 25],
+    ["all", 37, 37],
+    ["all", 320, 100],
+  ] as const) {
+    assert.equal(quizSize(wanted, available), size)
+    const query = new URL(quizHref("http://x/drill", { length: size })).searchParams
+    assert.equal(quizLengthFrom(query.get("count") ?? undefined), size)
+  }
 })
 
 test("junk in a quiz's address is ignored", () => {

@@ -25,9 +25,9 @@ import { DEFAULT_BANK_BATCH } from "@/lib/practice"
 import {
   DEFAULT_QUIZ_LENGTH,
   fitQuizLength,
-  MAX_QUIZ_LENGTH,
   quizHref,
   quizLengths,
+  quizSize,
   STRENGTHS,
   type QuizLength,
 } from "@/lib/practice-quiz"
@@ -187,7 +187,7 @@ export function PracticeQuizPanel({
   const available = chosen.length ? chosen.reduce((sum, strength) => sum + counts[strength].questions, 0) : total
   const lengths = quizLengths(available)
   const length = fitQuizLength(wanted, available)
-  const asked = length === "all" ? Math.min(available, MAX_QUIZ_LENGTH) : length
+  const asked = quizSize(wanted, available)
 
   const run = unit?.generation?.status === "running" ? unit.generation : null
   const busy = run !== null || (unit !== undefined && starting === unit.id)
@@ -289,7 +289,7 @@ export function PracticeQuizPanel({
                 href={quizHref(href, {
                   unitId: unit?.id,
                   strengths: STRENGTHS.filter((strength) => chosen.includes(strength)),
-                  length,
+                  length: asked,
                 })}
               >
                 Start {plural(asked, "question")}

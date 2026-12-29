@@ -45,23 +45,33 @@ export function fitQuizLength(wanted: QuizLength, available: number): QuizLength
   return wanted === "all" || wanted >= available ? "all" : wanted
 }
 
+/**
+ * Works out how many questions a quiz asks, which its button says and its
+ * address holds.
+ * @param wanted The amount last chosen.
+ * @param available Questions matching what the learner chose.
+ */
+export function quizSize(wanted: QuizLength, available: number): number {
+  return Math.min(available, wanted === "all" ? MAX_QUIZ_LENGTH : wanted)
+}
+
 /** What a quiz's address asks for. */
 export type QuizChoice = {
   unitId?: string
   strengths?: readonly ConceptStrength[]
-  length?: QuizLength
+  /** Questions to ask. It holds even when more are written before the quiz starts, or is done again. */
+  length?: number
 }
 
 /**
  * Writes the address of a quiz, leaving out whatever is the default.
  * @param base Address of a quiz over the whole project.
  */
-export function quizHref(base: string, { unitId, strengths, length }: QuizChoice): string {
-  const count = length === "all" ? MAX_QUIZ_LENGTH : (length ?? DEFAULT_QUIZ_LENGTH)
+export function quizHref(base: string, { unitId, strengths, length = DEFAULT_QUIZ_LENGTH }: QuizChoice): string {
   const query = [
     unitId ? `unit=${encodeURIComponent(unitId)}` : "",
     strengths?.length ? `strength=${strengths.join(",")}` : "",
-    count === DEFAULT_QUIZ_LENGTH ? "" : `count=${count}`,
+    length === DEFAULT_QUIZ_LENGTH ? "" : `count=${length}`,
   ].filter(Boolean)
   return query.length ? `${base}?${query.join("&")}` : base
 }
