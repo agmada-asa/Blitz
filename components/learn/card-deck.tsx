@@ -7,7 +7,7 @@
  * Ask Blitz opens a chat about the card in the side pane and marks the card,
  * so the end offers just those to go through again. Cards on topics that need
  * work in Practice say so. Apart from those chats nothing here is saved: cards
- * are a quick pass, and the test records how each topic is going.
+ * are a quick pass, and practice records how each topic is going.
  *
  * Keys: Space or Enter flips and then moves on, A opens Ask Blitz, the arrow
  * keys go back and forward. On a phone, swiping left does the same as the main
@@ -271,7 +271,7 @@ export function CardDeck({ unit, deck, concepts, active, header, notice }: CardD
             </Button>
           ) : (
             <Button asChild variant="brand" size="pill">
-              <Link href={unitHref(unit.projectId, unit.id, "test")}>Start test</Link>
+              <Link href={unitHref(unit.projectId, unit.id, "test")}>Start practice</Link>
             </Button>
           )}
         </StudyMessage>

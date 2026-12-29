@@ -43,9 +43,9 @@ place, and shows the sections it came with instead of having them written. See
 
 ## The Teach screen
 
-A unit is one page with four tabs: **Lesson**, **Test** (a drill on the unit),
-**Cards** (see [cards](cards.md)) and **Listen** (its
-[recordings](project-audio.md)). `?tab=` holds the tab, so back and reload
+A unit is one page with four tabs: **Lesson**, **Practice** (a drill on the
+unit), **Cards** (see [cards](cards.md)) and **Listen** (its
+[recordings](project-audio.md)). `?tab=` holds the tab (`test` for Practice), so back and reload
 work, and a tab stays loaded once opened, so moving between them never loses a
 place. Nothing is written until the Lesson tab is opened. `?find=<topic>` opens
 the lesson at the section covering a topic, which is how **Go to lesson** and
@@ -67,7 +67,7 @@ it). **End session** opens the summary for the sitting
 (`components/progress/session-summary.tsx`, backed by
 `progress.sessionSummary`): XP, sections, questions, time, each topic answered
 and its strength, and today's goal and streak, with **Continue lesson** and
-**End session**. A finished lesson ends with links to its Test, Cards and
+**End session**. A finished lesson ends with links to its Practice, Cards and
 Listen tabs, then the next unit.
 
 ### The same look elsewhere

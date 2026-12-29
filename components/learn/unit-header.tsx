@@ -1,7 +1,7 @@
 "use client"
 
 /**
- * The header a unit's four tabs share: Lesson, Test, Cards and Listen. Each
+ * The header a unit's four tabs share: Lesson, Practice, Cards and Listen. Each
  * tab gives it its own progress line and its own Ask Blitz, so the row looks
  * the same while what it reports follows the tab.
  */
@@ -16,10 +16,10 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 
-/** Tab names in order. */
+/** Tab names in order. Practice keeps `test` in its address, so older links still open it. */
 const TAB_LABELS: Record<UnitTab, string> = {
   lesson: "Lesson",
-  test: "Test",
+  test: "Practice",
   cards: "Cards",
   listen: "Listen",
 }

@@ -414,7 +414,7 @@ function UnitListItem({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem asChild>
-            <Link href={unitHref(projectId, unit.id, "test")}>Test</Link>
+            <Link href={unitHref(projectId, unit.id, "test")}>Practice</Link>
           </DropdownMenuItem>
           {hasLesson(unit) ? (
             <DropdownMenuItem asChild>

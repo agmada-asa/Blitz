@@ -3,8 +3,8 @@
 /**
  * The state of one adaptive drill: ten questions unless more are asked for,
  * missed and weak material first. The deck is fetched once a round, so
- * answering never reshuffles it part way. The practice quiz and a unit's Test
- * tab both use it.
+ * answering never reshuffles it part way. The practice quiz and a unit's
+ * Practice tab both use it.
  */
 
 import { useConvex } from "convex/react"

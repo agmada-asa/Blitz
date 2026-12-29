@@ -12,7 +12,7 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 
 - Open a unit and read its lesson. Each section ends with a question.
 - Take the quick check first if you know some of the material. Those sections will be shorter.
-- **Test**, **Cards** and **Listen** sit beside the lesson and use the same material.
+- **Practice**, **Cards** and **Listen** sit beside the lesson and use the same material.
 
 ## Practise
 
@@ -96,11 +96,11 @@ Open a unit, or choose **Start lesson** on a project.
 
 Each section earns 25 XP, and finishing a unit earns 50.
 
-### Test, Cards and Listen
+### A unit's Practice, Cards and Listen
 
 These tabs sit beside every unit's lesson.
 
-- **Test** asks questions from that unit, with the answer and an explanation after each one. **Ask Blitz** opens a chat about the question you're on, and **View in lesson** opens the section it came from.
+- **Practice** asks questions from that unit, with the answer and an explanation after each one. **Ask Blitz** opens a chat about the question you're on, and **View in lesson** opens the section it came from.
 - **Cards** has one card for each idea in the unit, made from your own lesson. **Flip** shows the other side and **Next** moves on. The arrow keys, Space and swiping work too. Cards are written the first time you need them, which takes a minute or two, and then kept. If you're taught more of the unit later, new cards can be made. Cards aren't scored.
 - **Listen** has the recordings made for the unit.
 

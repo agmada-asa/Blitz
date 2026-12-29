@@ -2,7 +2,7 @@
 
 /**
  * What a drill shows under its header: the question, the results, or a message
- * when there is nothing to ask. The Drill page and a unit's Test tab both use
+ * when there is nothing to ask. The Drill page and a unit's Practice tab both use
  * it, each inside its own header.
  */
 
