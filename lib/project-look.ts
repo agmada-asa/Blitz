@@ -153,7 +153,7 @@ export const PROJECT_ICON_GROUPS: {
       {
         key: "telescope",
         label: "Telescope",
-        words: String.raw`astro|cosmolog|planet|outer space|space science|spaceflight`,
+        words: String.raw`astro|cosmolog|planet|outer space|space science|spaceflight|spacecraft|space exploration`,
       },
     ],
   },
@@ -329,12 +329,16 @@ const TRIED_FIRST = [
 
 /**
  * Every icon with its words compiled, in the order they are tried. Each word must start a word in
- * the text, so "interacting" doesn't count as acting or "implants" as plant.
+ * the text, so "interacting" doesn't count as acting or "implants" as plant, except after a
+ * prefix subjects are often built with, so "Macroeconomics" and "Biochemistry" still match.
  */
 const MATCHERS = [...ICONS_BY_KEY.values()]
   .map((option) => ({
     key: option.key,
-    pattern: new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${option.words})`, "iu"),
+    pattern: new RegExp(
+      String.raw`(?<![\p{L}\p{N}])(?:(?:micro|macro|bio|neuro|geo|socio|electro|astro|multi)-?)?(?:${option.words})`,
+      "iu"
+    ),
   }))
   .sort((a, b) => rank(a.key) - rank(b.key))
 

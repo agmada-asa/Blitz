@@ -127,6 +127,17 @@ test("names choose the icon for their subject, narrow subjects first", () => {
     ["Astrophysics", "telescope"],
     ["Power electronics", "flash"],
     ["Plant biology", "dna"],
+    // Subjects built with a prefix still match.
+    ["Macroeconomics", "bank"],
+    ["Biochemistry", "flask"],
+    ["Microprocessors", "chip"],
+    ["Neuropsychology", "brain"],
+    ["Geophysics", "atom"],
+    ["Biostatistics", "chart"],
+    ["Microelectronics", "flash"],
+    ["Geopolitics", "globe"],
+    ["Multimedia", "megaphone"],
+    ["Spacecraft design", "telescope"],
   ]
   for (const [name, icon] of cases) assert.equal(iconForText(name), icon, name)
 })
