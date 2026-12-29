@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react"
 
 import { useBackgroundNotice } from "@/components/background-notices"
+import { RollingLabel } from "@/components/motion/rolling-label"
 import { ShareFileLine } from "@/components/share/share-file-line"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -19,12 +20,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { ArrowDownIcon } from "@/components/ui/icon"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { downloadShareFile, loadShareContents, makeShareFile, type ShareRequest } from "@/lib/client/share"
 import { chosenContents, contentsSize, hasContents, type ShareContents } from "@/lib/share/contents"
 import { SHARE_PARTS, shareFilename, shareSize, type SharePart } from "@/lib/share/format"
 import { sharePartRows, shareSummary, type SharePartRow } from "@/lib/share/words"
-import { cn } from "@/lib/utils"
 
 /** What is ticked to begin with: everything but the original files, which can be large. */
 const FIRST_PARTS = SHARE_PARTS.filter((part) => part !== "originals")
@@ -59,7 +60,7 @@ function PartRow({
   )
 }
 
-/** The units of a project, folded away until someone wants fewer than all of them. */
+/** The units of a project, in a dropdown for when someone wants fewer than all of them. */
 function UnitChoice({
   units,
   chosen,
@@ -71,20 +72,33 @@ function UnitChoice({
   disabled: boolean
   onChange: (chosen: ReadonlySet<string>) => void
 }) {
-  const [open, setOpen] = useState(false)
   return (
-    <div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex h-11 w-full items-center justify-between rounded-xl border border-input px-3.5 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30"
+    // Modal, so a long list can be scrolled over the dialog.
+    <Popover modal>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="group flex h-11 w-full cursor-pointer items-center justify-between rounded-xl border border-input px-3.5 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30"
+        >
+          <RollingLabel
+            text={
+              chosen.size === units.length ? `All ${units.length} units` : `${chosen.size} of ${units.length} units`
+            }
+          />
+          <ArrowDownIcon
+            aria-hidden="true"
+            className="size-4 text-muted-foreground transition-[rotate] duration-250 ease-out group-aria-expanded:rotate-180 motion-reduce:transition-none"
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        collisionPadding={16}
+        aria-label="Units to include"
+        className="max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) overflow-y-auto overscroll-contain p-1.5"
       >
-        {chosen.size === units.length ? `All ${units.length} units` : `${chosen.size} of ${units.length} units`}
-        <ArrowDownIcon aria-hidden="true" className={cn("size-4 text-muted-foreground", open && "rotate-180")} />
-      </button>
-      {open ? (
-        <ul aria-label="Units to include" className="-mx-2 mt-1.5">
+        <ul>
           {units.map((unit) => (
             <li key={unit.id}>
               <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 py-2 hover:bg-muted">
@@ -103,8 +117,8 @@ function UnitChoice({
             </li>
           ))}
         </ul>
-      ) : null}
-    </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 
