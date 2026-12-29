@@ -115,7 +115,7 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     title: "Practise your weak topics",
-    body: "Drills favour what you get wrong. Review brings back questions from every project when it's time to see them again.",
+    body: "Practice quizzes favour what you get wrong. Review brings back questions from every project when it's time to see them again.",
     image: {
       src: phonesImage,
       alt: "Blitz on a phone: the Library, a lesson, and a project's units",

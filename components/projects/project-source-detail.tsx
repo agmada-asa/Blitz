@@ -334,8 +334,8 @@ export function ProjectSourceDetail({
             <DialogTitle>Delete {name}?</DialogTitle>
             <DialogDescription>
               This deletes the file from Blitz and from the module&apos;s folder
-              on this computer. Questions made only from it leave your drills.
-              Your answers and XP still count.
+              on this computer. Questions made only from it leave your practice
+              quizzes. Your answers and XP still count.
             </DialogDescription>
           </DialogHeader>
           {deleteError ? (

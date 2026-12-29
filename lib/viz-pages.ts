@@ -259,7 +259,7 @@ export function readVizNote(note: unknown): string | undefined {
 
 /** Places in Blitz a page can offer to open. */
 const VIZ_PLACES = {
-  drill: "Start drill",
+  drill: "Start practice quiz",
   review: "Start review",
   practice: "Open Practice",
 } as const

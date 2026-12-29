@@ -139,7 +139,7 @@ export function MessageActions({
           <Button asChild variant="ghost" size="pill-sm" className={ACTION}>
             <Link href={drillHref}>
               <ZapIcon aria-hidden="true" />
-              Start drill
+              Start practice quiz
             </Link>
           </Button>
         ) : null}
