@@ -21,7 +21,7 @@ export function Switch({
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb className="block size-6 rounded-full bg-white shadow-sm transition-transform data-[state=checked]:translate-x-5 motion-reduce:transition-none" />
+      <SwitchPrimitive.Thumb className="block size-6 rounded-full bg-white shadow-sm transition-transform duration-400 ease-spring data-[state=checked]:translate-x-5 motion-reduce:transition-none" />
     </SwitchPrimitive.Root>
   )
 }

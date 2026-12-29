@@ -5,19 +5,35 @@
 import * as React from "react"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
+import { SlidingPill } from "@/components/motion/sliding-pill"
 import { cn } from "@/lib/utils"
+
+/** The open tab and its row's name, for the background that slides between tabs. */
+const OpenTab = React.createContext<{ value?: string; group: string }>({ group: "" })
 
 /** Provides roving focus and selection state for a group of tab panels. */
 function Tabs({
   className,
+  value,
+  defaultValue,
+  onValueChange,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
+  const group = React.useId()
+  const [own, setOwn] = React.useState(defaultValue)
   return (
-    <TabsPrimitive.Root
-      data-slot="tabs"
-      className={cn("flex flex-col gap-2", className)}
-      {...props}
-    />
+    <OpenTab value={{ value: value ?? own, group }}>
+      <TabsPrimitive.Root
+        data-slot="tabs"
+        className={cn("flex flex-col gap-2", className)}
+        value={value ?? own}
+        onValueChange={(next) => {
+          setOwn(next)
+          onValueChange?.(next)
+        }}
+        {...props}
+      />
+    </OpenTab>
   )
 }
 
@@ -41,17 +57,24 @@ function TabsList({
 /** Renders one keyboard-accessible tab trigger with the active state styling. */
 function TabsTrigger({
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+  const open = React.useContext(OpenTab)
   return (
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex h-7 items-center justify-center rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+        "relative isolate inline-flex h-7 items-center justify-center rounded-lg px-3 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:text-foreground",
         className
       )}
       {...props}
-    />
+    >
+      {open.value === props.value ? (
+        <SlidingPill group={open.group} className="rounded-[inherit] shadow-sm" />
+      ) : null}
+      {children}
+    </TabsPrimitive.Trigger>
   )
 }
 
