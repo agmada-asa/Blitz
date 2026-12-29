@@ -47,6 +47,7 @@ import {
   useMentionPicker,
   type MentionPicker,
 } from "@/components/chat/mention-picker"
+import { MESSAGE_BOX_FILL, useMessageBoxStyle } from "@/components/chat/message-box-style"
 import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { MAX_MESSAGE_LENGTH, type ChatDraft } from "@/components/chat/use-chat-composer"
@@ -467,6 +468,7 @@ export function ChatComposer({
   const { queued } = view
   const voiceOn = voice.phase !== "off"
   const boxRef = useRef<HTMLDivElement>(null)
+  const boxStyle = useMessageBoxStyle()
   const queuedMentions = (queued?.attachments ?? []).flatMap(({ mention }) => mention ?? [])
   const picker = useMentionPicker({
     inputRef,
@@ -577,6 +579,7 @@ export function ChatComposer({
           ref={boxRef}
           className={cn(
             COMPOSER_BOX,
+            MESSAGE_BOX_FILL[boxStyle],
             files.dragging && "ring-2 ring-brand",
             (voiceOn || lesson?.voice?.bar) && "hidden"
           )}

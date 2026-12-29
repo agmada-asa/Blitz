@@ -50,8 +50,8 @@ import { messageForError } from "@/lib/utils"
 /** Maximum project collections accepted with one message. */
 export const MAX_PROJECT_ATTACHMENTS = 3
 
-/** The rounded box around the text and its controls. */
-export const COMPOSER_BOX = "rounded-3xl bg-muted/65 p-2 backdrop-blur-xs"
+/** The rounded box around the text and its controls. Its fill is the learner's choice, from `message-box-style.ts`. */
+export const COMPOSER_BOX = "rounded-3xl p-2"
 
 /** The text itself, which has no edge of its own inside the box. */
 export const COMPOSER_TEXT =

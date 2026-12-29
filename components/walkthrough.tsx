@@ -9,7 +9,8 @@
  * `convex/walkthrough.ts`), and lets Settings and the guide page reopen it with
  * `useWalkthrough().open()`. Closing it on any step records it as seen.
  *
- * The agent step checks which AI agents are signed in. When none is, it can
+ * The look step has the same choices as Settings › General › Appearance. The
+ * agent step checks which AI agents are signed in. When none is, it can
  * take the learner to Settings › AI; the tour then picks up where it
  * left off the next time they open the Library. The access step after it sets
  * the level new chats start with. The full explanation lives in `BLITZ.md`,
@@ -32,6 +33,7 @@ import {
 } from "react"
 
 import { ProviderIcon } from "@/components/ai/provider-icons"
+import { AppearanceChoices } from "@/components/settings/appearance-settings"
 import { NewChatAccessChoice } from "@/components/settings/new-chat-access-choice"
 import { CheckCircleIcon, FolderIcon, LayersIcon } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
@@ -67,6 +69,8 @@ type WalkthroughStep = {
   image?: { src: StaticImageData; alt: string }
   /** Best practices, shown as a scannable list. */
   tips?: WalkthroughTip[]
+  /** Lets the learner choose the theme, accent colour and message box. */
+  look?: true
   /** Shows which AI agents are signed in, and offers to connect one. */
   agents?: true
   /** Lets the learner choose the access level new chats start with. */
@@ -82,6 +86,11 @@ const STEPS: WalkthroughStep[] = [
       src: heroImage,
       alt: "A lesson on hash tables, open on a laptop and on a phone",
     },
+  },
+  {
+    title: "Choose your look",
+    body: "You can change it later in Settings.",
+    look: true,
   },
   {
     title: "Connect your AI agent",
@@ -333,6 +342,7 @@ function WalkthroughDialog({
             <DialogDescription className="text-base leading-relaxed">{current.body}</DialogDescription>
           ) : null}
         </DialogHeader>
+        {current.look ? <AppearanceChoices /> : null}
         {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
         {current.access ? <NewChatAccessChoice /> : null}
         {current.tips ? (
