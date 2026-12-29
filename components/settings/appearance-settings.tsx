@@ -1,8 +1,9 @@
 "use client"
 
 /**
- * Lets the learner choose Blitz's theme, accent colour and message box. Settings
- * shows the choices as a section, and the walkthrough shows the same rows in a step.
+ * Lets the learner choose Blitz's theme, accent colour and message box, and
+ * whether project icons show. Settings shows the choices as a section, and the
+ * walkthrough shows the same rows in a step, without the icon switches.
  */
 
 import { SendIcon } from "@hugeicons/core-free-icons"
@@ -19,8 +20,14 @@ import {
   type MessageBoxStyle,
 } from "@/components/chat/message-box-style"
 import { SectionHeading } from "@/components/page-container"
+import {
+  setIconsShown,
+  useIconsShown,
+  type IconPlace,
+} from "@/components/projects/icon-visibility"
 import { SettingList, SettingRow } from "@/components/settings/setting-row"
 import { SegmentedControl } from "@/components/ui/segmented-control"
+import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 
 /** Themes offered, named as `next-themes` stores them. */
@@ -39,7 +46,25 @@ export function AppearanceSettings() {
     <section aria-labelledby="appearance-heading">
       <SectionHeading id="appearance-heading">Appearance</SectionHeading>
       <AppearanceChoices />
+      <SettingList className="border-t border-border">
+        <IconSwitch place="projects" title="Project icons" detail="On the Library and project pages." />
+        <IconSwitch place="chats" title="Icons in chats" detail="Beside chats in the list and the chat’s title." />
+      </SettingList>
     </section>
+  )
+}
+
+/**
+ * Renders one switch for whether project icons show in a place. The saved choice is only known
+ * in the browser, so the switch shows icons on until then, which is the default.
+ */
+function IconSwitch({ place, title, detail }: { place: IconPlace; title: string; detail: string }) {
+  const shown = useIconsShown(place)
+  const id = `${place}-icons`
+  return (
+    <SettingRow title={title} detail={detail} htmlFor={id}>
+      <Switch id={id} checked={shown} onCheckedChange={(next) => setIconsShown(place, next)} />
+    </SettingRow>
   )
 }
 
