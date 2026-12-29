@@ -58,6 +58,10 @@ const MAX_TURN_BYTES = BYTES_PER_SECOND * 120
 const PRE_ROLL_BYTES = BYTES_PER_SECOND * 2
 /** Audio kept from before speech started, so its first syllable isn't clipped: 0.3 seconds. */
 const LEAD_SAMPLES = 16000 * 0.3
+/** Live audio the speech detector is given to catch up with audio that arrived all at once: one second. */
+const CATCH_UP_SAMPLES = 16000
+/** More time to catch up, as a share of that audio's length. */
+const CATCH_UP_SHARE = 0.05
 /** Shortest audio worth a live caption; less than this is usually a syllable the model guesses at. */
 const MIN_CAPTION_BYTES = BYTES_PER_SECOND * 0.6
 /** Live captions transcribe at most the last 20 s, so each stays well under a second. */
@@ -120,6 +124,8 @@ export class VoiceTurns {
   private bytes = 0
   /** Microphone samples received so far, the clock the speech detector's times use. */
   private received = 0
+  /** The microphone sample by which the detector has caught up with audio that arrived all at once. */
+  private caughtUpAt = 0
   /** True while the final words are being transcribed; the owner holds back new audio until then. */
   transcribing = false
   private generation = 0
@@ -155,6 +161,20 @@ export class VoiceTurns {
   }
 
   /**
+   * Says the next [samples] were recorded while the models loaded, so they arrive all at once and the speech
+   * detector reports on them late. Until it has caught up, nothing is trimmed as silence and no segment is
+   * committed, which could cut a word in half.
+   */
+  heldBack(samples: number): void {
+    this.caughtUpAt = this.received + samples + CATCH_UP_SAMPLES + samples * CATCH_UP_SHARE
+  }
+
+  /** Whether the speech detector may still be working through audio that arrived all at once. */
+  private get behind(): boolean {
+    return this.received < this.caughtUpAt
+  }
+
+  /**
    * Adds one microphone frame. The owner passes none while the final words are transcribed.
    * @returns False when the frame ended the connection (bad audio or an overlong turn).
    */
@@ -169,7 +189,7 @@ export class VoiceTurns {
     }
     this.frames.push(frame); this.bytes += frame.length
     // Keep just pre-roll until the learner is heard speaking.
-    if (!this.active && this.bytes > PRE_ROLL_BYTES) {
+    if (!this.active && !this.behind && this.bytes > PRE_ROLL_BYTES) {
       this.frames = [Buffer.concat(this.frames).subarray(-PRE_ROLL_BYTES)]; this.bytes = PRE_ROLL_BYTES
     }
     if (this.mode === "dictate" && this.active && this.bytes >= FORCE_COMMIT_BYTES) this.commit()
@@ -247,10 +267,11 @@ export class VoiceTurns {
 
   /**
    * Ends the current dictation segment: its words are transcribed and appended in order while
-   * listening carries on with a fresh segment.
+   * listening carries on with a fresh segment. Ignored while the detector is behind; it reports a pause
+   * again every 400 ms, so the segment is committed once it has caught up.
    */
   commit(): void {
-    if (this.mode !== "dictate" || !this.bytes || !this.active || this.transcribing) return
+    if (this.mode !== "dictate" || !this.bytes || !this.active || this.transcribing || this.behind) return
     const generation = this.generation
     const words = this.early || this.host.transcribe(this.speechSoFar(), this.context())
     words.catch(() => undefined)
