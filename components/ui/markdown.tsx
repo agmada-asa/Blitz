@@ -12,6 +12,7 @@ import {
   parseMarkdown,
   splitMath,
 } from "@/lib/markdown"
+import { findLinkedAnnotation, type LinkedAnnotation } from "@/lib/annotation-links"
 import { highlightCode } from "@/lib/code-highlight"
 import {
   citationLinkProse,
@@ -40,14 +41,7 @@ import {
 } from "@/components/ui/popover"
 
 /** User annotation shape resolved by Markdown hyperlinks. */
-export type ChatAnnotation = {
-  id: string
-  number?: number
-  messageId: string
-  selectedText: string
-  note: string
-  createdAt?: number
-}
+export type ChatAnnotation = LinkedAnnotation
 
 /** Optional server-validated source links and annotations supported by this Markdown instance. */
 type CitationOptions = {
@@ -59,6 +53,10 @@ type CitationOptions = {
    */
   citationsSpanFiles?: boolean
   onCitation?: (citation: CitationLink) => void
+  /**
+   * What `annotation:` links can open, from `linkableAnnotations`: the set the reply answered
+   * first, since a link by number takes the first match.
+   */
   annotations?: readonly ChatAnnotation[]
   /**
    * What the text mentions with `@`, and how one is drawn from its text. Code is left alone, and
@@ -340,12 +338,7 @@ function inline(tokens: Token[], options: CitationOptions): ReactNode {
       case "link": {
         const annotationMatch = /^annotation:(.+)$/.exec(token.href)
         if (annotationMatch) {
-          const keyOrId = annotationMatch[1]
-          const annotation = options.annotations?.find(
-            (item) =>
-              item.id === keyOrId ||
-              (item.number !== undefined && String(item.number) === keyOrId)
-          )
+          const annotation = findLinkedAnnotation(annotationMatch[1], options.annotations)
           if (annotation) {
             return (
               <AnnotationLink key={key} annotation={annotation}>

@@ -1,6 +1,7 @@
 /** Validates workspace chat requests and turns their attachments into a bounded Blitz prompt. */
 
 import type { Id } from "../../convex/_generated/dataModel.js"
+import { annotationLinkTarget } from "../annotation-links.ts"
 import { isChatAccess, type ChatAccess } from "../chat-access.ts"
 import { isChatFolderId } from "../chat-folder.ts"
 import { parseMentions, type ChatMention } from "../chat-mentions.ts"
@@ -746,7 +747,9 @@ export function buildWorkspaceChatPrompt(
       `USER ANNOTATIONS ON PREVIOUS REPLIES:\n${request.annotations
         .map((annotation, index) => {
           const num = annotation.number ?? index + 1
-          return `[Annotation ${num}] (link with [Annotation ${num}](annotation:${num}) or [custom text](annotation:${num}))\nQuoted text from previous reply: "${boundedText(annotation.selectedText, 4_000)}"\nUser note: "${boundedText(annotation.note, 2_000)}"`
+          // Each message numbers its annotations from 1, so the link carries the id instead.
+          const link = `annotation:${annotationLinkTarget(annotation, index)}`
+          return `[Annotation ${num}] (link with [Annotation ${num}](${link}) or [custom text](${link}))\nQuoted text from previous reply: "${boundedText(annotation.selectedText, 4_000)}"\nUser note: "${boundedText(annotation.note, 2_000)}"`
         })
         .join("\n\n")}`
     )
@@ -759,7 +762,7 @@ export function buildWorkspaceChatPrompt(
     "Answer the user's message directly. Name the source or project when useful, and explain when you needed external information or when no available evidence resolves a claim.",
     `When the message asks about a concept or how something works: ${TUTOR_REPLY_GUIDANCE}`,
     "Keep external findings distinct from attached material. Use bracketed citation labels only for supplied passages, and link or name external sources rather than attributing them to project sources. Never invent a citation.",
-    "When answering user notes or annotations, you may quote or hyperlink to them using markdown links formatted as [Annotation N](annotation:N) (for example [Annotation 1](annotation:1)), which will open the user's note for inspection.",
+    "When answering user notes or annotations, you may quote or hyperlink to them with the exact markdown link given beside each one, such as [Annotation 1](annotation:<its id>), which will open the user's note for inspection. Each message numbers its annotations from 1, so copy the link rather than writing the number. An annotation sent with an earlier message keeps the link it was given then; when you refer to one, say it was an earlier one.",
     "Use available tools when they materially help answer or complete the request. Do not edit files or run commands unless the user asks for a project change, and never use tools just to explore.",
     BLITZ_GUIDE_PROMPT,
     // A spoken reply is only heard, so it is never told the blocks exist. In
