@@ -1,0 +1,4 @@
+ok   even reference passage cut at 2,500 in a Teach turn | {"lengths":[2500],"halves":0}
+ok   even unit title cut at 160 | saved
+FAIL odd  reference passage cut at 2,500 in a Teach turn | Server Error Function units.js:teachContext failed. Could not parse return value as json: unexpected end of hex escape at line 1 column 5272 
+FAIL odd  unit title cut at 160 | Server Error Uncaught Error: Received invalid json: unexpected end of hex escape at line 1 column 442 at handler (../../convex/units.ts:414:17) 

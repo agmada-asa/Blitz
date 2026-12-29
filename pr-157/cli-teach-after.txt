@@ -1,0 +1,4 @@
+ok   even reference passage cut at 2,500 in a Teach turn | {"lengths":[2500],"halves":0}
+ok   even unit title cut at 160 | saved
+ok   odd  reference passage cut at 2,500 in a Teach turn | {"lengths":[2499],"halves":0}
+ok   odd  unit title cut at 160 | saved
