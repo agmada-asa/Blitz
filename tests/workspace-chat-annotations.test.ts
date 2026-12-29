@@ -223,9 +223,34 @@ test("buildWorkspaceChatPrompt formats annotations and includes hyperlinking ins
     /Quoted text from previous reply: "anaerobic glycolysis"/
   )
   assert.match(prompt, /User note: "How efficient is this in humans\?"/)
+  // Each message numbers its notes from 1, so the links carry the ids.
+  assert.match(prompt, /\[Annotation 1\]\(annotation:ann-1\)/)
+  assert.match(prompt, /\[Annotation 2\]\(annotation:ann-2\)/)
+  assert.doesNotMatch(prompt, /\(annotation:\d+\)/)
+  assert.match(prompt, /copy the link rather than writing the number/)
+})
+
+test("buildWorkspaceChatPrompt links by number an annotation whose id can't sit in a link", () => {
+  const request = parseWorkspaceChatRequest({
+    message: "And this?",
+    chatId: "chat-1",
+    clientMessageId: "msg-7b",
+    projectIds: ["project-1"],
+    attachments: [],
+    annotations: [
+      {
+        id: "has a space)",
+        number: 3,
+        messageId: "assistant-msg-1",
+        selectedText: "the cristae",
+        note: "Where?",
+      },
+    ],
+  })
+
   assert.match(
-    prompt,
-    /markdown links formatted as \[Annotation N\]\(annotation:N\)/
+    buildWorkspaceChatPrompt(request, []),
+    /\[Annotation 3\]\(annotation:3\)/
   )
 })
 

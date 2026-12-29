@@ -44,6 +44,7 @@ import { type ChatAnnotation } from "@/components/ui/markdown"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import type { AgentRequest } from "@/lib/agent-request"
+import { linkableAnnotations } from "@/lib/annotation-links"
 import type { ChatMention } from "@/lib/chat-mentions"
 import { agentRequestFromValue } from "@/lib/client/workspace-chat-events"
 import type { LabBlock } from "@/lib/interactive-blocks"
@@ -141,24 +142,6 @@ function sentAnnotations(messages: readonly SavedChatMessage[]): FloatingAnnotat
   )
 }
 
-/** Numbers every annotation in the chat, so a reply can refer to one sent earlier. */
-function chatAnnotations(
-  sent: readonly FloatingAnnotation[],
-  drafts: readonly FloatingAnnotation[]
-): ChatAnnotation[] {
-  return [
-    ...sent.map((item, index) => ({ ...item, number: item.number ?? index + 1 })),
-    ...drafts,
-  ].map(({ id, number, messageId, selectedText, note, createdAt }) => ({
-    id,
-    number,
-    messageId,
-    selectedText,
-    note,
-    createdAt,
-  }))
-}
-
 /**
  * Finds what was sent with one of the learner's messages, to show above it.
  * What it mentions shows in its text instead; see `mentionedBy`. Older chats
@@ -216,7 +199,7 @@ type ReplyFailure = {
 type ReplyFacts = {
   /** Sent and unsent annotations on this reply. */
   annotations: (FloatingAnnotation & { isDraft: boolean })[]
-  /** Every annotation in the chat, which a reply can link to. */
+  /** The annotations sent before this reply, which it can link to, nearest set first. */
   allAnnotations: ChatAnnotation[]
   /** Set when the open annotation chip is one of this reply's. */
   expandedAnnotationId?: string
@@ -601,7 +584,6 @@ export function ChatMessages({
   const { messages } = chat
   const [copiedId, setCopiedId] = useState<string>()
   const sent = sentAnnotations(messages)
-  const allAnnotations = chatAnnotations(sent, annotations.items)
   const onReplies = [
     ...sent.map((item) => ({ ...item, isDraft: false })),
     ...annotations.items.map((item) => ({ ...item, isDraft: true })),
@@ -640,11 +622,15 @@ export function ChatMessages({
   })
 
   /** Gathers what one reply shows from the rest of the chat. */
-  const replyFacts = (message: SavedChatMessage, latest: boolean): ReplyFacts => {
+  const replyFacts = (
+    message: SavedChatMessage,
+    index: number,
+    latest: boolean
+  ): ReplyFacts => {
     const own = onReplies.filter((item) => item.messageId === message.id)
     return {
       annotations: own,
-      allAnnotations,
+      allAnnotations: linkableAnnotations(messages, index),
       expandedAnnotationId: own.some(({ id }) => id === annotations.expandedId)
         ? annotations.expandedId
         : undefined,
@@ -699,7 +685,7 @@ export function ChatMessages({
                 : undefined
             }
             reply={
-              message.role === "assistant" ? replyFacts(message, latest) : undefined
+              message.role === "assistant" ? replyFacts(message, index, latest) : undefined
             }
             actions={actions}
           />
