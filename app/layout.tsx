@@ -1,7 +1,7 @@
 /**
  * Defines the root document, global providers, fonts, shared application
- * shell, the first-run walkthrough, the handoff of links to the desktop app,
- * and the notice that Blitz has updated.
+ * shell, search, the first-run walkthrough, the handoff of links to the desktop
+ * app, and the notice that Blitz has updated.
  */
 
 import type { Metadata } from "next"
@@ -14,6 +14,7 @@ import { ThemeProvider } from "@/components/theme-provider"
 import { BackgroundNotices } from "@/components/background-notices"
 import { DesktopHandoff } from "@/components/desktop-handoff"
 import { NotificationProvider } from "@/components/notifications/notification-provider"
+import { SearchProvider } from "@/components/search/search-provider"
 import { ShareHost } from "@/components/share/share-host"
 import { UpdateNotice } from "@/components/update-notice"
 import { SpeechProvider } from "@/components/voice/speech-setup"
@@ -47,7 +48,9 @@ export default function RootLayout({
               <NotificationProvider>
                 <WalkthroughProvider>
                   <SpeechProvider>
-                    <AppShell>{children}</AppShell>
+                    <SearchProvider>
+                      <AppShell>{children}</AppShell>
+                    </SearchProvider>
                   </SpeechProvider>
                 </WalkthroughProvider>
                 <DesktopHandoff />
