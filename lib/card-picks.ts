@@ -23,6 +23,15 @@ export function togglePick(pick: CardPick, id: string, units: readonly PickableU
 }
 
 /**
+ * The choice as it stands now: the whole project once every unit in it has
+ * gone, such as one deleted in another window.
+ * @param units The units that have cards.
+ */
+export function livePick(pick: CardPick, units: readonly PickableUnit[]): CardPick {
+  return pick !== "all" && units.some((unit) => pick.has(unit.id)) ? pick : "all"
+}
+
+/**
  * Finds the units a choice covers, in the project's order. Units that have gone
  * since, or lost their cards, drop out, and the whole project stands in when
  * none is left.

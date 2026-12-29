@@ -24,7 +24,7 @@ import { Button } from "@/components/ui/button"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
-import { pickedUnits, samePick, type CardPick } from "@/lib/card-picks"
+import { livePick, pickedUnits, samePick, type CardPick } from "@/lib/card-picks"
 import { startCards } from "@/lib/client/start-cards"
 
 /** One unit's cards, as `refresh.forProject` returns them. */
@@ -58,7 +58,7 @@ export function ProjectCards({ projectId }: { projectId: string }) {
   const decks = useQuery(api.refresh.forProject, project ? { projectId: id } : "skip")
   const now = useMinuteClock()
   const ask = useAskBlitz()
-  const [pick, setPick] = useState<CardPick>("all")
+  const [chosenPick, setPick] = useState<CardPick>("all")
   /** The choice last dealt. */
   const dealtPick = useRef<CardPick>("all")
   /** Goes up each time the choice is dealt. */
@@ -68,6 +68,7 @@ export function ProjectCards({ projectId }: { projectId: string }) {
   const [attempts, setAttempts] = useState<Readonly<Record<string, Attempt>>>({})
 
   const ready = useMemo(() => (decks ?? []).filter((unit) => unit.deck?.cards.length), [decks])
+  const pick = livePick(chosenPick, ready)
   const projectTitle = project?.title ?? ""
   const cards = useMemo(
     () =>

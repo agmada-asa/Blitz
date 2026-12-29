@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { pickedUnits, pickLabel, samePick, togglePick, type CardPick } from "../lib/card-picks.ts"
+import { livePick, pickedUnits, pickLabel, samePick, togglePick, type CardPick } from "../lib/card-picks.ts"
 
 const UNITS = ["a", "b", "c"].map((id) => ({ id, title: `Unit ${id}` }))
 /** The IDs a choice covers. */
@@ -33,6 +33,9 @@ test("units that have gone drop out, and the whole project stands in when none i
   assert.equal(pickLabel(new Set(["b", "c"]), left), "Unit b")
   assert.equal(ids(new Set(["c"]), left), "ab")
   assert.equal(pickLabel(new Set(["c"]), left), "Whole project")
+  assert.equal(livePick(new Set(["c"]), left), "all")
+  const partly: CardPick = new Set(["b", "c"])
+  assert.equal(livePick(partly, left), partly)
   // One that has gone doesn't count towards having chosen them all.
   assert.equal(ids(togglePick(new Set(["c"]), "a", left), left), "a")
 })
