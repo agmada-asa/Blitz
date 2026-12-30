@@ -117,6 +117,19 @@ test("a question that comes first stays first, with what it is about under it", 
   })
 })
 
+test("a question that a formula or code interrupts starts where it starts", () => {
+  assert.deepEqual(splitQuestion("Take care.\n\nWhat is the derivative of\n\n$$f(x) = x^2$$\n\nat $x = 2$?"), {
+    setup: "Take care.",
+    ask: "What is the derivative of",
+    after: "$$f(x) = x^2$$\n\nat $x = 2$?",
+  })
+  assert.equal(splitQuestion("Is the loop\n\n```py\nwhile x: pass\n```\n\nsafe to run?").ask, "Is the loop")
+  // What follows asks for itself, or what comes before it doesn't.
+  assert.equal(splitQuestion("When\n\n$$x = 2$$\n\nwhat is $y$?").ask, "what is $y$?")
+  assert.equal(splitQuestion("The cost is\n\n$$T(n)$$\n\nwhere $n = 2$?").ask, "where $n = 2$?")
+  assert.equal(splitQuestion("What is a heap?\n\n$$x$$\n\nis it full?").ask, "is it full?")
+})
+
 test("a question straight under a list isn't part of its last item", () => {
   assert.deepEqual(splitQuestion("- a\n- b\nWhich is next?"), {
     setup: "- a\n- b",

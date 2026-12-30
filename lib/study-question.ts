@@ -123,14 +123,21 @@ const ASKS = /\?["'”’)\]*_]*\s*$/
 /** A last line that asks something straight under a list, with no marker or indent of its own. */
 const ASKED_UNDER_LIST = /\n(?![ \t]|[-*+] |\d+[.)] )([^\n]+)$/
 
+/** Starts to ask something, such as "What is the derivative of", without finishing the sentence. */
+const STARTS_ASKING = /^(?=[\s\S]*[^.!?\s]\s*$)[\s\S]*(?:^(?:is|are|does|do|did|can|could|would|should|has|have)\b|\b(?:what|which|how|why|who|whose|when|where)\b)/i
+
+/** Carries on a sentence, such as "at $x = 2$?", rather than asking something of its own. */
+const CARRIES_ON = /^\s*(?!(?:what|which|how|why|who|whose)\b)[a-z]/
+
 /**
  * Splits a question into what is asked and the Markdown around it, so a
  * paragraph of set-up, a list, a formula or code is never set in bold with it.
  * Lessons, chats, practice and exams all lay a question out from these parts.
  *
  * The last paragraph that ends in a question mark is what is asked, or the
- * last paragraph when none does. A longer question with no paragraph at all,
- * such as code alone, has an empty `ask`.
+ * last paragraph when none does. When that only finishes a sentence a formula
+ * or code interrupted, the part before it is what is asked. A longer question
+ * with no paragraph at all, such as code alone, has an empty `ask`.
  */
 export function splitQuestion(question: string): QuestionParts {
   const text = question.trim()
@@ -149,7 +156,14 @@ export function splitQuestion(question: string): QuestionParts {
         : [{ type, raw }]
     })
   const asks = parts.findLastIndex(({ type, raw }) => type === "paragraph" && ASKS.test(raw))
-  const at = asks >= 0 ? asks : parts.findLastIndex(({ type }) => type === "paragraph")
+  const last = asks >= 0 ? asks : parts.findLastIndex(({ type }) => type === "paragraph")
+  const [start, between] = [parts[last - 2], parts[last - 1]]
+  const interrupted =
+    start?.type === "paragraph" &&
+    (between?.type === "math" || between?.type === "code") &&
+    STARTS_ASKING.test(start.raw.trim()) &&
+    CARRIES_ON.test(parts[last]!.raw)
+  const at = interrupted ? last - 2 : last
   /** Puts blocks back together as Markdown. */
   const joined = (blocks: typeof parts): string =>
     blocks.map(({ raw }) => raw.replace(/^\n+|\s+$/g, "")).join("\n\n")
