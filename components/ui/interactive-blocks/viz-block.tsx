@@ -7,7 +7,7 @@
  * A page changed by a later reply is drawn there, and its earlier places point to it. "Open larger"
  * fills the screen with the same running frame, so nothing the learner did in it is lost.
  */
-import { useRef, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { ArrowDownIcon, CancelIcon, ExpandIcon } from "@/components/ui/icon"
@@ -110,6 +110,7 @@ function PageCard({
   children: ReactNode
 }) {
   const title = givenTitle ?? UNTITLED
+  const usesRoom = useMemo(() => vizUsesRoom(html), [html])
   const dialogRef = useRef<HTMLDialogElement>(null)
   const footerRef = useRef<HTMLDivElement>(null)
   /** Whether the learner has used the page since it opened, when its new buttons should be in view. */
@@ -195,7 +196,7 @@ function PageCard({
 
   return (
     <figure
-      className={cn("interactive-block min-w-0", vizUsesRoom(html) && "wide-page")}
+      className={cn("interactive-block min-w-0", usesRoom && "wide-page")}
       data-viz-page={use?.page.key}
     >
       {/* Always open: in the reply it is an ordinary box, and full screen is the same box shown modally. */}

@@ -415,8 +415,11 @@ export function vizLibraries(html: string): VizLibrary[] {
   return VIZ_LIBRARIES.filter((name) => asked.includes(name))
 }
 
-/** Matches a tag with the class `beside`, alone or among others. */
-const BESIDE_TAG = /<[a-z][^>]*\sclass\s*=\s*(?:"(?:[^"]*\s)?beside(?:\s[^"]*)?"|'(?:[^']*\s)?beside(?:\s[^']*)?'|beside(?=[\s>]))/i
+/**
+ * Matches a tag with the class `beside`, alone or among others. It stops at the next `<`, so a long script
+ * full of them is read once rather than from each one to the end.
+ */
+const BESIDE_TAG = /<[a-z][^<>]*\sclass\s*=\s*(?:"(?:[^"<>]*\s)?beside(?:\s[^"<>]*)?"|'(?:[^'<>]*\s)?beside(?:\s[^'<>]*)?'|beside(?=[\s>]))/i
 
 /**
  * Tells whether a page is laid out to use more room than the text has: its picture and its controls in a

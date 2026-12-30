@@ -149,6 +149,12 @@ test("only a page with its parts in a `beside` uses the room next to the text", 
     assert.equal(vizUsesRoom(html), false, html)
 })
 
+test("a long script is searched for a `beside` without delay", () => {
+  const started = performance.now()
+  assert.equal(vizUsesRoom(`<script>${"if(i<n)a<b;".repeat(13_000)}</script>`), false)
+  assert.ok(performance.now() - started < 100)
+})
+
 test("each library is one script that can sit inside a page", () => {
   for (const name of VIZ_LIBRARIES) {
     const code = readFileSync(new URL(`../public/viz/${name}.js`, import.meta.url), "utf8")
