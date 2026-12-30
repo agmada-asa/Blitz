@@ -12,6 +12,7 @@ import { useState, type ReactNode } from "react"
 import { RollingLabel } from "@/components/motion/rolling-label"
 import { AskBlitzButton, HeaderTabs, PageHeader, TAB_ICON_CLASS } from "@/components/page-header"
 import type { BarSegment } from "@/components/progress/progress-path"
+import type { ReadingProgress } from "@/components/progress/use-reading-progress"
 import { projectHref, unitHref, withoutListen, type UnitTab } from "@/components/projects/project-page"
 import { CardsIcon, HeadphonesIcon, LessonIcon, PracticeIcon } from "@/components/ui/icon"
 import { useSpeech } from "@/components/voice/speech-setup"
@@ -81,6 +82,7 @@ export function UnitHeader({
   ask,
   menu,
   live = false,
+  reading,
   onSegment,
   find,
 }: UnitHeaderOptions & {
@@ -88,6 +90,8 @@ export function UnitHeader({
   tab: UnitTab
   menu: ReactNode
   live?: boolean
+  /** Fills the line as the lesson is scrolled. */
+  reading?: ReadingProgress
   /** Makes the line's segments a way to move, such as to a section. */
   onSegment?: (key: string) => void
   /** The bar that finds words in the lesson, which takes the tabs' place while it is open. */
@@ -138,6 +142,7 @@ export function UnitHeader({
         </>
       }
       progress={progress}
+      reading={reading}
       onSegment={onSegment}
     />
   )
