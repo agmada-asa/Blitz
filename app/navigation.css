@@ -263,6 +263,14 @@ html[data-window-controls] [class*="under-header"] {
     background-color: color-mix(in oklab, var(--foreground) 55%, transparent);
   }
 }
+/* A chat's shows only while it scrolls, as its own does elsewhere (`.fading-scrollbar`),
+   or the pointer is on it. The browser ignores the parts above beside a colour. */
+html[data-window-controls] .fading-scrollbar[class*="under-header"] {
+  scrollbar-color: auto;
+  &:not([data-scrolling])::-webkit-scrollbar-thumb:not(:hover) {
+    background-color: transparent;
+  }
+}
 html[data-window-controls][data-navigation="menu"] [class*="under-header"]::-webkit-scrollbar-track {
   margin-top: 0;
 }
