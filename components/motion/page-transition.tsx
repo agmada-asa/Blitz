@@ -65,8 +65,12 @@ export function useHeaderArrival<Element extends HTMLElement>(): RefObject<Eleme
   const inside = useContext(InsidePage)
   useLayoutEffect(() => {
     // The first page of a visit is already on the screen, and headers that go
-    // leave just before the ones that follow them arrive.
-    const follows = !last || performance.now() - headerLeftAt < LEAVE_MS
+    // leave just before the ones that follow them arrive. A unit's parts each
+    // have their own, and keep it while another part is showing.
+    const follows =
+      !last ||
+      performance.now() - headerLeftAt < LEAVE_MS ||
+      document.querySelectorAll("[data-page-header]").length > 1
     if (ref.current && !inside && !follows)
       play(ref.current, [{ opacity: 0 }, { opacity: 1 }], { duration: SLIDE_MS, delay: LEAVE_MS })
     return () => {
