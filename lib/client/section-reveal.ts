@@ -138,6 +138,12 @@ export const SECTION_ARRIVAL_MS = SECTION_LANDING_MS + PIECE_MS
 /** The spring the page glides on: a quick start and a soft stop, with no overshoot. */
 const SPRING = { stiffness: 95, damping: 19.5 }
 
+/**
+ * How long a page that jumped, under reduced motion, keeps its place, in
+ * milliseconds: what is above the section can still change height as it arrives.
+ */
+const STILL_MS = 400
+
 /** Anything the reader does to scroll for themselves. */
 const TAKES_OVER = ["wheel", "touchmove", "pointerdown", "keydown"] as const
 
@@ -162,14 +168,11 @@ export function glideToTop(element: HTMLElement, growing: () => boolean = () => 
       (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0),
     end: scroller.scrollHeight - scroller.clientHeight,
   })
-  if (prefersStill()) {
-    const { top, end } = measure()
-    scroller.scrollTop = Math.min(top, end)
-    return () => {}
-  }
+  const still = prefersStill()
+  const started = performance.now()
   let position = scroller.scrollTop
   let speed = 0
-  let last = performance.now()
+  let last = started
   let frame = 0
   const stop = (): void => {
     window.cancelAnimationFrame(frame)
@@ -183,15 +186,17 @@ export function glideToTop(element: HTMLElement, growing: () => boolean = () => 
     const aim = Math.max(0, Math.min(top, end))
     speed += (SPRING.stiffness * (aim - position) - SPRING.damping * speed) * passed
     position += speed * passed
-    if (Math.abs(aim - position) < 0.5 && Math.abs(speed) < 4) {
+    if (still || (Math.abs(aim - position) < 0.5 && Math.abs(speed) < 4)) {
       position = aim
       speed = 0
       scroller.scrollTop = aim
-      if (top <= end || !growing()) return stop()
+      const settled = !still || now - started > STILL_MS
+      if (settled && (top <= end || !growing())) return stop()
     } else scroller.scrollTop = position
     frame = window.requestAnimationFrame(move)
   }
   for (const event of TAKES_OVER) window.addEventListener(event, stop, { passive: true })
-  frame = window.requestAnimationFrame(move)
+  if (still) move(started)
+  else frame = window.requestAnimationFrame(move)
   return stop
 }
