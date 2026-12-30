@@ -124,11 +124,12 @@ export function AppShell({ children }: AppShellProps) {
       >
         {children}
       </div>
-      {/* Keeps the logo, and the top of its open menu, from moving the Mac window as the header behind them does. */}
+      {/* Keeps the logo, and the top of its open menu, from moving the window as the header behind them does.
+          On a Mac the menu's top row does move it, beside the window's buttons. */}
       <div
         aria-hidden="true"
         data-window-press=""
-        className="pointer-events-none fixed top-2.5 left-3.5 hidden size-11 nav-menu:block peer-data-open/menu:top-15 peer-data-open/menu:left-2 peer-data-open/menu:w-53"
+        className="pointer-events-none fixed top-2.5 left-3.5 hidden size-11 nav-menu:block peer-data-open/menu:top-15 peer-data-open/menu:left-2 peer-data-open/menu:w-53 window-controls:peer-data-open/menu:top-2 window-controls:peer-data-open/menu:h-24"
       />
       <nav
         data-app-bar=""

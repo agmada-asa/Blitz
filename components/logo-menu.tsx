@@ -171,8 +171,10 @@ export function LogoMenu({
           !open && "invisible scale-95 opacity-0 duration-120"
         )}
       >
-        {/* Only while it is open, or it could take presses meant for the page's header. */}
-        {open ? <div data-window-drag="" className="absolute inset-x-0 top-0 h-13" /> : null}
+        {/* Only while it is open, or it could take presses meant for the page's header. Without the
+            window's buttons there it is the logo's place, and moving the window from it would take
+            the pointer off the logo, which closes the menu. */}
+        {open ? <div data-window-drag="" className="absolute inset-x-0 top-0 hidden h-13 window-buttons:block" /> : null}
         <nav
           aria-label="Primary navigation"
           className="flex flex-col gap-0.5"
