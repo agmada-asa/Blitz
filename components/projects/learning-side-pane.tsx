@@ -2,11 +2,12 @@
 
 /** Hosts source citations, card chats, and passage chats in one responsive side panel. */
 
-import { useSyncExternalStore } from "react"
+import { useState, useSyncExternalStore } from "react"
 
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
 import {
+  CloseSourceButton,
   SourceReader,
   type LearningSourceSelection,
   type SourceSelection,
@@ -21,6 +22,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs"
 import type { Id } from "@/convex/_generated/dataModel"
+import { cn } from "@/lib/utils"
 
 /** Identifies which learning tool is visible in the side panel. */
 export type LearningSidePaneTab = "source" | "chat"
@@ -121,8 +123,13 @@ export function LearningSidePane({
     getDesktopSnapshot,
     getServerSnapshot
   )
-  // A lone chat has nothing to switch to, so its title row carries the close button.
+  // One of them alone has nothing to switch to, so its own header carries the close button.
   const chatOnly = chatOpen && !sourceSelection
+  const tabbed = chatOpen && Boolean(sourceSelection)
+  const onChat = activeTab === "chat"
+  /** Where the chat puts its buttons, in the row with the tabs. */
+  const [chatActions, setChatActions] = useState<HTMLElement | null>(null)
+  const closeLabel = `Close ${onChat ? "Ask Blitz" : "source"}`
   /** What the chat is about, unless it is a lesson's side chat. */
   const subject = chatCard ?? chatPassage
   const tabs = (
@@ -131,33 +138,46 @@ export function LearningSidePane({
       onValueChange={(value) => onTabChange(value as LearningSidePaneTab)}
       className="flex min-h-0 flex-1 gap-0"
     >
-      {chatOnly ? null : (
-        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
-          <TabsList className="h-9 w-auto justify-start">
-            {sourceSelection ? (
-              <TabsTrigger value="source">Source</TabsTrigger>
-            ) : null}
-            {chatOpen ? <TabsTrigger value="chat">Ask Blitz</TabsTrigger> : null}
+      {tabbed ? (
+        <header
+          data-window-drag=""
+          // The narrowest phones have room for all of it only with the buttons closer together.
+          className="group/tabs flex h-14 shrink-0 items-center justify-between gap-1 pr-2 pl-3 max-[24rem]:gap-0 max-[24rem]:[&_[data-size=icon-pill]]:w-9"
+        >
+          {/* The chat's find bar needs the whole row while it is open. */}
+          <TabsList className={cn("shrink-0", onChat && "group-has-[[role=search]]/tabs:hidden")}>
+            <TabsTrigger value="source" className="max-[22.5rem]:px-2">Source</TabsTrigger>
+            <TabsTrigger value="chat" className="max-[22.5rem]:px-2">Ask Blitz</TabsTrigger>
           </TabsList>
+          <div
+            ref={setChatActions}
+            className={cn("flex min-w-0 flex-1 items-center justify-end gap-1 max-[24rem]:gap-0", !onChat && "hidden")}
+          />
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="shrink-0 gap-1.5 px-2 text-muted-foreground"
+            size="icon-pill"
+            className={cn(
+              "text-muted-foreground hover:text-foreground",
+              onChat && "group-has-[[role=search]]/tabs:hidden"
+            )}
+            aria-label={closeLabel}
+            title={closeLabel}
             onClick={onCloseTab}
           >
-            <CancelIcon size={15} aria-hidden="true" />
-            Close {activeTab === "source" ? "source" : "Ask Blitz"}
+            <CancelIcon aria-hidden="true" />
           </Button>
         </header>
-      )}
+      ) : null}
       {sourceSelection ? (
         <TabsContent
           value="source"
           forceMount
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
+          className="relative mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
         >
+          {tabbed ? null : <CloseSourceButton onClick={onCloseTab} />}
           <SourceReader
+            underTabs={tabbed}
             key={
               "kind" in sourceSelection
                 ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`
@@ -187,7 +207,8 @@ export function LearningSidePane({
             onChatDeleted={subject?.onChatDeleted}
             onDraftEdited={subject?.onDraftEdited}
             embedded
-            showing={chatOnly || activeTab === "chat"}
+            showing={chatOnly || onChat}
+            actionsSlot={tabbed ? chatActions : undefined}
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}
           />

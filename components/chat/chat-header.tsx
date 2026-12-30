@@ -17,6 +17,7 @@ import {
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
+import { createPortal } from "react-dom"
 
 import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-context"
 import type { ChatHistoryItem } from "@/components/chat/chat-history"
@@ -139,6 +140,7 @@ function ChatActionsMenu({
  * @param props.find - Finds words in the chat, when it has any. Its bar goes in the row, and takes all of it where that is narrow.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
  * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
+ * @param props.actionsSlot - The place for the buttons in the owning panel's row of tabs, when it has one. The tabs stand in for the title.
  */
 export function ChatHeader({
   chat,
@@ -156,6 +158,7 @@ export function ChatHeader({
   onExport,
   find,
   onClose,
+  actionsSlot,
   project,
 }: {
   chat: SavedChat | null | undefined
@@ -173,11 +176,85 @@ export function ChatHeader({
   onExport: () => void
   find: Find | undefined
   onClose?: () => void
+  actionsSlot?: HTMLElement | null
   project?: ProjectLook
 }) {
   const showIcon = useIconsShown("chats")
   /** Leaves the row to the find bar where there is no room for both. */
   const besideFind = find?.isOpen && (embedded ? "hidden" : "max-md:hidden")
+  const inTabs = actionsSlot !== undefined
+  const row = (
+    <>
+      <div className={cn("flex min-w-0 flex-1 items-center gap-1", inTabs && "relative justify-end", besideFind)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-pill"
+          className={cn(!embedded && "md:hidden", inTabs && "text-muted-foreground hover:text-foreground")}
+          aria-label={embedded ? "Open chat history" : "Back to chats"}
+          onClick={onOpenHistory}
+        >
+          {embedded ? (
+            <HugeiconsIcon icon={Menu01Icon} strokeWidth={1.8} />
+          ) : (
+            <ArrowLeftIcon aria-hidden="true" />
+          )}
+        </Button>
+        {project && showIcon && !inTabs ? (
+          <ProjectIcon project={project} size="sm" className="mr-1.5 ml-1 md:ml-0" />
+        ) : null}
+        <h1 className={inTabs ? "sr-only" : "min-w-0 flex-1 truncate text-[17px] font-semibold md:text-base"}>
+          {chat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
+        </h1>
+        {newChatPage ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-pill"
+            className={cn(
+              "text-muted-foreground hover:text-foreground",
+              embedded ? !chat && "hidden" : "md:hidden"
+            )}
+            aria-label="New chat"
+            title="New chat"
+            disabled={newChatDisabled}
+            onClick={onNewChat}
+          >
+            <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
+          </Button>
+        )}
+      </div>
+      {find?.isOpen ? (
+        <FindBar find={find} className={cn("ml-1", !embedded && "md:mr-1 md:w-75 md:shrink-0")} />
+      ) : null}
+      {chat ? (
+        // Out of sight rather than gone, since the bar opens from this menu as it closes.
+        <div className={cn("shrink-0", besideFind)}>
+          <ChatActionsMenu
+            chat={chat}
+            listed={listed}
+            management={management}
+            find={find}
+            onShowMessages={onShowMessages}
+            onExport={onExport}
+          />
+        </div>
+      ) : null}
+      {onClose ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-pill"
+          className={cn("text-muted-foreground hover:text-foreground", besideFind)}
+          aria-label="Close Ask Blitz"
+          title="Close Ask Blitz"
+          onClick={onClose}
+        >
+          <CancelIcon aria-hidden="true" />
+        </Button>
+      ) : null}
+    </>
+  )
   return (
     <header
       className={cn(
@@ -193,88 +270,26 @@ export function ChatHeader({
           "window-controls:nav-sidebar:lg:absolute window-controls:nav-sidebar:lg:inset-x-0 window-controls:nav-sidebar:lg:top-0"
       )}
     >
-      <div
-        data-window-drag=""
-        className={cn(
-          "flex items-center gap-1 pr-2 pl-1",
-          embedded
-            ? "h-14"
-            : [
-                "h-14 md:h-16 md:pr-3.5 md:pl-8 nav-menu:pr-[calc(0.875rem+var(--header-end))]",
-                "nav-sidebar:h-13.5 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
-                // The logo's menu is above the list of chats, which a source takes the place of.
-                !listShown && "nav-menu:pl-19",
-              ]
-        )}
-      >
-        <div className={cn("flex min-w-0 flex-1 items-center gap-1", besideFind)}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-pill"
-            className={cn(!embedded && "md:hidden")}
-            aria-label={embedded ? "Open chat history" : "Back to chats"}
-            onClick={onOpenHistory}
-          >
-            {embedded ? (
-              <HugeiconsIcon icon={Menu01Icon} strokeWidth={1.8} />
-            ) : (
-              <ArrowLeftIcon aria-hidden="true" />
-            )}
-          </Button>
-          {project && showIcon ? (
-            <ProjectIcon project={project} size="sm" className="mr-1.5 ml-1 md:ml-0" />
-          ) : null}
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-base">
-            {chat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
-          </h1>
-          {newChatPage ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-pill"
-              className={cn(
-                "text-muted-foreground hover:text-foreground",
-                embedded ? !chat && "hidden" : "md:hidden"
-              )}
-              aria-label="New chat"
-              title="New chat"
-              disabled={newChatDisabled}
-              onClick={onNewChat}
-            >
-              <HugeiconsIcon icon={PlusIcon} strokeWidth={1.8} />
-            </Button>
+      {inTabs ? (
+        actionsSlot && createPortal(row, actionsSlot)
+      ) : (
+        <div
+          data-window-drag=""
+          className={cn(
+            "flex items-center gap-1 pr-2 pl-1",
+            embedded
+              ? "h-14"
+              : [
+                  "h-14 md:h-16 md:pr-3.5 md:pl-8 nav-menu:pr-[calc(0.875rem+var(--header-end))]",
+                  "nav-sidebar:h-13.5 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
+                  // The logo's menu is above the list of chats, which a source takes the place of.
+                  !listShown && "nav-menu:pl-19",
+                ]
           )}
+        >
+          {row}
         </div>
-        {find?.isOpen ? (
-          <FindBar find={find} className={cn("ml-1", !embedded && "md:mr-1 md:w-75 md:shrink-0")} />
-        ) : null}
-        {chat ? (
-          // Out of sight rather than gone, since the bar opens from this menu as it closes.
-          <div className={cn("shrink-0", besideFind)}>
-            <ChatActionsMenu
-              chat={chat}
-              listed={listed}
-              management={management}
-              find={find}
-              onShowMessages={onShowMessages}
-              onExport={onExport}
-            />
-          </div>
-        ) : null}
-        {onClose ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-pill"
-            className={cn("text-muted-foreground hover:text-foreground", besideFind)}
-            aria-label="Close Ask Blitz"
-            onClick={onClose}
-          >
-            <CancelIcon aria-hidden="true" />
-          </Button>
-        ) : null}
-      </div>
+      )}
       {/* The row only appears when there is something in it; the chat's own project adds nothing. */}
       {context.length || lessonProjectId ? (
         <div
