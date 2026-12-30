@@ -270,7 +270,7 @@ Blitz updates itself, and your projects and progress stay in place. [What's new]
 
 These apply to Blitz installed from GitHub. The downloaded Mac app doesn't have them.
 
-- **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows, press **Alt** to show the menus, then choose it in the Blitz menu.
+- **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows and Linux, you can also press **Alt** and choose it in the Blitz menu.
 - If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.
 - **Beta updates**, in the same place, gives you changes as soon as they're added, before they're fully tested. If you turn it off, Blitz stays as it is until the next version comes out.
 
