@@ -99,12 +99,12 @@
 @utility composer-fade {
   background: linear-gradient(
     to top,
-    var(--background) 20%,
-    color-mix(in oklab, var(--background) 82%, transparent) 55%,
+    var(--background) 50%,
+    color-mix(in oklab, var(--background) 90%, transparent) 75%,
     transparent
   );
   backdrop-filter: blur(3px);
-  mask: linear-gradient(to top, #000 60%, transparent);
+  mask: linear-gradient(to top, #000 75%, transparent);
 }
 
 /* A scrolling part of a page that starts at the top of the window, behind the
