@@ -63,6 +63,7 @@ async function fileText(ctx: Pick<QueryCtx, "db">, source: Doc<"sources">, quest
   /** Whether the row keeps only the start of the file, as it does for a whole book. */
   const partial = Boolean(last && last.endOffset > source.extractedText.length)
   return {
+    sourceId: source._id,
     filename: source.filename,
     text: source.extractedText,
     partial,

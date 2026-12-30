@@ -465,7 +465,7 @@ export type SourcePlacement =
   | { kind: "unsorted" }
 
 /** Returns the IDs of sources uploaded as exam papers or their solutions. */
-async function examSourceIds(
+export async function examSourceIds(
   ctx: Pick<QueryCtx, "db">,
   projectId: Id<"projects">
 ): Promise<Set<string>> {

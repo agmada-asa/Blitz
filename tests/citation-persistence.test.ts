@@ -40,7 +40,7 @@ class MemoryDb {
   async insert(table: string, data: Record<string, unknown>) {
     return this.seed(table, data)
   }
-  /** Supports chained equality filters, chronological ordering, and bounded reads. */
+  /** Supports chained equality filters, chronological ordering, bounded reads, and pages. */
   query(table: string) {
     const filters: Array<[string, unknown]> = []
     let direction = 1
@@ -60,6 +60,12 @@ class MemoryDb {
       order: (order: string) => {
         direction = order === "desc" ? -1 : 1
         return chain
+      },
+      paginate: async ({ numItems, cursor }: { numItems: number; cursor: string | null }) => {
+        const all = await chain.take(Infinity)
+        const start = Number(cursor ?? 0)
+        const end = start + numItems
+        return { page: all.slice(start, end), isDone: end >= all.length, continueCursor: String(end) }
       },
       take: async (limit: number) =>
         this.rows
@@ -119,9 +125,17 @@ async function handlers() {
         string,
         { _handler: Handler }
       >
+    const files =
+      (await import("../convex/courseFiles.ts")) as unknown as Record<
+        string,
+        { _handler: Handler }
+      >
     return {
       createDocument: citations.createDocument._handler,
       prepare: citations.prepare._handler,
+      addCited: citations.addCited._handler,
+      listFiles: files.list._handler,
+      fileText: files.text._handler,
       read: citations.read._handler,
       getDocument: citations.getDocument._handler,
       branch: chats.branch._handler,
@@ -308,6 +322,10 @@ test("ad hoc passages survive completion, follow-up, and branching; cross-chat r
   assert.ok(next.some((item) => item.id === citation.id))
   assert.ok(next.every((item) => item.filename !== "Paths"))
   assert.ok(next.some((item) => item.id !== citation.id && item.filename === "notes.pdf"))
+  // Every passage listed before keeps its ID, cited or not, so its text needn't be sent again.
+  const listed = new Set(citations.map((item) => item.id))
+  assert.ok(next.filter((item) => item.filename === "notes.pdf").every((item) => listed.has(item.id)))
+  assert.equal(new Set(next.map((item) => item.id)).size, next.length)
 })
 
 test("project chunk references keep their page, reject other projects, and retain deleted-source snapshots", async () => {
@@ -674,4 +692,126 @@ test("a mention is saved with its message, cited from the file itself, copied to
     { chatId: started.chatId, message: "Never mind", attachments: [], clientMessageId: "two", editOf: asked._id }
   )
   assert.deepEqual(saved(started.chatId), [])
+})
+
+/** A chat in a project whose reply is being written, after the learner's message. */
+async function runningChat(db: MemoryDb) {
+  const projectId = db.seed("projects", { title: "Networks" })
+  const chatId = db.seed("workspaceChats", { projectId, status: "running" })
+  db.seed("workspaceChatMessages", { chatId, role: "user", content: "Why?", clientMessageId: "now", createdAt: 5 })
+  const messageId = db.seed("workspaceChatMessages", { chatId, role: "assistant", status: "running", content: "", createdAt: 5 })
+  await db.patch(chatId, { activeMessageId: messageId })
+  return { projectId, chatId, messageId }
+}
+
+/** Pages about nothing in particular, one of which names a topic. */
+const pages = (count: number, topic: string) =>
+  Array.from(
+    { length: count },
+    (_, index) => `[Page ${index + 1}]\n${index === count - 2 ? `${topic}. ` : ""}${"Words go here. ".repeat(60)}`
+  ).join("\n\n")
+
+test("an agent that opens files is sent only the closest passages, and a short attached file whole", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { projectId, chatId, messageId } = await runningChat(db)
+  const attach = (label: string, text: string, clientMessageId: string) =>
+    db.seed("workspaceChatAttachments", { chatId, kind: "link", label, text, clientMessageId, createdAt: 4 })
+  attach("long.html", pages(40, "Slow start doubles the window"), "now")
+  attach("short.txt", "[Page 1]\nBring a calculator.\n\n[Page 2]\nNo phones.", "now")
+  attach("old.html", pages(40, "An old page"), "before")
+  /** What the reply is given for a question. */
+  const prepare = async (question: string, brief: boolean) =>
+    (await api.prepare({ db }, { chatId, messageId, question, chunkIds: [], ...(brief ? { brief } : {}) })) as Array<{
+      id: string
+      filename: string
+      label: string
+      text: string
+    }>
+  const close = await prepare("How does slow start change the window?", true)
+  const from = (filename: string) => close.filter((item) => item.filename === filename).map(({ label }) => label)
+  assert.deepEqual(from("short.txt"), ["Page 1", "Page 2"])
+  assert.deepEqual(from("long.html"), ["Page 39"])
+  assert.deepEqual(from("old.html"), [])
+  // Words that name no topic bring nothing but the start of what was just attached.
+  assert.deepEqual(
+    (await prepare("Explain that again please", true)).map(({ label }) => label).sort(),
+    ["Page 1", "Page 1", "Page 2"]
+  )
+  // A question about a page goes there.
+  assert.ok((await prepare("What is on page 17?", true)).some(({ filename, label }) => filename === "long.html" && label === "Page 17"))
+  // A lesson, or a reply in a call, has to be written from the passages alone.
+  assert.ok((await prepare("How does slow start change the window?", false)).length > 30)
+  assert.ok(projectId)
+})
+
+test("a passage the agent found itself can be cited, and a made-up or foreign one can't", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { projectId, chatId, messageId } = await runningChat(db)
+  const kept = pages(6, "Congestion control")
+  const week = db.seed("sources", { projectId, filename: "week1.pdf", kind: "pdf", extractedText: kept })
+  const book = db.seed("sources", { projectId, role: "reference", filename: "book.pdf", kind: "pdf", extractedText: "[Page 1]\nPreface." })
+  db.seed("sourceChunks", {
+    projectId,
+    sourceId: book,
+    ordinal: 9,
+    text: "Routers drop packets.",
+    startOffset: 900,
+    endOffset: 921,
+    references: [{ kind: "page", label: "Page 44", value: "44", startOffset: 880, endOffset: 1_000 }],
+  })
+  const elsewhere = db.seed("projects", { title: "Another module" })
+  const foreign = db.seed("sources", { projectId: elsewhere, filename: "secret.md", kind: "markdown", extractedText: "Private words." })
+
+  const listed = (await api.listFiles({ db }, { projectId, cursor: null })) as {
+    title: string
+    files: Array<{ filename: string; key: string; group: { title: string } }>
+    cursor: string | null
+  }
+  assert.deepEqual(
+    listed.files.map(({ filename, group }) => [filename, group.title]),
+    [["week1.pdf", "Not in a unit"], ["book.pdf", "Books for the whole module"]]
+  )
+  const [weekKey, bookKey] = listed.files.map(({ key }) => key)
+  const text = (await api.fileText({ db }, { sourceId: book, cursor: null })) as { key: string; sections: Array<{ ordinal: number }> }
+  assert.equal(text.key, bookKey)
+  assert.deepEqual(text.sections.map(({ ordinal }) => ordinal), [9])
+
+  const other = (await api.listFiles({ db }, { projectId: elsewhere, cursor: null })) as typeof listed
+  const cite = (id: string, sourceId?: string) => api.addCited({ db }, { chatId, messageId, cited: [{ id, sourceId }] })
+  assert.deepEqual(await cite(`${weekKey}_4`, week), [`${weekKey}_4`])
+  assert.deepEqual(await cite(`${bookKey}_c9_0`, book), [`${bookKey}_c9_0`])
+  for (const [id, sourceId] of [
+    [`${weekKey}_99`, week],
+    [`${bookKey}_c10_0`, book],
+    [`${other.files[0].key}_0`, foreign],
+    ["p_1", undefined],
+  ] as const)
+    assert.deepEqual(await cite(id, sourceId), [], id)
+  const saved = (await db.get(messageId))!.citations as Array<{ filename: string; label: string; page?: number }>
+  assert.deepEqual(
+    saved.map(({ filename, page }) => [filename, page]),
+    [["week1.pdf", 5], ["book.pdf", 44]]
+  )
+  const read = (await api.read({ db }, { chatId, messageId, citationId: `${bookKey}_c9_0` })) as { text: string }
+  assert.equal(read.text, "Routers drop packets.")
+
+  // Once the file's text has changed, an ID from its old copy leads nowhere.
+  await db.patch(week, { extractedText: `${kept} Added.` })
+  await db.patch(messageId, { citations: [] })
+  assert.deepEqual(await cite(`${weekKey}_4`, week), [])
+})
+
+test("a reply can cite what an earlier message gave it, without it being listed again", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, messageId } = await runningChat(db)
+  // An ID from before passages had lasting ones.
+  const passage = { id: "ab12lx9k3f20_3", filename: "old.pdf", label: "Page 3", text: "Old words.", startOffset: 0, endOffset: 10 }
+  db.seed("workspaceChatMessages", { chatId, role: "assistant", status: "completed", content: "", citations: [passage], createdAt: 1 })
+  assert.deepEqual(await api.addCited({ db }, { chatId, messageId, cited: [{ id: passage.id }] }), [passage.id])
+  assert.deepEqual((await db.get(messageId))!.citations, [passage])
+  await db.patch(messageId, { status: "completed" })
+  await assert.rejects(async () => api.addCited({ db }, { chatId, messageId, cited: [{ id: "x_1" }] }), /no longer active/)
 })

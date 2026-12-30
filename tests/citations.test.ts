@@ -79,6 +79,23 @@ test("links resolve only within the saved reply allowlist", () => {
   assert.match(prompt, /citation:message_1/)
 })
 
+test("a passage the conversation already holds is listed by how it starts, under the same target", () => {
+  const passage = (id: string, text: string) => ({
+    id,
+    filename: "notes.pdf",
+    ...sourcePassages(`[Page 8]\n${text}`)[0],
+  })
+  const old = passage("a_1", `Old ${"passage ".repeat(40)}ends here.`)
+  const added = passage("b_1", `New ${"material ".repeat(40)}ends there.`)
+  const mixed = citationPrompt([old, added], new Set(["a_1", "elsewhere_1"]))
+  assert.match(mixed, /ends there/)
+  assert.doesNotMatch(mixed, /ends here/)
+  assert.match(mixed, /EARLIER PASSAGES JSON BEGIN\n.*"citation:a_1".*"starts":"\[Page 8\]\\nOld passage/)
+  assert.doesNotMatch(mixed, /elsewhere_1/)
+  assert.doesNotMatch(citationPrompt([old], new Set(["a_1"])), /CITATION PASSAGES JSON/)
+  assert.doesNotMatch(citationPrompt([old, added]), /EARLIER PASSAGES/)
+})
+
 test("citation prompts distinguish unavailable source evidence from general knowledge", () => {
   const citation = {
     id: "message_1",

@@ -1,18 +1,15 @@
-/** Supplies bounded project and card source snapshots to the workspace chat route. */
+/** Supplies project titles and bounded card snapshots to the workspace chat route. */
 
 import { query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
 import { quizFromItem } from "./quizFields"
-import { retrieveProjectContext } from "./sourceRetrieval"
 import { cutText } from "../lib/cut-text"
 import { correctAnswerText } from "../lib/drill"
 import { cardOptionsForDisplay } from "../lib/option-order"
 
 /** Maximum projects that one workspace chat turn may attach. */
 const MAX_PROJECTS = 3
-/** Maximum source characters returned across all attached projects. */
-const MAX_CONTEXT_CHARACTERS = 48_000
 /** Maximum source characters returned for one card attachment. */
 const MAX_CARD_CONTEXT_CHARACTERS = 48_000
 
@@ -54,59 +51,24 @@ async function requirePreparedCard(
   }
 }
 
-/** Loads real project titles and bounded ready-source text for one chat turn. */
+/**
+ * Loads the real titles of the projects a chat turn draws on. Their files are
+ * listed by `courseFiles.list` and searched by `chatCitations.projectPassages`.
+ */
 export const getProjects = query({
-  args: {
-    projectIds: v.array(v.id("projects")),
-    question: v.optional(v.string()),
-  },
-  handler: async (ctx, { projectIds, question }) => {
+  args: { projectIds: v.array(v.id("projects")) },
+  handler: async (ctx, { projectIds }) => {
     if (projectIds.length > MAX_PROJECTS)
       throw new Error(`Attach at most ${MAX_PROJECTS} projects`)
     if (new Set(projectIds).size !== projectIds.length)
       throw new Error("Attached projects must be unique")
-
-    let remaining = MAX_CONTEXT_CHARACTERS
-    const projects = []
-    for (const projectId of projectIds) {
-      const project = await ctx.db.get(projectId)
-      if (!project) throw new Error("An attached project was not found")
-      // Search the indexed library instead of attaching source prefixes. Old
-      // projects still load; their text becomes searchable after legacy export.
-      const retrieved =
-        question?.trim() && remaining > 0
-          ? await retrieveProjectContext(
-              ctx,
-              projectId,
-              question.slice(0, 500),
-              {
-                maxChars: Math.min(16_000, remaining),
-                neighborRadius: 1,
-              }
-            )
-          : { results: [] }
-      const boundedSources = retrieved.results.map(({ text, citation }) => {
-        const labels = citation.references.map((reference) => reference.label)
-        const extractedText = text.slice(0, remaining)
-        remaining -= extractedText.length
-        return {
-          filename: citation.sourceFilename,
-          kind: "text" as const,
-          extractedText,
-          citation: [
-            citation.sourceFilename,
-            ...new Set(labels),
-            `chunk ${citation.ordinal + 1}`,
-          ].join(", "),
-        }
+    return Promise.all(
+      projectIds.map(async (projectId) => {
+        const project = await ctx.db.get(projectId)
+        if (!project) throw new Error("An attached project was not found")
+        return { id: project._id, title: project.title }
       })
-      projects.push({
-        id: project._id,
-        title: project.title,
-        sources: boundedSources,
-      })
-    }
-    return projects
+    )
   },
 })
 
