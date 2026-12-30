@@ -88,6 +88,19 @@ test("what was read stays read when writing finishes, until the page is scrolled
   assert.deepEqual(next(1800), [100, 65, 0])
 })
 
+test("a part that arrives already written doesn't empty the one just read", () => {
+  const follow = followReading()
+  const shares = (place: Partial<typeof PAGE>) => [...follow({ ...PAGE, ...place }).values()].map((share) => Math.round(share * 100))
+  const [a, b, c] = PAGE.parts
+  // At the end of b, with nothing after it.
+  const end = b!.bottom - PAGE.height
+  assert.deepEqual(shares({ parts: [a!, b!], scrollTop: end, scrollHeight: b!.bottom }), [100, 100])
+  assert.deepEqual(shares({ parts: [a!, b!, c!], scrollTop: end }), [100, 100, 0])
+  assert.deepEqual(shares({ parts: [a!, b!, c!], scrollTop: end + 50 }), [100, 100, 0])
+  // Scrolling back up shows where the page is again.
+  assert.ok(shares({ parts: [a!, b!, c!], scrollTop: end - 100 })[1]! < 100)
+})
+
 test("a page nothing was written on always shows where it is", () => {
   const follow = followReading()
   assert.equal(follow({ ...PAGE, scrollTop: 0, scrollHeight: 600 }).get("a"), 1)

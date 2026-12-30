@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { prefersStill } from "@/lib/client/motion"
-import { nextStop, revealStops } from "@/lib/reveal-text"
+import { landingLength, nextStop, revealStops } from "@/lib/reveal-text"
 
 /** The time between phrases, in milliseconds. */
 const STEP_MS = 85
@@ -20,20 +20,36 @@ const QUIET_MS = 700
 /**
  * @param text What has been written so far.
  * @param streaming Whether more is coming.
- * @returns What to show of it, and whether there is more to come, which goes on
- *   for a moment after the writing has ended.
+ * @param landingMs For a reply that has just been asked for: if it was partly
+ *   written already, that part is shown at once, and the rest starts to follow
+ *   this long after. Left out, no reply lands.
+ * @returns What to show of it, whether there is more to come, which goes on for
+ *   a moment after the writing has ended, and whether its beginning landed.
  */
-export function useSmoothText(text: string, streaming: boolean): { shown: string; writing: boolean } {
+export function useSmoothText(
+  text: string,
+  streaming: boolean,
+  landingMs?: number
+): { shown: string; writing: boolean; landed: boolean } {
   /** How much of which text is on screen. */
-  const [place, setPlace] = useState({ text, length: text.length })
+  const [place, setPlace] = useState(() => {
+    const landed = landingMs === undefined ? 0 : landingLength(text, streaming)
+    return { text, length: landed || (landingMs === undefined ? text.length : 0), landed: landed > 0 }
+  })
   /** The text the server has been quiet since. */
   const [quietAt, setQuietAt] = useState<string>()
   const steppedAt = useRef(0)
 
   // An answer that was replaced, or taken back to an earlier point, isn't being written on from here.
   const carriesOn = text === place.text || text.startsWith(place.text.slice(0, place.length))
-  const length = carriesOn ? Math.min(place.length, text.length) : text.length
-  if (text !== place.text) setPlace({ text, length })
+  const arrived = landingMs !== undefined && !place.text.trim() && text !== place.text ? landingLength(text, streaming) : 0
+  const length = arrived || (carriesOn ? Math.min(place.length, text.length) : text.length)
+  const landed = place.landed || arrived > 0
+  if (text !== place.text) setPlace({ text, length, landed })
+
+  useEffect(() => {
+    if (landed && landingMs) steppedAt.current = performance.now() + landingMs - STEP_MS
+  }, [landed, landingMs])
 
   const isFinal = !streaming || quietAt === text
   const stops = useMemo(() => (length < text.length ? revealStops(text, isFinal) : []), [text, length, isFinal])
@@ -46,7 +62,7 @@ export function useSmoothText(text: string, streaming: boolean): { shown: string
     const timer = window.setTimeout(
       () => {
         steppedAt.current = performance.now()
-        setPlace((current) => (current.text === text ? { text, length: next } : current))
+        setPlace((current) => (current.text === text ? { ...current, length: next } : current))
       },
       Math.max(0, steppedAt.current + STEP_MS - performance.now())
     )
@@ -59,5 +75,5 @@ export function useSmoothText(text: string, streaming: boolean): { shown: string
     return () => window.clearTimeout(timer)
   }, [text, streaming])
 
-  return { shown: text.slice(0, length), writing: streaming || length < text.length }
+  return { shown: text.slice(0, length), writing: streaming || length < text.length, landed }
 }

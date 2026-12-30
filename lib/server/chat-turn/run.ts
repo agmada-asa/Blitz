@@ -208,20 +208,34 @@ type ReplyOptions = {
   teach: boolean
   features: ProviderThreadFeatures
   signal: AbortSignal
+  /** A lesson section already being written, in place of the first attempt. */
+  ahead?: { result: Promise<CardChatResult> }
+}
+
+/** The first attempt's prompt, with what it may cite and any rules it is told again. */
+export function firstPrompt({
+  plan,
+  citations,
+  rules,
+}: Pick<ReplyOptions, "citations" | "rules"> & {
+  plan: Pick<SessionPlan, "prompt" | "restated">
+}): string {
+  return [
+    plan.prompt,
+    plan.restated ? citations.whole : citations.carriedOn,
+    // The rules go after the message, where a move to another provider leaves them out.
+    ...(rules ? [rules] : []),
+  ].join("\n\n")
 }
 
 /** Runs the reply's first attempt, falling back to replay when the saved session is gone. */
 async function firstAttempt(options: ReplyOptions): Promise<CardChatResult> {
   const { run, turn, plan, prompts, citations, native, attempt } = options
+  if (options.ahead) return options.ahead.result
   /** Starts a new session from the chat's transcript. */
   const replay = async (): Promise<CardChatResult> =>
     run(`${await prompts.withReplay()}\n\n${citations.whole}`)
-  // The rules go after the message, where a move to another provider leaves them out.
-  const prompt = [
-    plan.prompt,
-    plan.restated ? citations.whole : citations.carriedOn,
-    ...(options.rules ? [options.rules] : []),
-  ].join("\n\n")
+  const prompt = firstPrompt(options)
   try {
     return await run(prompt, {
       ...(plan.threadId ? { threadId: plan.threadId } : {}),

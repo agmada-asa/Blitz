@@ -43,7 +43,7 @@ import {
 import { chatVizStates } from "./vizStates"
 
 /** Maximum assistant reply retained for one persisted message. */
-const MAX_REPLY_LENGTH = 250_000
+export const MAX_REPLY_LENGTH = 250_000
 /** Maximum messages copied into a user-created chat branch. */
 const MAX_BRANCH_MESSAGES = 200
 /** Maximum attachments copied into a user-created chat branch. */
@@ -140,6 +140,24 @@ export async function queueRuntimeThreadDeletion(
       attempts: 0,
       createdAt: Date.now(),
     })
+  }
+}
+
+/**
+ * Throws away the section written ahead for a lesson, with the session it was
+ * written in. Does nothing for a chat without one.
+ */
+export async function dropPreparedSection(
+  ctx: MutationCtx,
+  chatId: Id<"workspaceChats">
+): Promise<void> {
+  const sections = await ctx.db
+    .query("preparedSections")
+    .withIndex("by_chat", (index) => index.eq("chatId", chatId))
+    .take(10)
+  for (const { _id, providerId, providerSessionId } of sections) {
+    await queueRuntimeThreadDeletion(ctx, { providerId, providerSessionId })
+    await ctx.db.delete(_id)
   }
 }
 
@@ -527,7 +545,10 @@ export async function runDeletion(
   ctx: MutationCtx,
   plan: DeletionPlan
 ): Promise<void> {
-  for (const chat of plan.chats) await queueRuntimeThreadDeletion(ctx, chat)
+  for (const chat of plan.chats) {
+    await queueRuntimeThreadDeletion(ctx, chat)
+    await dropPreparedSection(ctx, chat._id)
+  }
   for (const id of plan.rows) await ctx.db.delete(id)
   if (plan.chats.length)
     await ctx.scheduler.runAfter(0, internal.workspaceChats.purgeChatUploads, {
@@ -824,7 +845,12 @@ export const liveReply = query({
 export const startTurn = mutation({
   args: startTurnFields,
   handler: async (ctx, args) => {
-    if (!args.editOf || !args.chatId) return startChatTurn(ctx, args)
+    if (!args.editOf || !args.chatId) {
+      const started = await startChatTurn(ctx, args)
+      // The lesson has gone another way than the section written ahead for it.
+      if (args.chatId) await dropPreparedSection(ctx, args.chatId)
+      return started
+    }
     const { titled } = await takeBackForEdit(ctx, args.chatId, args.editOf, args)
     const started = await startChatTurn(ctx, args)
     if (!titled) return started
@@ -1171,6 +1197,43 @@ async function releaseThread(
   else await queueRuntimeThreadDeletion(ctx, { replacedThread: thread })
 }
 
+/**
+ * Gives the replies a copied session came with their new turn IDs. Claude Code
+ * renames a copy's turns, so the saved ones would find nothing in it.
+ */
+export async function renameCopiedTurns(
+  ctx: MutationCtx,
+  chatId: Id<"workspaceChats">,
+  copiedTurns: readonly { from: string; to: string }[]
+): Promise<void> {
+  const copies = new Map(copiedTurns.map(({ from, to }) => [from, to]))
+  const earlier = await ctx.db
+    .query("workspaceChatMessages")
+    .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
+    .collect()
+  for (const { _id, providerTurnId: saved, codexTurnId } of earlier) {
+    const copy = copies.get(saved ?? codexTurnId ?? "")
+    if (copy)
+      await ctx.db.patch(_id, { providerTurnId: boundedText(copy, "Provider turn ID", 200) })
+  }
+}
+
+/**
+ * Moves a lesson into the copy of its session that its next section was written
+ * in: the session it leaves is deleted, and the copy takes the chat's title.
+ * The caller saves the new session's ID.
+ */
+export async function adoptThread(
+  ctx: MutationCtx,
+  chat: Doc<"workspaceChats">,
+  providerId: string,
+  providerSessionId: string
+): Promise<void> {
+  const left = runtimeThreadOf(chat)
+  if (left && left.threadId !== providerSessionId) await releaseThread(ctx, chat._id, left)
+  await queueRuntimeThreadRename(ctx, { ...chat, providerId, providerSessionId })
+}
+
 /** Persists accepted provider identifiers before streaming or completion can fail. */
 export const bindTurn = mutation({
   args: {
@@ -1184,6 +1247,8 @@ export const bindTurn = mutation({
     codexTurnId: v.optional(v.string()),
     /** New IDs of the turns a copied session came with, for the replies they wrote. */
     copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
+    /** The session is a copy of the chat's own, which it takes the place of. */
+    replacesSession: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const chat = await ctx.db.get(args.chatId)
@@ -1208,18 +1273,7 @@ export const bindTurn = mutation({
     const now = Date.now()
     // Any copy has been made by now, and this chat doesn't go back to the thread from before an edit.
     if (chat.replacedThread) await releaseThread(ctx, chat._id, chat.replacedThread)
-    if (args.copiedTurns?.length) {
-      const copies = new Map(args.copiedTurns.map(({ from, to }) => [from, to]))
-      const earlier = await ctx.db
-        .query("workspaceChatMessages")
-        .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
-        .collect()
-      for (const { _id, providerTurnId: saved, codexTurnId } of earlier) {
-        const copy = copies.get(saved ?? codexTurnId ?? "")
-        if (copy)
-          await ctx.db.patch(_id, { providerTurnId: boundedText(copy, "Provider turn ID", 200) })
-      }
-    }
+    if (args.copiedTurns?.length) await renameCopiedTurns(ctx, chat._id, args.copiedTurns)
     await ctx.db.patch(message._id, {
       providerTurnId,
       ...(args.codexTurnId
@@ -1257,7 +1311,8 @@ export const bindTurn = mutation({
       updatedAt: now,
     })
     // A new runtime thread takes the chat's title; a resumed one already has it.
-    if (providerSessionId && providerSessionId !== chat.providerSessionId)
+    if (args.replacesSession) await adoptThread(ctx, chat, providerId, providerSessionId)
+    else if (providerSessionId && providerSessionId !== chat.providerSessionId)
       await queueRuntimeThreadRename(ctx, {
         ...chat,
         providerId,

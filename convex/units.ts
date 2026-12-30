@@ -41,6 +41,7 @@ import {
   unitIdsForSource,
   unitSources,
 } from "./sourceUnits"
+import { dropPreparedSection } from "./workspaceChats"
 
 /** Reference-book passages added to one Teach turn. */
 const MAX_REFERENCE_EXCERPTS = 6
@@ -636,7 +637,10 @@ export const remove = mutation({
       .query("workspaceChats")
       .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unitId))
       .collect()
-    for (const chat of chats) await ctx.db.patch(chat._id, { isArchived: true })
+    for (const chat of chats) {
+      await ctx.db.patch(chat._id, { isArchived: true })
+      await dropPreparedSection(ctx, chat._id)
+    }
     await ctx.db.delete(unitId)
   },
 })
@@ -754,6 +758,7 @@ export const restartTeach = mutation({
       if (chat.status === "running") throw new Error("Wait for the reply to finish")
       // Detach so `latestTeachChat` no longer finds it, keeping it readable in archives.
       await ctx.db.patch(chat._id, { isArchived: true, unitId: undefined })
+      await dropPreparedSection(ctx, chat._id)
     }
   },
 })

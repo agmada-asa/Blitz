@@ -33,6 +33,7 @@ import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import { cn } from "@/lib/utils"
 import { localStore } from "@/lib/client/browser-storage"
+import { NewReplies } from "@/lib/client/new-replies"
 import { StreamingSpeech } from "@/lib/client/streaming-speech"
 import { warmSpeechVoice } from "@/lib/client/speech-playback"
 import { VoiceConnection } from "@/lib/client/voice-connection"
@@ -114,28 +115,29 @@ export type ReplyReaderState = "idle" | "loading" | "playing" | "error"
 /**
  * Reads complete pieces of each growing tutor reply while `enabled`.
  *
- * Only replies written while this screen is open are read, so returning to a
+ * Only replies that come while this screen is open are read, so returning to a
  * unit does not read its history. The toggle stops a reply when reading is
  * turned off.
  *
  * @param enabled - The learner's "Read replies aloud" choice.
  * @param messages - The Teach chat's messages, oldest first.
  * @param outline - The unit outline, for section titles.
+ * @param askedId - The reply that answered the last press here, which may have been written already.
  * @returns The reader's state, its last error, a stop control, and `warm`, which loads the voice
  * ahead of the first reply.
  */
 export function useReplyReader(
   enabled: boolean,
   messages: readonly VoiceMessage[],
-  outline: TeachOutline | null
+  outline: TeachOutline | null,
+  askedId: string | undefined
 ): { state: ReplyReaderState; error: string; stop: () => void; warm: () => void } {
   const savedSettings = useQuery(api.audioSettings.get)
   const voiceId = savedSettings?.narratorVoiceId ?? DEFAULT_VOICE
   const [state, setState] = useState<ReplyReaderState>("idle")
   const [error, setError] = useState("")
   const controllerRef = useRef<AbortController | undefined>(undefined)
-  const writtenHere = useRef(new Set<string>())
-  const spoken = useRef(new Set<string>())
+  const [replies] = useState(() => new NewReplies())
 
   const stop = useCallback(() => {
     controllerRef.current?.abort()
@@ -147,10 +149,12 @@ export function useReplyReader(
   const streamId = useRef("")
   const last = messages.findLast((message) => message.role === "assistant")
   useEffect(() => {
-    if (!enabled) { stream.current?.stop(); return }
-    if (!last || savedSettings === undefined) return
-    if (last.status === "running") writtenHere.current.add(last.id)
-    if (!writtenHere.current.has(last.id) || spoken.current.has(last.id)) return
+    if (!enabled) {
+      stream.current?.stop()
+      if (last) replies.pass(last)
+      return
+    }
+    if (!last || savedSettings === undefined || !replies.reads(last, askedId)) return
     if (streamId.current !== last.id) {
       stream.current?.stop()
       const controller = new AbortController()
@@ -168,11 +172,11 @@ export function useReplyReader(
     }
     stream.current?.update(spokenReplyText(last.content, outline), last.status !== "running")
     if (last.status !== "running") {
-      spoken.current.add(last.id)
+      replies.finish(last.id)
       const current = stream.current
       void current?.done().then(() => { if (!current.failed && stream.current === current) setState("idle") })
     }
-  }, [enabled, last, outline, savedSettings, voiceId])
+  }, [enabled, last, askedId, replies, outline, savedSettings, voiceId])
 
   useEffect(() => () => controllerRef.current?.abort(), [])
 

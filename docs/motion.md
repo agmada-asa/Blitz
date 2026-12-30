@@ -21,3 +21,13 @@ Parts of Blitz move from where they were to where they are, so a change is easy 
 | `fadeWindow` (`lib/client/fade-window.ts`) | A change of theme or accent |
 
 A reply's words come in at a steady pace however unevenly they arrive (`hooks/use-smooth-text.ts`, `lib/reveal-text.ts`), and the page glides after them (`components/chat/use-follow-latest.ts`).
+
+## A section that was already written
+
+**Next** often shows a section that was [written ahead](teach.md#writing-ahead). It is laid out in full from the first frame, and `lib/client/section-reveal.ts` brings it in:
+
+- The page glides to the heading on a spring, and lets go as soon as the reader scrolls.
+- The words on the first screen fade in a phrase at a time, in reading order, within about a second. Questions, tables, code and displayed formulas rise into place. Further down, everything is already there.
+- If it was only partly written, that part arrives the same way and the rest follows as it is written.
+
+It isn't a pretend stream: it takes no longer for a long section, and can be read, answered or scrolled past straight away.

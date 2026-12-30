@@ -115,6 +115,19 @@ export const contextCompactionFields = v.object({
 })
 
 /**
+ * What a section written ahead was written from. It is thrown away once any of
+ * this has changed, because its session no longer matches the lesson's.
+ */
+export const preparedBasisFields = v.object({
+  /** The lesson's session, which the section's was copied from. */
+  sessionId: v.string(),
+  /** When that session was last compacted. */
+  compactedAt: v.optional(v.number()),
+  /** When the lesson was last updated with new files. */
+  updatedAt: v.optional(v.number()),
+})
+
+/**
  * One step an agent took during a reply (`ProviderActivityEvent`). The schema
  * and the mutation that saves steps share it, since a field only one of them
  * knew would have every save refused.

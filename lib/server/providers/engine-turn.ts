@@ -116,8 +116,14 @@ export interface EngineTurnRequest {
    * carries the original's conversation through `throughTurnId` (inclusive),
    * or all of it. Takes precedence over `threadId`. A failed copy throws a
    * `transport` error before the turn is accepted, so callers can fall back.
+   * `onCopied` is told the new thread's ID as soon as there is one, even if the
+   * turn was stopped meanwhile, for a caller that clears up after itself.
    */
-  readonly fork?: { readonly threadId: string; readonly throughTurnId?: string }
+  readonly fork?: {
+    readonly threadId: string
+    readonly throughTurnId?: string
+    readonly onCopied?: (threadId: string) => void
+  }
   /**
    * Compacts the thread before the turn runs. A compaction that fails is
    * logged and the turn runs anyway, since the runtime may still have room.
@@ -309,6 +315,24 @@ async function readContextUsage(
   } finally {
     clearTimeout(timer)
   }
+}
+
+/**
+ * Copies a saved thread into a new one, and says so once it exists.
+ *
+ * @param stopped - Whether the turn has been stopped. It doesn't wait for the
+ *   copy to open, so one that opens later is closed here, as nothing else would.
+ */
+async function copyThread(
+  engine: Engine,
+  { threadId, throughTurnId, onCopied }: NonNullable<EngineTurnRequest["fork"]>,
+  thread: ThreadOptions,
+  stopped: () => boolean
+): Promise<Thread> {
+  const copy = await engine.forkThread(threadId, { ...thread, ...(throughTurnId ? { throughTurnId } : {}) })
+  if (stopped()) await bounded(copy.close())
+  onCopied?.(copy.id)
+  return copy
 }
 
 /**
@@ -781,12 +805,7 @@ async function runTurn(
     try {
       thread = request.openThread ?? await race(
         request.fork
-          ? request.engine.forkThread(request.fork.threadId, {
-              ...request.thread,
-              ...(request.fork.throughTurnId
-                ? { throughTurnId: request.fork.throughTurnId }
-                : {}),
-            })
+          ? copyThread(request.engine, request.fork, request.thread, () => cancelReason !== undefined)
           : request.threadId
             ? request.engine.resumeThread(request.threadId, request.thread)
             : request.engine.startThread(request.thread)

@@ -190,6 +190,43 @@ study history. It is offered on Codex and Claude Code only, and never on the
 opening reply, which Claude Code cannot rewind past. If a rewind fails, the
 new reply is added after the old one instead.
 
+## Writing ahead
+
+Once a section is in the lesson, Blitz writes the next one while the learner
+reads (`writeAhead` in `lib/server/chat-turn/ahead.ts`), so **Next** shows it
+with no wait. It stays one section ahead, starts after any compaction, and only
+follows a reply: opening an old lesson writes nothing. It needs a provider that
+can copy a session, so OpenCode and Antigravity lessons are written on Next.
+
+- **On a copy.** The section is asked for exactly as Next would, on a fork of
+  the lesson's session. The lesson's messages, progress and session don't change
+  until Next is pressed, so a section nobody reads is deleted with its copy.
+- **Finished.** It waits in `preparedSections`, at most one a lesson. Next puts
+  it in the lesson (`preparedSections.take`), which carries on in the copy; the
+  old session is deleted. Then the one after it is written.
+- **Still being written.** Next starts an ordinary turn that follows the writing
+  already under way (`claimAhead`), if its session, model and whole prompt are
+  what the turn would send. Otherwise the turn asks for itself.
+- **Thrown away** when the lesson goes anywhere else: a jump, a redo, a
+  compaction, an update, a move to another provider, or a restart.
+- **Never a failure.** If it can't be written, for a usage limit or anything
+  else, only the server log says so, and Next asks for it again.
+- **Voice lessons** write ahead to be read aloud. Only a voice lesson uses such a
+  section; it can also use an ordinary one.
+- **A double click moves on once.** The section can land between the two clicks,
+  so Next is ignored for 0.7 seconds after it does (`NEXT_AGAIN_MS`).
+
+A restart of Blitz loses only a section still being written, and its copied
+session can stay behind in the Codex or Claude app. An update waits for it. A
+copy that is made but then fails to open stays behind too, as Blitz never
+learns its ID.
+
+The learner's quiz answers don't reach the tutor on Next, so nothing is lost by
+writing before they answer. In 54 lessons, the median section took 20 seconds to
+write and was read for six and a half minutes (December 2026).
+
+How it arrives is under [motion](motion.md#a-section-that-was-already-written).
+
 ## Long sessions
 
 After each turn the route saves the runtime's context usage on the chat
