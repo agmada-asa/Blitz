@@ -17,7 +17,7 @@ const DAY_MS = 86_400_000
  * Returns the local midnight that starts the day holding `timestamp`.
  * @param timestamp Milliseconds since the epoch.
  */
-function startOfLocalDay(timestamp: number): number {
+export function startOfLocalDay(timestamp: number): number {
   const date = new Date(timestamp)
   date.setHours(0, 0, 0, 0)
   return date.getTime()
@@ -53,15 +53,31 @@ export function dayGroupLabel(timestamp: number, now: number): DayGroupLabel {
 export function dayAndTime(timestamp: number, now: number, locale?: string): string {
   const date = new Date(timestamp)
   const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })
-  const label = dayGroupLabel(timestamp, now)
-  if (label === "Today" || label === "Yesterday") return `${label}, ${time}`
+  return `${dayName(date, now, locale)}, ${time}`
+}
+
+/**
+ * Names the day something happened, as "Today", "Yesterday" or "Mon 7 Dec", with the year once it
+ * isn't this one.
+ * @param timestamp When it happened, in milliseconds.
+ * @param now The current time.
+ * @param locale Formats the date; the reader's own when left out.
+ */
+export function dayLabel(timestamp: number, now: number, locale?: string): string {
+  return dayName(new Date(timestamp), now, locale, "short")
+}
+
+/** Names a day as "Today", "Yesterday" or its date, which starts with the weekday when that is given. */
+function dayName(date: Date, now: number, locale?: string, weekday?: "short"): string {
+  const label = dayGroupLabel(date.getTime(), now)
+  if (label === "Today" || label === "Yesterday") return label
   const sameYear = date.getFullYear() === new Date(now).getFullYear()
-  const day = date.toLocaleDateString(locale, {
+  return date.toLocaleDateString(locale, {
+    weekday,
     day: "numeric",
     month: "short",
     ...(sameYear ? {} : { year: "numeric" }),
   })
-  return `${day}, ${time}`
 }
 
 /**

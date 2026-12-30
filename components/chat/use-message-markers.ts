@@ -4,7 +4,7 @@
  * Lets a learner jump between the messages they sent in a long chat, and knows
  * which one they are reading. `chat-workspace` shows the marks as ticks where
  * there is room beside the messages, and as a list in the chat's menu where
- * there isn't; `message-markers` draws both.
+ * there isn't; `message-markers` and `sent-messages-dialog` draw them.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"

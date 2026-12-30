@@ -2,8 +2,8 @@
 
 /**
  * The marks for jumping between the messages a learner sent in a long chat: a
- * column of ticks where there is room beside the messages, and a sheet opened
- * from the chat's menu where there isn't. `use-message-markers` knows where the
+ * column of ticks where there is room beside the messages. Where there isn't, the
+ * chat's menu opens `sent-messages-dialog`. `use-message-markers` knows where the
  * messages are.
  */
 
@@ -19,12 +19,6 @@ import {
 } from "react"
 
 import type { MessageMarkers } from "@/components/chat/use-message-markers"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { QuotedPassage } from "@/components/ui/markdown"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { tickAt, type MessageMarker } from "@/lib/client/message-markers"
@@ -37,7 +31,7 @@ const TICK_HEIGHT = 14
 const LEAVE_DELAY = 160
 
 /** Moves between a list's buttons with the arrow, Home and End keys. */
-function moveFocus(event: KeyboardEvent<HTMLElement>): void {
+export function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   const buttons = [...event.currentTarget.querySelectorAll("button")]
   const at = buttons.findIndex((button) => button === document.activeElement)
   const next = {
@@ -55,19 +49,16 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): void {
  * Lists the learner's messages, opening with the one being read in the middle.
  *
  * @param props.pointedId - The message whose tick is under the pointer.
- * @param props.touch - Whether rows are sized for a thumb, on two lines, rather than a pointer.
  */
 function SentMessageList({
   markers,
   readingId,
   pointedId,
-  touch = false,
   onPick,
 }: {
   markers: readonly MessageMarker[]
   readingId: string | undefined
   pointedId?: string
-  touch?: boolean
   onPick: (id: string) => void
 }) {
   const listRef = useRef<HTMLUListElement>(null)
@@ -89,10 +80,7 @@ function SentMessageList({
     <ul
       ref={listRef}
       onKeyDown={moveFocus}
-      className={cn(
-        "relative min-h-0 overflow-y-auto overscroll-contain",
-        touch ? "-mx-3 flex-1 pb-3" : "max-h-[min(29rem,60vh)] p-1"
-      )}
+      className="relative max-h-[min(29rem,60vh)] min-h-0 overflow-y-auto overscroll-contain p-1"
     >
       {markers.map(({ id, label }) => (
         <li key={id}>
@@ -103,14 +91,9 @@ function SentMessageList({
             // The composer keeps the keyboard when a message is picked with a pointer.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onPick(id)}
-            className={cn(
-              "block w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:font-semibold aria-[current]:text-foreground",
-              touch
-                ? "min-h-12 rounded-xl px-3 py-2.5 text-base active:bg-muted/60 aria-[current]:bg-muted"
-                : "min-h-9 rounded-lg px-2.5 py-1.5 text-[15px] text-muted-foreground hover:bg-muted hover:text-foreground data-pointed:bg-muted data-pointed:text-foreground"
-            )}
+            className="block min-h-9 w-full cursor-pointer rounded-lg px-2.5 py-1.5 text-left text-[15px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:font-semibold aria-[current]:text-foreground data-pointed:bg-muted data-pointed:text-foreground"
           >
-            <span className={touch ? "line-clamp-2" : "block truncate"}>
+            <span className="block truncate">
               <QuotedPassage text={label} />
             </span>
           </button>
@@ -307,65 +290,3 @@ export const MessageTicks = memo(function MessageTicks({
     </Popover>
   )
 })
-
-/**
- * Lists the learner's messages in a dialog, for a chat with no room for ticks.
- *
- * @param props.readingId - The message being read as it opened.
- * @param props.container - The side pane to open inside, for a chat in one.
- */
-export function SentMessagesDialog({
-  open,
-  onOpenChange,
-  markers,
-  readingId,
-  container,
-  onJump,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  markers: readonly MessageMarker[]
-  readingId: string | undefined
-  container: HTMLElement | null
-  onJump: MessageMarkers["jump"]
-}) {
-  /** The message picked, which is jumped to once the dialog has let go of the page. */
-  const pickedRef = useRef<string>(undefined)
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        aria-describedby={undefined}
-        container={container}
-        className={cn(
-          "flex max-h-[85dvh] flex-col gap-3 overflow-hidden pb-0 max-sm:pb-[env(safe-area-inset-bottom)] sm:pb-0",
-          container && "max-h-[calc(100%-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-sm"
-        )}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          const dialog = event.currentTarget as HTMLElement
-          dialog.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true })
-        }}
-        onCloseAutoFocus={(event) => {
-          const picked = pickedRef.current
-          pickedRef.current = undefined
-          if (!picked) return
-          event.preventDefault()
-          onJump(picked, true)
-        }}
-      >
-        <DialogHeader className="shrink-0">
-          <DialogTitle>Your messages</DialogTitle>
-        </DialogHeader>
-        <SentMessageList
-          touch
-          markers={markers}
-          readingId={readingId}
-          onPick={(id) => {
-            pickedRef.current = id
-            onOpenChange(false)
-          }}
-        />
-      </DialogContent>
-    </Dialog>
-  )
-}
