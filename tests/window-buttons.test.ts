@@ -54,7 +54,7 @@ test("the corner is as tall as the page's top at any zoom, within reach of the b
   for (const height of [null, "40", 0, -1, NaN, 900]) assert.throws(() => controlsLook(true, height))
 })
 
-/** Presses keys, as `Alt` down, `-Alt` up, or `!` for anything else, and returns whether each opened the menu. */
+/** Presses keys, as `Alt` down, `+Alt` held, `-Alt` up, or `!` for anything else, and returns whether each opened the menu. */
 function presses(...keys: string[]): boolean[] {
   const alt = altAlone()
   const held = { control: false, shift: false, meta: false }
@@ -64,15 +64,16 @@ function presses(...keys: string[]): boolean[] {
       return false
     }
     const up = key.startsWith("-")
-    const name = up ? key.slice(1) : key
+    const isAutoRepeat = key.startsWith("+")
+    const name = up || isAutoRepeat ? key.slice(1) : key
     if (name === "Control") held.control = !up
-    return alt.onKey({ type: up ? "keyUp" : "keyDown", key: name, ...held })
+    return alt.onKey({ type: up ? "keyUp" : "keyDown", key: name, isAutoRepeat, ...held })
   })
 }
 
 test("Alt pressed by itself opens the menu once it is let go", () => {
   assert.deepEqual(presses("Alt", "-Alt"), [false, true])
-  assert.deepEqual(presses("Alt", "Alt", "Alt", "-Alt"), [false, false, false, true])
+  assert.deepEqual(presses("Alt", "+Alt", "+Alt", "-Alt"), [false, false, false, true])
   assert.deepEqual(presses("Alt", "-Alt", "Alt", "-Alt"), [false, true, false, true])
 })
 
@@ -82,6 +83,9 @@ test("Alt held for something else doesn't open the menu", () => {
   // A click or another window in between.
   assert.ok(!presses("Alt", "!", "-Alt").includes(true))
   assert.ok(!presses("-Alt").includes(true))
+  // Windows goes on repeating it after the click, or after Control is let go of.
+  assert.ok(!presses("Alt", "!", "+Alt", "-Alt").includes(true))
+  assert.ok(!presses("Control", "Alt", "-Control", "+Alt", "-Alt").includes(true))
 })
 
 test("the buttons are moved after they are shown, as macOS shows them in the corner", () => {

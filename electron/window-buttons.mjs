@@ -162,11 +162,12 @@ async function makeRoom(window) {
 export function altAlone() {
   let alone = false
   return {
-    /** @param {Pick<import("electron").Input, "type" | "key" | "control" | "shift" | "meta">} input */
-    onKey({ type, key, control, shift, meta }) {
+    /** @param {Pick<import("electron").Input, "type" | "key" | "control" | "shift" | "meta" | "isAutoRepeat">} input */
+    onKey({ type, key, control, shift, meta, isAutoRepeat }) {
+      // Windows repeats a held Alt, which says nothing of what was done in between.
+      if (isAutoRepeat && key === "Alt") return false
       const pressed = type === "keyUp" && key === "Alt" && alone
       if (type === "keyUp") alone = false
-      // Holding it repeats the press, which changes nothing.
       else alone = key === "Alt" && !control && !shift && !meta
       return pressed
     },
