@@ -19,7 +19,11 @@ import {
   handoffPrompt,
   readHandoffTranscript,
 } from "../lib/server/provider-handoff.ts"
-import { buildWorkspaceChatPrompt } from "../lib/server/workspace-chat.ts"
+import { acpPrompt } from "../lib/server/providers/acp-providers.ts"
+import {
+  buildWorkspaceChatPrompt,
+  workspaceChatInstructions,
+} from "../lib/server/workspace-chat.ts"
 
 /** Builds one exported turn with a question, reasoning, a tool call and an answer. */
 function turn(id: string, question: string, answer = "Answer"): HistoryTurn {
@@ -184,6 +188,18 @@ test("a second change of provider keeps the conversation from before the first",
   ])
     assert.ok(text.includes(kept), kept)
   assert.doesNotMatch(text, /You are Blitz|CITATION RULES/)
+})
+
+test("a seed from OpenCode or Antigravity leaves out the instructions sent ahead of each prompt", () => {
+  const prompt = buildWorkspaceChatPrompt(
+    { clientMessageId: "client-1", message: "What is a heap?", projectIds: [], attachments: [] },
+    []
+  )
+  const recorded = `<earlier-conversation>\nWhat is a tree?\n</earlier-conversation>\n\n${acpPrompt(prompt, workspaceChatInstructions(false))}`
+  const seed = fitTranscript({ provider: "acp", threadId: "thread", turns: [turn("1", recorded)] })
+  const text = renderTranscript(seed)
+  assert.match(text, /What is a tree\?[\s\S]*What is a heap\?/)
+  assert.doesNotMatch(text, /blitz_application_context|Interactive blocks/)
 })
 
 test("a seed keeps the learner's message and its context, not Blitz's instructions", () => {

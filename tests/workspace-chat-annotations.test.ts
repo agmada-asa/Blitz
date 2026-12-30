@@ -12,6 +12,7 @@ import test from "node:test"
 import {
   buildWorkspaceChatPrompt,
   parseWorkspaceChatRequest,
+  workspaceChatInstructions,
 } from "../lib/server/workspace-chat.ts"
 
 test("parseWorkspaceChatRequest accepts valid annotations", () => {
@@ -227,7 +228,7 @@ test("buildWorkspaceChatPrompt formats annotations and includes hyperlinking ins
   assert.match(prompt, /\[Annotation 1\]\(annotation:ann-1\)/)
   assert.match(prompt, /\[Annotation 2\]\(annotation:ann-2\)/)
   assert.doesNotMatch(prompt, /\(annotation:\d+\)/)
-  assert.match(prompt, /copy the link rather than writing the number/)
+  assert.match(workspaceChatInstructions(false), /copy the link rather than writing the number/)
 })
 
 test("buildWorkspaceChatPrompt links by number an annotation whose id can't sit in a link", () => {

@@ -43,10 +43,10 @@ export type PersistedAnnotation = {
   createdAt?: number
 }
 
-/** Attached projects' sources, ranked against the question when one is given. */
+/** The titles of attached projects. */
 export const getProjectContext = makeFunctionReference<
   "query",
-  { projectIds: Id<"projects">[]; question?: string },
+  { projectIds: Id<"projects">[] },
   WorkspaceChatProjectContext[]
 >("chatContext:getProjects")
 

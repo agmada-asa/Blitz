@@ -15,6 +15,7 @@ import { after, before, beforeEach, test } from "node:test"
 import sharp from "sharp"
 
 import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
+import { citationKey } from "../lib/citable-text.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
 import {
   resetChatRouteHarness,
@@ -33,6 +34,7 @@ const STUBBED = [
   "lib/server/question-bank.ts",
   "lib/server/project-agent.ts",
   "lib/server/project-files.ts",
+  "lib/server/teach-compaction.ts",
 ]
 
 type RoutePost = (request: Request) => Promise<Response>
@@ -366,7 +368,7 @@ test("streams a new chat's reply, saves it, and names the chat", async () => {
   assert.equal(request.approvalPolicy, "on-request")
   assert.equal(request.workspaceDirectory, join(directory, "chats", CHAT))
   assert.ok(
-    request.developerInstructions?.startsWith(`Work in ${join(directory, "chats", CHAT)}.`)
+    request.developerInstructions?.includes(`Work in ${join(directory, "chats", CHAT)}.`)
   )
   // A request that says nothing about access goes by what the chat has saved.
   assert.equal(request.access, "ask")
@@ -500,6 +502,206 @@ test("a reply that runs out of room is compacted and finished once", async () =>
   // Compactions are recorded only for Teach sessions.
   assert.deepEqual(calls("workspaceChats:recordCompaction"), [])
   assert.equal(events.at(-1)?.type, "complete")
+})
+
+test("a reply held up by a compaction says so; a quick one or a lesson's doesn't", async () => {
+  /** A reply that waits `ms` for a compaction before it is written. */
+  const waits = (ms: number): ProviderScript => async (request, options) => {
+    emit(options, { type: "compacting" })
+    emit(options, { type: "compacting" })
+    await new Promise((resolve) => setTimeout(resolve, ms))
+    return replies("Here.", { before: [{ type: "compacted", origin: "runtime" }] })(request, options)
+  }
+  /** The steps one message's reply showed. */
+  const steps = async () =>
+    (await post(message())).events
+      .filter(({ type }) => type === "activity")
+      .map(({ event }) => event as { title: string; status: string })
+      .map(({ title, status }) => `${title}: ${status}`)
+  harness.attempts = [waits(2_100), waits(10), waits(2_100)]
+  assert.deepEqual(await steps(), ["Compacting the chat: running", "Compacted the chat: completed"])
+  assert.deepEqual(await steps(), [])
+  harness.handlers["units:teachContext"] = () => teachContext()
+  assert.deepEqual(await steps(), [])
+})
+
+test("a chat is compacted after a finished reply, but not a lesson, a call or a failure", async () => {
+  harness.attempts = [replies("Here.")]
+  await post(message())
+  assert.deepEqual(harness.compactedAfterReply, [CHAT])
+  await post(message({ spoken: true }))
+  harness.handlers["units:teachContext"] = () => teachContext()
+  await post(message({ message: "Next section" }))
+  harness.handlers["units:teachContext"] = () => null
+  harness.attempts = [failsBeforeStart(new CardChatError("usage-limit", "Limit."))]
+  await post(message())
+  assert.deepEqual(harness.compactedAfterReply, [CHAT])
+})
+
+test("passages a chat's thread holds aren't sent again until it's compacted, fails or starts over", async () => {
+  const passage = {
+    id: "p_1",
+    filename: "notes.pdf",
+    label: "Page 8",
+    text: `Caches ${"keep hot data close ".repeat(10)}to the end.`,
+    startOffset: 0,
+    endOffset: 100,
+  }
+  harness.handlers["chatCitations:prepare"] = () => [passage]
+  let threadId = "holds-1"
+  harness.handlers["workspaceChats:startTurn"] = () => startedTurn({ providerSessionId: threadId })
+  /** Sends a message and says whether the passage went with it in full. */
+  const sentInFull = async (attempt = replies("Here.", { threadId })): Promise<boolean> => {
+    harness.attempts = [attempt]
+    harness.requests.length = 0
+    await post(message())
+    const { prompt } = harness.requests.at(-1)!
+    assert.match(prompt, /"citation:p_1"/)
+    return prompt.includes("to the end.")
+  }
+  assert.equal(await sentInFull(), true)
+  assert.equal(await sentInFull(), false)
+  assert.equal(await sentInFull(), false)
+
+  // A reply that fails leaves it unclear what the thread holds.
+  const fails = failsBeforeStart(new CardChatError("usage-limit", "Limit."))
+  assert.equal(await sentInFull(fails), false)
+  assert.equal(await sentInFull(), true)
+
+  // The runtime compacted during the reply, or Blitz did after it.
+  assert.equal(
+    await sentInFull(
+      replies("Here.", { threadId, before: [{ type: "compacted", origin: "runtime" }] })
+    ),
+    false
+  )
+  assert.equal(await sentInFull(), true)
+  harness.compacts = true
+  assert.equal(await sentInFull(), false)
+  harness.compacts = false
+  assert.equal(await sentInFull(), true)
+
+  // A thread that can't be resumed is replayed into a new one, which holds nothing yet.
+  harness.attempts = [
+    failsBeforeStart(new CardChatError("transport", "Gone.")),
+    replies("Here.", { threadId: "holds-2" }),
+  ]
+  harness.requests.length = 0
+  await post(message())
+  assert.deepEqual(
+    harness.requests.map(({ prompt }) => prompt.includes("to the end.")),
+    [false, true]
+  )
+  threadId = "holds-2"
+  assert.equal(await sentInFull(), false)
+})
+
+test("a typed chat is told once which files it can open, and what it cites from them is added", async () => {
+  const text = "Caches keep hot data close."
+  const key = citationKey("source-1", text)
+  const file = { sourceId: "source-1", filename: "week3.pdf", group: { order: 0, title: "Week 3" }, relativeKey: null, key }
+  harness.handlers["chatContext:getProjects"] = () => [{ id: "project-1", title: "Computer Architecture" }]
+  harness.handlers["courseFiles:list"] = () => ({ title: "Computer Architecture", files: [file], cursor: null })
+  harness.handlers["courseFiles:text"] = () => ({ key, text, sections: [], cursor: null })
+  harness.handlers["chatCitations:addCited"] = ({ cited }) => (cited as { id: string }[]).map(({ id }) => id)
+  const threadId = "opens-files-1"
+  /** Sends one message about the module and returns its prompt. */
+  const ask = async (reply: string, overrides: Record<string, unknown> = {}): Promise<string> => {
+    harness.attempts = [replies(reply, { threadId })]
+    harness.requests.length = 0
+    await post(message({ projectIds: ["project-1"], ...overrides }))
+    return harness.requests[0].prompt
+  }
+  const first = await ask(`Close by [Page 1](citation:${key}_0).`)
+  assert.match(first, /COURSE FILES BEGIN[\s\S]*week3\.pdf[\s\S]*COURSE FILES END/)
+  assert.equal(calls("chatCitations:prepare")[0].brief, true)
+  const [added] = calls("chatCitations:addCited")
+  assert.deepEqual(added.cited, [{ id: `${key}_0`, sourceId: "source-1" }])
+  // It's there before any text that cites it is saved.
+  const names = harness.calls.map(({ name }) => name)
+  assert.ok(names.indexOf("chatCitations:addCited") < names.indexOf("workspaceChats:complete"))
+
+  harness.handlers["workspaceChats:startTurn"] = () => startedTurn({ providerSessionId: threadId })
+  const next = await ask("Yes.")
+  assert.doesNotMatch(next, /COURSE FILES BEGIN/)
+  assert.match(next, /COURSE FILES: as listed earlier/)
+
+  // Nobody can wait for files to be opened in a call.
+  harness.calls.length = 0
+  assert.doesNotMatch(await ask("Yes.", { spoken: true }), /COURSE FILES/)
+  assert.equal(calls("chatCitations:prepare")[0].brief, undefined)
+})
+
+test("a lesson's passages aren't sent beside material its session already holds", async () => {
+  const long = "Write-back delays the write until eviction. ".repeat(4)
+  const passages = [
+    { id: "unit_1", filename: "week3.pdf", label: "Page 1", text: `${long}Unit end.` },
+    { id: "book_1", filename: "book.pdf", label: "Page 40", text: `${long}Book end.` },
+    { id: "late_1", filename: "late.pdf", label: "Page 2", text: `${long}Late end.` },
+  ].map((passage) => ({ ...passage, startOffset: 0, endOffset: 100 }))
+  harness.handlers["chatCitations:prepare"] = () => passages
+  harness.handlers["units:teachContext"] = () =>
+    teachContext({
+      sources: [
+        { id: "source-1", filename: "week3.pdf", text: `Intro. ${passages[0].text} More.`, truncated: false },
+      ],
+      referenceExcerpts: [{ filename: "book.pdf", text: passages[1].text }],
+    })
+  let turn: Record<string, unknown> = { shouldReplayContext: true }
+  harness.handlers["workspaceChats:startTurn"] = () => startedTurn(turn)
+  const threadId = "lesson-1"
+  /** Sends a lesson message and counts how often each passage's whole text went with it. */
+  const sent = async (attempt = replies("Taught.", { threadId })): Promise<number[]> => {
+    harness.attempts = [attempt]
+    harness.requests.length = 0
+    await post(message({ message: "Next section" }))
+    const { prompt } = harness.requests.at(-1)!
+    for (const { id } of passages) assert.ok(prompt.includes(`"citation:${id}"`))
+    return ["Unit end.", "Book end.", "Late end."].map((end) => prompt.split(end).length - 1)
+  }
+  // The opening prompt gives the material once. Only a passage found nowhere else comes in full.
+  assert.deepEqual(await sent(), [1, 1, 1])
+  // Reference excerpts come with every message.
+  turn = { providerSessionId: threadId }
+  assert.deepEqual(await sent(), [0, 1, 0])
+
+  // After a failure, nothing says what the session holds.
+  await sent(failsBeforeStart(new CardChatError("usage-limit", "Limit.")))
+  assert.deepEqual(await sent(), [1, 1, 1])
+  assert.deepEqual(await sent(), [0, 1, 0])
+
+  // A redo takes back what its turn was sent.
+  turn = {
+    providerSessionId: threadId,
+    redo: { beforeTurnId: "turn-1", replacedMessageIds: [], originalMessage: "Next section", style: "simpler" },
+  }
+  assert.deepEqual(await sent(), [1, 1, 1])
+
+  // A compaction restates the material, and the session holds it again.
+  turn = { providerSessionId: threadId, context: { compactFirst: false, restate: true } }
+  assert.deepEqual(await sent(), [1, 1, 1])
+  turn = { providerSessionId: threadId }
+  assert.deepEqual(await sent(), [0, 1, 0])
+})
+
+test("a lesson is offered for compacting after its reply, but not in a call", async () => {
+  harness.handlers["units:teachContext"] = () => teachContext()
+  harness.attempts = [
+    async (request, options) => ({
+      ...(await replies("Taught.")(request, options)),
+      contextUsage: { usedTokens: 170_000, maxTokens: 200_000, percent: 85 },
+    }),
+  ]
+  const offered = { chatId: CHAT, percent: 85, canCompact: true }
+  await post(message({ message: "Next section" }))
+  await post(message({ message: "Next section", spoken: true }))
+  harness.handlers["workspaceChats:startTurn"] = () =>
+    startedTurn({ providerSessionId: "thread-1", context: { compactFirst: false, restate: true } })
+  await post(message({ message: "Next section" }))
+  assert.deepEqual(harness.lessonsOffered, [
+    { ...offered, restatedLastTurn: false },
+    { ...offered, restatedLastTurn: true },
+  ])
 })
 
 test("a failed reply is saved on the chat with its reason, after its notices", async () => {

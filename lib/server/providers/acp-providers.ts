@@ -22,7 +22,7 @@ export const ACP_PROVIDER_IDS = ["opencode", "antigravity"] as const
 export type AcpProviderId = (typeof ACP_PROVIDER_IDS)[number]
 
 /** Longest application instructions sent ahead of an ACP prompt. */
-export const MAX_ACP_INSTRUCTIONS_LENGTH = 16_000
+export const MAX_ACP_INSTRUCTIONS_LENGTH = 48_000
 
 /** Process seam for tests; omitted, the provider's configured CLI is started. */
 export type AcpSpawn = AcpEngineOptions["spawnProcess"]

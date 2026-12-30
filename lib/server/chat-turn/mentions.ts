@@ -13,6 +13,7 @@ import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { MENTION_KINDS, type ChatMention } from "../../chat-mentions.ts"
 import { requestText } from "../../chat-request-text.ts"
+import { citationKey, markedText } from "../../citable-text.ts"
 import { citationLinkProse, passageScore, sourcePassages } from "../../citations.ts"
 import { characterBoundary, cutText } from "../../cut-text.ts"
 import { readTaughtLesson, withoutCitationLabels } from "../../refresh.ts"
@@ -25,8 +26,12 @@ import {
   type WorkspaceChatInlineAttachment,
   type WorkspaceChatRequest,
 } from "../workspace-chat.ts"
+import { textCopy } from "./course-files.ts"
 
-/** Most characters one mention puts in the prompt. The rest goes in the agent's folder. */
+/**
+ * Most characters of one mention saved with its message, for finding the
+ * passages closest to the question. The whole text goes in the agent's folder.
+ */
 const MAX_MENTION_CHARACTERS = 24_000
 
 /** Least a mention is worth sending with, when the message carries a lot. */
@@ -46,8 +51,10 @@ type MentionText = {
   projectId?: Id<"projects">
   /** Writes it in at most `limit` characters, choosing the parts that suit the question. */
   within: (limit: number) => string
-  /** All of it that is kept in one piece. */
+  /** All of it that is kept in one piece, for the agent's folder. */
   full: string
+  /** Whether `full` has the links that cite its passages already. */
+  linked?: boolean
   /** Whether `full` lacks the later part of a file, as it does for a whole book. */
   partial?: boolean
   /** Passages found past the part of a book kept with it. */
@@ -141,7 +148,8 @@ async function fileMention(
   return {
     projectId: file.projectId,
     within: (limit) => fileWithin(text, limit, question),
-    full: text.text,
+    full: textCopy(file.filename, file.sourceId, text.text),
+    linked: true,
     partial: file.partial,
     chunkIds: file.later.map(({ chunkId }) => chunkId),
   }
@@ -215,10 +223,12 @@ async function lessonMention(
     full: write({
       lesson: lessonText,
       answers,
-      files: lesson.files.map(({ text, partial }) =>
-        partial ? `${text}\n\n[This file goes on past what is here.]` : text
-      ),
+      files: lesson.files.map(({ sourceId, text, partial }) => {
+        const copy = markedText(citationKey(sourceId, text), sourcePassages(text))
+        return partial ? `${copy}\n\n[This file goes on past what is here.]` : copy
+      }),
     }),
+    linked: true,
     partial: lesson.files.some(({ partial }) => partial),
     chunkIds: lesson.files.flatMap(({ later }) => later.map(({ chunkId }) => chunkId)),
   }
@@ -388,7 +398,13 @@ export async function withMentions(
         text,
         mention: { type: mention.type, id: mention.id },
         ...(found.projectId ? { projectId: found.projectId } : {}),
-        ...(found.full.length > text.length ? { fullText: cutText(found.full, MAX_FULL_TEXT) } : {}),
+        fullText: cutText(
+          // What is saved with the message can be cited, so all of it can when that is everything.
+          found.linked || found.full.trim() !== text
+            ? found.full
+            : textCopy(mention.label, mention.label, text),
+          MAX_FULL_TEXT
+        ),
         ...(found.partial || found.full.length > MAX_FULL_TEXT ? { fullTextPartial: true } : {}),
         ...(found.chunkIds?.length ? { chunkIds: found.chunkIds } : {}),
       }

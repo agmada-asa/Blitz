@@ -13,7 +13,10 @@ import {
 } from "../project-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
 import type { RunProviderTextTurnRequest } from "../providers/run-text-turn.ts"
-import type { WorkspaceChatRequest } from "../workspace-chat.ts"
+import {
+  workspaceChatInstructions,
+  type WorkspaceChatRequest,
+} from "../workspace-chat.ts"
 
 /** Agent settings saved on a chat. */
 export type SavedAgentSettings = {
@@ -117,6 +120,7 @@ export function mayBuildLabs(
  *
  * @param options.workspaceDirectory - Folder the chat's agent works in.
  * @param options.workingProjectId - The project that folder belongs to, if it is one's.
+ * @param options.spoken - Whether the thread is for a call.
  */
 export function chatThreadSettings(options: {
   providerId: AiProviderId
@@ -124,6 +128,7 @@ export function chatThreadSettings(options: {
   access: ChatAccess
   additionalInstructions: string
   workingProjectId: Id<"projects"> | undefined
+  spoken: boolean
 }): Pick<
   RunProviderTextTurnRequest,
   "access" | "sandbox" | "approvalPolicy" | "developerInstructions"
@@ -138,6 +143,8 @@ export function chatThreadSettings(options: {
     // Every level but Full access can ask; what it asks about is up to the level.
     approvalPolicy: access === "full" ? "full-access" : "on-request",
     developerInstructions: [
+      // First, so the user's own instructions for the project have the last word.
+      workspaceChatInstructions(options.spoken),
       projectAgentInstructions(
         options.workspaceDirectory,
         options.additionalInstructions,

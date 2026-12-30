@@ -5,13 +5,15 @@
 
 import type { ConvexHttpClient } from "convex/browser"
 import { constants as fileConstants } from "node:fs"
-import { copyFile, mkdir, writeFile } from "node:fs/promises"
+import { access, copyFile, mkdir, readFile, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { isAbsolute, join, resolve } from "node:path"
 
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
+import { citationKey, MAX_SAVED_ATTACHMENT_CHARACTERS } from "../../citable-text.ts"
 import { cutText } from "../../cut-text.ts"
+import { vizAttachmentPage } from "../../viz-pages.ts"
 import {
   CHAT_IMAGE_MIME_TYPES,
   MAX_CHAT_IMAGE_BYTES,
@@ -24,6 +26,7 @@ import type {
   WorkspaceChatInlineAttachment,
   WorkspaceChatRequest,
 } from "../workspace-chat.ts"
+import { writeTextCopy } from "./course-files.ts"
 import { turnEndedError } from "./ended.ts"
 import { fitImages, type ImageSource } from "./fit-images.ts"
 
@@ -138,9 +141,57 @@ async function findAttachmentDocuments(
   return found
 }
 
+/** Text of a link or quoted passage up to this long goes in the prompt, which costs less than opening it. */
+const MAX_INLINE_CHARACTERS = 2_000
+
+/** Whether Blitz could read a document's text; without any, a line naming the file is saved in its place. */
+function hasReadableText(document: { text: string; mimeType: string }): boolean {
+  return !isStoredImageMimeType(document.mimeType) && !/^\[Attached file: [^\n]*\]$/.test(document.text.trim())
+}
+
 /**
- * Copies attached chat documents, and the whole text of mentions too long for
- * the prompt, into the workspace under attachments/ and annotates them with paths.
+ * Puts a text that no document holds in the agent's folder: a mention's whole
+ * text, or a link's.
+ *
+ * @param earlier - Whether it came with an earlier message, whose text may be
+ *   cut short here. The file written when it was sent is then used as it is.
+ * @returns The name of its file, or undefined when its text belongs in the prompt.
+ */
+async function stageText(
+  directory: string,
+  attachment: WorkspaceChatInlineAttachment,
+  earlier: boolean
+): Promise<string | undefined> {
+  const { mention, fullText, label, text } = attachment
+  /** Whether a file is there from when it was sent. */
+  const written = (name: string): Promise<boolean> =>
+    access(join(directory, name)).then(
+      () => true,
+      () => false
+    )
+  if (mention) {
+    const name = `${mention.type}-${safeSourceFilename(mention.id)}.txt`
+    if (fullText) {
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, name), fullText)
+      return name
+    }
+    return (await written(name)) ? name : undefined
+  }
+  if (text.length <= MAX_INLINE_CHARACTERS || vizAttachmentPage(text)) return undefined
+  const saved = cutText(text.trim(), MAX_SAVED_ATTACHMENT_CHARACTERS)
+  // Named by how it starts, which stays the same however much of it is left.
+  const name = `${citationKey(label, saved.slice(0, 1_000))}-${safeSourceFilename(label)}.txt`
+  if (earlier && (await written(name))) return name
+  await mkdir(directory, { recursive: true })
+  await writeTextCopy(join(directory, name), label, label, saved, async () => text.trim())
+  return name
+}
+
+/**
+ * Copies attached chat documents into the workspace under attachments/, with a
+ * text copy of whatever the agent can read, and annotates them with paths. The
+ * prompt then names a file instead of holding its text.
  *
  * @param earlier - Whether these came with earlier messages. One whose file has
  *   gone since is then left out, rather than failing every later message.
@@ -158,16 +209,13 @@ export async function stageWorkspaceAttachments(
 
   const documents = await findAttachmentDocuments(client, attachments, owners)
   for (const [index, attachment] of attachments.entries()) {
-    if (attachment.mention && attachment.fullText) {
-      const { type, id } = attachment.mention
-      const name = `${type}-${safeSourceFilename(id)}.txt`
+    if (!attachment.documentId) {
       try {
-        await mkdir(attachmentsDir, { recursive: true })
-        await writeFile(join(attachmentsDir, name), attachment.fullText)
-        attachment.textWorkspacePath = join("attachments", name)
+        const name = await stageText(attachmentsDir, attachment, earlier)
+        if (name) attachment.textWorkspacePath = join("attachments", name)
       } catch (error) {
-        // The prompt still has the parts that suit the question.
-        console.warn("A mention's whole text could not be put in the chat's folder", error)
+        // The prompt then has the text itself.
+        console.warn("An attached text could not be put in the chat's folder", error)
       }
       continue
     }
@@ -194,14 +242,18 @@ export async function stageWorkspaceAttachments(
       }
       attachment.workspacePath = join("attachments", targetName)
       attachment.filePath = targetPath
-      if (document.textKey) {
-        // The inline text is only a preview; give the agent the whole document.
-        const textName = `${document._id}-${safeSourceFilename(document.filename)}.pages.txt`
-        const textSource = await resolveProjectFile(storageId, document.textKey)
-        await copyFile(
-          textSource,
+      if (hasReadableText(document)) {
+        const { textKey } = document
+        const textName = `${targetName}.txt`
+        await writeTextCopy(
           join(attachmentsDir, textName),
-          fileConstants.COPYFILE_FICLONE
+          document.filename,
+          document._id,
+          document.text,
+          // The database keeps only the start of a very long one; give the agent all of it.
+          textKey
+            ? async () => readFile(await resolveProjectFile(storageId, textKey), "utf8")
+            : undefined
         )
         attachment.textWorkspacePath = join("attachments", textName)
       }

@@ -28,17 +28,15 @@ import { teachTurnPrompt } from "./teach.ts"
 const MAX_TURN_PROJECTS = 3
 
 /**
- * Adds projects attached on earlier turns, searched for this question.
- * Retrieval follows each new question, including projects whose provider
- * conversation does not need replay.
+ * Adds projects attached on earlier turns, so each message says which ones the
+ * chat still draws on.
  *
  * @returns The turn's own projects first, then the earlier ones there is room for.
  */
 export async function withEarlierProjects(
   client: ConvexHttpClient,
   projects: readonly WorkspaceChatProjectContext[],
-  earlierIds: readonly Id<"projects">[],
-  question: string
+  earlierIds: readonly Id<"projects">[]
 ): Promise<WorkspaceChatProjectContext[]> {
   const all = [...projects]
   const missing = earlierIds
@@ -47,10 +45,7 @@ export async function withEarlierProjects(
   for (const projectId of missing) {
     try {
       all.push(
-        ...(await client.query(getProjectContext, {
-          projectIds: [projectId],
-          question,
-        }))
+        ...(await client.query(getProjectContext, { projectIds: [projectId] }))
       )
     } catch {
       // A removed historical project does not invalidate the conversation.
