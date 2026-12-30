@@ -9,7 +9,14 @@ import { useEffect, useRef, useState } from "react"
 
 import { ImportDialog, ImportProblem, OpeningDialog } from "@/components/share/import-dialog"
 import { ShareDialog } from "@/components/share/share-dialog"
-import { IMPORT_EVENT, loadOpenedShare, SHARE_EVENT, type OpenedShare, type ShareRequest } from "@/lib/client/share"
+import {
+  IMPORT_EVENT,
+  importAccept,
+  loadOpenedShare,
+  SHARE_EVENT,
+  type OpenedShare,
+  type ShareRequest,
+} from "@/lib/client/share"
 import type { ShareFileProblem } from "@/lib/share/format"
 
 /** What is on screen. */
@@ -31,8 +38,12 @@ export function ShareHost() {
   useEffect(() => {
     /** Opens the share dialog a menu asked for. */
     const onShare = (event: Event) => setShown({ dialog: "share", request: (event as CustomEvent<ShareRequest>).detail })
-    /** Asks for a file. */
-    const onImport = () => picker.current?.click()
+    /** Asks for a file. The filter is set here because the server can't tell a phone from a computer. */
+    const onImport = () => {
+      if (!picker.current) return
+      picker.current.accept = importAccept(navigator.userAgent, navigator.maxTouchPoints)
+      picker.current.click()
+    }
     window.addEventListener(SHARE_EVENT, onShare)
     window.addEventListener(IMPORT_EVENT, onImport)
     return () => {
@@ -61,7 +72,6 @@ export function ShareHost() {
 
   return (
     <>
-      {/* Any file can be picked: a phone greys out the ones whose kind it doesn't know. */}
       <input
         ref={picker}
         type="file"
