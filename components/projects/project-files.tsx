@@ -10,10 +10,18 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { FileIcon, FolderIcon, LoadingIcon } from "@/components/ui/icon"
+import {
+  AddIcon,
+  FileIcon,
+  FolderIcon,
+  LoadingIcon,
+  MoreIcon,
+  ShowInFolderIcon,
+} from "@/components/ui/icon"
 import type { Id } from "@/convex/_generated/dataModel"
 import type { SourceState } from "@/convex/preparation"
 
@@ -167,35 +175,42 @@ export function ProjectFiles({
                         type="button"
                         variant="ghost"
                         size="icon-pill"
-                        className="text-xl leading-none text-muted-foreground"
+                        className="text-muted-foreground"
                         aria-label={`Actions for ${artifact.relativeKey}`}
                       >
                         {busyArtifactId === artifact.id ? (
                           <LoadingIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
                         ) : (
-                          "⋯"
+                          <MoreIcon aria-hidden="true" />
                         )}
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
-                      {actions.onOpenArtifact ? (
-                        <DropdownMenuItem onSelect={() => actions.onOpenArtifact?.(artifact)}>
-                          Open
-                        </DropdownMenuItem>
-                      ) : null}
-                      {actions.onRevealArtifact ? (
-                        <DropdownMenuItem onSelect={() => actions.onRevealArtifact?.(artifact)}>
-                          {revealLabel}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {actions.onAddArtifactToSources && artifact.kind === "file" ? (
-                        <DropdownMenuItem
-                          disabled={busyArtifactId === artifact.id}
-                          onSelect={() => void addArtifact(artifact)}
-                        >
-                          Add to sources
-                        </DropdownMenuItem>
-                      ) : null}
+                      <DropdownMenuGroup>
+                        {actions.onOpenArtifact ? (
+                          <DropdownMenuItem onSelect={() => actions.onOpenArtifact?.(artifact)}>
+                            <FileIcon aria-hidden="true" />
+                            Open
+                          </DropdownMenuItem>
+                        ) : null}
+                        {actions.onRevealArtifact ? (
+                          <DropdownMenuItem onSelect={() => actions.onRevealArtifact?.(artifact)}>
+                            <ShowInFolderIcon aria-hidden="true" />
+                            {revealLabel}
+                          </DropdownMenuItem>
+                        ) : null}
+                      </DropdownMenuGroup>
+                      <DropdownMenuGroup>
+                        {actions.onAddArtifactToSources && artifact.kind === "file" ? (
+                          <DropdownMenuItem
+                            disabled={busyArtifactId === artifact.id}
+                            onSelect={() => void addArtifact(artifact)}
+                          >
+                            <AddIcon aria-hidden="true" />
+                            Add to sources
+                          </DropdownMenuItem>
+                        ) : null}
+                      </DropdownMenuGroup>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 }

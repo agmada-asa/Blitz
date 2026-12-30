@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict"
 import test from "node:test"
-import { collapseRuns, dayAndTime, dayGroupLabel, groupByDay } from "../lib/day-groups.ts"
+import { collapseRuns, dayAndTime, dayGroupLabel, dayLabel, groupByDay } from "../lib/day-groups.ts"
 
 /** Builds a local timestamp so the tests hold in any time zone. */
 function local(year: number, month: number, day: number, hour = 12) {
@@ -29,6 +29,15 @@ test("says the day and time, with the year only when it isn't this one", () => {
   assert.equal(dayAndTime(local(2026, 11, 17, 14), NOW, "en-GB"), "Yesterday, 14:00")
   assert.equal(dayAndTime(local(2026, 11, 2, 14), NOW, "en-GB"), "2 Nov, 14:00")
   assert.equal(dayAndTime(local(2025, 11, 2, 14), NOW, "en-GB"), "2 Nov 2025, 14:00")
+})
+
+test("names a day with its weekday, and the year only when it isn't this one", () => {
+  // Whether a comma follows the weekday depends on the system's own date formats.
+  const label = (at: number) => dayLabel(at, NOW, "en-GB").replace(",", "")
+  assert.equal(label(local(2026, 11, 18, 0)), "Today")
+  assert.equal(label(local(2026, 11, 17, 23)), "Yesterday")
+  assert.equal(label(local(2026, 11, 16)), "Mon 16 Nov")
+  assert.equal(label(local(2025, 11, 17)), "Mon 17 Nov 2025")
 })
 
 test("groups keep item order and drop empty headings", () => {

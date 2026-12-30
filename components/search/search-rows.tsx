@@ -82,7 +82,7 @@ export function ResultRow({
         {ICONS[entry.kind]}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] leading-5">
+        <span title={resultTitle(entry)} className="block truncate text-[15px] leading-5">
           <Marked text={resultTitle(entry)} terms={recent ? [] : terms} />
         </span>
         <span className="block truncate text-[13px] leading-[1.125rem] text-muted-foreground">

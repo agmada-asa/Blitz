@@ -19,6 +19,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react"
 
 import { Button } from "@/components/ui/button"
+import { CutText } from "@/components/ui/cut-text"
 import {
   Dialog,
   DialogContent,
@@ -536,7 +537,7 @@ export function AddMaterial({
                   ) : null}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{row.name}</span>
+                  <CutText text={row.name} />
                   {row.detail ? (
                     <span
                       className={cn(

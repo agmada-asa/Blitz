@@ -7,7 +7,7 @@
  * A page changed by a later reply is drawn there, and its earlier places point to it. "Open larger"
  * fills the screen with the same running frame, so nothing the learner did in it is lost.
  */
-import { useRef, useState, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { ArrowDownIcon, CancelIcon, ExpandIcon } from "@/components/ui/icon"
@@ -22,6 +22,7 @@ import {
 import { SourceDetails } from "@/components/ui/source-details"
 import type { VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import { cn } from "@/lib/utils"
+import { vizUsesRoom } from "@/lib/viz-document"
 import {
   readVizNote,
   readVizOffers,
@@ -109,6 +110,7 @@ function PageCard({
   children: ReactNode
 }) {
   const title = givenTitle ?? UNTITLED
+  const usesRoom = useMemo(() => vizUsesRoom(html), [html])
   const dialogRef = useRef<HTMLDialogElement>(null)
   const footerRef = useRef<HTMLDivElement>(null)
   /** Whether the learner has used the page since it opened, when its new buttons should be in view. */
@@ -193,7 +195,10 @@ function PageCard({
   }
 
   return (
-    <figure className="interactive-block min-w-0" data-viz-page={use?.page.key}>
+    <figure
+      className={cn("interactive-block min-w-0", usesRoom && "wide-page")}
+      data-viz-page={use?.page.key}
+    >
       {/* Always open: in the reply it is an ordinary box, and full screen is the same box shown modally. */}
       <dialog
         ref={(dialog) => {
@@ -215,7 +220,7 @@ function PageCard({
           "m-0 flex flex-col bg-card text-card-foreground",
           full
             ? "fixed inset-0 h-dvh max-h-none w-screen max-w-none border-0 pt-[max(1rem,var(--window-top),env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] md:px-8 md:pt-[max(1.5rem,var(--window-top))] md:pb-6"
-            : "static w-full max-w-full rounded-[18px] border border-border p-4 md:rounded-[22px] md:px-6 md:py-5"
+            : "wide-block static w-full max-w-full rounded-[18px] border border-border p-4 md:rounded-[22px] md:px-6 md:py-5"
         )}
       >
         <div className="mb-2 flex min-h-10 items-center gap-2.5">

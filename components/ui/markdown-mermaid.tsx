@@ -8,8 +8,11 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type ReactNode,
 } from "react"
 import DOMPurify from "dompurify"
@@ -162,12 +165,15 @@ const DIAGRAM_CSS = `
   rect.note { rx: 8px; ry: 8px; stroke-width: 1px; }
 `
 
+/** A drawn diagram, and the width in pixels its text is its natural size at, when it gives one. */
+type Drawing = { svg: string; width?: number }
+
 /** Draws one diagram with locked security options and strips executable or external SVG content. */
 async function renderDiagram(
   id: string,
   source: string,
   palette: DiagramPalette
-): Promise<string> {
+): Promise<Drawing> {
   const { default: mermaid } = await import("mermaid")
   mermaid.initialize({
     startOnLoad: false,
@@ -209,10 +215,19 @@ async function renderDiagram(
   const diagram = document.documentElement
   diagram.style.maxWidth = "none"
   const width = Number(diagram.getAttribute("viewBox")?.split(/[\s,]+/)[2])
-  if (Number.isFinite(width) && width > 0)
-    diagram.setAttribute("width", String(width))
-  return new XMLSerializer().serializeToString(diagram)
+  const known = Number.isFinite(width) && width > 0
+  if (known) diagram.setAttribute("width", String(width))
+  return {
+    svg: new XMLSerializer().serializeToString(diagram),
+    ...(known ? { width } : {}),
+  }
 }
+
+/** Width of a lesson or chat, in pixels, below which a diagram fills it. The same as in `app/globals.css`. */
+const NARROW_ROOM = 600
+
+/** Matches the source of a flowchart drawn from the top down. */
+const TOP_DOWN = /^\s*(?:flowchart|graph)\s+(?:TD|TB)\b/m
 
 /** Shows loading, a diagram or a recoverable error; stale work cannot replace newer streamed content. */
 export function MarkdownMermaid({
@@ -231,9 +246,10 @@ export function MarkdownMermaid({
   const [result, setResult] = useState<{
     source: string
     palette: string
-    svg?: string
+    drawing?: Drawing
     failed?: boolean
   }>()
+  const canvasRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!palette) return
@@ -243,12 +259,12 @@ export function MarkdownMermaid({
       .then(async () => {
         if (cancelled) return
         try {
-          const svg = await renderDiagram(
+          const drawing = await renderDiagram(
             id,
             source,
             JSON.parse(palette) as DiagramPalette
           )
-          if (!cancelled) setResult({ source, palette, svg })
+          if (!cancelled) setResult({ source, palette, drawing })
         } catch {
           if (!cancelled) setResult({ source, palette, failed: true })
         }
@@ -262,25 +278,41 @@ export function MarkdownMermaid({
   // After a theme or accent change, the previous drawing stays up until its redraw lands, so it never
   // flashes back to the loading text.
   const current = result?.source === source ? result : undefined
+  const drawing = current?.drawing
+  const drawn = drawing !== undefined
+
+  // On a phone, a tree wider than the screen opens at its middle, where its root is. Anything else
+  // reads from the left.
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    const room = canvas?.closest(".wide-room")
+    if (drawn && canvas && room && room.clientWidth < NARROW_ROOM && TOP_DOWN.test(source))
+      canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2
+  }, [drawn, source])
+
   return (
     // Lesson questions quote a diagram by its source, which says what it shows.
     <div className="markdown-diagram" data-ask-text={source}>
-      {current?.svg ? (
-        <div className="relative">
+      {drawing ? (
+        <div
+          className="wide-block relative"
+          style={drawing.width ? ({ "--needs": `${drawing.width}px` } as CSSProperties) : undefined}
+        >
           <div
+            ref={canvasRef}
             className="markdown-diagram-canvas"
             role="region"
             aria-label="Diagram"
             tabIndex={0}
             // Only library-generated SVG sanitized above reaches this HTML boundary.
-            dangerouslySetInnerHTML={{ __html: current.svg }}
+            dangerouslySetInnerHTML={{ __html: drawing.svg }}
           />
-          <div className="absolute top-0 right-0">
+          <div className="markdown-diagram-expand absolute top-0 right-0">
             <ExpandFigureButton title="Diagram">
               <div
                 className="markdown-diagram-canvas markdown-diagram-expanded"
                 // The same sanitized SVG, drawn to fill the dialog.
-                dangerouslySetInnerHTML={{ __html: current.svg }}
+                dangerouslySetInnerHTML={{ __html: drawing.svg }}
               />
             </ExpandFigureButton>
           </div>

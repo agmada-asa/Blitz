@@ -4,15 +4,26 @@
 import { useMemo } from "react"
 import katex from "katex"
 
-/** Renders accessible math without trusted HTML commands or shared mutable macro definitions. */
+import { cn } from "@/lib/utils"
+
+/**
+ * Renders accessible math without trusted HTML commands or shared mutable macro definitions.
+ *
+ * @param props.display - Sets it at full size on a line of its own.
+ * @param props.inline - Draws it with elements that can sit in a paragraph.
+ * @param props.within - Whether it is inside a button or a heading, where it lines up with
+ *   the text and can't take the keyboard itself.
+ */
 export function MarkdownMath({
   text,
   display = false,
   inline = false,
+  within = false,
 }: {
   text: string
   display?: boolean
   inline?: boolean
+  within?: boolean
 }) {
   const markup = useMemo(() => {
     try {
@@ -33,12 +44,14 @@ export function MarkdownMath({
   const Element = display && !inline ? "div" : "span"
   return markup ? (
     <Element
-      className={
-        display ? "markdown-math markdown-math-display" : "markdown-math"
-      }
+      className={cn(
+        "markdown-math",
+        display && "markdown-math-display",
+        display && within && "markdown-math-within"
+      )}
       // KaTeX escapes formula input and blocks HTML/URL commands with trust: false.
       dangerouslySetInnerHTML={{ __html: markup }}
-      tabIndex={display ? 0 : undefined}
+      tabIndex={display && !within ? 0 : undefined}
     />
   ) : (
     <Element

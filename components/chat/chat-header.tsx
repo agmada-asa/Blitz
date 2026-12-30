@@ -2,24 +2,12 @@
 
 /** The row above a conversation: its title, what it is about, and what can be done with it. */
 
-import {
-  Archive02Icon,
-  CheckUnread01Icon,
-  Delete02Icon,
-  Download01Icon,
-  LeftToRightListBulletIcon,
-  Menu01Icon,
-  MoreHorizontalIcon,
-  PencilEdit02Icon,
-  Pin02Icon,
-  PlusIcon,
-  Search01Icon,
-} from "@hugeicons/core-free-icons"
+import { LeftToRightListBulletIcon, Menu01Icon, PlusIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
 
 import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-context"
-import type { ChatHistoryItem } from "@/components/chat/chat-history"
+import { ChatFilingItems, type ChatHistoryItem } from "@/components/chat/chat-history"
 import type { ChatManagement } from "@/components/chat/chat-management"
 import { AttachmentChip } from "@/components/chat/chat-message-chips"
 import { useIconsShown } from "@/components/projects/icon-visibility"
@@ -27,14 +15,15 @@ import { ProjectIcon, type ProjectLook } from "@/components/projects/project-ico
 import { FindBar, FindMenuItem } from "@/components/search/find-bar"
 import type { Find } from "@/components/search/use-find"
 import { Button } from "@/components/ui/button"
+import { CutText } from "@/components/ui/cut-text"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ArrowLeftIcon, CancelIcon } from "@/components/ui/icon"
+import { ArrowLeftIcon, CancelIcon, DeleteIcon, DownloadIcon, MoreIcon } from "@/components/ui/icon"
 import type { Id } from "@/convex/_generated/dataModel"
 import { cn } from "@/lib/utils"
 
@@ -67,7 +56,7 @@ function ChatActionsMenu({
           className="text-muted-foreground hover:text-foreground"
           aria-label={`Actions for ${chat.title}`}
         >
-          <HugeiconsIcon icon={MoreHorizontalIcon} />
+          <MoreIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -79,50 +68,37 @@ function ChatActionsMenu({
           find.focus()
         }}
       >
-        {find ? (
-          <FindMenuItem
-            find={find}
-            icon={<HugeiconsIcon icon={Search01Icon} size={15} aria-hidden="true" />}
-          />
-        ) : null}
-        {onShowMessages ? (
-          <DropdownMenuItem onSelect={onShowMessages}>
-            <HugeiconsIcon icon={LeftToRightListBulletIcon} size={15} aria-hidden="true" />
-            Your messages
+        <DropdownMenuGroup>
+          {find ? <FindMenuItem find={find} /> : null}
+          {onShowMessages ? (
+            <DropdownMenuItem onSelect={onShowMessages}>
+              <HugeiconsIcon icon={LeftToRightListBulletIcon} aria-hidden="true" />
+              Your messages
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuItem onSelect={onExport}>
+            <DownloadIcon aria-hidden="true" />
+            Export
           </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuItem onSelect={() => management.openRename(chat.id)}>
-          <HugeiconsIcon icon={PencilEdit02Icon} size={15} aria-hidden="true" />
-          Rename
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={onExport}>
-          <HugeiconsIcon icon={Download01Icon} size={15} aria-hidden="true" />
-          Export
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => management.toggleUnread(chat.id, !unread)}>
-          <HugeiconsIcon icon={CheckUnread01Icon} size={15} aria-hidden="true" />
-          {unread ? "Mark as read" : "Mark as unread"}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => management.togglePinned(chat.id, !listed?.isPinned)}
-        >
-          <HugeiconsIcon icon={Pin02Icon} size={15} aria-hidden="true" />
-          {listed?.isPinned ? "Unpin" : "Pin"}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => management.toggleArchived(chat.id, !chat.isArchived)}
-        >
-          <HugeiconsIcon icon={Archive02Icon} size={15} aria-hidden="true" />
-          {chat.isArchived ? "Restore" : "Archive"}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          className="text-destructive focus:text-destructive"
-          onSelect={() => management.requestDelete(chat.id)}
-        >
-          <HugeiconsIcon icon={Delete02Icon} size={15} aria-hidden="true" />
-          Delete chat
-        </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuGroup>
+          <ChatFilingItems
+            Item={DropdownMenuItem}
+            unread={unread}
+            pinned={Boolean(listed?.isPinned)}
+            archived={Boolean(chat.isArchived)}
+            onRename={() => management.openRename(chat.id)}
+            onToggleUnread={() => management.toggleUnread(chat.id, !unread)}
+            onTogglePin={() => management.togglePinned(chat.id, !listed?.isPinned)}
+            onToggleArchive={() => management.toggleArchived(chat.id, !chat.isArchived)}
+          />
+        </DropdownMenuGroup>
+        <DropdownMenuGroup>
+          <DropdownMenuItem variant="destructive" onSelect={() => management.requestDelete(chat.id)}>
+            <DeleteIcon aria-hidden="true" />
+            Delete chat
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -198,10 +174,10 @@ export function ChatHeader({
         className={cn(
           "flex items-center gap-1 pr-2 pl-1",
           embedded
-            ? "h-14"
+            ? "min-h-14"
             : [
-                "h-14 md:h-16 md:pr-3.5 md:pl-8 nav-menu:pr-[calc(0.875rem+var(--header-end))]",
-                "nav-sidebar:h-13.5 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
+                "min-h-14 md:h-16 md:pr-3.5 md:pl-8 nav-menu:pr-[calc(0.875rem+var(--header-end))]",
+                "nav-sidebar:h-13.5 nav-sidebar:min-h-0 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
                 // The logo's menu is above the list of chats, which a source takes the place of.
                 !listShown && "nav-menu:pl-19",
               ]
@@ -225,8 +201,8 @@ export function ChatHeader({
           {project && showIcon ? (
             <ProjectIcon project={project} size="sm" className="mr-1.5 ml-1 md:ml-0" />
           ) : null}
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold md:text-base">
-            {chat?.title ?? (embedded ? "Ask Blitz" : "New chat")}
+          <h1 className="min-w-0 flex-1 text-[17px] font-semibold md:text-base">
+            <CutText text={chat?.title ?? (embedded ? "Ask Blitz" : "New chat")} />
           </h1>
           {newChatPage ? null : (
             <Button

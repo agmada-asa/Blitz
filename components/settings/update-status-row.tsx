@@ -181,7 +181,7 @@ export function UpdateStatusRow({ initial }: { initial: UpdateStatus }) {
               variant="secondary"
               size="pill-sm"
               aria-disabled={working}
-              className="aria-disabled:cursor-default aria-disabled:opacity-50"
+              className="aria-disabled:opacity-50"
               onClick={() => void check(view.kind === "failed")}
             >
               {["failed", "offline", "unanswered"].includes(view.kind) ? "Try again" : "Check for updates"}

@@ -8,6 +8,8 @@
  * in its ⋯ menu, so nothing is written without being asked for.
  */
 
+import { BulbIcon, Calculator01Icon, TextAlignLeftIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 import { useState } from "react"
 
 import {
@@ -17,6 +19,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { LessonIcon, MoreIcon, RestartIcon } from "@/components/ui/icon"
 import {
   PathMarker,
   pathStateLabel,
@@ -84,6 +87,13 @@ function modeOf(plan: TeachSectionPlan | null | undefined, id: string) {
 const MODE_LABELS: Partial<Record<TeachSectionMode, string>> = {
   skip: "Known",
   skim: "Shorter",
+}
+
+/** The icon beside each way of teaching a section again. */
+const REDO_ICONS: Record<TeachRedoStyle, IconSvgElement> = {
+  simpler: BulbIcon,
+  example: Calculator01Icon,
+  shorter: TextAlignLeftIcon,
 }
 
 /** Short labels and spoken detail for sections waiting because of new files. */
@@ -248,12 +258,13 @@ function SectionMenu({
           aria-label={`Options for ${title}`}
           className="my-1 mr-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none data-[state=open]:opacity-100 pointer-coarse:opacity-100"
         >
-          <span aria-hidden="true">⋯</span>
+          <MoreIcon aria-hidden="true" className="size-5" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label={`Options for ${title}`} className="min-w-56">
         {update ? (
-          <DropdownMenuItem disabled={busy} onSelect={onTeach} className="min-h-11">
+          <DropdownMenuItem disabled={busy} onSelect={onTeach}>
+            <RestartIcon aria-hidden="true" />
             Teach the update
           </DropdownMenuItem>
         ) : reply ? (
@@ -264,17 +275,20 @@ function SectionMenu({
                 key={style}
                 disabled={busy || !reply.finished}
                 onSelect={() => onTeachAgain(reply.id, style)}
-                className="min-h-11 flex-col items-start gap-0"
               >
-                {TEACH_REDO_STYLES[style].label}
-                <span className="text-xs text-muted-foreground">
-                  {TEACH_REDO_STYLES[style].hint}
+                <HugeiconsIcon icon={REDO_ICONS[style]} aria-hidden="true" />
+                <span>
+                  {TEACH_REDO_STYLES[style].label}
+                  <span className="block text-xs text-muted-foreground">
+                    {TEACH_REDO_STYLES[style].hint}
+                  </span>
                 </span>
               </DropdownMenuItem>
             ))}
           </>
         ) : (
-          <DropdownMenuItem disabled={busy} onSelect={onTeach} className="min-h-11">
+          <DropdownMenuItem disabled={busy} onSelect={onTeach}>
+            <LessonIcon aria-hidden="true" />
             Teach this section
           </DropdownMenuItem>
         )}

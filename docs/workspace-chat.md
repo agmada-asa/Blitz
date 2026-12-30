@@ -111,7 +111,7 @@ The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently acti
 
 ### Jumping between messages
 
-A chat with at least four of the learner's messages marks each one (`lib/client/message-markers.ts`). Where the chat is wide enough to have space beside its messages, the marks are ticks down its right edge, with a list on hover. Anywhere narrower, such as a phone or a side pane, the chat's **⋯** menu has **Your messages** instead. Both are drawn in `components/chat/message-markers.tsx`.
+A chat with at least four of the learner's messages marks each one (`lib/client/message-markers.ts`). Where the chat is wide enough to have space beside its messages, the marks are ticks down its right edge, with a list on hover. Anywhere narrower, such as a phone or a side pane, the chat's **⋯** menu has **Your messages** instead, which lists them by day and can be searched. The ticks are drawn in `components/chat/message-markers.tsx` and the list in `components/chat/sent-messages-dialog.tsx`.
 
 `components/chat/use-message-markers.ts` finds the messages by the `data-sent-message` attribute on their rows and works out which one is being read. The jump itself belongs to `use-follow-latest.ts`, which must not pull the learner back to a reply still being written.
 

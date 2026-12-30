@@ -11,6 +11,8 @@
  * early, to download by itself once the last part is in.
  */
 
+import { SubtitleIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
@@ -28,6 +30,7 @@ import {
   DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { DownloadIcon, MoreIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useArrival } from "@/hooks/use-arrival"
@@ -386,23 +389,26 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
                     type="button"
                     variant="ghost"
                     size="icon-pill"
-                    className="text-xl leading-none text-muted-foreground"
+                    className="text-muted-foreground"
                     aria-label="Recording options"
                   >
-                    ⋯
+                    <MoreIcon aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-60">
+                <DropdownMenuContent align="end" className="w-66">
                   <DropdownMenuSwitchItem checked={followAlong} onCheckedChange={setFollowAlong}>
+                    <HugeiconsIcon icon={SubtitleIcon} aria-hidden="true" />
                     Follow along
                   </DropdownMenuSwitchItem>
                   {making ? (
                     <DropdownMenuSwitchItem checked={downloadWhenDone} onCheckedChange={setDownloadWhenDone}>
+                      <DownloadIcon aria-hidden="true" />
                       Download when finished
                     </DropdownMenuSwitchItem>
                   ) : recording.item.status === "completed" ? (
                     <DropdownMenuItem asChild>
                       <a href={`${baseUrl}/file?download=1`} download>
+                        <DownloadIcon aria-hidden="true" />
                         Download audio
                       </a>
                     </DropdownMenuItem>
@@ -453,11 +459,12 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
                       {segment.text}
                     </span>
                   </button>
-                  {/* Ticking lines is for asking about several at once, so on a computer it waits for the pointer. */}
+                  {/* Ticking lines is for asking about several at once, so on a computer it waits for the pointer. A touch screen has none, whatever its size. */}
                   <label
                     className={cn(
-                      "flex size-11 shrink-0 cursor-pointer items-center justify-center md:opacity-0 md:group-focus-within:opacity-100 md:group-hover:opacity-100",
-                      selection.length > 0 && "md:opacity-100"
+                      "flex size-11 shrink-0 items-center justify-center",
+                      selection.length === 0 &&
+                        "md:[@media(hover:hover)]:opacity-0 md:[@media(hover:hover)]:group-focus-within:opacity-100 md:[@media(hover:hover)]:group-hover:opacity-100"
                     )}
                   >
                     <Checkbox

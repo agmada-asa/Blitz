@@ -22,7 +22,8 @@ import { cn } from "@/lib/utils"
 
 /**
  * The page's heading for a question, a recap or a written prompt, with its
- * number and unit above. Longer text steps down in size so it stays readable.
+ * number and unit above. What the question sets up, such as a list or code, comes
+ * before the heading as normal text. Longer text steps down in size so it stays readable.
  * @param position Such as "1 of 7".
  * @param source Where it comes from, such as the unit's title.
  */
@@ -35,7 +36,7 @@ export function QuestionHeading({
   source?: ReactNode
   text: string
 }) {
-  const { heading, rest } = splitQuestion(text)
+  const { setup, ask, after } = splitQuestion(text)
   return (
     <>
       {position || source ? (
@@ -44,20 +45,21 @@ export function QuestionHeading({
           {source ? <span className="min-w-0 truncate">{source}</span> : null}
         </p>
       ) : null}
+      {setup ? <div className="mb-5 text-[17px] md:mb-6 md:text-lg">{plainMarkdownRenderer(setup)}</div> : null}
       <h1
         className={cn(
           "font-heading font-semibold break-words text-balance",
-          !heading && "sr-only",
-          heading.length <= 110
+          !ask && "sr-only",
+          ask.length <= 110
             ? "text-[26px] leading-[1.2] tracking-[-0.024em] md:text-4xl md:leading-[1.2]"
-            : heading.length <= 220
+            : ask.length <= 220
               ? "text-[22px] leading-[1.28] tracking-[-0.016em] md:text-[28px] md:leading-[1.28]"
               : "text-lg leading-snug tracking-[-0.01em] text-wrap md:text-[22px]"
         )}
       >
-        {heading ? plainMarkdownRenderer(heading, { inline: true }) : "Question"}
+        {ask ? plainMarkdownRenderer(ask, { inline: true }) : "Question"}
       </h1>
-      {rest ? <div className="mt-4 text-[17px] md:text-lg">{plainMarkdownRenderer(rest)}</div> : null}
+      {after ? <div className="mt-4 text-[17px] md:text-lg">{plainMarkdownRenderer(after)}</div> : null}
     </>
   )
 }

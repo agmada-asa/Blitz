@@ -70,7 +70,7 @@ export function ArchivedChatsDialog({
                       onOpenChange(false)
                     }}
                   >
-                    <span className="block truncate text-base font-medium">{chat.title}</span>
+                    <span title={chat.title} className="block truncate text-base font-medium">{chat.title}</span>
                     {chat.projectTitle ? (
                       <span className="block truncate text-sm text-muted-foreground">
                         {chat.projectTitle}

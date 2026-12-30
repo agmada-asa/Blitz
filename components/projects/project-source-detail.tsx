@@ -29,9 +29,17 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  DeleteIcon,
+  DownloadIcon,
+  FileIcon,
+  MoreIcon,
+  ShowInFolderIcon,
+} from "@/components/ui/icon"
 import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
 import { PdfReader } from "@/components/ui/pdf-reader"
 import { Markdown } from "@/components/ui/markdown"
@@ -273,47 +281,55 @@ export function ProjectSourceDetail({
                     type="button"
                     variant="ghost"
                     size="icon-pill"
-                    className="text-xl leading-none text-muted-foreground"
+                    className="text-muted-foreground"
                     aria-label={`Actions for ${name}`}
                   >
-                    ⋯
+                    <MoreIcon aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem asChild>
-                    <a href={downloadUrl} download={source.filename}>
-                      Download
-                    </a>
-                  </DropdownMenuItem>
-                  {desktopAvailable && relativeKey ? (
-                    <>
-                      <DropdownMenuItem
-                        onSelect={() => void window.blitzDesktop?.openFile(projectId, relativeKey)}
-                      >
-                        Open in app
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          const path = workspaceDirectory
-                            ? `${workspaceDirectory.replace(/[\\/]$/, "")}/${relativeKey}`
-                            : relativeKey
-                          void window.blitzDesktop?.revealFile(projectId, path)
-                        }}
-                      >
-                        {revealLabel}
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                  <DropdownMenuItem
-                    className="text-destructive data-[highlighted]:text-destructive"
-                    disabled={retrying || deleting}
-                    onSelect={() => {
-                      setDeleteError("")
-                      setDeleteOpen(true)
-                    }}
-                  >
-                    Delete…
-                  </DropdownMenuItem>
+                  <DropdownMenuGroup>
+                    {desktopAvailable && relativeKey ? (
+                      <>
+                        <DropdownMenuItem
+                          onSelect={() => void window.blitzDesktop?.openFile(projectId, relativeKey)}
+                        >
+                          <FileIcon aria-hidden="true" />
+                          Open in app
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            const path = workspaceDirectory
+                              ? `${workspaceDirectory.replace(/[\\/]$/, "")}/${relativeKey}`
+                              : relativeKey
+                            void window.blitzDesktop?.revealFile(projectId, path)
+                          }}
+                        >
+                          <ShowInFolderIcon aria-hidden="true" />
+                          {revealLabel}
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                    <DropdownMenuItem asChild>
+                      <a href={downloadUrl} download={source.filename}>
+                        <DownloadIcon aria-hidden="true" />
+                        Download
+                      </a>
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
+                  <DropdownMenuGroup>
+                    <DropdownMenuItem
+                      variant="destructive"
+                      disabled={retrying || deleting}
+                      onSelect={() => {
+                        setDeleteError("")
+                        setDeleteOpen(true)
+                      }}
+                    >
+                      <DeleteIcon aria-hidden="true" />
+                      Delete file
+                    </DropdownMenuItem>
+                  </DropdownMenuGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
             </>

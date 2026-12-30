@@ -123,7 +123,7 @@ function PreviewFrame({
       <header className="flex min-h-16 shrink-0 items-center gap-3 border-b border-border py-2 pr-4 pl-5 md:pl-7">
         {lead}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-semibold">{title}</p>
+          <p title={title} className="truncate text-base font-semibold">{title}</p>
           {detail ? <p className="truncate text-sm text-muted-foreground">{detail}</p> : null}
         </div>
         {action}

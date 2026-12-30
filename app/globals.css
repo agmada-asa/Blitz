@@ -34,6 +34,16 @@
     background: var(--foreground);
     color: var(--background);
   }
+  /* Everything that can be pressed has the hand, so nothing needs a class for it.
+     What can't be pressed right now keeps the arrow, and a text field its own. */
+  :where(
+    button, summary, select,
+    input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+    label:has(input:is([type="checkbox"], [type="radio"]):enabled, button:is([role="checkbox"], [role="radio"], [role="switch"]):enabled),
+    [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role^="menuitem"]
+  ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
 }
 
 /* The lesson passage the side chat would quote, or has quoted. */
@@ -313,32 +323,60 @@ html[data-fade]::view-transition-old(root) {
 .chat-markdown ul > .markdown-task > .markdown-task-box { width: 1.4em; margin: 0 .1em 0 -1.5em; }
 .chat-markdown .markdown-task > .markdown-task-box + * { margin-top: 0; }
 .chat-markdown code { font-family: ui-monospace, monospace; font-size: .9em; background: #ffffff0d; border-radius: 4px; padding: .12em .3em; }
-.chat-markdown pre { overflow-x: auto; max-width: 100%; padding: 12px; border-radius: 8px; background: #00000040; white-space: pre; overflow-wrap: normal; }
-.markdown-code-block { min-width: 0; overflow: hidden; border-radius: 8px; background: #00000040; }
-.markdown-code-header { display: flex; min-height: 46px; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 14px; border-bottom: 1px solid #ffffff14; }
+/* Each colour reads clearly on the block's own background, which sits on the page, a card or an answer. */
+:root { --code-block: #0000000d; --code-line: #00000014; --code-keyword: #7c3aad; --code-string: #1a6b2f; --code-number: #a03c08; --code-comment: #0b625e; --code-title: #1d4fb8; }
+.dark { --code-block: #00000040; --code-line: #ffffff14; --code-keyword: #c4a7e7; --code-string: #a6da95; --code-number: #f5a97f; --code-comment: #8bd5ca; --code-title: #8aadf4; }
+.chat-markdown pre { overflow-x: auto; max-width: 100%; padding: 12px; border-radius: 8px; background: var(--code-block); white-space: pre; overflow-wrap: normal; }
+.markdown-code-block { min-width: 0; overflow: hidden; border-radius: 8px; background: var(--code-block); }
+.markdown-code-header { display: flex; min-height: 46px; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 8px 6px 14px; border-bottom: 1px solid var(--code-line); }
 .markdown-code-block pre { margin: 0; padding: 12px 14px; border-radius: 0; background: transparent; }
 .markdown-code-language { color: var(--muted-foreground); font-size: 14px; font-weight: 600; letter-spacing: .02em; }
 .markdown-copy-button, .markdown-table-copy { opacity: 0; transition: opacity 120ms ease; }
 .markdown-code-block:hover .markdown-copy-button, .markdown-code-block:focus-within .markdown-copy-button, .markdown-table:hover .markdown-table-copy, .markdown-table:focus-within .markdown-table-copy { opacity: 1; }
 .markdown-code-block .markdown-copy-button:focus-visible, .markdown-table-copy:focus-visible { opacity: 1; }
-.markdown-code-block .hljs-keyword, .markdown-code-block .hljs-literal, .markdown-code-block .hljs-type, .markdown-code-block .hljs-built_in, .markdown-code-block .hljs-selector-tag { color: #c4a7e7; }
-.markdown-code-block .hljs-string, .markdown-code-block .hljs-regexp, .markdown-code-block .hljs-template-tag { color: #a6da95; }
-.markdown-code-block .hljs-number, .markdown-code-block .hljs-symbol, .markdown-code-block .hljs-bullet { color: #f5a97f; }
-.markdown-code-block .hljs-comment, .markdown-code-block .hljs-quote, .markdown-code-block .hljs-meta { color: #8bd5ca; }
-.markdown-code-block .hljs-title, .markdown-code-block .hljs-section, .markdown-code-block .hljs-attr, .markdown-code-block .hljs-attribute, .markdown-code-block .hljs-variable, .markdown-code-block .hljs-property { color: #8aadf4; }
-.markdown-code-block .hljs-name, .markdown-code-block .hljs-selector-class, .markdown-code-block .hljs-selector-id { color: #f5a97f; }
+.markdown-code-block .hljs-keyword, .markdown-code-block .hljs-literal, .markdown-code-block .hljs-type, .markdown-code-block .hljs-built_in, .markdown-code-block .hljs-selector-tag { color: var(--code-keyword); }
+.markdown-code-block .hljs-string, .markdown-code-block .hljs-regexp, .markdown-code-block .hljs-template-tag { color: var(--code-string); }
+.markdown-code-block .hljs-number, .markdown-code-block .hljs-symbol, .markdown-code-block .hljs-bullet { color: var(--code-number); }
+.markdown-code-block .hljs-comment, .markdown-code-block .hljs-quote, .markdown-code-block .hljs-meta { color: var(--code-comment); }
+.markdown-code-block .hljs-title, .markdown-code-block .hljs-section, .markdown-code-block .hljs-attr, .markdown-code-block .hljs-attribute, .markdown-code-block .hljs-variable, .markdown-code-block .hljs-property { color: var(--code-title); }
+.markdown-code-block .hljs-name, .markdown-code-block .hljs-selector-class, .markdown-code-block .hljs-selector-id { color: var(--code-number); }
 .chat-markdown pre code { padding: 0; background: transparent; }
+/* Code inside an answer or a heading, which has no `pre` or header. */
+.markdown-code-block > code { padding: 10px 14px; font-size: 15px; background: transparent; }
 /* Formula fonts and SVG diagrams keep their own layout inside scrollable reply regions. */
 .markdown-math { overflow-wrap: normal; }
 .markdown-math .katex { font-size: 1.1em; }
 .markdown-math-display { display: block; overflow-x: auto; max-width: 100%; padding: 4px 0; }
 .markdown-math-display .katex-display { margin: .5em 0; }
+/* In an answer or a heading, a formula lines up with the text rather than the middle. */
+.markdown-math-within .katex-display { margin: 0; }
+.markdown-math-within .katex-display, .markdown-math-within .katex-display > .katex { text-align: inherit; }
 .markdown-math-fallback { overflow-wrap: anywhere; }
 .markdown-diagram { min-width: 0; }
 .markdown-diagram-canvas { overflow-x: auto; max-width: 100%; padding: 12px 0; }
 .markdown-diagram-canvas svg { display: block; max-width: none; height: auto; margin-inline: auto; }
 /* In the larger view, a diagram scales up to fill the dialog instead of keeping its natural width. */
 .markdown-diagram-expanded svg { width: 100% !important; height: auto; max-height: calc(100dvh - 8rem); }
+/* In a lesson or a chat, a diagram or a page laid out for it can be wider than the text when there is room.
+   The room is measured inside the lesson or chat itself, so opening a side pane or making the window
+   smaller takes it back to the text's width. `--wide-margin` is what stays clear on the two sides
+   together: room for the Ask Blitz mark in a lesson, and more in a chat for its message ticks. */
+.wide-room { container: wide-room / inline-size; }
+.wide-room .markdown-wide > .markdown-diagram, .wide-room .markdown-wide > [data-ask-block] > .wide-page { display: grid; grid-template-columns: minmax(0, 1fr); }
+.wide-room .markdown-wide > .markdown-diagram > .wide-block, .wide-room .markdown-wide > [data-ask-block] > .wide-page > .wide-block { justify-self: center; }
+/* `--needs` is the diagram's natural width. The button for the larger view gets a row of its own when
+   the diagram would otherwise run under it. */
+.wide-room .markdown-wide > .markdown-diagram > .wide-block { width: max(100%, min(var(--needs, 0px), 100cqw - var(--wide-margin, 80px))); }
+.wide-room .markdown-wide > .markdown-diagram > .wide-block > .markdown-diagram-canvas { padding-top: clamp(12px, (var(--needs, 0px) + 88px - 100%) * 999, 44px); }
+@container wide-room (min-width: 1040px) {
+  .markdown-wide > [data-ask-block] > .wide-page > .wide-block { width: min(1040px, 100cqw - var(--wide-margin, 80px)); max-width: none; }
+}
+/* On a phone, a diagram runs to the edges of the screen. */
+@container wide-room (max-width: 599px) {
+  .wide-room .markdown-wide > .markdown-diagram > .wide-block { width: 100cqw; }
+  .markdown-wide > .markdown-diagram > .wide-block > .markdown-diagram-canvas { padding-inline: 20px; }
+  .markdown-wide > .markdown-diagram > .wide-block > .markdown-diagram-expand { right: 12px; }
+}
 .markdown-diagram-source { margin-top: 8px; }
 .markdown-diagram-source summary { display: flex; width: fit-content; align-items: center; gap: 6px; cursor: pointer; color: var(--muted-foreground); font-size: .85em; border-radius: 4px; }
 .markdown-diagram-source[open] summary { margin-bottom: 8px; }

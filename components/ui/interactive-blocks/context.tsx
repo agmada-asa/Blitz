@@ -101,12 +101,13 @@ export type QuizSaving = {
  * Renders Markdown nested inside an interactive block. Nested Markdown never renders further
  * interactive blocks, so a quiz inside a step body appears as code instead of recursing.
  * @param text Markdown source.
- * @param options `inline` renders a single paragraph's inline content only, for use inside buttons,
- * labels, and legends where block elements are invalid.
+ * @param options `inline` draws it, lists, formulas and code included, with only the elements allowed inside
+ * buttons, labels, legends and headings, where block elements are invalid. `linksAsText` goes with it for text
+ * inside something that is pressed, where a link or a citation of its own would be a button in a button.
  */
 export type MarkdownRenderer = (
   text: string,
-  options?: { inline?: boolean }
+  options?: { inline?: boolean; linksAsText?: boolean }
 ) => ReactNode
 
 /** Default value used when no provider is present: local grading and no follow-up handler. */

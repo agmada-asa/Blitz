@@ -122,7 +122,7 @@ export function AnswerOptions({
       aria-label={label}
       aria-busy={pending}
       onKeyDown={moveFocus}
-      className={cn("grid", size === "large" ? "gap-2 md:gap-2.5" : "gap-2")}
+      className={cn("grid grid-cols-1", size === "large" ? "gap-2 md:gap-2.5" : "gap-2")}
     >
       {options.map((option, index) => {
         const picked = selected.includes(option.id)
@@ -152,7 +152,7 @@ export function AnswerOptions({
                 ? "min-h-14 px-4 py-2.5 text-[17px] leading-snug md:min-h-15.5 md:px-5 md:py-3 md:text-lg"
                 : "min-h-13 px-4 py-2.5 text-base leading-snug",
               answerRowClass(state, picked),
-              locked ? "cursor-default" : "cursor-pointer hover:ring-1 hover:ring-brand",
+              !locked && "hover:ring-1 hover:ring-brand",
               state === "incorrect" && "text-destructive",
               // A right answer has its tick; the pulse is for answers without one.
               state === "incorrect" && cue === "wrong" && answerCueClass(cue)
@@ -173,7 +173,7 @@ export function AnswerOptions({
               </span>
             )}
             <span className="min-w-0 flex-1 break-words">
-              {renderMarkdown(option.text, { inline: true })}
+              {renderMarkdown(option.text, { inline: true, linksAsText: true })}
             </span>
             {pending && picked ? (
               <LoadingIcon size={18} aria-hidden="true" className="shrink-0 animate-spin text-brand" />

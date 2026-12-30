@@ -56,8 +56,11 @@ type MessageActionsProps = {
   onBranch: () => void
 }
 
-/** A reply's text buttons, tighter on a phone so they and the menu fit on one line. */
-const ACTION = "px-3 font-normal max-sm:gap-1.5 max-sm:px-2"
+/** A reply's buttons with words. */
+const ACTION = "px-3 font-normal"
+
+/** The icon buttons under the learner's own message, larger for a thumb. */
+const OWN_ACTION = "size-9 rounded-full p-0 [@media(hover:none)]:size-10"
 
 /** Renders the line for either side of the conversation. */
 export function MessageActions({
@@ -81,11 +84,20 @@ export function MessageActions({
   const [arrives] = useState(!content)
   const completed = latest && status === "completed"
   const failed = latest && status === "failed"
+  /** Whether a button with words follows Copy and Read aloud. */
+  const wordy = failed || Boolean(completed && drillHref)
   const sentAt = time ? (
     <time
       dateTime={time.iso}
-      aria-label={`Sent at ${time.label}`}
-      className="shrink-0 text-[13px] whitespace-nowrap text-muted-foreground opacity-0 transition-opacity select-none group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
+      aria-label={`Sent ${time.label}`}
+      className={cn(
+        "shrink-0 text-[13px] whitespace-nowrap text-muted-foreground select-none",
+        // Your own message's time comes and goes with the buttons beside it.
+        !own &&
+          "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden",
+        // In a narrow side pane there is no room for both on the line.
+        !own && wordy && "@max-md:hidden"
+      )}
     >
       {time.label}
     </time>
@@ -100,7 +112,7 @@ export function MessageActions({
           <Button
             type="button"
             variant="ghost"
-            className="ml-1 size-9 rounded-full p-0"
+            className={cn("ml-1", OWN_ACTION)}
             aria-label={copied ? "Copied" : "Copy"}
             title="Copy"
             onClick={onCopy}
@@ -111,7 +123,7 @@ export function MessageActions({
         <Button
           type="button"
           variant="ghost"
-          className="size-9 rounded-full p-0"
+          className={OWN_ACTION}
           aria-label="Edit"
           title="Edit"
           disabled={disabled}
@@ -124,7 +136,8 @@ export function MessageActions({
 
   return (
     // As tall as its buttons from the start, so a reply's first words don't push the page down for them.
-    <div className="mt-2 flex min-h-10 w-full items-center justify-between gap-2">
+    // Narrow, as on a phone or in a side pane, Copy and Read aloud lose their words so it stays on one line.
+    <div className="@container mt-2 flex min-h-10 w-full items-center justify-between gap-2">
       <div
         // Drawn afresh, and so faded in, as a reply gets its first words.
         key={content ? "ready" : "waiting"}
@@ -139,11 +152,14 @@ export function MessageActions({
               type="button"
               variant="ghost"
               size="pill-sm"
-              className={ACTION}
+              className={cn(ACTION, "@max-lg:w-10")}
+              title="Copy"
               onClick={onCopy}
             >
               <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} aria-hidden="true" />
-              <RollingLabel text={copied ? "Copied" : "Copy"} />
+              <span className="@max-lg:sr-only">
+                <RollingLabel text={copied ? "Copied" : "Copy"} />
+              </span>
             </Button>
             <ReadAloudButton text={content} prepare={latest} streaming={status === "running"} />
           </>

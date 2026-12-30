@@ -2,15 +2,18 @@
 
 /**
  * The marks for jumping between the messages a learner sent in a long chat: a
- * column of ticks where there is room beside the messages, and a sheet opened
- * from the chat's menu where there isn't. `use-message-markers` knows where the
+ * column of ticks where there is room beside the messages. Where there isn't, the
+ * chat's menu opens `sent-messages-dialog`. `use-message-markers` knows where the
  * messages are.
  */
 
 import {
   memo,
+  useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -19,25 +22,21 @@ import {
 } from "react"
 
 import type { MessageMarkers } from "@/components/chat/use-message-markers"
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { QuotedPassage } from "@/components/ui/markdown"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
-import { tickAt, type MessageMarker } from "@/lib/client/message-markers"
-import { cn } from "@/lib/utils"
+import { markersByDay, tickAt, tickLook, type MessageMarker } from "@/lib/client/message-markers"
 
-/** Height each tick has while they all fit, in pixels. */
+/** Height of each tick with the space around it, in pixels, however many there are. */
 const TICK_HEIGHT = 14
+
+/** How far from an end the ticks start to fade there, in pixels scrolled, when there are more past it. */
+const FADE_OVER = 60
 
 /** How long the pointer can be off the ticks and their list before it closes, in milliseconds. */
 const LEAVE_DELAY = 160
 
 /** Moves between a list's buttons with the arrow, Home and End keys. */
-function moveFocus(event: KeyboardEvent<HTMLElement>): void {
+export function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   const buttons = [...event.currentTarget.querySelectorAll("button")]
   const at = buttons.findIndex((button) => button === document.activeElement)
   const next = {
@@ -51,72 +50,105 @@ function moveFocus(event: KeyboardEvent<HTMLElement>): void {
   buttons[next]?.focus()
 }
 
+/** One message in the list. Memoised, since the row pointed at changes with every tick passed. */
+const SentMessageRow = memo(function SentMessageRow({
+  id,
+  label,
+  reading,
+  pointed,
+}: {
+  id: string
+  label: string
+  reading: boolean
+  pointed: boolean
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        data-marker={id}
+        aria-current={reading || undefined}
+        data-pointed={pointed || undefined}
+        // Clear of the day above it when the keyboard moves up to it.
+        className="block min-h-9 w-full cursor-pointer scroll-mt-8 rounded-lg px-2.5 py-1.5 text-left text-[15px] text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-pointed:bg-muted data-pointed:text-foreground aria-[current]:font-semibold aria-[current]:text-foreground"
+      >
+        <span className="block truncate">
+          <QuotedPassage text={label} />
+        </span>
+      </button>
+    </li>
+  )
+})
+
 /**
- * Lists the learner's messages, opening with the one being read in the middle.
+ * Lists the learner's messages by day. The message whose tick is under the
+ * pointer stays in the middle; without one, it opens at the one being read.
  *
  * @param props.pointedId - The message whose tick is under the pointer.
- * @param props.touch - Whether rows are sized for a thumb, on two lines, rather than a pointer.
  */
 function SentMessageList({
   markers,
   readingId,
   pointedId,
-  touch = false,
   onPick,
 }: {
   markers: readonly MessageMarker[]
   readingId: string | undefined
   pointedId?: string
-  touch?: boolean
   onPick: (id: string) => void
 }) {
-  const listRef = useRef<HTMLUListElement>(null)
+  const id = useId()
+  const listRef = useRef<HTMLDivElement>(null)
+  /** Whether it has been scrolled to where it opens. */
+  const placedRef = useRef(false)
+  const [now] = useState(() => Date.now())
+  const days = useMemo(() => markersByDay(markers, now), [markers, now])
 
-  // Only as it opens; after that the learner is scrolling it.
+  // As it opens and as the pointer moves along the ticks; between those the learner is scrolling it.
   useLayoutEffect(() => {
     const list = listRef.current
-    const row = list?.querySelector<HTMLElement>("[aria-current]")
-    if (list && row)
-      list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2
-  }, [])
-
-  useEffect(() => {
-    if (pointedId)
-      listRef.current?.querySelector("[data-pointed]")?.scrollIntoView({ block: "nearest" })
+    const row =
+      list?.querySelector<HTMLElement>("[data-pointed]") ??
+      // Leaving the ticks for the list must not move it.
+      (placedRef.current ? null : list?.querySelector<HTMLElement>("[aria-current]"))
+    placedRef.current = true
+    if (list && row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2
   }, [pointedId])
 
   return (
-    <ul
+    <div
       ref={listRef}
       onKeyDown={moveFocus}
-      className={cn(
-        "relative min-h-0 overflow-y-auto overscroll-contain",
-        touch ? "-mx-3 flex-1 pb-3" : "max-h-[min(29rem,60vh)] p-1"
-      )}
+      // The composer keeps the keyboard when a message is picked with a pointer.
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        const row = (event.target as Element).closest<HTMLElement>("[data-marker]")
+        if (row) onPick(row.dataset.marker!)
+      }}
+      className="relative max-h-[min(29rem,60vh)] overflow-y-auto overscroll-contain rounded-[inherit] px-1 pb-1"
     >
-      {markers.map(({ id, label }) => (
-        <li key={id}>
-          <button
-            type="button"
-            aria-current={id === readingId || undefined}
-            data-pointed={id === pointedId || undefined}
-            // The composer keeps the keyboard when a message is picked with a pointer.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => onPick(id)}
-            className={cn(
-              "block w-full cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current]:font-semibold aria-[current]:text-foreground",
-              touch
-                ? "min-h-12 rounded-xl px-3 py-2.5 text-base active:bg-muted/60 aria-[current]:bg-muted"
-                : "min-h-9 rounded-lg px-2.5 py-1.5 text-[15px] text-muted-foreground hover:bg-muted hover:text-foreground data-pointed:bg-muted data-pointed:text-foreground"
-            )}
+      {days.map(({ label, markers: sent }, index) => (
+        <section key={sent[0]!.id} aria-labelledby={`${id}-${index}`}>
+          <h3
+            id={`${id}-${index}`}
+            className="sticky top-0 z-10 bg-popover px-2.5 pt-2.5 pb-1 text-[13px] font-medium text-muted-foreground"
           >
-            <span className={touch ? "line-clamp-2" : "block truncate"}>
-              <QuotedPassage text={label} />
-            </span>
-          </button>
-        </li>
+            {label}
+          </h3>
+          <ul>
+            {sent.map((marker) => (
+              <SentMessageRow
+                key={marker.id}
+                id={marker.id}
+                label={marker.label}
+                reading={marker.id === readingId}
+                pointed={marker.id === pointedId}
+              />
+            ))}
+          </ul>
+        </section>
       ))}
-    </ul>
+    </div>
   )
 }
 
@@ -125,6 +157,10 @@ function SentMessageList({
  * with a longer one for the message being read. Pointing at them lists the
  * messages; pressing one jumps to it. They are one stop for the keyboard, which
  * opens the list, as a tap does.
+ *
+ * Ticks keep their size however many there are. When they don't all fit, they
+ * scroll by themselves, leaving the chat where it is, and go back to the message
+ * being read once the pointer has gone.
  *
  * Memoised, and keeps the message being read to itself, so scrolling draws
  * nothing else.
@@ -145,12 +181,24 @@ export const MessageTicks = memo(function MessageTicks({
   const [pointed, setPointed] = useState<number>()
   /** What opened the list: a pointer resting on the ticks, or a press, which moves the keyboard into it. */
   const [opened, setOpened] = useState<"hover" | "press">()
-  const railRef = useRef<HTMLButtonElement>(null)
+  /** How far down the ticks the list opened, in pixels; their middle when no pointer opened it. */
+  const [openedAt, setOpenedAt] = useState<number>()
+  const areaRef = useRef<HTMLDivElement>(null)
+  /** What the ticks scroll in, and the button that holds them all. */
+  const railRef = useRef<HTMLDivElement>(null)
+  const ticksRef = useRef<HTMLButtonElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  /** The pointer's height on screen while it is on the ticks, to know which one scrolls under it. */
+  const pointerRef = useRef<number>(undefined)
   const touchedRef = useRef(false)
   /** Whether closing the list should give the keyboard back to the ticks. */
   const returnFocusRef = useRef(false)
   const leavingRef = useRef<number>(undefined)
+
+  const readingIndex = markers.findIndex(({ id }) => id === readingId)
+  /** Whether the ticks are left alone, so they follow the message being read. */
+  const resting = pointed === undefined && opened === undefined
+  const wasRestingRef = useRef(true)
 
   useEffect(() => {
     const scroller = scrollerRef.current
@@ -169,6 +217,42 @@ export const MessageTicks = memo(function MessageTicks({
 
   useEffect(() => () => window.clearTimeout(leavingRef.current), [])
 
+  /** Fades the ticks at an end that has more of them past it. */
+  const fade = useCallback((): void => {
+    const rail = railRef.current
+    if (!rail) return
+    const past = rail.scrollHeight - rail.clientHeight
+    const above = Math.min(1, rail.scrollTop / FADE_OVER)
+    const below = Math.min(1, Math.max(0, past - rail.scrollTop) / FADE_OVER)
+    rail.style.maskImage =
+      past > 0
+        ? `linear-gradient(rgb(0 0 0 / ${1 - above}), #000 ${above * 15}%, #000 ${100 - below * 15}%, rgb(0 0 0 / ${1 - below}))`
+        : ""
+  }, [])
+
+  // Keeps the tick of the message being read in the middle, gliding back to it after the pointer has been there.
+  useLayoutEffect(() => {
+    const rail = railRef.current
+    const glide = !wasRestingRef.current
+    wasRestingRef.current = resting
+    if (!rail || !resting || readingIndex < 0) return
+    /** Scrolls the ticks so the one being read is in the middle. */
+    const centre = (behavior: ScrollBehavior): void =>
+      rail.scrollTo({ top: (readingIndex + 0.5) * TICK_HEIGHT - rail.clientHeight / 2, behavior })
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    centre(glide && !still ? "smooth" : "auto")
+    fade()
+    let height = rail.clientHeight
+    const observer = new ResizeObserver(() => {
+      if (rail.clientHeight === height) return
+      height = rail.clientHeight
+      centre("auto")
+      fade()
+    })
+    observer.observe(rail)
+    return () => observer.disconnect()
+  }, [resting, readingIndex, markers.length, fade])
+
   /** Keeps the list open while the pointer is on it or the ticks. */
   const stay = (): void => window.clearTimeout(leavingRef.current)
   /** Closes a list the pointer opened, unless it comes back. */
@@ -182,18 +266,26 @@ export const MessageTicks = memo(function MessageTicks({
 
   /** Finds the tick at a pointer's height. */
   const tickUnder = (clientY: number): number => {
-    const { top, height } = railRef.current!.getBoundingClientRect()
+    const { top, height } = ticksRef.current!.getBoundingClientRect()
     return tickAt(clientY - top, height, markers.length)
   }
 
-  /** Opens the list as the pointer reaches a tick. After a jump it stays closed until the next one. */
-  const point = (event: PointerEvent): void => {
-    if (event.pointerType === "touch") return
-    stay()
-    const tick = tickUnder(event.clientY)
+  /** Opens the list as a tick reaches the pointer. After a jump it stays closed until the next one. */
+  const point = (clientY: number): void => {
+    const tick = tickUnder(clientY)
     if (tick === pointed) return
     setPointed(tick)
-    setOpened((by) => by ?? "hover")
+    if (opened) return
+    setOpenedAt(clientY - areaRef.current!.getBoundingClientRect().top)
+    setOpened("hover")
+  }
+
+  /** Follows a pointer along the ticks. A finger scrolls them instead. */
+  const follow = (event: PointerEvent): void => {
+    if (event.pointerType === "touch") return
+    stay()
+    pointerRef.current = event.clientY
+    point(event.clientY)
   }
 
   /** Moves the keyboard into the list, to the message being read. */
@@ -203,6 +295,7 @@ export const MessageTicks = memo(function MessageTicks({
   /** Opens the list for a key or a tap, or puts it away again. */
   const press = (): void => {
     returnFocusRef.current = true
+    if (!opened) setOpenedAt(undefined)
     setOpened(opened === "press" ? undefined : "press")
     // The pointer already had it open, so it won't take the keyboard by opening.
     if (opened === "hover") focusList()
@@ -224,54 +317,72 @@ export const MessageTicks = memo(function MessageTicks({
       }}
     >
       {/* Between the header, with its second row, and the composer. */}
-      <div className="pointer-events-none absolute top-28 right-4 bottom-44 z-30 flex items-center">
-        <PopoverAnchor asChild>
-          <button
+      <div
+        ref={areaRef}
+        className="pointer-events-none absolute top-28 right-4 bottom-44 z-30 flex items-center"
+      >
+        {/* The list opens beside the pointer, and stays there while the ticks move. */}
+        <PopoverAnchor
+          aria-hidden="true"
+          className="absolute inset-x-0"
+          style={{ top: openedAt ?? "50%" }}
+        />
+        {/* Holds the ring for the keyboard, which the fade on the ticks would cut off. */}
+        <div className="flex max-h-full rounded-md has-focus-visible:ring-2 has-focus-visible:ring-ring">
+          <div
             ref={railRef}
-            type="button"
-            aria-label="Your messages"
-            aria-haspopup="dialog"
-            aria-expanded={opened !== undefined}
-            style={{ height: markers.length * TICK_HEIGHT }}
-            className="group/ticks pointer-events-auto flex max-h-full cursor-pointer flex-col rounded-md pr-0.5 pl-5 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onPointerEnter={point}
-            onPointerMove={point}
+            className="pointer-events-auto overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none]"
+            onPointerEnter={follow}
+            onPointerMove={follow}
             onPointerLeave={() => {
+              pointerRef.current = undefined
               setPointed(undefined)
               leave()
             }}
-            onPointerDown={(event) => {
-              touchedRef.current = event.pointerType === "touch"
+            onScroll={() => {
+              fade()
+              if (pointerRef.current !== undefined) point(pointerRef.current)
             }}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => {
-              // A key press has no pointer to say which tick, and a thumb covers several.
-              if (event.detail === 0 || touchedRef.current) press()
-              else pick(markers[tickUnder(event.clientY)]!.id, false)
+            onWheel={(event) => {
+              const { scrollHeight, clientHeight } = event.currentTarget
+              // With every tick in view there is nothing here to scroll. They are beside the messages,
+              // not among them, so the wheel wouldn't reach those.
+              if (scrollHeight <= clientHeight) scrollerRef.current?.scrollBy({ top: event.deltaY })
             }}
-            // The ticks are beside the messages, not among them, so the wheel wouldn't reach those.
-            onWheel={(event) => scrollerRef.current?.scrollBy({ top: event.deltaY })}
           >
-            {markers.map(({ id }, index) => (
-              <span
-                key={id}
-                aria-hidden="true"
-                className="flex min-h-0 w-6 flex-1 items-center justify-end"
-              >
+            <button
+              ref={ticksRef}
+              type="button"
+              aria-label="Your messages"
+              aria-haspopup="dialog"
+              aria-expanded={opened !== undefined}
+              style={{ height: markers.length * TICK_HEIGHT }}
+              className="group/ticks flex cursor-pointer flex-col pr-0.5 pl-5 outline-none"
+              onPointerDown={(event) => {
+                touchedRef.current = event.pointerType === "touch"
+              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // A key press has no pointer to say which tick, and a thumb covers several.
+                if (event.detail === 0 || touchedRef.current) press()
+                else pick(markers[tickUnder(event.clientY)]!.id, false)
+              }}
+            >
+              {markers.map(({ id }, index) => (
                 <span
-                  className={cn(
-                    "h-0.5 max-h-full rounded-full bg-foreground transition-[width,opacity] duration-150",
-                    id === readingId
-                      ? "w-6"
-                      : index === pointed
-                        ? "w-5 opacity-90"
-                        : "w-3.5 opacity-30 group-hover/ticks:opacity-45"
-                  )}
-                />
-              </span>
-            ))}
-          </button>
-        </PopoverAnchor>
+                  key={id}
+                  aria-hidden="true"
+                  className="flex h-3.5 w-6 shrink-0 items-center justify-end"
+                >
+                  <span
+                    style={tickLook(index, { reading: readingIndex, pointed })}
+                    className="h-0.5 rounded-full bg-foreground transition-[width,opacity] duration-150"
+                  />
+                </span>
+              ))}
+            </button>
+          </div>
+        </div>
       </div>
       <PopoverContent
         ref={contentRef}
@@ -293,7 +404,7 @@ export const MessageTicks = memo(function MessageTicks({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          if (returnFocusRef.current) railRef.current?.focus()
+          if (returnFocusRef.current) ticksRef.current?.focus({ preventScroll: true })
           returnFocusRef.current = false
         }}
       >
@@ -307,65 +418,3 @@ export const MessageTicks = memo(function MessageTicks({
     </Popover>
   )
 })
-
-/**
- * Lists the learner's messages in a dialog, for a chat with no room for ticks.
- *
- * @param props.readingId - The message being read as it opened.
- * @param props.container - The side pane to open inside, for a chat in one.
- */
-export function SentMessagesDialog({
-  open,
-  onOpenChange,
-  markers,
-  readingId,
-  container,
-  onJump,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  markers: readonly MessageMarker[]
-  readingId: string | undefined
-  container: HTMLElement | null
-  onJump: MessageMarkers["jump"]
-}) {
-  /** The message picked, which is jumped to once the dialog has let go of the page. */
-  const pickedRef = useRef<string>(undefined)
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        aria-describedby={undefined}
-        container={container}
-        className={cn(
-          "flex max-h-[85dvh] flex-col gap-3 overflow-hidden pb-0 max-sm:pb-[env(safe-area-inset-bottom)] sm:pb-0",
-          container && "max-h-[calc(100%-2rem)] sm:w-[calc(100%-2rem)] sm:max-w-sm"
-        )}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          const dialog = event.currentTarget as HTMLElement
-          dialog.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true })
-        }}
-        onCloseAutoFocus={(event) => {
-          const picked = pickedRef.current
-          pickedRef.current = undefined
-          if (!picked) return
-          event.preventDefault()
-          onJump(picked, true)
-        }}
-      >
-        <DialogHeader className="shrink-0">
-          <DialogTitle>Your messages</DialogTitle>
-        </DialogHeader>
-        <SentMessageList
-          touch
-          markers={markers}
-          readingId={readingId}
-          onPick={(id) => {
-            pickedRef.current = id
-            onOpenChange(false)
-          }}
-        />
-      </DialogContent>
-    </Dialog>
-  )
-}

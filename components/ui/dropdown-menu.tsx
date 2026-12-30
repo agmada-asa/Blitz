@@ -8,6 +8,7 @@ import * as React from "react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
 import { CheckIcon } from "@/components/ui/icon"
+import { MENU_GROUP, MENU_ROW, MENU_ROW_DESTRUCTIVE } from "@/components/ui/menu-styles"
 import { cn } from "@/lib/utils"
 
 /** Provides open state, focus management, and dismissal for one menu. */
@@ -50,20 +51,45 @@ function DropdownMenuContent({
   )
 }
 
-/** Renders one keyboard-selectable action in a dropdown menu. */
+/**
+ * Holds actions that belong together, with a line between it and the group
+ * before. A group with no rows to show takes no space and has no line.
+ */
+function DropdownMenuGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Group>) {
+  return (
+    <DropdownMenuPrimitive.Group
+      data-slot="dropdown-menu-group"
+      data-menu-group=""
+      className={cn(MENU_GROUP, className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * Renders one keyboard-selectable action in a dropdown menu.
+ *
+ * @param props.variant - `destructive` for a row that deletes or removes something.
+ */
 function DropdownMenuItem({
   className,
   inset,
+  variant = "default",
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Item> & {
   inset?: boolean
+  variant?: "default" | "destructive"
 }) {
   return (
     <DropdownMenuPrimitive.Item
       data-slot="dropdown-menu-item"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-10 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[15px] outline-none [&_svg:not([class*='size-'])]:size-4.5 select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground",
+        MENU_ROW,
+        variant === "destructive" && MENU_ROW_DESTRUCTIVE,
         inset && "pl-8",
         className
       )}
@@ -94,10 +120,7 @@ function DropdownMenuSwitchItem({
         event.preventDefault()
         onSelect?.(event)
       }}
-      className={cn(
-        "relative flex min-h-10 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[15px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground",
-        className
-      )}
+      className={cn(MENU_ROW, className)}
       {...props}
     >
       {children}
@@ -140,10 +163,7 @@ function DropdownMenuRadioItem({
   return (
     <DropdownMenuPrimitive.RadioItem
       data-slot="dropdown-menu-radio-item"
-      className={cn(
-        "relative flex min-h-10 cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[15px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground",
-        className
-      )}
+      className={cn(MENU_ROW, className)}
       {...props}
     >
       {children}
@@ -206,7 +226,8 @@ function DropdownMenuSubTrigger({
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-10 w-full cursor-default items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[15px] outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground data-[state=open]:bg-muted data-[state=open]:text-foreground",
+        MENU_ROW,
+        "w-full data-[state=open]:bg-muted data-[state=open]:text-foreground",
         inset && "pl-8",
         className
       )}
@@ -216,9 +237,8 @@ function DropdownMenuSubTrigger({
       <HugeiconsIcon
         icon={ArrowRight01Icon}
         aria-hidden="true"
-        size={14}
         strokeWidth={1.8}
-        className="ml-auto shrink-0 opacity-60"
+        className="ml-auto size-3.5 opacity-60"
       />
     </DropdownMenuPrimitive.SubTrigger>
   )
@@ -246,6 +266,7 @@ function DropdownMenuSubContent({
 export {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,

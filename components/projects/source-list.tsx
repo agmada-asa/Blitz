@@ -9,6 +9,8 @@
  * preparation state arrives on its own row from `sources.listForManager`.
  */
 
+import { FolderTransferIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
 import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
@@ -34,16 +36,20 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
   ArrowRightIcon,
+  DeleteIcon,
+  DownloadIcon,
+  EditIcon,
   FileIcon,
   LayersIcon,
   LinkIcon,
   LoadingIcon,
+  MoreIcon,
 } from "@/components/ui/icon"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
@@ -90,7 +96,7 @@ export function formatSize(sizeBytes?: number): string | undefined {
 /** Describes a file's type, size, and upload date in one short line. */
 function sourceDetails(source: ProjectFileSource): string {
   const added = source.createdAt
-    ? `added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`
+    ? `added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
     : undefined
   return [sourceTypeLabel(source), formatSize(source.sizeBytes), added].filter(Boolean).join(", ")
 }
@@ -371,7 +377,8 @@ function SourceRow({
           {/* The link's hit area covers the whole row; the menu sits above it. */}
           <Link
             href={href}
-            title={source.filename === name ? undefined : source.filename}
+            // The whole name, for one too long for two lines.
+            title={source.filename}
             className="line-clamp-2 text-base font-medium break-words after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           >
             {name}
@@ -419,34 +426,47 @@ function SourceRow({
             <Button
               variant="ghost"
               size="icon-pill"
-              className="relative z-10 -mr-1.5 text-xl leading-none text-muted-foreground"
+              className="relative z-10 -mr-1.5 text-muted-foreground"
               aria-label={`Actions for ${name}`}
             >
-              ⋯
+              <MoreIcon aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem asChild>
-              <Link href={href}>Open</Link>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <a href={downloadHref} download>
-                Download
-              </a>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onOpenDialog("rename")}>Rename</DropdownMenuItem>
-            {!isExam ? (
-              <>
-                <DropdownMenuItem onSelect={() => onOpenDialog("move")}>Change units…</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-destructive data-[highlighted]:text-destructive"
-                  onSelect={() => onOpenDialog("delete")}
-                >
-                  Delete…
+            <DropdownMenuGroup>
+              <DropdownMenuItem asChild>
+                <Link href={href}>
+                  <FileIcon aria-hidden="true" />
+                  Open
+                </Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <a href={downloadHref} download>
+                  <DownloadIcon aria-hidden="true" />
+                  Download
+                </a>
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+            <DropdownMenuGroup>
+              <DropdownMenuItem onSelect={() => onOpenDialog("rename")}>
+                <EditIcon aria-hidden="true" />
+                Rename
+              </DropdownMenuItem>
+              {!isExam ? (
+                <DropdownMenuItem onSelect={() => onOpenDialog("move")}>
+                  <HugeiconsIcon icon={FolderTransferIcon} aria-hidden="true" />
+                  Change units
                 </DropdownMenuItem>
-              </>
-            ) : null}
+              ) : null}
+            </DropdownMenuGroup>
+            <DropdownMenuGroup>
+              {!isExam ? (
+                <DropdownMenuItem variant="destructive" onSelect={() => onOpenDialog("delete")}>
+                  <DeleteIcon aria-hidden="true" />
+                  Delete file
+                </DropdownMenuItem>
+              ) : null}
+            </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

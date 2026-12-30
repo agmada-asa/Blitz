@@ -2,6 +2,7 @@
 
 import {
   Add01Icon,
+  Archive02Icon,
   ArrowDown01Icon,
   Search01Icon,
   ArrowLeft01Icon,
@@ -11,24 +12,32 @@ import {
   BookOpen01Icon,
   Cancel01Icon,
   Cards01Icon,
+  Delete02Icon,
+  Download01Icon,
   DragDropVerticalIcon,
   CheckmarkCircle02Icon,
   CheckIcon as CheckmarkIcon,
   File01Icon,
   Files01Icon,
   Folder01Icon,
+  FolderOpenIcon,
   HeadphonesIcon as HeadphonesGlyph,
   Layers01Icon,
   LeftToRightListBulletIcon,
   Link02Icon,
   Loading03Icon,
+  MoreHorizontalIcon,
+  PencilEdit02Icon,
   PlayIcon as PlayGlyph,
   PlusIcon as PlusGlyph,
+  Refresh01Icon,
   Refresh04Icon as Refresh04Glyph,
   RotateLeft01Icon,
+  Share08Icon,
   SnowflakeIcon as SnowflakeGlyph,
   Target02Icon,
   TestTube01Icon,
+  Unarchive03Icon,
   ZapIcon as ZapGlyph,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon, type HugeiconsIconProps } from "@hugeicons/react"
@@ -103,3 +112,21 @@ export const LabsIcon = makeIcon(TestTube01Icon)
 export const SourcesIcon = makeIcon(Files01Icon)
 /** Blitz brand and energy glyph. */
 export const ZapIcon = makeIcon(ZapGlyph)
+/** The three dots of every button that opens a menu of actions. */
+export const MoreIcon = makeIcon(MoreHorizontalIcon)
+/** Rename or edit. */
+export const EditIcon = makeIcon(PencilEdit02Icon)
+/** Share with someone else. */
+export const ShareIcon = makeIcon(Share08Icon)
+/** Save a copy to this device. */
+export const DownloadIcon = makeIcon(Download01Icon)
+/** Put away without deleting. */
+export const ArchiveIcon = makeIcon(Archive02Icon)
+/** Bring back from the archive. */
+export const UnarchiveIcon = makeIcon(Unarchive03Icon)
+/** Delete or remove. */
+export const DeleteIcon = makeIcon(Delete02Icon)
+/** Do again from the start, or bring up to date. */
+export const RestartIcon = makeIcon(Refresh01Icon)
+/** Show a file where it is kept. */
+export const ShowInFolderIcon = makeIcon(FolderOpenIcon)

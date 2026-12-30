@@ -17,6 +17,7 @@ import {
   RemoveChip,
 } from "@/components/chat/chat-message-chips"
 import { Button } from "@/components/ui/button"
+import { CutText } from "@/components/ui/cut-text"
 import {
   Dialog,
   DialogContent,
@@ -94,7 +95,7 @@ function DraftPill({
             className="flex h-full min-w-0 cursor-pointer items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ThumbnailStack items={items} />
-            <span className="truncate">{label}</span>
+            <span title={label} className="truncate">{label}</span>
           </button>
         </PopoverTrigger>
         <PopoverContent
@@ -119,7 +120,7 @@ function DraftPill({
                     />
                   </span>
                 )}
-                <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                <CutText text={item.label} className="flex-1" />
                 {item.onRemove ? (
                   <RemoveChip label={item.label} onRemove={item.onRemove} />
                 ) : null}
@@ -191,8 +192,8 @@ function AttachmentViewer({
               <ArrowLeftIcon aria-hidden="true" />
             </Button>
           ) : null}
-          <DialogTitle className="min-w-0 flex-1 truncate pr-2 text-lg">
-            {image ? image.label : attachmentCountLabel(items)}
+          <DialogTitle className="min-w-0 flex-1 pr-2 text-lg">
+            <CutText text={image ? image.label : attachmentCountLabel(items)} />
           </DialogTitle>
           <DialogDescription className="sr-only">
             {image ? "Sent with this message" : "Choose one to open it"}
@@ -261,7 +262,7 @@ function ViewerTile({
   const className =
     "block w-full cursor-pointer rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
   const name = (
-    <span className="mt-1.5 block truncate text-center text-[13px] text-muted-foreground">
+    <span title={item.label} className="mt-1.5 block truncate text-center text-[13px] text-muted-foreground">
       {item.label}
     </span>
   )

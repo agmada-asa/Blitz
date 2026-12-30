@@ -5,6 +5,7 @@
 import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 
+import { MENU_GROUP, MENU_ROW, MENU_ROW_DESTRUCTIVE } from "@/components/ui/menu-styles"
 import { cn } from "@/lib/utils"
 
 /** Provides open state, focus management, and dismissal for one context menu. */
@@ -42,20 +43,45 @@ function ContextMenuContent({
   )
 }
 
-/** Renders one keyboard-selectable action in a context menu. */
+/**
+ * Holds actions that belong together, with a line between it and the group
+ * before. A group with no rows to show takes no space and has no line.
+ */
+function ContextMenuGroup({
+  className,
+  ...props
+}: React.ComponentProps<typeof ContextMenuPrimitive.Group>) {
+  return (
+    <ContextMenuPrimitive.Group
+      data-slot="context-menu-group"
+      data-menu-group=""
+      className={cn(MENU_GROUP, className)}
+      {...props}
+    />
+  )
+}
+
+/**
+ * Renders one keyboard-selectable action in a context menu.
+ *
+ * @param props.variant - `destructive` for a row that deletes or removes something.
+ */
 function ContextMenuItem({
   className,
   inset,
+  variant = "default",
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Item> & {
   inset?: boolean
+  variant?: "default" | "destructive"
 }) {
   return (
     <ContextMenuPrimitive.Item
       data-slot="context-menu-item"
       data-inset={inset}
       className={cn(
-        "relative flex min-h-11 cursor-default items-center gap-2 rounded-lg px-2 py-1.5 text-sm outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[highlighted]:text-foreground",
+        MENU_ROW,
+        variant === "destructive" && MENU_ROW_DESTRUCTIVE,
         inset && "pl-8",
         className
       )}
@@ -81,6 +107,7 @@ function ContextMenuSeparator({
 export {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuGroup,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,

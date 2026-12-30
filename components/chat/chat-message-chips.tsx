@@ -132,7 +132,7 @@ export function AttachmentChip({
           aria-hidden="true"
         />
       )}
-      <span className="max-w-60 min-w-0 truncate">{label}</span>
+      <span title={label} className="max-w-60 min-w-0 truncate">{label}</span>
       {onRemove ? <RemoveChip label={label} onRemove={onRemove} /> : null}
     </>
   )

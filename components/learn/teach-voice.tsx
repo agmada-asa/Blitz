@@ -19,7 +19,7 @@ import {
   useSyncExternalStore,
 } from "react"
 import { useQuery } from "convex/react"
-import { Mic01Icon, StopIcon } from "@hugeicons/core-free-icons"
+import { Mic01Icon, StopIcon, VolumeHighIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 
 import { Button } from "@/components/ui/button"
@@ -214,21 +214,18 @@ export function ReadRepliesToggle({
           onChange(false)
         }}
         title={reader.state === "error" ? reader.error : undefined}
-        className="min-h-11"
       >
+        <HugeiconsIcon icon={VolumeHighIcon} aria-hidden="true" />
         Read replies aloud
       </DropdownMenuSwitchItem>
       {reading ? (
-        <DropdownMenuItem
-          onSelect={reader.stop}
-          className="min-h-11"
-        >
-          Stop reading
+        <DropdownMenuItem onSelect={reader.stop}>
           {reader.state === "loading" ? (
-            <LoadingIcon className="ml-auto size-4 animate-spin motion-reduce:animate-none" />
+            <LoadingIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" />
           ) : (
-            <HugeiconsIcon icon={StopIcon} size={16} aria-hidden="true" className="ml-auto" />
+            <HugeiconsIcon icon={StopIcon} aria-hidden="true" />
           )}
+          Stop reading
         </DropdownMenuItem>
       ) : null}
     </>

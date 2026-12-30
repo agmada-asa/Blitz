@@ -420,6 +420,7 @@ const TutorReply = memo(function TutorReply({
             citations={message.citations}
             citationsSpanFiles={message.citationsSpanFiles}
             streaming={writing}
+            wide
             arriving={landing}
             onCitation={openCitation}
           />
