@@ -65,7 +65,7 @@ Opened from Finder or a Linux applications menu, the app reads `PATH` and the ot
 
 ## The window
 
-The page has no access to Node.js: context isolation is on, Node integration is off and the preload is sandboxed. The bridge in `electron/preload.cjs` offers only service status, opening a project's file or showing it in its folder, the last failed update's log, an update check and the macOS share menu. Paths are checked after resolving symlinks, so a page can't reach outside a project's folder. Uploads go through the browser's own streaming request, not Electron's messaging.
+The page has no access to Node.js: context isolation is on, Node integration is off and the preload is sandboxed. The bridge in `electron/preload.cjs` offers only service status, opening a project's file or showing it in its folder, the last failed update's log, an update check, the macOS share menu, and whether [notifications are off](notifications.md#read-state-and-browser-alerts) with a way to open that setting. Paths are checked after resolving symlinks, so a page can't reach outside a project's folder. Uploads go through the browser's own streaming request, not Electron's messaging.
 
 **Updates.** The Blitz menu has `Check for updates…` and `Rebuild Blitz now`. They ask whichever updater is running, then open **Settings › General › Updates**, which [shows the progress](local-server.md#what-the-learner-sees). Settings opens in a window of its own unless one already shows it, so a half-typed answer stays where it is. Failures in the background appear as notifications. About Blitz shows the release being served, not the shell's version.
 

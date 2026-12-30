@@ -12,4 +12,14 @@ Both are kept on the current device. Opening the page doesn't mark anything read
 
 With browser alerts turned on, Blitz announces work that finishes or fails while a page is open, and clicking an alert opens the result. The first load records what's already there without announcing it.
 
+In the desktop app these are the system's own notifications, which the learner can turn off for Blitz. Electron doesn't say when they are: on macOS it reports a withheld one as shown. So the page asks the app (`electron/notification-status.mjs`) when it opens and each time the window gets focus, and shows **Notifications are off for Blitz** with a button to the system's settings.
+
+| System | Where the answer comes from |
+| --- | --- |
+| macOS | Apple's API, through `electron/notification-status.m`. The downloaded app ships it built. An installed one compiles it once into its data folder, and can't tell without Apple's command line tools |
+| Windows | The registry: the switch for `electron.app.Blitz`, the ID Electron gives the app, and the one for every app |
+| Linux | GNOME's switch for Blitz. Other desktops aren't read |
+
+When it can't tell, it shows nothing. Focus and Do Not Disturb don't count, since they're temporary.
+
 A chat reply isn't announced while its chat is open on `/chat` or showing in a side pane (`replyAnnouncement` in `lib/notifications.ts`). A side pane's reply still sends the alert when the page is hidden, and is announced as usual once the pane is closed or showing something else.

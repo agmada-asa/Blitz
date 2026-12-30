@@ -45,6 +45,7 @@ import {
 } from "./auto-update.mjs"
 import { isServerInstalled, startServer } from "./background-server.mjs"
 import { loadLoginEnvironment } from "./login-environment.mjs"
+import { notificationsBlocked, openNotificationSettings } from "./notification-status.mjs"
 import { LINK_SCHEME, linkArgument, linkTarget, takeQueuedLinks } from "./open-links.mjs"
 import {
   blitzHome,
@@ -286,6 +287,18 @@ function registerIpc() {
   ipcMain.handle("desktop:check-updates", (event) => {
     assertTrustedSender(event)
     checkForUpdates()
+  })
+  ipcMain.handle("desktop:notifications-blocked", (event) => {
+    assertTrustedSender(event)
+    return notificationsBlocked({ cacheDirectory: join(app.getPath("userData"), "native") })
+  })
+  ipcMain.handle("desktop:notification-settings", (event) => {
+    assertTrustedSender(event)
+    return openNotificationSettings({
+      // The self-contained app's ID and the installed shell's (`docs/desktop-app.md`).
+      bundleId: bundle ? "dev.blitz.app" : "dev.blitz.desktop",
+      openLink: (link) => shell.openExternal(link),
+    })
   })
   // Whatever a file was shared with last time has read it by now.
   const shared = join(app.getPath("temp"), "blitz-shared")

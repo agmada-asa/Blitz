@@ -1,4 +1,4 @@
-/** Types the isolated Electron bridge used by project file actions and Settings › Updates. */
+/** Types the isolated Electron bridge used by project file actions, Notifications and Settings › Updates. */
 
 export {}
 
@@ -15,6 +15,10 @@ declare global {
       checkForUpdates?: () => Promise<void>
       /** Missing until an app opened before this was added is reopened. */
       showBuildLog?: () => Promise<void>
+      /** Whether the system is known to block Blitz's notifications. Absent in older apps, like the next one. */
+      notificationsBlocked?: () => Promise<boolean>
+      /** Opens the system's notification settings. */
+      openNotificationSettings?: () => Promise<void>
     }
   }
 }
