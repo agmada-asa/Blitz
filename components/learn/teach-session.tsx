@@ -33,6 +33,8 @@
  * remembered in this browser.
  */
 
+import { DashboardSpeed01Icon, Mic01Icon, PauseIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { VoiceBar, VoiceError } from "@/components/voice/voice-conversation"
@@ -88,11 +90,18 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ArrowDownIcon } from "@/components/ui/icon"
+import {
+  ArrowDownIcon,
+  CheckCircleIcon,
+  MoreIcon,
+  RestartIcon,
+  ShareIcon,
+  SourcesIcon,
+} from "@/components/ui/icon"
 import { PAGE_COLUMN, PaneLayout } from "@/components/ui/pane-layout"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isHandoffReason } from "@/lib/provider-handoff"
@@ -748,13 +757,11 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         <Button
           ref={unitOptionsRef}
           variant="ghost"
-          size="icon"
-          className="size-11 rounded-full text-muted-foreground"
+          size="icon-pill"
+          className="text-muted-foreground"
           aria-label="Unit options"
         >
-          <span aria-hidden="true" className="text-xl leading-none">
-            ⋯
-          </span>
+          <MoreIcon aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -767,46 +774,57 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           finder.focus()
         }}
       >
-        {inLesson && messages.length ? <FindMenuItem find={finder} className="min-h-11" /> : null}
-        {inLesson && dockState.kind === "writing" ? (
-          <DropdownMenuItem onSelect={() => void pause()} className="min-h-11">
-            Pause writing
+        <DropdownMenuGroup>
+          {inLesson && messages.length ? <FindMenuItem find={finder} /> : null}
+          <DropdownMenuItem onSelect={() => setSourcesOpen(true)}>
+            <SourcesIcon aria-hidden="true" />
+            Sources
           </DropdownMenuItem>
-        ) : null}
-        {inLesson && chat && !voice.on && speech.listen ? (
-          <DropdownMenuItem onSelect={() => speech.whenReady(voice.start)} disabled={!activeChatId || noMaterial} className="min-h-11">
-            Voice lesson
+          <DropdownMenuItem
+            onSelect={() => openShare({ kind: "unit", projectId: unit.projectId, id: unit.id, title: unit.title })}
+          >
+            <ShareIcon aria-hidden="true" />
+            Share unit
           </DropdownMenuItem>
-        ) : null}
-        {inLesson && chat ? (
-          <ReadRepliesToggle enabled={readReplies} onChange={setReadReplies} reader={replyReader} />
-        ) : null}
-        <DropdownMenuItem onSelect={() => setSourcesOpen(true)} className="min-h-11">
-          Sources
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => openShare({ kind: "unit", projectId: unit.projectId, id: unit.id, title: unit.title })}
-          className="min-h-11"
-        >
-          Share unit
-        </DropdownMenuItem>
-        {features.contextUsage && chat?.contextUsage ? (
-          <DropdownMenuItem onSelect={() => setContextOpen(true)} className="group min-h-11">
-            Session context
-            <TeachContextMeter usage={chat.contextUsage} compacting={compacting} />
-          </DropdownMenuItem>
-        ) : null}
-        {chat && messages.length ? (
-          <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="min-h-11" disabled={running} onSelect={() => setConfirmRestart(true)}>
-              Restart lesson
+        </DropdownMenuGroup>
+        <DropdownMenuGroup>
+          {inLesson && dockState.kind === "writing" ? (
+            <DropdownMenuItem onSelect={() => void pause()}>
+              <HugeiconsIcon icon={PauseIcon} aria-hidden="true" />
+              Pause writing
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => setSummaryOpen(true)} className="min-h-11">
-              End session
+          ) : null}
+          {inLesson && chat && !voice.on && speech.listen ? (
+            <DropdownMenuItem onSelect={() => speech.whenReady(voice.start)} disabled={!activeChatId || noMaterial}>
+              <HugeiconsIcon icon={Mic01Icon} aria-hidden="true" />
+              Voice lesson
             </DropdownMenuItem>
-          </>
-        ) : null}
+          ) : null}
+          {inLesson && chat ? (
+            <ReadRepliesToggle enabled={readReplies} onChange={setReadReplies} reader={replyReader} />
+          ) : null}
+        </DropdownMenuGroup>
+        <DropdownMenuGroup>
+          {features.contextUsage && chat?.contextUsage ? (
+            <DropdownMenuItem onSelect={() => setContextOpen(true)} className="group">
+              <HugeiconsIcon icon={DashboardSpeed01Icon} aria-hidden="true" />
+              Session context
+              <TeachContextMeter usage={chat.contextUsage} compacting={compacting} />
+            </DropdownMenuItem>
+          ) : null}
+          {chat && messages.length ? (
+            <>
+              <DropdownMenuItem disabled={running} onSelect={() => setConfirmRestart(true)}>
+                <RestartIcon aria-hidden="true" />
+                Restart lesson
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setSummaryOpen(true)}>
+                <CheckCircleIcon aria-hidden="true" />
+                End session
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )

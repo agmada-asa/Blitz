@@ -1,7 +1,9 @@
 "use client"
 
-/** The project menu used by the library cards and the project page: share, rename, icon and colour, archive and confirmed deletion. */
+/** The project menu used by the library cards and the project page: rename, icon and colour, share, archive and confirmed deletion. */
 
+import { PaintBoardIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import { useRef, useState } from "react"
 import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
@@ -27,9 +29,18 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  ArchiveIcon,
+  DeleteIcon,
+  EditIcon,
+  MoreIcon,
+  ShareIcon,
+  UnarchiveIcon,
+} from "@/components/ui/icon"
 
 /**
  * Opens project actions, reports mutation failures, and returns to the library after deletion when requested.
@@ -104,36 +115,42 @@ export function ProjectActions({
           <Button
             ref={trigger}
             variant="ghost"
-            size="icon"
-            className="size-11 rounded-full text-muted-foreground"
+            size="icon-pill"
+            className="text-muted-foreground"
             aria-label={`Actions for ${project.title}`}
           >
-            <span aria-hidden="true" className="text-xl leading-none">
-              ⋯
-            </span>
+            <MoreIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem
-            onSelect={() => openShare({ kind: "project", projectId: project._id, id: project._id, title: project.title })}
-          >
-            Share project
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => open("rename")}>
-            Rename project
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setLookOpen(true)}>
-            Icon and colour
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void toggleArchive()}>
-            {isArchived(project) ? "Unarchive project" : "Archive project"}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="text-destructive"
-            onSelect={() => open("delete")}
-          >
-            Delete project
-          </DropdownMenuItem>
+          <DropdownMenuGroup>
+            <DropdownMenuItem onSelect={() => open("rename")}>
+              <EditIcon aria-hidden="true" />
+              Rename project
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setLookOpen(true)}>
+              <HugeiconsIcon icon={PaintBoardIcon} aria-hidden="true" />
+              Icon and colour
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            <DropdownMenuItem
+              onSelect={() => openShare({ kind: "project", projectId: project._id, id: project._id, title: project.title })}
+            >
+              <ShareIcon aria-hidden="true" />
+              Share project
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void toggleArchive()}>
+              {isArchived(project) ? <UnarchiveIcon aria-hidden="true" /> : <ArchiveIcon aria-hidden="true" />}
+              {isArchived(project) ? "Unarchive project" : "Archive project"}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" onSelect={() => open("delete")}>
+              <DeleteIcon aria-hidden="true" />
+              Delete project
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       <ProjectLookDialog

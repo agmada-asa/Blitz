@@ -7,6 +7,8 @@
  * being marked, and the dialog says why instead of offering the button.
  */
 
+import { TaskDone01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
 import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
@@ -24,10 +26,11 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { LoadingIcon } from "@/components/ui/icon"
+import { DeleteIcon, EditIcon, LoadingIcon, MoreIcon, ShareIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { openShare } from "@/lib/client/share"
@@ -99,42 +102,54 @@ export function ExamPaperActions({
             ref={trigger}
             type="button"
             variant="ghost"
-            size="icon"
-            className="size-11 shrink-0 rounded-full text-muted-foreground"
+            size="icon-pill"
+            className="shrink-0 text-muted-foreground"
             aria-label={`Actions for ${paper.title}`}
           >
-            <span aria-hidden="true" className="text-xl leading-none">
-              ⋯
-            </span>
+            <MoreIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {reviewHref ? (
-            <DropdownMenuItem asChild>
-              <Link href={reviewHref}>Review last attempt</Link>
-            </DropdownMenuItem>
-          ) : null}
-          {paper.status === "ready" ? (
-            <DropdownMenuItem asChild>
-              <Link href={editHref}>Edit questions</Link>
-            </DropdownMenuItem>
-          ) : null}
-          {paper.status === "ready" ? (
+          <DropdownMenuGroup>
+            {reviewHref ? (
+              <DropdownMenuItem asChild>
+                <Link href={reviewHref}>
+                  <HugeiconsIcon icon={TaskDone01Icon} aria-hidden="true" />
+                  Review last attempt
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+            {paper.status === "ready" ? (
+              <DropdownMenuItem asChild>
+                <Link href={editHref}>
+                  <EditIcon aria-hidden="true" />
+                  Edit questions
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            {paper.status === "ready" ? (
+              <DropdownMenuItem
+                onSelect={() => openShare({ kind: "paper", projectId, id: paper.id, title: paper.title })}
+              >
+                <ShareIcon aria-hidden="true" />
+                Share paper
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
             <DropdownMenuItem
-              onSelect={() => openShare({ kind: "paper", projectId, id: paper.id, title: paper.title })}
+              variant="destructive"
+              onSelect={() => {
+                setError("")
+                setConfirming(true)
+              }}
             >
-              Share paper
+              <DeleteIcon aria-hidden="true" />
+              Delete paper
             </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem
-            className="text-destructive"
-            onSelect={() => {
-              setError("")
-              setConfirming(true)
-            }}
-          >
-            Delete paper
-          </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
 

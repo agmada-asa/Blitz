@@ -116,10 +116,10 @@ export function FindBar({ find, className }: { find: Find; className?: string })
 }
 
 /** The menu row that opens the bar, for a page's ⋯ menu. */
-export function FindMenuItem({ find, icon, className }: { find: Find; icon?: ReactNode; className?: string }) {
+export function FindMenuItem({ find }: { find: Find }) {
   return (
-    <DropdownMenuItem onSelect={find.open} className={className}>
-      {icon}
+    <DropdownMenuItem onSelect={find.open}>
+      <SearchIcon aria-hidden="true" />
       Find in this {find.place}
       <kbd className="ml-auto pl-4 font-sans text-sm text-muted-foreground max-md:hidden">
         {usesCommandKey() ? "⌘F" : "Ctrl F"}

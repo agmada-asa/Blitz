@@ -28,6 +28,7 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -42,7 +43,15 @@ import {
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import { LoadingIcon, PlayIcon, PlusIcon } from "@/components/ui/icon"
+import {
+  DeleteIcon,
+  DownloadIcon,
+  LoadingIcon,
+  MoreIcon,
+  PlayIcon,
+  PlusIcon,
+  ShareIcon,
+} from "@/components/ui/icon"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -398,37 +407,44 @@ export function Recordings({ projectId, unitId }: RecordingsProps) {
                             type="button"
                             variant="ghost"
                             size="icon-pill"
-                            className="relative z-10 text-xl leading-none text-muted-foreground"
+                            className="relative z-10 text-muted-foreground"
                             aria-label={`Actions for ${item.title}`}
                           >
-                            ⋯
+                            <MoreIcon aria-hidden="true" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          {item.status === "completed" || item.status === "script" ? (
+                          <DropdownMenuGroup>
+                            {item.status === "completed" && playable ? (
+                              <DropdownMenuItem asChild>
+                                <a href={`${item.audioUrl}?download=1`} download>
+                                  <DownloadIcon aria-hidden="true" />
+                                  Download audio
+                                </a>
+                              </DropdownMenuItem>
+                            ) : null}
+                            {item.status === "completed" || item.status === "script" ? (
+                              <DropdownMenuItem
+                                onSelect={() => openShare({ kind: "recording", projectId, id: item.id, title: item.title })}
+                              >
+                                <ShareIcon aria-hidden="true" />
+                                Share recording
+                              </DropdownMenuItem>
+                            ) : null}
+                          </DropdownMenuGroup>
+                          <DropdownMenuGroup>
                             <DropdownMenuItem
-                              onSelect={() => openShare({ kind: "recording", projectId, id: item.id, title: item.title })}
+                              variant="destructive"
+                              disabled={retryingId === item.id}
+                              onSelect={() => {
+                                setDeleteError(null)
+                                setDeleteTarget(item)
+                              }}
                             >
-                              Share recording
+                              <DeleteIcon aria-hidden="true" />
+                              Delete recording
                             </DropdownMenuItem>
-                          ) : null}
-                          {item.status === "completed" && playable ? (
-                            <DropdownMenuItem asChild>
-                              <a href={`${item.audioUrl}?download=1`} download>
-                                Download audio
-                              </a>
-                            </DropdownMenuItem>
-                          ) : null}
-                          <DropdownMenuItem
-                            className="text-destructive data-[highlighted]:text-destructive"
-                            disabled={retryingId === item.id}
-                            onSelect={() => {
-                              setDeleteError(null)
-                              setDeleteTarget(item)
-                            }}
-                          >
-                            Delete…
-                          </DropdownMenuItem>
+                          </DropdownMenuGroup>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}

@@ -4,6 +4,8 @@
  * A lab's ⋯ menu with its dialogs: rename it, edit its description, share it
  * and delete it. The Labs page has one on each lab, and an open lab has it in its header.
  */
+import { BubbleChatIcon, MagicWand01Icon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
 import { useRef, useState, type FormEvent } from "react"
 
@@ -20,10 +22,11 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { DeleteIcon, EditIcon, MoreIcon, ShareIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -200,43 +203,52 @@ export function LabActions({
             ref={trigger}
             variant="ghost"
             size="icon-pill"
-            className={cn("text-xl leading-none text-muted-foreground", className)}
+            className={cn("text-muted-foreground", className)}
             aria-label={lab.title ? `Actions for ${lab.title}` : "Lab actions"}
           >
-            ⋯
+            <MoreIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {lab.title && onChange ? (
-            <DropdownMenuItem disabled={working} onSelect={onChange}>
-              Change this lab
+          <DropdownMenuGroup>
+            {lab.app.chatId ? (
+              <DropdownMenuItem asChild>
+                <Link href={chatHref(lab.app.chatId)}>
+                  <HugeiconsIcon icon={BubbleChatIcon} aria-hidden="true" />
+                  Open its chat
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+            {lab.title && onChange ? (
+              <DropdownMenuItem disabled={working} onSelect={onChange}>
+                <HugeiconsIcon icon={MagicWand01Icon} aria-hidden="true" />
+                Change this lab
+              </DropdownMenuItem>
+            ) : null}
+            {lab.title ? (
+              <DropdownMenuItem disabled={working} onSelect={() => show("edit")}>
+                <EditIcon aria-hidden="true" />
+                Edit name and description
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            {lab.title ? (
+              <DropdownMenuItem
+                disabled={working}
+                onSelect={() => openShare({ kind: "lab", projectId, id: lab.id, title: lab.title ?? "" })}
+              >
+                <ShareIcon aria-hidden="true" />
+                Share lab
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" onSelect={() => show("delete")}>
+              <DeleteIcon aria-hidden="true" />
+              Delete lab
             </DropdownMenuItem>
-          ) : null}
-          {lab.title ? (
-            <DropdownMenuItem disabled={working} onSelect={() => show("edit")}>
-              Edit name and description
-            </DropdownMenuItem>
-          ) : null}
-          {lab.title ? (
-            <DropdownMenuItem
-              disabled={working}
-              onSelect={() => openShare({ kind: "lab", projectId, id: lab.id, title: lab.title ?? "" })}
-            >
-              Share lab
-            </DropdownMenuItem>
-          ) : null}
-          {lab.app.chatId ? (
-            <DropdownMenuItem asChild>
-              <Link href={chatHref(lab.app.chatId)}>Open its chat</Link>
-            </DropdownMenuItem>
-          ) : null}
-          {lab.title || lab.app.chatId ? <DropdownMenuSeparator /> : null}
-          <DropdownMenuItem
-            className="text-destructive data-[highlighted]:text-destructive"
-            onSelect={() => show("delete")}
-          >
-            Delete lab
-          </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>

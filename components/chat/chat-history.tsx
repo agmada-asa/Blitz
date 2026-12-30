@@ -11,15 +11,13 @@
 
 import {
   Add01Icon,
-  Archive02Icon,
   ArrowDown01Icon,
   BubbleChatIcon,
   CheckUnread01Icon,
-  Delete02Icon,
   Loading03Icon,
-  MoreHorizontalIcon,
-  PencilEdit02Icon,
   Pin02Icon,
+  PinOffIcon,
+  TickDouble02Icon,
 } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import { useMemo, useRef, useState, useSyncExternalStore } from "react"
@@ -33,17 +31,24 @@ import { Button } from "@/components/ui/button"
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuGroup,
   ContextMenuItem,
-  ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  ArchiveIcon,
+  DeleteIcon,
+  EditIcon,
+  MoreIcon,
+  UnarchiveIcon,
+} from "@/components/ui/icon"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
@@ -159,38 +164,77 @@ function ChatMenuItems({
   chat,
   actions,
   Item,
-  Separator,
+  Group,
 }: {
   chat: ChatHistoryItem
   actions: ChatActions
   Item: typeof DropdownMenuItem | typeof ContextMenuItem
-  Separator: typeof DropdownMenuSeparator | typeof ContextMenuSeparator
+  Group: typeof DropdownMenuGroup | typeof ContextMenuGroup
 }) {
   return (
     <>
-      <Item onSelect={() => actions.onRename(chat.id)}>
-        <HugeiconsIcon icon={PencilEdit02Icon} aria-hidden="true" />
+      <Group>
+        <ChatFilingItems
+          Item={Item}
+          unread={chat.isUnread}
+          pinned={chat.isPinned}
+          archived={Boolean(chat.isArchived)}
+          onRename={() => actions.onRename(chat.id)}
+          onToggleUnread={() => actions.onToggleUnread(chat.id, !chat.isUnread)}
+          onTogglePin={() => actions.onTogglePin(chat.id, !chat.isPinned)}
+          onToggleArchive={() => actions.onToggleArchive(chat.id, !chat.isArchived)}
+        />
+      </Group>
+      <Group>
+        <Item variant="destructive" onSelect={() => actions.onDelete(chat.id)}>
+          <DeleteIcon aria-hidden="true" />
+          Delete chat
+        </Item>
+      </Group>
+    </>
+  )
+}
+
+/**
+ * The rows that name, mark and put away a chat, the same in a list's menus and
+ * the menu above a conversation.
+ */
+export function ChatFilingItems({
+  Item,
+  unread,
+  pinned,
+  archived,
+  onRename,
+  onToggleUnread,
+  onTogglePin,
+  onToggleArchive,
+}: {
+  Item: typeof DropdownMenuItem | typeof ContextMenuItem
+  unread: boolean
+  pinned: boolean
+  archived: boolean
+  onRename: () => void
+  onToggleUnread: () => void
+  onTogglePin: () => void
+  onToggleArchive: () => void
+}) {
+  return (
+    <>
+      <Item onSelect={onRename}>
+        <EditIcon aria-hidden="true" />
         Rename
       </Item>
-      <Item onSelect={() => actions.onToggleUnread(chat.id, !chat.isUnread)}>
-        <HugeiconsIcon icon={CheckUnread01Icon} aria-hidden="true" />
-        {chat.isUnread ? "Mark as read" : "Mark as unread"}
+      <Item onSelect={onTogglePin}>
+        <HugeiconsIcon icon={pinned ? PinOffIcon : Pin02Icon} aria-hidden="true" />
+        {pinned ? "Unpin" : "Pin"}
       </Item>
-      <Item onSelect={() => actions.onTogglePin(chat.id, !chat.isPinned)}>
-        <HugeiconsIcon icon={Pin02Icon} aria-hidden="true" />
-        {chat.isPinned ? "Unpin" : "Pin"}
+      <Item onSelect={onToggleUnread}>
+        <HugeiconsIcon icon={unread ? TickDouble02Icon : CheckUnread01Icon} aria-hidden="true" />
+        {unread ? "Mark as read" : "Mark as unread"}
       </Item>
-      <Item onSelect={() => actions.onToggleArchive(chat.id, !chat.isArchived)}>
-        <HugeiconsIcon icon={Archive02Icon} aria-hidden="true" />
-        {chat.isArchived ? "Restore" : "Archive"}
-      </Item>
-      <Separator />
-      <Item
-        className="text-destructive focus:text-destructive"
-        onSelect={() => actions.onDelete(chat.id)}
-      >
-        <HugeiconsIcon icon={Delete02Icon} aria-hidden="true" />
-        Delete chat
+      <Item onSelect={onToggleArchive}>
+        {archived ? <UnarchiveIcon aria-hidden="true" /> : <ArchiveIcon aria-hidden="true" />}
+        {archived ? "Restore" : "Archive"}
       </Item>
     </>
   )
@@ -274,6 +318,7 @@ function ChatRow({
               {/* While the menu button shows, the title stops short of it and it takes the marks' place. */}
               <span className="flex min-w-0 items-center gap-2 group-hover/chat:pr-7 group-has-[[data-chat-options]:is(:focus-visible,[data-state=open])]/chat:pr-7">
                 <span
+                  title={chat.title}
                   className={cn(
                     "min-w-0 flex-1 truncate text-[15px] leading-5",
                     chat.isUnread
@@ -314,7 +359,7 @@ function ChatRow({
             chat={chat}
             actions={actions}
             Item={ContextMenuItem}
-            Separator={ContextMenuSeparator}
+            Group={ContextMenuGroup}
           />
         </ContextMenuContent>
       </ContextMenu>
@@ -329,7 +374,7 @@ function ChatRow({
               className="size-8 rounded-full p-0 text-muted-foreground hover:bg-transparent hover:text-foreground"
               aria-label={`Options for ${chat.title}`}
             >
-              <HugeiconsIcon icon={MoreHorizontalIcon} />
+              <MoreIcon aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -347,7 +392,7 @@ function ChatRow({
               chat={chat}
               actions={actions}
               Item={DropdownMenuItem}
-              Separator={DropdownMenuSeparator}
+              Group={DropdownMenuGroup}
             />
           </DropdownMenuContent>
         </DropdownMenu>

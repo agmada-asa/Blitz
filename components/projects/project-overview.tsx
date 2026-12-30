@@ -6,6 +6,8 @@
  * Practice, Cards, Labs, Sources and Listen are the project's other tabs.
  */
 
+import { ArrowDown02Icon, ArrowUp02Icon, GlobalSearchIcon } from "@hugeicons/core-free-icons"
+import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
 import { useMutation, useQuery } from "convex/react"
 import { useState } from "react"
@@ -44,11 +46,23 @@ import {
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { PlusIcon } from "@/components/ui/icon"
+import {
+  AddIcon,
+  CancelIcon,
+  CardsIcon,
+  DeleteIcon,
+  EditIcon,
+  HeadphonesIcon,
+  MoreIcon,
+  PlusIcon,
+  PracticeIcon,
+  RestartIcon,
+  ShareIcon,
+} from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -407,77 +421,102 @@ function UnitListItem({
           <Button
             variant="ghost"
             size="icon-pill"
-            className="relative z-10 -mr-1.5 text-xl leading-none text-muted-foreground"
+            className="relative z-10 -mr-1.5 text-muted-foreground"
             aria-label={`Actions for ${unit.title}`}
           >
-            ⋯
+            <MoreIcon aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem asChild>
-            <Link href={unitHref(projectId, unit.id, "test")}>Practice</Link>
-          </DropdownMenuItem>
-          {hasLesson(unit) ? (
+          <DropdownMenuGroup>
             <DropdownMenuItem asChild>
-              <Link href={unitHref(projectId, unit.id, "cards")}>Cards</Link>
+              <Link href={unitHref(projectId, unit.id, "test")}>
+                <PracticeIcon aria-hidden="true" />
+                Practice
+              </Link>
             </DropdownMenuItem>
-          ) : null}
-          {speak ? (
+            {hasLesson(unit) ? (
+              <DropdownMenuItem asChild>
+                <Link href={unitHref(projectId, unit.id, "cards")}>
+                  <CardsIcon aria-hidden="true" />
+                  Cards
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+            {speak ? (
+              <DropdownMenuItem asChild>
+                <Link href={unitHref(projectId, unit.id, "listen")}>
+                  <HeadphonesIcon aria-hidden="true" />
+                  Listen
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            <DropdownMenuItem onSelect={onAddMaterial}>
+              <AddIcon aria-hidden="true" />
+              Add material
+            </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href={unitHref(projectId, unit.id, "listen")}>Listen</Link>
+              <Link href={`${projectHref(projectId, "sources")}/find?unit=${encodeURIComponent(unit.id)}`}>
+                <HugeiconsIcon icon={GlobalSearchIcon} aria-hidden="true" />
+                Find sources
+              </Link>
             </DropdownMenuItem>
-          ) : null}
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => openShare({ kind: "unit", projectId, id: unit.id, title: unit.title })}>
-            Share unit
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onAddMaterial}>Add material</DropdownMenuItem>
-          {newFiles && !updating ? (
+            {newFiles && !updating ? (
+              <DropdownMenuItem
+                onSelect={() => {
+                  setUpdateError(null)
+                  void startTeachUpdate(String(unit.id)).then(setUpdateError)
+                }}
+              >
+                <RestartIcon aria-hidden="true" />
+                Update lesson
+              </DropdownMenuItem>
+            ) : null}
+            {failure && !updating ? (
+              <DropdownMenuItem onSelect={() => void dismissFailure()}>
+                <CancelIcon aria-hidden="true" />
+                Dismiss error
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
             <DropdownMenuItem
               onSelect={() => {
-                setUpdateError(null)
-                void startTeachUpdate(String(unit.id)).then(setUpdateError)
+                setTitle(unit.title)
+                setError("")
+                setRenaming(true)
               }}
             >
-              Update lesson
+              <EditIcon aria-hidden="true" />
+              Rename
             </DropdownMenuItem>
-          ) : null}
-          {failure && !updating ? (
-            <DropdownMenuItem onSelect={() => void dismissFailure()}>Dismiss error</DropdownMenuItem>
-          ) : null}
-          <DropdownMenuItem asChild>
-            <Link href={`${projectHref(projectId, "sources")}/find?unit=${encodeURIComponent(unit.id)}`}>
-              Find sources
-            </Link>
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              setTitle(unit.title)
-              setError("")
-              setRenaming(true)
-            }}
-          >
-            Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={isFirst}
-            onSelect={() => void move({ unitId: unit.id, direction: "earlier" })}
-          >
-            Move earlier
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={isLast}
-            onSelect={() => void move({ unitId: unit.id, direction: "later" })}
-          >
-            Move later
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            className="text-destructive data-[highlighted]:text-destructive"
-            onSelect={startRemove}
-          >
-            {fileCount ? "Remove unit…" : "Remove unit"}
-          </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={isFirst}
+              onSelect={() => void move({ unitId: unit.id, direction: "earlier" })}
+            >
+              <HugeiconsIcon icon={ArrowUp02Icon} aria-hidden="true" />
+              Move earlier
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={isLast}
+              onSelect={() => void move({ unitId: unit.id, direction: "later" })}
+            >
+              <HugeiconsIcon icon={ArrowDown02Icon} aria-hidden="true" />
+              Move later
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => openShare({ kind: "unit", projectId, id: unit.id, title: unit.title })}>
+              <ShareIcon aria-hidden="true" />
+              Share unit
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuGroup>
+            <DropdownMenuItem variant="destructive" onSelect={startRemove}>
+              <DeleteIcon aria-hidden="true" />
+              Remove unit
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
 
