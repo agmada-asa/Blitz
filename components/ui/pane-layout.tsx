@@ -10,6 +10,10 @@
  * the window, and the header sits beside it, as far from the pane as it is from
  * the sidebar at any width the pane is dragged to. With the logo menu the header
  * runs across the window and the pane joins it underneath.
+ *
+ * On Windows and Linux the window's buttons are in the top right corner, which
+ * a full-height pane would leave empty beside them. So the header runs up to
+ * them whether or not a pane is open, and a floating pane starts under it.
  */
 
 import {
@@ -50,7 +54,8 @@ const PaneLayoutContext = createContext<PaneLayoutValue | null>(null)
 
 /**
  * Moves the header's far edge along with the pane as it opens and closes. The
- * header has its new width at once, so this starts from the old one.
+ * header has its new width at once, so this starts from the old one. One that
+ * runs over the pane keeps its width, and stays still.
  * @param open Whether the pane is open. Only a change in it moves the header.
  */
 function useHeaderSlide(ref: RefObject<HTMLElement | null>, open: boolean): void {
@@ -115,7 +120,10 @@ export function PaneLayout({
     >
       {/* `contents` on a small screen, where the header sticks to the top of the whole page. */}
       {header ? (
-        <div ref={headerRef} className="contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1">
+        <div
+          ref={headerRef}
+          className="contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1 window-controls:lg:-col-end-1"
+        >
           {header}
         </div>
       ) : null}
@@ -146,7 +154,7 @@ export function SidePane({ leaving, children }: { leaving: boolean; children: Re
       <div
         inert={leaving}
         className={cn(
-          "contents lg:row-start-3 lg:block lg:min-h-0 lg:min-w-0 nav-sidebar:lg:row-span-full nav-sidebar:lg:py-3 nav-sidebar:lg:pr-3",
+          "contents lg:row-start-3 lg:block lg:min-h-0 lg:min-w-0 nav-sidebar:lg:row-span-full nav-sidebar:lg:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:lg:pr-3 nav-sidebar:lg:pb-3",
           leaving
             ? "lg:absolute lg:inset-y-0 lg:right-0 lg:w-(--pane) lg:animate-out lg:duration-220 lg:ease-in lg:fill-mode-forwards lg:slide-out-to-right"
             : "lg:relative lg:col-start-2 lg:animate-in lg:duration-350 lg:ease-out lg:slide-in-from-right"

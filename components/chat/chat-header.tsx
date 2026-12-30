@@ -186,7 +186,11 @@ export function ChatHeader({
         newChatPage ? "md:hidden" : "border-b border-border",
         // With the sidebar navigation the row floats over the chat, as every page's header does.
         !embedded &&
-          "nav-sidebar:pointer-events-none nav-sidebar:relative nav-sidebar:z-30 nav-sidebar:border-0 nav-sidebar:px-(--page-gap) nav-sidebar:pt-3 nav-sidebar:pb-1.5 nav-sidebar:*:pointer-events-auto"
+          "nav-sidebar:pointer-events-none nav-sidebar:relative nav-sidebar:z-30 nav-sidebar:border-0 nav-sidebar:pl-(--page-gap) nav-sidebar:pr-[max(var(--page-gap),calc(var(--header-end)+12px))] nav-sidebar:pt-3 nav-sidebar:pb-1.5 nav-sidebar:*:pointer-events-auto",
+        // Beside a source, it runs over that up to the window's buttons on Windows and Linux.
+        !embedded &&
+          !listShown &&
+          "window-controls:nav-sidebar:lg:absolute window-controls:nav-sidebar:lg:inset-x-0 window-controls:nav-sidebar:lg:top-0"
       )}
     >
       <div
@@ -196,7 +200,7 @@ export function ChatHeader({
           embedded
             ? "h-14"
             : [
-                "h-14 md:h-16 md:pr-3.5 md:pl-8",
+                "h-14 md:h-16 md:pr-3.5 md:pl-8 nav-menu:pr-[calc(0.875rem+var(--header-end))]",
                 "nav-sidebar:h-13.5 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
                 // The logo's menu is above the list of chats, which a source takes the place of.
                 !listShown && "nav-menu:pl-19",

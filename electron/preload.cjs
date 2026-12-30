@@ -38,6 +38,12 @@ contextBridge.exposeInMainWorld("blitzDesktop", {
         },
       }
     : {}),
+  ...(process.argv.includes("--blitz-window-controls")
+    ? {
+        /** Draws the buttons in the window's corner for a dark or a light page, in the middle of a height. */
+        setWindowControls: (dark, height) => ipcRenderer.invoke("desktop:window-controls", dark, height),
+      }
+    : {}),
   ...(process.argv.includes("--blitz-updatable")
     ? {
         /** Looks for a new version, as the app menu does. */

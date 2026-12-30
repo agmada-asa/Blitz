@@ -1,9 +1,9 @@
-/** Tests for the Mac window's close, minimise and zoom buttons, which the page places. */
+/** Tests for the window's close, minimise and zoom buttons, and the key that opens its menu. */
 
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { buttonsPlace, placeButtons, titleBarOptions } from "../electron/window-buttons.mjs"
+import { altAlone, buttonsPlace, controlsLook, placeButtons, titleBarOptions } from "../electron/window-buttons.mjs"
 
 /** Places a pretend window's buttons and returns the calls it got, in order. */
 function callsFor(place: { x: number; y: number } | null, fullScreen = false): unknown[] {
@@ -34,9 +34,58 @@ test("anything else a page sends is refused", () => {
     assert.throws(() => buttonsPlace(at))
 })
 
-test("only a Mac window goes without its title bar, and the others hide their menu bar", () => {
+test("no window has a title bar, and off the Mac the system draws the buttons in its corner", () => {
   assert.equal(titleBarOptions(true).titleBarStyle, "hidden")
-  assert.deepEqual(titleBarOptions(false), { autoHideMenuBar: true })
+  assert.equal(titleBarOptions(true).titleBarOverlay, undefined)
+  assert.deepEqual(titleBarOptions(false), { titleBarStyle: "hidden", titleBarOverlay: controlsLook(true) })
+})
+
+test("the buttons in the corner can be seen on a dark page and a light one", () => {
+  const [dark, light] = [controlsLook(true), controlsLook(false)]
+  assert.notEqual(dark.symbolColor, light.symbolColor)
+  assert.equal(dark.height, light.height)
+})
+
+test("the corner is as tall as the page's top at any zoom, within reach of the buttons", () => {
+  assert.equal(controlsLook(true, 40).height, 40)
+  assert.equal(controlsLook(true, 32, 1.25).height, 40)
+  assert.ok(controlsLook(true, 32, 0.5).height >= 32)
+  assert.ok(controlsLook(true, 78, 5).height <= 120)
+  for (const height of [null, "40", 0, -1, NaN, 900]) assert.throws(() => controlsLook(true, height))
+})
+
+/** Presses keys, as `Alt` down, `+Alt` held, `-Alt` up, or `!` for anything else, and returns whether each opened the menu. */
+function presses(...keys: string[]): boolean[] {
+  const alt = altAlone()
+  const held = { control: false, shift: false, meta: false }
+  return keys.map((key) => {
+    if (key === "!") {
+      alt.interrupt()
+      return false
+    }
+    const up = key.startsWith("-")
+    const isAutoRepeat = key.startsWith("+")
+    const name = up || isAutoRepeat ? key.slice(1) : key
+    if (name === "Control") held.control = !up
+    return alt.onKey({ type: up ? "keyUp" : "keyDown", key: name, isAutoRepeat, ...held })
+  })
+}
+
+test("Alt pressed by itself opens the menu once it is let go", () => {
+  assert.deepEqual(presses("Alt", "-Alt"), [false, true])
+  assert.deepEqual(presses("Alt", "+Alt", "+Alt", "-Alt"), [false, false, false, true])
+  assert.deepEqual(presses("Alt", "-Alt", "Alt", "-Alt"), [false, true, false, true])
+})
+
+test("Alt held for something else doesn't open the menu", () => {
+  assert.ok(!presses("Alt", "ArrowLeft", "-ArrowLeft", "-Alt").includes(true))
+  assert.ok(!presses("Control", "Alt", "-Alt", "-Control").includes(true))
+  // A click or another window in between.
+  assert.ok(!presses("Alt", "!", "-Alt").includes(true))
+  assert.ok(!presses("-Alt").includes(true))
+  // Windows goes on repeating it after the click, or after Control is let go of.
+  assert.ok(!presses("Alt", "!", "+Alt", "-Alt").includes(true))
+  assert.ok(!presses("Control", "Alt", "-Control", "+Alt", "-Alt").includes(true))
 })
 
 test("the buttons are moved after they are shown, as macOS shows them in the corner", () => {

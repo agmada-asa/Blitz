@@ -522,9 +522,9 @@ export function ChatWorkspace({
     <main
       ref={embedded ? setPane : undefined}
       className={cn(
-        "flex min-h-0 w-full overflow-hidden",
+        "relative flex min-h-0 w-full overflow-hidden",
         embedded
-          ? "relative h-full"
+          ? "h-full"
           : "h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] md:h-svh"
       )}
     >
@@ -547,11 +547,14 @@ export function ChatWorkspace({
         className={cn(
           "relative flex min-w-0 flex-1 flex-col",
           !embedded && historyOpen && "max-md:hidden",
+          // With the logo menu, the source beside it has the corner with the window's buttons.
+          sourceSelection && "nav-menu:lg:[--header-end:0px]",
+          // With the sidebar the header runs over the source up to those, so it is placed in the whole page.
+          sourceSelection && "window-controls:nav-sidebar:lg:static",
           composer.files.dragging && "bg-brand/5"
         )}
         {...composer.files.dropArea(replies.running || Boolean(replies.continuable))}
       >
-        {composer.files.dragging && <DropOverlay />}
         <ChatHeader
           chat={chat}
           listed={listed}
@@ -571,140 +574,150 @@ export function ChatWorkspace({
           project={projects?.find((project) => project._id === chat?.projectId)}
         />
 
-        {markers.length && hasRoom ? (
-          <MessageTicks
-            // Another chat starts with its list closed.
-            key={chatId}
-            markers={markers}
-            scrollerRef={scrollerRef}
-            reading={reading}
-            onJump={jump}
-          />
-        ) : null}
-
-        {/* The composer sticks to the bottom of this scroller, so messages pass behind it. */}
         <div
-          ref={scrollerRef}
-          onScroll={() => {
-            onScroll()
-            // A reply scrolls the chat as it is written, which would keep the bar on screen.
-            if (!isFollowing()) showScrollbar()
-          }}
-          onScrollEnd={onScrollEnd}
           className={cn(
-            // Room for a scroll bar on both sides, or one that takes up space would push the chat off the header's middle.
-            "fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]",
-            // A new chat has no header on a computer to pass behind.
-            !embedded && (chatId || card) && "nav-sidebar:under-header"
+            "contents",
+            // The rest of the column, from under that header.
+            sourceSelection &&
+              "window-controls:nav-sidebar:lg:relative window-controls:nav-sidebar:lg:mt-(--floating-header) window-controls:nav-sidebar:lg:flex window-controls:nav-sidebar:lg:min-h-0 window-controls:nav-sidebar:lg:flex-1 window-controls:nav-sidebar:lg:flex-col"
           )}
         >
-          <section
-            ref={conversationRef}
-            aria-label="Conversation"
-            onClick={onMessageClick}
+          {composer.files.dragging && <DropOverlay />}
+          {markers.length && hasRoom ? (
+            <MessageTicks
+              // Another chat starts with its list closed.
+              key={chatId}
+              markers={markers}
+              scrollerRef={scrollerRef}
+              reading={reading}
+              onJump={jump}
+            />
+          ) : null}
+
+          {/* The composer sticks to the bottom of this scroller, so messages pass behind it. */}
+          <div
+            ref={scrollerRef}
+            onScroll={() => {
+              onScroll()
+              // A reply scrolls the chat as it is written, which would keep the bar on screen.
+              if (!isFollowing()) showScrollbar()
+            }}
+            onScrollEnd={onScrollEnd}
             className={cn(
-              // Tabbing to something in a message scrolls it clear of the composer.
-              "flex shrink-0 grow flex-col px-4 py-5 [&_:is(a,button,textarea)]:scroll-mb-44",
-              !embedded && "md:px-8 md:pt-10 md:pb-8"
+              // Room for a scroll bar on both sides, or one that takes up space would push the chat off the header's middle.
+              "fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]",
+              // A new chat has no header on a computer to pass behind.
+              !embedded && (chatId || card) && "nav-sidebar:under-header"
             )}
           >
-            {chat?.isArchived && (
-              <div className="mx-auto mb-6 flex w-full max-w-174 shrink-0 items-center justify-between gap-3 rounded-2xl bg-muted py-2.5 pr-2.5 pl-4 text-[15px] text-muted-foreground">
-                <span>This chat is archived. Restore it to continue.</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="pill-sm"
-                  className="text-foreground"
-                  onClick={() => management.toggleArchived(chat.id, false)}
+            <section
+              ref={conversationRef}
+              aria-label="Conversation"
+              onClick={onMessageClick}
+              className={cn(
+                // Tabbing to something in a message scrolls it clear of the composer.
+                "flex shrink-0 grow flex-col px-4 py-5 [&_:is(a,button,textarea)]:scroll-mb-44",
+                !embedded && "md:px-8 md:pt-10 md:pb-8"
+              )}
+            >
+              {chat?.isArchived && (
+                <div className="mx-auto mb-6 flex w-full max-w-174 shrink-0 items-center justify-between gap-3 rounded-2xl bg-muted py-2.5 pr-2.5 pl-4 text-[15px] text-muted-foreground">
+                  <span>This chat is archived. Restore it to continue.</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="pill-sm"
+                    className="text-foreground"
+                    onClick={() => management.toggleArchived(chat.id, false)}
+                  >
+                    Restore
+                  </Button>
+                </div>
+              )}
+              {chatId && chat === undefined ? (
+                <div
+                  className="m-auto flex items-center gap-2 text-[15px] text-muted-foreground"
+                  role="status"
                 >
-                  Restore
-                </Button>
-              </div>
-            )}
-            {chatId && chat === undefined ? (
-              <div
-                className="m-auto flex items-center gap-2 text-[15px] text-muted-foreground"
-                role="status"
-              >
-                <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
-                Loading chat…
-              </div>
-            ) : chatId && chat === null ? (
-              <div className="m-auto max-w-sm text-center">
-                <h2 className="text-xl font-semibold">Chat not found</h2>
-                <Button variant="secondary" size="pill" className="mt-5" onClick={startNewChat}>
-                  New chat
-                </Button>
-              </div>
-            ) : chat?.messages.length ? (
-              <ChatMessages
-                chat={chat}
-                embedded={embedded}
-                replies={replies}
-                actionId={view.actionId}
-                annotations={composer.annotations}
-                quizzes={quizzes}
-                pages={pages}
-                liveEvents={live.events}
-                editing={editing}
-                labProjects={(projects ?? []).map((project) => ({
-                  id: String(project._id),
-                  title: project.title,
-                }))}
-                defaultLabProjectId={agent.workingProjectId ?? homeProjectId}
-                onOpenSource={onOpenSource ?? setSourceSelection}
-                onAnnotated={composer.focus}
-                onEditing={() => setError("")}
-                onCopyFailed={() => setError("This message could not be copied.")}
-                onRevealing={setRevealing}
-              />
-            ) : (
-              <EmptyConversation
-                embedded={embedded}
-                subject={(card ?? attachedProject)?.label}
-                onSuggest={(suggestion) => {
-                  composer.setText(suggestion)
-                  composer.focus()
-                }}
-              />
-            )}
-          </section>
+                  <LoadingIcon className="size-4 animate-spin motion-reduce:animate-none" />
+                  Loading chat…
+                </div>
+              ) : chatId && chat === null ? (
+                <div className="m-auto max-w-sm text-center">
+                  <h2 className="text-xl font-semibold">Chat not found</h2>
+                  <Button variant="secondary" size="pill" className="mt-5" onClick={startNewChat}>
+                    New chat
+                  </Button>
+                </div>
+              ) : chat?.messages.length ? (
+                <ChatMessages
+                  chat={chat}
+                  embedded={embedded}
+                  replies={replies}
+                  actionId={view.actionId}
+                  annotations={composer.annotations}
+                  quizzes={quizzes}
+                  pages={pages}
+                  liveEvents={live.events}
+                  editing={editing}
+                  labProjects={(projects ?? []).map((project) => ({
+                    id: String(project._id),
+                    title: project.title,
+                  }))}
+                  defaultLabProjectId={agent.workingProjectId ?? homeProjectId}
+                  onOpenSource={onOpenSource ?? setSourceSelection}
+                  onAnnotated={composer.focus}
+                  onEditing={() => setError("")}
+                  onCopyFailed={() => setError("This message could not be copied.")}
+                  onRevealing={setRevealing}
+                />
+              ) : (
+                <EmptyConversation
+                  embedded={embedded}
+                  subject={(card ?? attachedProject)?.label}
+                  onSuggest={(suggestion) => {
+                    composer.setText(suggestion)
+                    composer.focus()
+                  }}
+                />
+              )}
+            </section>
 
-          <ChatComposer
-            inputRef={inputRef}
-            view={view}
-            composer={composer}
-            replies={replies}
-            pages={pages}
-            live={live}
-            agent={agent}
-            voice={voice}
-            lesson={lesson}
-            embedded={embedded}
-            homeProjectId={homeProjectId}
-            projects={projects}
-            savingSettings={savingSettings}
-            onSavingSettings={setSavingSettings}
-            orphans={
-              messages.some((message) => message.role === "user")
-                ? []
-                : saved.filter(
-                    ({ kind, mention }) => !mention && (kind === "file" || kind === "link")
-                  )
-            }
-            hasMessages={messages.length > 0}
-            scrolledUp={scrolledUp}
-            onScrollToLatest={scrollToLatest}
-            onAttachProject={() => setProjectDialogOpen(true)}
-            // An unavailable model is said once, by the offer to change it.
-            error={
-              chat?.lastErrorReason === "model-unavailable" && error === chat.lastError
-                ? ""
-                : error
-            }
-            onError={setError}
-          />
+            <ChatComposer
+              inputRef={inputRef}
+              view={view}
+              composer={composer}
+              replies={replies}
+              pages={pages}
+              live={live}
+              agent={agent}
+              voice={voice}
+              lesson={lesson}
+              embedded={embedded}
+              homeProjectId={homeProjectId}
+              projects={projects}
+              savingSettings={savingSettings}
+              onSavingSettings={setSavingSettings}
+              orphans={
+                messages.some((message) => message.role === "user")
+                  ? []
+                  : saved.filter(
+                      ({ kind, mention }) => !mention && (kind === "file" || kind === "link")
+                    )
+              }
+              hasMessages={messages.length > 0}
+              scrolledUp={scrolledUp}
+              onScrollToLatest={scrollToLatest}
+              onAttachProject={() => setProjectDialogOpen(true)}
+              // An unavailable model is said once, by the offer to change it.
+              error={
+                chat?.lastErrorReason === "model-unavailable" && error === chat.lastError
+                  ? ""
+                  : error
+              }
+              onError={setError}
+            />
+          </div>
         </div>
       </div>
 
