@@ -29,7 +29,7 @@ type VoiceAsk = NonNullable<LessonVoice["ask"]> & { before?: string[] }
  *
  * @param options.chat - The lesson's chat, once loaded.
  * @param options.receivedNext - Title of the next section, when it came already written.
- * @param options.running - Whether a reply is being written or sent.
+ * @param options.busy - Whether a reply is being written or sent, or the session is compacting.
  * @param options.showing - Whether the Lesson tab is open; leaving it ends a voice lesson.
  * @param options.send - Sends a lesson message, or resumes the reply `continuationOf`; resolves to
  *   whether it was taken.
@@ -38,7 +38,7 @@ export function useLessonVoice({
   chat,
   outline,
   receivedNext,
-  running,
+  busy,
   showing,
   panel,
   send,
@@ -46,7 +46,7 @@ export function useLessonVoice({
   chat: LessonChat | null | undefined
   outline: TeachOutline | null
   receivedNext: string | undefined
-  running: boolean
+  busy: boolean
   showing: boolean
   panel: LessonSidePanelState
   send: (message: string, continuationOf?: string, spoken?: boolean, after?: string) => Promise<boolean>
@@ -114,9 +114,10 @@ export function useLessonVoice({
     if (!sent) report("Your question didn't reach the side chat. Ask it again.")
   }, [report, setAsk])
 
-  // "Next" goes to the tutor once the section being written has finished.
+  // "Next" goes to the tutor once the section being written has finished, and
+  // any compaction after it, which the server refuses messages during.
   useEffect(() => {
-    if (!nextHeld || !on || running || nextSent.current === nextFrom) return
+    if (!nextHeld || !on || busy || nextSent.current === nextFrom) return
     nextSent.current = nextFrom
     // A failed reply is resumed, as the dock does; moving on from it could
     // repeat its section if its progress wasn't saved. A section that needs no
@@ -138,7 +139,7 @@ export function useLessonVoice({
         report("The next section didn't start. Say next again.")
       })
       .finally(() => setNextFrom(null))
-  }, [nextHeld, nextFrom, on, running, send, report, lastMessage, receivedNext])
+  }, [nextHeld, nextFrom, on, busy, send, report, lastMessage, receivedNext])
 
   // Leaving the lesson ends a voice lesson, whose controls are on it.
   const stop = session.stop
