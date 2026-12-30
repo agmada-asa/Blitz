@@ -131,6 +131,13 @@ const COMPACTION_LEASE_MS = 5 * 60 * 1_000
 /** How long after something is sent the button says the tutor is on it, in milliseconds. */
 const WAITING_AFTER_MS = 350
 
+/**
+ * How long after a section lands Next is ignored, in milliseconds. A section
+ * written ahead is there between the two clicks of a double click, and the
+ * second would skip it.
+ */
+const NEXT_AGAIN_MS = 700
+
 /** How long a topic found in the lesson stays highlighted. */
 const FOUND_HIGHLIGHT_MS = 4_000
 
@@ -389,12 +396,18 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     reveal(document.querySelector(`[data-message-id="${lastMessage?.id}"]`))
   }
 
+  /** Whether the latest reply is a section, the only kind the next one is written behind. */
+  const afterSection =
+    lastMessage?.role === "assistant" && parseTeachSectionMarker(lastMessage.content)?.kind === "section"
+
   /** Sends a quick reply or resumes a paused reply. */
   const send = useCallback(
     async (message: string, continuationOf?: string, spoken = false, after?: string) => {
       if (!activeChatId || sending || chat?.status === "running") return false
       setSending(true)
       setMovedFrom(lastAssistantId ?? null)
+      const mayBeWritten = afterSection && message === TEACH_QUICK_REPLIES.next
+      if (!mayBeWritten) setWaiting(true)
       const wait = window.setTimeout(() => setWaiting(true), WAITING_AFTER_MS)
       setError("")
       revealNextReplyRef.current = true
@@ -417,7 +430,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
       if (!result.ok && !result.paused && !movedOn) setError(result.error)
       return result.ok || Boolean(result.paused) || movedOn
     },
-    [activeChatId, sending, chat?.status, lastAssistantId]
+    [activeChatId, sending, chat?.status, lastAssistantId, afterSection]
   )
 
   // Starts teaching as soon as a new session opens; the learner chose this unit.
@@ -473,9 +486,14 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   }, [chat?.status])
   const glideRef = useRef<() => void>(undefined)
   useEffect(() => () => glideRef.current?.(), [])
+  /** When a section that was already written last landed. */
+  const arrivedAtRef = useRef(-Infinity)
+  /** Whether a press on Next is the second click of the one that brought this section. */
+  const pressedTwice = (): boolean => performance.now() - arrivedAtRef.current < NEXT_AGAIN_MS
   /** Glides to a section that was already written, as its words come in. */
   const onArrive = useCallback(
     (reply: HTMLElement) => {
+      arrivedAtRef.current = performance.now()
       revealNextReplyRef.current = false
       glideRef.current?.()
       if (!firstReply) glideRef.current = glideToTop(reply, () => stillWritingRef.current)
@@ -616,13 +634,15 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     panel,
     send,
   })
+  /** The reply that answered the last press here, once there is one. */
+  const askedId = movedFrom !== undefined && lastAssistantId !== movedFrom ? lastAssistantId : undefined
   // Only the Lesson tab has the control that stops it.
-  const replyReader = useReplyReader(readReplies && !voice.on && inLesson, messages, outline)
+  const replyReader = useReplyReader(readReplies && !voice.on && inLesson, messages, outline, askedId)
   const voiceBar = (
     <VoiceBar
       session={voice.session}
       hint={'Questions go to the side chat. Say "next" for the next section.'}
-      onNext={activeChatId ? voice.next : undefined}
+      onNext={activeChatId ? () => { if (!pressedTwice()) voice.next() } : undefined}
     />
   )
   // While the side chat shows, the bar sits under it, beside the conversation it is having.
@@ -731,7 +751,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           ? (nextTitle ?? "the recap")
           : undefined
   const noMaterial = Boolean(chat) && !hasReadableMaterial && !messages.length
-  const dockState: TeachDockState = !chat
+  /** A new lesson's first message goes by itself, so there is nothing to press until it has failed. */
+  const unsent = Boolean(chat) && !messages.length && !noMaterial && !error
+  const dockState: TeachDockState = !chat || unsent
     ? { kind: "starting" }
     : noMaterial
       ? { kind: "none" }
@@ -972,9 +994,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                     compactions={chat.contextCompactions}
                     updates={lessonUpdates}
                     replyMarkers={replyMarkers}
-                    arrivingId={
-                      movedFrom !== undefined && lastAssistantId !== movedFrom ? lastAssistantId : undefined
-                    }
+                    arrivingId={askedId}
                     onArrive={onArrive}
                   />
                 ) : (
@@ -1090,7 +1110,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                 error={error}
                 active={inLesson}
                 // Tied to the reply on screen, so a stale tab can't move the lesson twice.
-                onSend={(message) => void send(message, undefined, false, lastMessage?.id)}
+                onSend={(message) => {
+                  if (!pressedTwice()) void send(message, undefined, false, lastMessage?.id)
+                }}
                 onResume={() =>
                   lastMessage?.role === "assistant"
                     ? void send("", lastMessage.id)

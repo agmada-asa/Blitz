@@ -205,6 +205,8 @@ can copy a session, so OpenCode and Antigravity lessons are written on Next.
   else, only the server log says so, and Next asks for it again.
 - **Voice lessons** write ahead to be read aloud. Only a voice lesson uses such a
   section; it can also use an ordinary one.
+- **A double click moves on once.** The section can land between the two clicks,
+  so Next is ignored for 0.7 seconds after it does (`NEXT_AGAIN_MS`).
 
 A restart of Blitz loses only a section still being written, and its copied
 session can stay behind in the Codex or Claude app. An update waits for it.
