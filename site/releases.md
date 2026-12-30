@@ -7,6 +7,33 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.5.0 {#v1-5-0}
+
+30 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.5.0)
+
+- **Search everything.** Choose **Search**, or press **⌘K** (**Ctrl+K** on Windows and Linux), to look inside your lessons, chats, files, cards, questions and recordings. Open a result to go to the right place, or send what you typed to **Ask Blitz**.
+- **Find words in a lesson or chat.** Press **⌘F** (**Ctrl+F**), or choose **Find in this lesson** or **Find in this chat** in the **⋯** menu.
+- **A simpler Practice page.** It now has two things to do:
+  - **Practice quiz** replaces drills. Choose 10 to 100 questions, from the whole project or one unit, and practise only the topics you want, such as **Needs work**.
+  - **Mock exam** is written to your own request, such as "20 questions on trees in half an hour", and you can attach files for it to use. The separate timed test and written answers are gone: ask for either here.
+- **Go straight to your cards.** Projects have a **Cards** tab that opens on the first card. Practise the whole project, one unit or several.
+- **Project icons and colours.** Blitz picks them for each project, and you can change them with **Icon and colour** in its **⋯** menu. The chat list shows them too, with chats grouped into blocks.
+- **Smoother throughout.** Replies arrive at a steady pace, with one line showing what Blitz is doing. Pages, tabs, cards and menus move without jumps. If your device is set to reduce motion, they don't animate.
+- **Clearer tabs.** Project and unit tabs have icons, and a unit's **Test** tab is now called **Practice**.
+- **Choose how Blitz looks.** **Settings › General › Appearance** can make the message box solid instead of glass, and turn project icons off.
+- **Editing a message keeps you in the same chat.** It used to make a second copy. The new version now replaces the message and everything after it. To keep both, choose **Continue in a new chat** first.
+- **Dictation starts when you click the microphone,** instead of waiting for the speech models to load.
+- **Claude asks a little more often.** On **Ask first** and **Accept edits**, Claude Code now checks with you before some commands it used to run by itself.
+
+Fixed:
+
+- Some replies failed every time you tried again, because of an emoji or maths symbol in your material or chat.
+- The Library no longer seems to refresh itself every minute.
+- Blitz opens when your browser blocks or runs out of storage.
+- A link to one of your notes in a reply opens the right note.
+
+Once you've used 1.5.0, older versions of Blitz can't open your data.
+
 ## 1.4.0 {#v1-4-0}
 
 28 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.4.0)
