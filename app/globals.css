@@ -358,7 +358,7 @@ html[data-fade]::view-transition-old(root) {
    together: room for the Ask Blitz mark in a lesson, and more in a chat for its message ticks. */
 .wide-room { container: wide-room / inline-size; }
 .wide-room .markdown-wide > .markdown-diagram, .wide-room .markdown-wide > [data-ask-block] > .wide-page { display: grid; grid-template-columns: minmax(0, 1fr); }
-.wide-room .markdown-wide .wide-block { justify-self: center; }
+.wide-room .markdown-wide > .markdown-diagram > .wide-block, .wide-room .markdown-wide > [data-ask-block] > .wide-page > .wide-block { justify-self: center; }
 /* `--needs` is the diagram's natural width. The button for the larger view gets a row of its own when
    the diagram would otherwise run under it. */
 .wide-room .markdown-wide > .markdown-diagram > .wide-block { width: max(100%, min(var(--needs, 0px), 100cqw - var(--wide-margin, 80px))); }

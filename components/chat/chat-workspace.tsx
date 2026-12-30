@@ -606,7 +606,8 @@ export function ChatWorkspace({
             onScrollEnd={onScrollEnd}
             className={cn(
               // Room for a scroll bar on both sides, or one that takes up space would push the chat off the header's middle.
-              "fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]",
+              // `relative` keeps text hidden for screen readers in here, or it would stretch the page behind.
+              "fading-scrollbar relative flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]",
               // Wide diagrams stop short of the ticks.
               "wide-room [--wide-margin:152px]",
               // A new chat has no header on a computer to pass behind.
