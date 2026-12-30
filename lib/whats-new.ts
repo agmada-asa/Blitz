@@ -51,8 +51,8 @@ export const RELEASE_TOURS: readonly ReleaseTour[] = [
     version: "1.6.0",
     steps: [
       {
-        title: "Give your work more room",
-        body: "Hide the sidebar behind the logo, or make the panels glass.",
+        title: "Cleaner navigation and headers",
+        body: "Both have a new floating design, and you can now get around with a sidebar or a logo menu.",
         control: "window",
         wideOnly: true,
       },
