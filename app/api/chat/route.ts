@@ -71,7 +71,11 @@ import {
   planSession,
   withEarlierProjects,
 } from "@/lib/server/chat-turn/session"
-import { applySpokenModel, mayBuildLabs } from "@/lib/server/chat-turn/settings"
+import {
+  applySpokenModel,
+  mayBuildLabs,
+  restatedChatRules,
+} from "@/lib/server/chat-turn/settings"
 import {
   answeredRequest,
   loadLesson,
@@ -314,6 +318,14 @@ async function runChatTurn(
     plan,
     prompts,
     citations,
+    // A copy, as an edited message makes, may be cut before they were restated.
+    rules:
+      providerId === "codex" &&
+      !teach &&
+      !plan.seed &&
+      (plan.fork || (plan.threadId && workspace.rulesChanged))
+        ? restatedChatRules(input.spoken === true)
+        : undefined,
     native,
     attempt: events.state,
     teach: Boolean(teach),
@@ -365,7 +377,7 @@ async function runChatTurn(
       restated,
     })
   await found.check(text)
-  await completeTurn(client, reply, providerId, text, result)
+  await completeTurn(client, reply, providerId, text, result, workspace.rulesVersion)
   const { threadId } = result
   // A compaction on the way may have summarised the passages, so then they are all sent again.
   if (!runtimeCompacted && compactionOrigin !== "overflow") {
@@ -385,14 +397,12 @@ async function runChatTurn(
   // In the background, while the learner reads the reply. In a call the next
   // words come straight away and would only wait for it.
   if (input.spoken) return
-  if (teach)
+  if (!teach) void compactAfterReply(workspace.chatFolderId, forgetHeldPassages)
+  // The lesson goes on to its first section by itself once it is planned.
+  else if (!lesson.planning)
     void compactFullLesson(client, chatId, result.contextUsage, {
       canCompact: features.compact,
       restatedLastTurn: restated,
-    })
-  else
-    void compactAfterReply(workspace.chatFolderId).then((compacted) => {
-      if (compacted) forgetHeldPassages(threadId)
     })
 }
 

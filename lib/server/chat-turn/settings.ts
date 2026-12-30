@@ -4,6 +4,8 @@
  * turn uses. Teach sessions always run read-only with no approvals.
  */
 
+import { createHash } from "node:crypto"
+
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import type { AiProviderId } from "../../ai-model-settings.ts"
 import { effectiveChatAccess, type ChatAccess } from "../../chat-access.ts"
@@ -156,6 +158,30 @@ export function chatThreadSettings(options: {
         : []),
     ].join("\n\n"),
   }
+}
+
+/**
+ * Names the rules a chat's thread runs with, so the chat can record which it
+ * was given. It changes with their wording, and between a call and typing.
+ *
+ * @param spoken - Whether the turn is part of a call.
+ */
+export function chatRulesVersion(spoken: boolean): string {
+  return createHash("sha256")
+    .update(workspaceChatInstructions(spoken))
+    .digest("hex")
+    .slice(0, 16)
+}
+
+/**
+ * The rules, for the end of a message on a thread that may have been given
+ * others. Codex keeps the instructions a thread began with when it is resumed,
+ * until it compacts; the other providers are given them again on their own.
+ *
+ * @param spoken - Whether the turn is part of a call.
+ */
+export function restatedChatRules(spoken: boolean): string {
+  return `These are Blitz's rules for this chat from now on. They replace any it gave earlier.\n${workspaceChatInstructions(spoken)}`
 }
 
 /**

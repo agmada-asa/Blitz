@@ -6,7 +6,7 @@
  * saves and sends, so its internals can be reorganised safely.
  */
 import assert from "node:assert/strict"
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { access, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -17,6 +17,8 @@ import sharp from "sharp"
 import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
 import { citationKey } from "../lib/citable-text.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
+import { workspaceChatInstructions, workspaceChatPromptParts } from "../lib/server/workspace-chat.ts"
+import { TEACH_QUICK_REPLIES } from "../lib/teach.ts"
 import {
   resetChatRouteHarness,
   type ChatRouteHarness,
@@ -135,6 +137,8 @@ after(async () => {
 
 const CHAT = "chat-1"
 const REPLY = "reply-1"
+/** Names the rules a typed chat runs with, as `chatRulesVersion` does. */
+const TYPED_RULES = createHash("sha256").update(workspaceChatInstructions(false)).digest("hex").slice(0, 16)
 /** A small whole picture: one that can't be decoded is never sent. */
 const PNG = await sharp({ create: { width: 4, height: 3, channels: 3, background: "#123456" } })
   .png()
@@ -396,6 +400,7 @@ test("streams a new chat's reply, saves it, and names the chat", async () => {
       providerTurnId: "turn-1",
       codexThreadId: "thread-1",
       codexTurnId: "turn-1",
+      rulesVersion: TYPED_RULES,
       reply: "A small, fast store.",
       thought: "Recall the notes.",
       durationMs: 42,
@@ -576,10 +581,14 @@ test("passages a chat's thread holds aren't sent again until it's compacted, fai
     false
   )
   assert.equal(await sentInFull(), true)
-  harness.compacts = true
+  harness.compactsThread = threadId
   assert.equal(await sentInFull(), false)
-  harness.compacts = false
   assert.equal(await sentInFull(), true)
+  // A branch shares its source's folder, so the thread compacted can be the other's.
+  harness.compactsThread = "branch-1"
+  assert.equal(await sentInFull(), true)
+  assert.equal(await sentInFull(), false)
+  harness.compactsThread = undefined
 
   // A thread that can't be resumed is replayed into a new one, which holds nothing yet.
   harness.attempts = [
@@ -594,6 +603,42 @@ test("passages a chat's thread holds aren't sent again until it's compacted, fai
   )
   threadId = "holds-2"
   assert.equal(await sentInFull(), false)
+})
+
+test("a Codex thread that began with other rules is told the current ones, and the chat records them", async () => {
+  let rulesChanged = true
+  let session: Record<string, unknown> = { providerSessionId: "thread-1" }
+  harness.handlers["chatAgents:configure"] = ({ rulesVersion }) => {
+    assert.match(String(rulesVersion), /^[0-9a-f]{16}$/)
+    return { resetContext: false, rulesChanged, allowedCommands: [] }
+  }
+  harness.handlers["workspaceChats:startTurn"] = () => startedTurn(session)
+  harness.attempts = [replies("Here.")]
+  /** Sends a message and returns the prompt that reached the provider. */
+  const sent = async (overrides: Record<string, unknown> = {}): Promise<string> => {
+    harness.requests.length = 0
+    await post(message(overrides))
+    return harness.requests.at(-1)!.prompt
+  }
+  const typed = await sent()
+  assert.ok(typed.endsWith(workspaceChatInstructions(false)))
+  // Another provider's copy of the conversation leaves the rules out.
+  assert.equal(workspaceChatPromptParts(typed)?.message, "What is a cache?")
+  assert.ok((await sent({ spoken: true })).includes(workspaceChatInstructions(true)))
+  const [first, second] = calls("workspaceChats:complete").map(({ rulesVersion }) => rulesVersion)
+  assert.ok(first && second && first !== second)
+
+  // A new thread is given them as its instructions, and the other providers give them again.
+  session = {}
+  assert.doesNotMatch(await sent(), /rules for this chat from now on/)
+  session = { providerSessionId: "thread-1", providerId: "claude-code" }
+  assert.doesNotMatch(await sent(), /rules for this chat from now on/)
+  rulesChanged = false
+  session = { providerSessionId: "thread-1" }
+  assert.doesNotMatch(await sent(), /rules for this chat from now on/)
+  // An edited message copies the thread up to it, which may be before they were restated.
+  session = { fork: { sessionId: "thread-1", throughTurnId: "turn-1" } }
+  assert.match(await sent(), /rules for this chat from now on/)
 })
 
 test("a typed chat is told once which files it can open, and what it cites from them is added", async () => {
@@ -684,7 +729,7 @@ test("a lesson's passages aren't sent beside material its session already holds"
   assert.deepEqual(await sent(), [0, 1, 0])
 })
 
-test("a lesson is offered for compacting after its reply, but not in a call", async () => {
+test("a lesson is offered for compacting after its reply, but not in a call or once it's planned", async () => {
   harness.handlers["units:teachContext"] = () => teachContext()
   harness.attempts = [
     async (request, options) => ({
@@ -695,6 +740,8 @@ test("a lesson is offered for compacting after its reply, but not in a call", as
   const offered = { chatId: CHAT, percent: 85, canCompact: true }
   await post(message({ message: "Next section" }))
   await post(message({ message: "Next section", spoken: true }))
+  // The lesson sends its first `Next section` itself, straight after its plan.
+  await post(message({ message: TEACH_QUICK_REPLIES.precheckDone }))
   harness.handlers["workspaceChats:startTurn"] = () =>
     startedTurn({ providerSessionId: "thread-1", context: { compactFirst: false, restate: true } })
   await post(message({ message: "Next section" }))
@@ -797,6 +844,7 @@ test("accepting edits on Codex works in the project's folder with a workspace sa
     access: "edits",
     additionalInstructions: "",
     workingProjectId: "project-1",
+    rulesVersion: TYPED_RULES,
   })
   assert.equal(calls("projectAgents:syncArtifacts")[0].projectId, "project-1")
 })

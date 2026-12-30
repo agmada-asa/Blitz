@@ -203,13 +203,14 @@ three lecture PDFs that took a message from about 24,000 new tokens to 5,000
 Once the context passes 80% (`AUTO_COMPACT_PERCENT` in `lib/context-usage.ts`),
 Blitz compacts the thread when the reply finishes, while the learner reads it
 (`compactFullLesson` in `lib/server/teach-compaction.ts`). It's the same as
-**Compact now**, so nothing can be sent until it's done. If it couldn't run, or
-the lesson is in a call, the next turn compacts before it starts instead. A compacted
-thread may lose detail of early sections, so the turn after any compaction,
-automatic, requested, or the runtime's own, restates the rules, the unit
-material, the outline, the plan, and the position, but not the dialogue, which
-the runtime's summary covers. A turn that restated is never followed straight
-away by another automatic compaction, so a small context window cannot loop.
+**Compact now**, so nothing can be sent until it's done. If it couldn't run, the
+lesson is in a call, or the reply only planned the lesson, which then goes on by
+itself, the next turn compacts before it starts instead. A compacted thread may
+lose detail of early sections, so the turn after any compaction, automatic,
+requested, or the runtime's own, restates the rules, the unit material, the
+outline, the plan, and the position, but not the dialogue, which the runtime's
+summary covers. A turn that restated is never followed straight away by another
+automatic compaction, so a small context window cannot loop.
 
 A reply that still runs out of room mid-way is finished after compacting: the
 end of what it wrote is quoted back and the tutor carries on from there, with

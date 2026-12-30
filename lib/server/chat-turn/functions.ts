@@ -183,6 +183,7 @@ export const completeWorkspaceTurn = makeFunctionReference<
     providerTurnId?: string
     codexThreadId?: string
     codexTurnId?: string
+    rulesVersion?: string
     reply: string
     thought?: string
     durationMs?: number

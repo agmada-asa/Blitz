@@ -200,6 +200,8 @@ type ReplyOptions = {
   prompts: TurnPrompts
   /** What each prompt lists for the reply to cite. */
   citations: TurnCitations
+  /** Blitz's rules, when a session that carries on may have been given others. */
+  rules: string | undefined
   native: NativeImages
   /** The attempt so far, as the turn's events record it. */
   attempt: ReturnType<typeof createTurnEvents>["state"]
@@ -214,7 +216,12 @@ async function firstAttempt(options: ReplyOptions): Promise<CardChatResult> {
   /** Starts a new session from the chat's transcript. */
   const replay = async (): Promise<CardChatResult> =>
     run(`${await prompts.withReplay()}\n\n${citations.whole}`)
-  const prompt = `${plan.prompt}\n\n${plan.restated ? citations.whole : citations.carriedOn}`
+  // The rules go after the message, where a move to another provider leaves them out.
+  const prompt = [
+    plan.prompt,
+    plan.restated ? citations.whole : citations.carriedOn,
+    ...(options.rules ? [options.rules] : []),
+  ].join("\n\n")
   try {
     return await run(prompt, {
       ...(plan.threadId ? { threadId: plan.threadId } : {}),

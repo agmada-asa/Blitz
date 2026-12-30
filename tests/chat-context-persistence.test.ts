@@ -564,8 +564,9 @@ test("an edited message takes the original's place in the same chat", async () =
   // The copy gave the earlier turn a new ID, which the next edit cuts at.
   await api.complete!(
     { db },
-    { chatId, messageId: again.assistantMessageId, providerSessionId: "session_b", providerTurnId: "turn_b", reply: "Fine" }
+    { chatId, messageId: again.assistantMessageId, providerSessionId: "session_b", providerTurnId: "turn_b", rulesVersion: "typed", reply: "Fine" }
   )
+  assert.equal((await db.get(chatId))?.agentRulesVersion, "typed")
   const last = db.rows.find((row) => row.content === "Two, once more")!
   const third = await sendEdit(api, db, chatId, last._id, "Two, a third time")
   assert.deepEqual(third.fork, { sessionId: "session_b", throughTurnId: "turn_1b" })

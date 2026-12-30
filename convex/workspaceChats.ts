@@ -1355,6 +1355,8 @@ export const complete = mutation({
     providerTurnId: v.optional(v.string()),
     codexThreadId: v.optional(v.string()),
     codexTurnId: v.optional(v.string()),
+    /** Which of Blitz's rules the turn ran with; absent for a lesson. */
+    rulesVersion: v.optional(v.string()),
     reply: v.string(),
     thought: v.optional(v.string()),
     durationMs: v.optional(v.number()),
@@ -1421,6 +1423,7 @@ export const complete = mutation({
             ),
           }
         : {}),
+      ...(args.rulesVersion ? { agentRulesVersion: args.rulesVersion } : {}),
       codexContextReady: true,
       providerHandoff: undefined,
       status: "idle",

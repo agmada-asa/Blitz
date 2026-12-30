@@ -89,7 +89,7 @@ Codex and Claude Code compact a full conversation by themselves, but as the next
 
 A message carries only what the conversation doesn't hold yet, which keeps a chat from filling up and each reply quicker to start:
 
-- **The rules for replies** (`workspaceChatInstructions`) are part of the thread's instructions, which the runtime sends once and keeps when it compacts. OpenCode and Antigravity have nowhere to put instructions, so there they still go ahead of each prompt.
+- **The rules for replies** (`workspaceChatInstructions`) are part of the thread's instructions, which the runtime sends once and keeps when it compacts. OpenCode and Antigravity have nowhere to put instructions, so there they still go ahead of each prompt. A resumed Codex thread keeps the instructions it began with, so the chat records which rules it was given (`agentRulesVersion`), and a message with others, such as the first one typed after a call, carries them once. So does the first on a copied thread, which a branch or an edited message makes.
 - **Files** are named, not pasted in. The module's file list goes once, and the agent opens what it needs ([opening the files](chat-citations.md#opening-the-files)). A question about a whole topic can wait a few seconds more for its first words while it reads, and is usually finished as soon.
 - **Passages** the thread already has are listed by how they start, under the same citation ID (`lib/server/chat-turn/held-passages.ts`). The whole text goes again after a compaction, a reply that failed or was stopped, a new or copied thread, or a restart of Blitz, and with a message sent while Blitz is still checking how full the thread is.
 

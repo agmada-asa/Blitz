@@ -59,8 +59,8 @@ export type ChatRouteHarness = {
   codexCatalogError?: Error
   /** Open-thread keys the route asked to compact once a reply had finished. */
   compactedAfterReply: string[]
-  /** Whether those chats were full enough to compact. */
-  compacts: boolean
+  /** The thread that was full enough to compact, if any. */
+  compactsThread: string | undefined
   /** How full each lesson was, when the route offered to compact it after its reply. */
   lessonsOffered: Array<{
     chatId: string
@@ -89,7 +89,7 @@ function emptyHarness(projectsDirectory: string): ChatRouteHarness {
     projectsDirectory,
     codexModels: [],
     compactedAfterReply: [],
-    compacts: false,
+    compactsThread: undefined,
     lessonsOffered: [],
   }
 }
@@ -146,9 +146,12 @@ export async function runProviderTextTurn(
 }
 
 /** Records which chat the route asked to compact after its reply. */
-export async function compactAfterReply(key: string): Promise<boolean> {
+export async function compactAfterReply(
+  key: string,
+  onCompacted?: (threadId: string) => void
+): Promise<void> {
   harness.compactedAfterReply.push(key)
-  return harness.compacts
+  if (harness.compactsThread) onCompacted?.(harness.compactsThread)
 }
 
 /** Records how full a lesson was when the route offered to compact it. */

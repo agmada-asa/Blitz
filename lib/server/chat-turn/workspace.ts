@@ -12,7 +12,7 @@ import {
   type AttachmentOwners,
 } from "./attachments.ts"
 import type { StartedTurn } from "./functions.ts"
-import { turnAgentSettings } from "./settings.ts"
+import { chatRulesVersion, turnAgentSettings } from "./settings.ts"
 import type { TeachContext } from "./teach.ts"
 
 /** The access a turn runs with and the folder it runs in. */
@@ -21,6 +21,10 @@ export type TurnWorkspace = ReturnType<typeof turnAgentSettings> & {
   allowedCommands: string[]
   /** Whether the settings changed enough that the saved session can't be used. */
   resetContext: boolean
+  /** Which rules an ordinary chat's turn runs with, to record once its reply is saved. */
+  rulesVersion: string | undefined
+  /** Whether the saved session may have been given other rules. */
+  rulesChanged: boolean
   /** Folder key of an ordinary chat, which its open thread is kept under. */
   chatFolderId: string
   /** Folder the agent works in. */
@@ -43,13 +47,19 @@ export async function prepareTurnWorkspace(
   })
   const settings = turnAgentSettings(input, saved, Boolean(teach))
   const { access, additionalInstructions, workingProjectId } = settings
-  const { resetContext, allowedCommands } = await client.mutation(api.chatAgents.configure, {
-    chatId: turn.chatId,
-    access,
-    ...(input.savedAccess ? { savedAccess: input.savedAccess } : {}),
-    additionalInstructions,
-    ...(workingProjectId ? { workingProjectId } : {}),
-  })
+  // A lesson's rules come with its material instead.
+  const rulesVersion = teach ? undefined : chatRulesVersion(input.spoken === true)
+  const { resetContext, rulesChanged, allowedCommands } = await client.mutation(
+    api.chatAgents.configure,
+    {
+      chatId: turn.chatId,
+      access,
+      ...(input.savedAccess ? { savedAccess: input.savedAccess } : {}),
+      additionalInstructions,
+      ...(workingProjectId ? { workingProjectId } : {}),
+      ...(rulesVersion ? { rulesVersion } : {}),
+    }
+  )
   const chatFolderId = turn.workspaceFolderId ?? turn.chatId
   if (!teach) await claimOpenThread(chatFolderId)
   const projectId = teach ? teach.projectId : workingProjectId
@@ -63,6 +73,8 @@ export async function prepareTurnWorkspace(
     ...settings,
     allowedCommands,
     resetContext,
+    rulesVersion,
+    rulesChanged,
     chatFolderId,
     workspaceDirectory,
   }

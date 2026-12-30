@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { CardChatError } from "../lib/server/card-chat.ts"
-import { claimOpenThread } from "../lib/server/providers/open-threads.ts"
+import { claimOpenThread, openThreadWork } from "../lib/server/providers/open-threads.ts"
 import {
   compactAfterReply,
   openProviderThread,
@@ -209,24 +209,29 @@ async function answeredChat(key: string, usage = FULL) {
   const { threadId } = await conversation.send()
   const engine = conversation.used()[0]
   engine.contextReport = usage
-  /** Lets the compaction finish; it runs until this is called. */
+  /** Lets the compaction finish, even one that a busy machine has yet to start. */
   let finish = () => {}
-  engine.compactScript = (turn) => {
-    finish = () => {
+  const finished = new Promise<void>((resolve) => (finish = resolve))
+  engine.compactScript = (turn) =>
+    void finished.then(() => {
       turn.push({ type: "compacted" })
       turn.finish({ status: "completed" })
-    }
-  }
-  return { ...conversation, engine, threadId, finish: () => finish() }
+    })
+  return { ...conversation, engine, threadId, finish }
 }
 
 test("a full chat compacts after its reply, and the next turn carries on in the same thread", async () => {
   const { send, engine, threadId, used, finish } = await answeredChat("full")
-  const compacting = compactAfterReply("full")
+  const order: string[] = []
+  const compacting = compactAfterReply("full", (compacted) => order.push(compacted))
   await settle()
   assert.deepEqual(engine.compactions, [threadId])
+  const free = openThreadWork("full")!.then(() => order.push("free"))
   finish()
   await compacting
+  await free
+  // What the thread held is forgotten before a turn can count on it.
+  assert.deepEqual(order, [threadId, "free"])
   await send({ threadId })
   assert.equal(used().length, 1)
   assert.equal(engine.runs.length, 2)

@@ -1162,17 +1162,20 @@ export async function compactProviderThread(
  * the runtime, which compacts by itself during a turn.
  *
  * @param key - The chat's open-thread key, which its turns pass as `openThreadKey`.
- * @returns Whether a compaction was started, once the thread is free again.
- *   Never throws.
+ * @param onCompacted - Told which thread a compaction was tried on, before the
+ *   chat's next turn can use it. A branch shares its source's key, so it may
+ *   not be the thread of the reply that asked.
+ * @returns Once the thread is free again. Never throws.
  */
-export async function compactAfterReply(key: string): Promise<boolean> {
-  let started = false
+export async function compactAfterReply(
+  key: string,
+  onCompacted?: (threadId: string) => void
+): Promise<void> {
   await workOnOpenThread(key, async (thread, wanted) => {
     const outcome = await compactThreadIfFull(thread, wanted)
-    started = outcome !== "skipped"
+    if (outcome !== "skipped" && thread.id) onCompacted?.(thread.id)
     return outcome !== "stopped"
   })
-  return started
 }
 
 /**
