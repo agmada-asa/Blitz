@@ -88,11 +88,11 @@ Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain tex
 
 A unit's menu also has **Rename**, **Move earlier**, **Move later** and **Remove unit**, which asks where its material should go. Files can be opened, renamed or deleted from the Sources tab. A file that couldn't be read has **Try again** in the list and on its own page. A web page that couldn't be added, or a search that failed, has **Try again** too.
 
-A file can belong to more than one unit, such as a formula sheet that several weeks use. In the file's menu choose **Change units…**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
+A file can belong to more than one unit, such as a formula sheet that several weeks use. In the file's menu choose **Change units**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
 Each project has an icon on its own colour, beside its name in the Library, on its page and in your chats. Blitz picks both when you create the project: a colour few of your other projects use, and an icon that fits words in the name, so "Organic Chemistry" gets a flask. A name it doesn't recognise, such as a course code, shows its first letters until the first lesson is planned, when Blitz picks an icon from what the lesson covers. To choose your own, use **Icon and colour** in the project's **⋯** menu; Blitz won't change an icon you chose.
 
-A project's **⋯** menu has **Rename project**, **Icon and colour**, **Archive project** and **Delete project**. Archive a course you've finished: it moves to **Archived** in the Library, its questions leave Review, and **Unarchive project** brings it back with everything in place. Deleting removes its lessons, questions, chats and study history for good.
+A project's **⋯** menu has **Rename project**, **Icon and colour**, **Share project**, **Archive project** and **Delete project**. Archive a course you've finished: it moves to **Archived** in the Library, its questions leave Review, and **Unarchive project** brings it back with everything in place. Deleting removes its lessons, questions, chats and study history for good.
 
 ### Sharing
 
@@ -119,7 +119,7 @@ Open a unit, or choose **Start lesson** on a project.
 - Claims cite your sources. Choose a citation to open the passage beside the lesson.
 - **Next section** moves on. On the last section it reads **Finish lesson**.
 - To ask about something, select the text and start typing or choose **Ask Blitz**, use the Blitz mark in the margin, or use **Ask Blitz** in the header. The answer opens at the side, so the lesson doesn't change and you keep your place.
-- The **⋯** menu in the header has **Find in this lesson**, **Sources**, **Read replies aloud**, **Voice lesson**, **Share unit**, **End session** and **Restart lesson**.
+- The **⋯** menu in the header has **Find in this lesson**, **Sources**, **Share unit**, **Voice lesson**, **Read replies aloud**, **Restart lesson** and **End session**.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept. If an update fails, **Dismiss** clears the message and the lesson stays as it was.
 
 Each section earns 25 XP, and finishing a unit earns 50.
@@ -201,6 +201,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
 - Under a reply, **Start practice quiz** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
+- The day and time a message was sent are under it. On a computer, point at the message to see them.
 - To change a message you've sent, press the pencil under it. The new version replaces it, and the replies and messages after it are removed. To keep them, choose **Continue in a new chat** first and edit the message there.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - Access is how much the agent can do before it asks you. It belongs to the chat, and you can change it at any time for the next message:
@@ -213,7 +214,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - When the agent asks, you can allow it once, accept all its edits from then on, or allow that exact command for the rest of the chat.
 - While a reply is being written you can pause it, or write another message to send next.
 - When a chat gets long, Blitz summarises the earlier part for the agent so it has room to carry on. It does this after a reply, while you read. If you send a message before it's done, the reply says **Compacting the chat** while it waits. Your messages all stay in the chat.
-- In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu.
+- In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu. It lists them by day, and the box at the top searches them.
 - Chats can be shown by date or by project, with each day or project as one block. Under a day, each chat shows its project's icon and name. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
 - If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
 
