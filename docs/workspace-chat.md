@@ -8,10 +8,10 @@ The composer attaches context as chips above the message field:
 
 - **A study card**, from **Ask Blitz** on a question in a drill, test, exam results or Review, in the side pane beside it (see [Ask Blitz](practice.md#ask-blitz)). It's locked to the message, its first question always starts a new chat, and the card's module becomes the chat's module. `/chat?cardProjectId=…&cardId=…` opens the same thing as a full page.
 - **A passage**, from the listening room, or from **Ask Blitz** on a page, a weak topic, a written exam answer or a unit's card, where the page, topic, answer or card is attached as text along with its module.
-- **Modules**: up to three, sharing 48,000 characters of material (`convex/chatContext.ts`).
+- **Modules**: up to three. A message brings their [closest passages](chat-citations.md#choosing-and-checking-passages), and the agent [opens their files](chat-citations.md#opening-the-files) for the rest.
 - **Public links**, fetched through the same pinned route as `Add material`.
 - **An interactive page** in this chat, when the learner has used it since their last message, with its state as text (see [interactive pages](interactive-blocks.md#in-a-chat)).
-- **Files**: text and code are read into the message, images (up to 50 MB) go to the provider as images, made smaller when they are too large for one request, and every file is saved as a chat document and copied into the turn's `attachments/` folder (see [chat citations](chat-citations.md#source-storage)).
+- **Files**: the prompt names each file and its text copy, images (up to 50 MB) go to the provider as images, made smaller when they are too large for one request, and every file is saved as a chat document and copied into the turn's `attachments/` folder (see [chat citations](chat-citations.md#source-storage)).
 
 More than three files fold into one pill (`components/chat/attachment-list.tsx`): a list to take files off before sending, and a viewer after.
 
@@ -33,7 +33,7 @@ Typing `@` in the composer lists lessons, files, labs, recordings, chats and pro
 
 - **Rules** (`lib/chat-mentions.ts`): what counts as a mention, how the list is ranked, and how two things with one name are told apart. The browser and the server share it.
 - **Composer**: `use-mention-options.ts` loads the list when it first opens and keeps it for 30 seconds, `mention-picker.tsx` handles the list and its keys, and `mention-parts.tsx` draws a mention. The field marks the names in its text; see [Markdown while typing](#markdown-while-typing).
-- **Sending**: the request carries only `mentions: [{ type, id, label, projectId? }]`. `lib/server/chat-turn/mentions.ts` reads each one as the message arrives and adds it as an attachment marked with `mention`, which is what lets a saved message link its names. A mention puts at most 24,000 characters in the prompt, choosing the parts nearest the question, and the longer text goes in the turn's `attachments/` folder. A whole book's file there is only its opening part, and the prompt says so. A mentioned project is searched like an attached one.
+- **Sending**: the request carries only `mentions: [{ type, id, label, projectId? }]`. `lib/server/chat-turn/mentions.ts` reads each one as the message arrives and adds it as an attachment marked with `mention`, which is what lets a saved message link its names. Its text goes in the turn's `attachments/` folder, which the prompt points to. A whole book's file there is only its opening part, and the prompt says so. At most 24,000 characters, from the parts nearest the question, are saved with the message, and a call's prompt holds those itself. A mentioned project is searched like an attached one.
 - **Labs**: `lib/server/labs/app-text.ts` reads a lab's code and the work saved in its `data` folder. Links, hidden files, and data files named like keys, tokens or passwords are left out, since the text goes to an AI provider.
 - **Limits**: up to 8 in a message. One that has been deleted stops the message with what to take out, and nothing is sent.
 - **Paused and running replies**: a continuation can't add attachments, so a message with a mention is sent as a message of its own after a paused reply, and waits its turn behind a running one instead of steering it.
@@ -77,6 +77,21 @@ To keep both versions, branch from a reply first (**Continue in a new chat**). B
 The chat saves its own provider, model and reasoning (`workspaceChats.replySelection`), so later messages stay on it. When a reply stops at a provider's usage limit, or because the account can't use the chat's model (`model-unavailable`, such as after a plan ends), the chat or lesson offers to move to another signed-in provider (`components/chat/provider-handoff-offer.tsx`, `workspaceChats.handOff`), which carries the conversation over with `handoffPrompt`. When it is the model that is gone, it also offers to stay on the same provider, which sets the chat's model to `auto` and sends the stopped request again in the same session.
 
 A chat turn has ten minutes, or an hour when it has full access to a project's folder, where it may be building a [lab](labs.md). A reply cut short by a blocked tool, a refusal or a safety check shows a short notice (`lib/turn-notices.ts`), as does one whose images the model couldn't all be shown; other runtime notices go to the server log.
+
+## Long chats
+
+Codex and Claude Code compact a full conversation by themselves, but as the next message arrives. In real chats that held up the reply by 31 to 57 seconds (December 2026), so Blitz compacts sooner, while the learner reads the last reply (`compactAfterReply`).
+
+- Once a reply finishes, Blitz reads how full the open thread is. It compacts at 80%, or from 65% when less than 60,000 tokens are free (`shouldCompactAfterReply` in `lib/context-usage.ts`). A message whose passages are all new can add 20,000 or more, and Claude Code compacts by itself 33,000 before the end.
+- A message that arrives before the compaction starts goes first. One that arrives during it waits.
+- A reply held up for over two seconds, by this or by the runtime's own compaction, shows a **Compacting the chat** step in its working line.
+- Calls, Plan first turns, failed or stopped replies, and a chat whose thread has closed are left to the runtime. Lessons compact after a reply in [their own way](teach.md#long-sessions).
+
+A message carries only what the conversation doesn't hold yet, which keeps a chat from filling up and each reply quicker to start:
+
+- **The rules for replies** (`workspaceChatInstructions`) are part of the thread's instructions, which the runtime sends once and keeps when it compacts. OpenCode and Antigravity have nowhere to put instructions, so there they still go ahead of each prompt.
+- **Files** are named, not pasted in. The module's file list goes once, and the agent opens what it needs ([opening the files](chat-citations.md#opening-the-files)). A question about a whole topic can wait a few seconds more for its first words while it reads, and is usually finished as soon.
+- **Passages** the thread already has are listed by how they start, under the same citation ID (`lib/server/chat-turn/held-passages.ts`). The whole text goes again after a compaction, a reply that failed or was stopped, a new or copied thread, or a restart of Blitz, and with a message sent while Blitz is still checking how full the thread is.
 
 ## Saving and failures
 

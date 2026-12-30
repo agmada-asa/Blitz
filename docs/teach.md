@@ -190,8 +190,21 @@ a details dialog that breaks it down where the runtime does (Claude Code;
 Codex reports only the total) and offers
 **Compact now** (`POST /api/teach/compact`).
 
+Each message carries only what the session doesn't hold yet. The first one sends
+the rules and the unit's material; after that, the passages a section can cite
+are listed by how they start, because the material already has their text
+(`turnCitations` in `lib/server/chat-turn/citations.ts`). A passage goes in full
+when it's from past the part of the material that was sent, or when Blitz can't
+be sure the session has it: after a compaction, a reply that failed or was
+stopped, a redo, or a restart of Blitz (`held-passages.ts`). In one lesson from
+three lecture PDFs that took a message from about 24,000 new tokens to 5,000
+(December 2026).
+
 Once the context passes 80% (`AUTO_COMPACT_PERCENT` in `lib/context-usage.ts`),
-the next turn compacts the thread before it runs, without asking. A compacted
+Blitz compacts the thread when the reply finishes, while the learner reads it
+(`compactFullLesson` in `lib/server/teach-compaction.ts`). It's the same as
+**Compact now**, so nothing can be sent until it's done. If it couldn't run, or
+the lesson is in a call, the next turn compacts before it starts instead. A compacted
 thread may lose detail of early sections, so the turn after any compaction,
 automatic, requested, or the runtime's own, restates the rules, the unit
 material, the outline, the plan, and the position, but not the dialogue, which
