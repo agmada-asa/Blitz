@@ -11,12 +11,13 @@
  * Beside a chat on desktop, the reader's left edge drags to resize it, and the
  * width is remembered in this browser.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type Ref } from "react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { CancelIcon } from "@/components/ui/icon"
 import { Markdown } from "@/components/ui/markdown"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
@@ -35,6 +36,7 @@ import {
   ORIGINAL_VIEWER_LABELS,
   originalViewer,
 } from "@/lib/source-viewers"
+import { cn } from "@/lib/utils"
 
 /**
  * Shows Markdown source text formatted, scrolled to the cited passage with it
@@ -185,23 +187,57 @@ export function SourcePane({
           onReset={paneWidth.reset}
         />
       ) : null}
-      <div className="flex h-full flex-col nav-menu:border-l nav-menu:bg-background nav-sidebar:floating-panel">
-        <div data-window-drag="" className="flex items-center justify-end border-b px-3 py-1 nav-menu:min-h-(--controls-height) nav-menu:pr-[calc(0.75rem+var(--controls-width))]">
-          <Button ref={closeRef} variant="ghost" size="sm" onClick={onClose}>
-            Close source
-          </Button>
-        </div>
+      {/* With the logo menu the pane reaches the top right corner, where Windows and Linux keep the window's buttons. */}
+      <div className="relative flex h-full flex-col nav-menu:border-l nav-menu:bg-background nav-menu:[--close-end:var(--controls-width)] nav-sidebar:floating-panel">
+        <CloseSourceButton ref={closeRef} onClick={onClose} />
         {reader}
       </div>
     </aside>
   )
 }
 
-/** Loads the source by citation identity and scrolls directly to the highlighted saved passage. */
+/**
+ * The button that closes a source, over the top right corner of a `SourceReader`.
+ * Goes before the reader in a positioned element. `--close-end` moves it in from
+ * the right, along with the room the reader leaves for it.
+ */
+export function CloseSourceButton({
+  ref,
+  onClick,
+}: {
+  ref?: Ref<HTMLButtonElement>
+  onClick: () => void
+}) {
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="ghost"
+      size="icon-pill"
+      className="absolute top-1.5 right-[calc(0.5rem+var(--close-end,0px))] z-10 text-muted-foreground hover:text-foreground"
+      data-close-pane=""
+      aria-label="Close source"
+      title="Close source"
+      onClick={onClick}
+    >
+      <CancelIcon aria-hidden="true" />
+    </Button>
+  )
+}
+
+/** Keeps the top right of a reader clear for the button that closes it. */
+const CLOSE_ROOM = "pr-[calc(3.5rem+var(--close-end,0px))]"
+
+/**
+ * Loads the source by citation identity and scrolls directly to the highlighted saved passage.
+ * @param underTabs Whether a row of tabs above it has the close button, so its header leaves no room for one.
+ */
 export function SourceReader({
   selection,
+  underTabs = false,
 }: {
   selection: SourceSelection | LearningSourceSelection
+  underTabs?: boolean
 }) {
   const chatResult = useQuery(
     api.chatCitations.read,
@@ -239,13 +275,13 @@ export function SourceReader({
   }, [result, activeTab])
   if (result === undefined)
     return (
-      <p role="status" className="p-6">
+      <p role="status" className={cn("p-5", !underTabs && CLOSE_ROOM)}>
         Loading source…
       </p>
     )
   if (!result)
     return (
-      <p role="alert" className="p-6">
+      <p role="alert" className={cn("p-5", !underTabs && CLOSE_ROOM)}>
         This citation is no longer available. Return to the chat and ask for a
         new reference.
       </p>
@@ -262,24 +298,28 @@ export function SourceReader({
     : `/sources/view?chatId=${encodeURIComponent(selection.chatId)}&messageId=${encodeURIComponent(selection.messageId)}&citationId=${encodeURIComponent(selection.citationId)}`
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="space-y-2 border-b px-5 py-4 pr-12">
-        <h2 className="font-medium break-words">{citation.filename}</h2>
-        <p className="text-sm text-muted-foreground">{citation.label}</p>
-        <div className="flex flex-wrap gap-3">
-          <Button asChild variant="link" className="h-auto p-0 text-xs">
-            {/* Keeps the referrer so the new tab counts as reached from Blitz
-                and stays in this browser (`lib/client/desktop-links.ts`). */}
-            <a href={newTabUrl} target="_blank" rel="noopener">
-              Open in new tab
-            </a>
-          </Button>
-          {original ? (
+      <header className={cn("border-b", underTabs ? "pr-5" : CLOSE_ROOM)}>
+        {/* Moves the window, so it stops short of the close button and of the
+            pane's edge, which come before it (`app/navigation.css`). */}
+        <div data-window-drag="" className="ml-2 space-y-2 py-4 pl-3">
+          <h2 className="font-medium break-words">{citation.filename}</h2>
+          <p className="text-sm text-muted-foreground">{citation.label}</p>
+          <div className="flex flex-wrap gap-3">
             <Button asChild variant="link" className="h-auto p-0 text-xs">
-              <a href={original} target="_blank" rel="noopener noreferrer">
-                Open original
+              {/* Keeps the referrer so the new tab counts as reached from Blitz
+                  and stays in this browser (`lib/client/desktop-links.ts`). */}
+              <a href={newTabUrl} target="_blank" rel="noopener">
+                Open in new tab
               </a>
             </Button>
-          ) : null}
+            {original ? (
+              <Button asChild variant="link" className="h-auto p-0 text-xs">
+                <a href={original} target="_blank" rel="noopener noreferrer">
+                  Open original
+                </a>
+              </Button>
+            ) : null}
+          </div>
         </div>
       </header>
       <Tabs

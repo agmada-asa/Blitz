@@ -2,11 +2,12 @@
 
 /** Hosts source citations, card chats, and passage chats in one responsive side panel. */
 
-import { useSyncExternalStore } from "react"
+import { useEffect, useRef, useSyncExternalStore } from "react"
 
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
 import {
+  CloseSourceButton,
   SourceReader,
   type LearningSourceSelection,
   type SourceSelection,
@@ -121,43 +122,67 @@ export function LearningSidePane({
     getDesktopSnapshot,
     getServerSnapshot
   )
-  // A lone chat has nothing to switch to, so its title row carries the close button.
+  // One of them alone has nothing to switch to, so its own header carries the close button.
   const chatOnly = chatOpen && !sourceSelection
+  const tabbed = chatOpen && Boolean(sourceSelection)
+  const closeLabel = `Close ${activeTab === "source" ? "source" : "Ask Blitz"}`
+  const paneRef = useRef<HTMLDivElement>(null)
+  /** Whether one of two tabs is being closed, which takes whatever had the keyboard with it. */
+  const closingTab = useRef(false)
+
+  /** Closes the tab that is showing. */
+  const closeTab = () => {
+    closingTab.current = tabbed
+    onCloseTab()
+  }
+
+  // The keyboard goes to the close button of the one that is left, so Escape still works there.
+  useEffect(() => {
+    if (tabbed || !closingTab.current) return
+    closingTab.current = false
+    paneRef.current?.querySelector<HTMLElement>("[data-close-pane]")?.focus()
+  }, [tabbed])
+
   /** What the chat is about, unless it is a lesson's side chat. */
   const subject = chatCard ?? chatPassage
   const tabs = (
     <Tabs
+      ref={paneRef}
       value={chatOnly ? "chat" : activeTab}
       onValueChange={(value) => onTabChange(value as LearningSidePaneTab)}
       className="flex min-h-0 flex-1 gap-0"
     >
-      {chatOnly ? null : (
-        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
-          <TabsList className="h-9 w-auto justify-start">
-            {sourceSelection ? (
+      {tabbed ? (
+        <header className="shrink-0 border-b">
+          {/* Moves the window, so it stops short of the pane's edge, which resizes it. */}
+          <div data-window-drag="" className="ml-2 flex h-12 items-center justify-between gap-2 pr-2 pl-1">
+            <TabsList>
               <TabsTrigger value="source">Source</TabsTrigger>
-            ) : null}
-            {chatOpen ? <TabsTrigger value="chat">Ask Blitz</TabsTrigger> : null}
-          </TabsList>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 gap-1.5 px-2 text-muted-foreground"
-            onClick={onCloseTab}
-          >
-            <CancelIcon size={15} aria-hidden="true" />
-            Close {activeTab === "source" ? "source" : "Ask Blitz"}
-          </Button>
+              <TabsTrigger value="chat">Ask Blitz</TabsTrigger>
+            </TabsList>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-pill"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={closeLabel}
+              title={closeLabel}
+              onClick={closeTab}
+            >
+              <CancelIcon aria-hidden="true" />
+            </Button>
+          </div>
         </header>
-      )}
+      ) : null}
       {sourceSelection ? (
         <TabsContent
           value="source"
           forceMount
-          className="mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
+          className="relative mt-0 flex min-h-0 flex-1 flex-col overflow-hidden data-[state=inactive]:hidden"
         >
+          {tabbed ? null : <CloseSourceButton onClick={onCloseTab} />}
           <SourceReader
+            underTabs={tabbed}
             key={
               "kind" in sourceSelection
                 ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`
@@ -201,7 +226,7 @@ export function LearningSidePane({
     <SidePanel
       modal={!desktop}
       label={desktop ? "Learning side panel" : "Learning tools"}
-      onEscape={desktop ? onCloseTab : onClose}
+      onEscape={desktop ? closeTab : onClose}
     >
       {tabs}
     </SidePanel>
