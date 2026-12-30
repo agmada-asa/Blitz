@@ -10,7 +10,8 @@
  * 2. Reinstalls only the runtime dependencies, for the target processor, so
  *    an Intel build made on Apple silicon gets Intel native modules.
  * 3. Adds the Codex CLI for that processor (skip it with `--no-codex`), so a
- *    learner who uses ChatGPT only has to sign in.
+ *    learner who uses ChatGPT only has to sign in. Compiles the addon that
+ *    asks macOS about notifications (`electron/notification-status.mjs`).
  * 4. Packages Electron with `electron/bundle-entry.mjs` as its entry and the
  *    build in `Contents/Resources/blitz`, signs it with a Developer ID for
  *    the hardened runtime, and wraps it in `out/mac/Blitz-<version>-<arch>.dmg`.
@@ -57,6 +58,7 @@ import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { isAbsolute, join, relative, resolve } from "node:path"
 import { BUNDLE_BIN, BUNDLE_CONVEX_PORTS, BUNDLE_MARKER } from "../electron/bundle.mjs"
+import { buildMacAddon } from "../electron/notification-status.mjs"
 import { SHARED_FILE_ICON, SHARED_FILE_INFO } from "../electron/shared-files.mjs"
 import { buildIcns, renderFileIcon } from "./desktop-icons.mjs"
 import { publishableCommit } from "./release-tag.mjs"
@@ -393,6 +395,8 @@ async function main() {
     copySources(stage)
     buildStage(stage, arch, convexUrl)
     if (!flag("no-codex")) addCodex(stage, arch, workDirectory)
+    // The learner's Mac may not have the tools to compile it there.
+    await buildMacAddon(join(stage, "electron", "notification-status.node"), arch)
     const builtAt = new Date().toISOString()
     writeFileSync(
       join(stage, BUNDLE_MARKER),
