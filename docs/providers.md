@@ -128,7 +128,7 @@ Claude Code reads a past paper as a PDF or text document. Codex gets the extract
 
 On Codex and Claude Code, `engine-turn.ts` can also:
 
-- **fork** a saved thread, for branched and edited chats. If it fails, the chat replays its transcript instead. Claude Code gives a copy's turns new IDs, so they are matched to the original's and saved with the replies, which lets the copy be forked again;
+- **fork** a saved thread, for branched and edited chats, and for a lesson's next section, which is [written ahead](teach.md#writing-ahead). If it fails, the chat replays its transcript instead. Claude Code gives a copy's turns new IDs, so they are matched to the original's and saved with the replies, which lets the copy be forked again;
 - **rewind** before a turn, so a lesson section can be redone in place. If it fails, the new reply is added after the old one;
 - **compact** before a turn, on a chat's open thread after a reply (`compactThreadIfFull`, two minute limit), or outside a turn with `runEngineCompaction` (a lesson after its reply, or **Compact now**, five minute limit);
 - **read context usage** after a turn, for the lesson's context meter.

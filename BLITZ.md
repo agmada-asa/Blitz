@@ -106,7 +106,7 @@ Open a unit, or choose **Start lesson** on a project.
 - The contents at the top list the sections. Sections you already know are skipped or shorter.
 - Choose a section to go back to it; that never writes anything new. Each section's **⋯** menu teaches it: **Teach this section** for one you haven't reached, or **Teach again** for one you've read, done **More simply**, **With a worked example** or **Shorter**. A section taught again replaces the old version where it sits, and you keep your place.
 - Claims cite your sources. Choose a citation to open the passage beside the lesson.
-- **Next section** moves on. On the last section it reads **Finish lesson**.
+- **Next** moves on. On the last section it reads **Finish lesson**. On Codex and Claude Code, Blitz writes the next section while you read, so it's usually ready when you press. It only ever writes one section ahead, and opening an old lesson writes nothing.
 - To ask about something, select the text and start typing or choose **Ask Blitz**, use the Blitz mark in the margin, or use **Ask Blitz** in the header. The answer opens at the side, so the lesson doesn't change and you keep your place.
 - The **⋯** menu in the header has **Find in this lesson**, **Sources**, **Read replies aloud**, **Voice lesson**, **Share unit**, **End session** and **Restart lesson**.
 - If you add material to a unit you've already been taught, choose **Update lesson** to bring it in. Your progress and answers are kept. If an update fails, **Dismiss** clears the message and the lesson stays as it was.
