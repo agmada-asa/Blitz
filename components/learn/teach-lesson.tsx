@@ -338,6 +338,8 @@ const TutorReply = memo(function TutorReply({
             : "Tutor reply"
       }
       data-message-id={message.id}
+      // Tells the header's line that this has no end to reach yet.
+      data-writing={streaming || writing ? "" : undefined}
       className="scroll-mt-6 empty:hidden md:scroll-mt-12"
     >
       {sectionNumber >= 0 ? (

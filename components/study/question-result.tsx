@@ -32,6 +32,7 @@ const toneClass: Record<ResultTone, string> = {
  * @param children The question and its answers, shown while the row is open.
  */
 export function QuestionResult({
+  id,
   number,
   topic,
   mark,
@@ -39,6 +40,8 @@ export function QuestionResult({
   onAsk,
   children,
 }: {
+  /** The row's `id` on the page, for finding it there. */
+  id?: string
   /** Its place in the list, or the number printed on the paper, such as "2b". */
   number: number | string
   topic: string
@@ -48,7 +51,7 @@ export function QuestionResult({
   children: ReactNode
 }) {
   return (
-    <li>
+    <li id={id}>
       <Collapsible>
         <CollapsibleTrigger className="group flex min-h-15 w-full items-center gap-3 rounded-lg py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="min-w-6 shrink-0 text-[17px] text-muted-foreground tabular-nums">{number}</span>

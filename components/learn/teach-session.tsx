@@ -79,6 +79,7 @@ import {
 } from "@/components/learn/unit-header"
 import { UnitListen } from "@/components/learn/unit-listen"
 import { UnitTest } from "@/components/learn/unit-test"
+import { useReadingProgress } from "@/components/progress/use-reading-progress"
 import { projectHref, unitHref, type UnitTab } from "@/components/projects/project-page"
 import { FindBar, FindMenuItem } from "@/components/search/find-bar"
 import { useSearchControls } from "@/components/search/search-provider"
@@ -234,6 +235,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const [showJump, setShowJump] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const columnRef = useRef<HTMLDivElement>(null)
+  /** Holds the lesson's replies, which the header's line follows the learner through. */
+  const lessonRef = useRef<HTMLDivElement>(null)
   const startingRef = useRef(false)
   const autoStartedRef = useRef<string | undefined>(undefined)
   const revealNextReplyRef = useRef(false)
@@ -675,6 +678,9 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     return replies
   }, [replyMarkers, messages])
 
+  const sectionIds = useMemo(() => outline?.sections.map(({ id }) => id) ?? [], [outline])
+  const reading = useReadingProgress(lessonRef, sectionIds, "teach-section-")
+
   // Shows a "latest" button when the learner has scrolled away from the end.
   const onScroll = useCallback(() => {
     const element = scrollRef.current
@@ -829,9 +835,10 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
           find={finder.isOpen ? <FindBar find={finder} className="md:w-104" /> : undefined}
           progress={
             outline
-              ? sectionSegments({ outline, sectionIndex: shownIndex, taughtSectionIds, plan })
+              ? sectionSegments({ outline, sectionReplies, received: unit.teach?.received?.sectionIds })
               : []
           }
+          reading={reading}
           onSegment={(key) => reveal(document.getElementById(`teach-section-${key}`))}
           ask={{
             open: panel.chatOpen,
@@ -920,7 +927,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                   </div>
                 ) : null}
               </header>
-              <div className="mt-12 md:mt-18">
+              <div ref={lessonRef} className="mt-12 md:mt-18">
                 {noMaterial ? (
                   <>
                     <p className="text-lg text-pretty text-muted-foreground">

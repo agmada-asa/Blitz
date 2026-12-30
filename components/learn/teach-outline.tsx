@@ -2,10 +2,10 @@
 
 /**
  * A lesson's contents, shown under its title: which sections are done, which
- * one is being taught, and which are still ahead. The header's line shows the
- * same as one segment per section. Choosing a section only moves the learner
- * to it; teaching or reteaching one is a choice in its ⋯ menu, so nothing is
- * written without being asked for.
+ * one is being taught, and which are still ahead. The header's line has a
+ * segment per section too, for how much of it has been read. Choosing a
+ * section only moves the learner to it; teaching or reteaching one is a choice
+ * in its ⋯ menu, so nothing is written without being asked for.
  */
 
 import { useState } from "react"
@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import {
   PathMarker,
-  pathSegments,
   pathStateLabel,
   type BarSegment,
   type PathState,
@@ -94,26 +93,23 @@ const UPDATE_LABELS: Record<TeachSectionChange, { label: string; detail: string 
 }
 
 /**
- * Gives the header's line one segment per section: filled when taught, half
- * filled for the current section, empty when still ahead.
+ * Gives the header's line one segment per section. A section is there once a
+ * reply teaches it, or when it came written in a shared lesson; the page fills
+ * it as the learner scrolls through it. One the quick check skipped was never
+ * written, so it stays grey.
+ * @param received Sections a shared lesson came with, on the page yet or not.
  */
 export function sectionSegments({
   outline,
-  sectionIndex,
-  taughtSectionIds,
-  plan,
-}: Pick<TeachOutlineProps, "outline" | "sectionIndex" | "taughtSectionIds" | "plan">): BarSegment[] {
-  return pathSegments(
-    outline.sections.map((section, index) => ({
-      key: section.id,
-      state: sectionState(
-        index,
-        sectionIndex,
-        taughtSectionIds.has(section.id),
-        modeOf(plan, section.id)
-      ),
-    }))
-  ).map((segment, index) => ({ ...segment, title: outline.sections[index].title }))
+  sectionReplies,
+  received = [],
+}: Pick<TeachOutlineProps, "outline" | "sectionReplies"> & { received?: readonly string[] }): BarSegment[] {
+  return outline.sections.map(({ id, title }) => ({
+    key: id,
+    title,
+    fill: 0,
+    there: sectionReplies.has(id) || received.includes(id) ? 1 : 0,
+  }))
 }
 
 /**

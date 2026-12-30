@@ -102,7 +102,8 @@ export function PracticeQuestions({ projectId, topicId }: { projectId: string; t
           progress={questions.map(({ itemId }, position) => ({
             key: itemId,
             fill: itemId in results ? 1 : 0,
-            // A skipped question stays empty, so the line shows what was left out.
+            // A skipped question stays pale, so the line shows what was left out.
+            there: 1,
             ...(results[itemId] === false && position <= index ? { tone: "bg-warning" } : {}),
           }))}
         />

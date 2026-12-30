@@ -249,6 +249,7 @@ export function CardDeck({
     return () => window.removeEventListener("keydown", onKey)
   }, [listening, primary, next, back, askAboutCard])
 
+  const passed = position + (entry && flipped ? 0.5 : 0)
   const isLast = position === order.length - 1
   const toReview = [...asked].sort((a, b) => a - b)
   const count = entry ? (
@@ -270,9 +271,10 @@ export function CardDeck({
       ask={ask}
       fill={aboveBar ? "above-bar" : true}
       header={header({
+        // A card counts half once it is turned, and whole once it is passed.
         progress: lead
-          ? [{ key: "cards", fill: entry ? (position + (flipped ? 1 : 0)) / order.length : 1 }]
-          : order.map((card, place) => ({ key: String(card), fill: place < position ? 1 : 0 })),
+          ? [{ key: "cards", fill: entry ? passed / order.length : 1, there: 1 }]
+          : order.map((card, place) => ({ key: String(card), fill: Math.min(1, Math.max(0, passed - place)), there: 1 })),
         ask: {
           open: asking,
           onClick: (trigger) => {
