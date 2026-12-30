@@ -23,7 +23,8 @@
  *    `--publish`, uploads the image and the zip to the GitHub Release
  *    `v<version>`, creating it if needed, which is what the installed apps
  *    update from. Publishing needs a notarized build, the GitHub CLI, and a
- *    checkout without changes of a commit on `main` (`release-tag.mjs`).
+ *    checkout without changes of a commit on `main` that has the version's
+ *    What's new tour (`release-tag.mjs`).
  *
  * Options: `--arch x64|arm64` (default: this Mac's), `--version <x.y.z>`
  * (default: `package.json`'s; each release needs a higher one),
@@ -61,7 +62,7 @@ import { BUNDLE_BIN, BUNDLE_CONVEX_PORTS, BUNDLE_MARKER } from "../electron/bund
 import { buildMacAddon } from "../electron/notification-status.mjs"
 import { SHARED_FILE_ICON, SHARED_FILE_INFO } from "../electron/shared-files.mjs"
 import { buildIcns, renderFileIcon } from "./desktop-icons.mjs"
-import { publishableCommit } from "./release-tag.mjs"
+import { publishableCommit, requireTour } from "./release-tag.mjs"
 
 /** Display name, bundle name and executable name. */
 const APP_NAME = "Blitz"
@@ -378,6 +379,7 @@ async function main() {
   if (publish && !notaryProfile)
     throw new Error("Only notarized builds are published, since installed apps update to them. Add --notary-profile.")
   if (publish && !repository) throw new Error("origin isn't a GitHub repository, so there is nowhere to publish.")
+  if (publish) requireTour(version)
   // Read before the sources are copied, so it names the code that is packaged.
   const commit = publish
     ? publishableCommit(checkout, `v${version}`)

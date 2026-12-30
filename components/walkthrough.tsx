@@ -375,8 +375,7 @@ function WalkthroughDialog({
             />
           ) : null}
         </StepContent>
-        {/* Stays in reach at the bottom while a step taller than the window scrolls behind it. */}
-        <DialogFooter className="sticky -bottom-5 z-10 -mx-5 -mb-5 items-center bg-popover px-5 pt-3 pb-5 max-sm:-bottom-[calc(1.25rem+env(safe-area-inset-bottom))] sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
+        <DialogFooter className={STEP_FOOTER}>
           <p className="text-[15px] text-muted-foreground max-sm:basis-full max-sm:text-center sm:mr-auto">
             Step {step + 1} of {STEPS.length}
           </p>
@@ -420,8 +419,15 @@ function WalkthroughDialog({
   )
 }
 
+/**
+ * The look of a tour's row of buttons, here and in the What's new tour. It stays in reach at the
+ * bottom while a step taller than the window scrolls behind it.
+ */
+export const STEP_FOOTER =
+  "sticky -bottom-5 z-10 -mx-5 -mb-5 items-center bg-popover px-5 pt-3 pb-5 max-sm:-bottom-[calc(1.25rem+env(safe-area-inset-bottom))] sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6"
+
 /** Holds what a step shows above its buttons, easing the dialog to the next step's height. */
-function StepContent({ step, children }: { step: number; children: ReactNode }) {
+export function StepContent({ step, children }: { step: number; children: ReactNode }) {
   const ref = useEasedHeight<HTMLDivElement>(step)
   return (
     <div ref={ref} className="grid min-w-0 gap-5">

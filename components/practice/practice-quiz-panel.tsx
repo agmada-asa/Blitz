@@ -232,6 +232,7 @@ export function PracticeQuizPanel({
   return (
     <section
       aria-labelledby="quiz-heading"
+      data-tour="practice-quiz"
       className="flex min-w-0 flex-col rounded-3xl bg-card p-5 ring-1 ring-border @3xl:p-6"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

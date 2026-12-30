@@ -145,7 +145,12 @@ function HeaderFrame({
         "nav-sidebar:pointer-events-none nav-sidebar:bg-transparent nav-sidebar:pl-(--page-gap) nav-sidebar:pr-[max(var(--page-gap),calc(var(--header-end)+12px))] nav-sidebar:pt-3 nav-sidebar:pb-1.5"
       )}
     >
-      <div ref={barRef} className="@container/header relative nav-sidebar:pointer-events-auto nav-sidebar:rounded-full nav-sidebar:floating">
+      <div
+        ref={barRef}
+        // The What's new tour points at the line, so not at a header that hasn't got one yet.
+        data-tour={segments.length ? "header" : undefined}
+        className="@container/header relative nav-sidebar:pointer-events-auto nav-sidebar:rounded-full nav-sidebar:floating"
+      >
         {children}
         <ProgressLine segments={segments} reading={reading} onSegment={onSegment} />
       </div>

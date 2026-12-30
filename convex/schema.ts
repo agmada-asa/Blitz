@@ -519,6 +519,8 @@ export default defineSchema({
      * has never been seen on this installation.
      */
     walkthroughSeenAt: v.optional(v.number()),
+    /** The newest version whose What's new tour was seen, such as `1.5.0`; unset means none has been. */
+    whatsNewSeenVersion: v.optional(v.string()),
     updatedAt: v.number(),
   }).index("by_scope", ["scope"]),
 

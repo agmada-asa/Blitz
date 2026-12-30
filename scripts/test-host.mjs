@@ -41,7 +41,7 @@ import { seedSampleModule } from "./test-host/sample-module.mjs"
 const USAGE = `Usage: npm run test:host -- <command>
 
   start [--production] [--lan] [--hours 3]   Start this worktree's host, or reuse it
-  shot <page…> --out <folder> [--prefix before] [--size mac|phone] [--theme light]
+  shot <page…> --out <folder> [--prefix before] [--size mac|phone|tour] [--theme light]
                                              Save screenshots, at both sizes by default
   status                                     Show this worktree's host and its pages
   stop                                       Stop it and keep its data

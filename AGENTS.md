@@ -21,6 +21,7 @@ Repository-wide guidance for AI coding agents working on Blitz. Keep this file c
 - Prefer the simplest implementation that fits the existing architecture. Do not add a dependency when the platform or current dependencies already solve the problem well.
 - Treat documentation as part of the implementation, not optional cleanup. Code is not complete until a reader can understand its role and behavior without reconstructing intent from implementation details.
 - `BLITZ.md` is the learner-facing guide: shown at `/guide`, read by chat agents and the MCP server, and summarised by the first-run walkthrough (`components/walkthrough.tsx`). When a change alters what learners see or do (a screen, label, setting or flow), update `BLITZ.md`, and the walkthrough steps if they mention it, in the same change.
+- Each published version needs its What's new tour in `lib/whats-new.ts`, merged before it is published. `docs/releasing.md` covers writing one.
 
 ## Teach is sacred
 

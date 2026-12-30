@@ -24,6 +24,8 @@ const thisCheckout = fileURLToPath(new URL("../..", import.meta.url))
 const SIZES = {
   mac: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+  // For the What's new tour, which shows its screenshots small: a small window, so its text can be read.
+  tour: { viewport: { width: 800, height: 500 }, deviceScaleFactor: 1.5 },
 }
 
 /** GitHub shows a GIF inline up to this size. */
@@ -50,7 +52,7 @@ async function launchBrowser() {
 /**
  * Opens this checkout's running test host.
  * @param {{
- *   size?: "mac" | "phone",
+ *   size?: "mac" | "phone" | "tour",
  *   theme?: "dark" | "light",
  *   out?: string,
  *   record?: string,
@@ -72,7 +74,7 @@ async function launchBrowser() {
  * @throws When no host is running for the checkout.
  */
 export async function openTestHost({ size = "mac", theme = "dark", out = ".", record, checkout = thisCheckout } = {}) {
-  if (!SIZES[size]) throw new Error(`Unknown size "${size}". Use mac or phone.`)
+  if (!SIZES[size]) throw new Error(`Unknown size "${size}". Use mac, phone or tour.`)
   const state = await readFile(hostPaths(resolve(checkout)).state, "utf8").then(JSON.parse, () => undefined)
   if (!state?.ready) throw new Error("No test host is running for this checkout. Start one with npm run test:host -- start.")
   const directory = resolve(out)
