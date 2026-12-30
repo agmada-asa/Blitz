@@ -51,6 +51,8 @@ function SentMessageSearch({
 
   /** Moves from the field into the list: to the first match, or the message being read. */
   const enterList = (event: KeyboardEvent): void => {
+    // The key is choosing a word being composed, as in Japanese.
+    if (event.nativeEvent.isComposing) return
     if (event.key !== "ArrowDown" && event.key !== "Enter") return
     const list = listRef.current
     const row =

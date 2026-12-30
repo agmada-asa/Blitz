@@ -327,58 +327,61 @@ export const MessageTicks = memo(function MessageTicks({
           className="absolute inset-x-0"
           style={{ top: openedAt ?? "50%" }}
         />
-        <div
-          ref={railRef}
-          className="pointer-events-auto max-h-full overflow-x-hidden overflow-y-auto overscroll-contain rounded-md [scrollbar-width:none] has-focus-visible:ring-2 has-focus-visible:ring-ring"
-          onPointerEnter={follow}
-          onPointerMove={follow}
-          onPointerLeave={() => {
-            pointerRef.current = undefined
-            setPointed(undefined)
-            leave()
-          }}
-          onScroll={() => {
-            fade()
-            if (pointerRef.current !== undefined) point(pointerRef.current)
-          }}
-          onWheel={(event) => {
-            const { scrollHeight, clientHeight } = event.currentTarget
-            // With every tick in view there is nothing here to scroll. They are beside the messages,
-            // not among them, so the wheel wouldn't reach those.
-            if (scrollHeight <= clientHeight) scrollerRef.current?.scrollBy({ top: event.deltaY })
-          }}
-        >
-          <button
-            ref={ticksRef}
-            type="button"
-            aria-label="Your messages"
-            aria-haspopup="dialog"
-            aria-expanded={opened !== undefined}
-            style={{ height: markers.length * TICK_HEIGHT }}
-            className="group/ticks flex cursor-pointer flex-col pr-0.5 pl-5 outline-none"
-            onPointerDown={(event) => {
-              touchedRef.current = event.pointerType === "touch"
+        {/* Holds the ring for the keyboard, which the fade on the ticks would cut off. */}
+        <div className="flex max-h-full rounded-md has-focus-visible:ring-2 has-focus-visible:ring-ring">
+          <div
+            ref={railRef}
+            className="pointer-events-auto overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:none]"
+            onPointerEnter={follow}
+            onPointerMove={follow}
+            onPointerLeave={() => {
+              pointerRef.current = undefined
+              setPointed(undefined)
+              leave()
             }}
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => {
-              // A key press has no pointer to say which tick, and a thumb covers several.
-              if (event.detail === 0 || touchedRef.current) press()
-              else pick(markers[tickUnder(event.clientY)]!.id, false)
+            onScroll={() => {
+              fade()
+              if (pointerRef.current !== undefined) point(pointerRef.current)
+            }}
+            onWheel={(event) => {
+              const { scrollHeight, clientHeight } = event.currentTarget
+              // With every tick in view there is nothing here to scroll. They are beside the messages,
+              // not among them, so the wheel wouldn't reach those.
+              if (scrollHeight <= clientHeight) scrollerRef.current?.scrollBy({ top: event.deltaY })
             }}
           >
-            {markers.map(({ id }, index) => (
-              <span
-                key={id}
-                aria-hidden="true"
-                className="flex h-3.5 w-6 shrink-0 items-center justify-end"
-              >
+            <button
+              ref={ticksRef}
+              type="button"
+              aria-label="Your messages"
+              aria-haspopup="dialog"
+              aria-expanded={opened !== undefined}
+              style={{ height: markers.length * TICK_HEIGHT }}
+              className="group/ticks flex cursor-pointer flex-col pr-0.5 pl-5 outline-none"
+              onPointerDown={(event) => {
+                touchedRef.current = event.pointerType === "touch"
+              }}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={(event) => {
+                // A key press has no pointer to say which tick, and a thumb covers several.
+                if (event.detail === 0 || touchedRef.current) press()
+                else pick(markers[tickUnder(event.clientY)]!.id, false)
+              }}
+            >
+              {markers.map(({ id }, index) => (
                 <span
-                  style={tickLook(index, { reading: readingIndex, pointed })}
-                  className="h-0.5 rounded-full bg-foreground transition-[width,opacity] duration-150"
-                />
-              </span>
-            ))}
-          </button>
+                  key={id}
+                  aria-hidden="true"
+                  className="flex h-3.5 w-6 shrink-0 items-center justify-end"
+                >
+                  <span
+                    style={tickLook(index, { reading: readingIndex, pointed })}
+                    className="h-0.5 rounded-full bg-foreground transition-[width,opacity] duration-150"
+                  />
+                </span>
+              ))}
+            </button>
+          </div>
         </div>
       </div>
       <PopoverContent

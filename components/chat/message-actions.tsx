@@ -84,6 +84,8 @@ export function MessageActions({
   const [arrives] = useState(!content)
   const completed = latest && status === "completed"
   const failed = latest && status === "failed"
+  /** Whether a button with words follows Copy and Read aloud. */
+  const wordy = failed || Boolean(completed && drillHref)
   const sentAt = time ? (
     <time
       dateTime={time.iso}
@@ -92,7 +94,9 @@ export function MessageActions({
         "shrink-0 text-[13px] whitespace-nowrap text-muted-foreground select-none",
         // Your own message's time comes and goes with the buttons beside it.
         !own &&
-          "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden"
+          "opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:hidden",
+        // In a narrow side pane there is no room for both on the line.
+        !own && wordy && "@max-md:hidden"
       )}
     >
       {time.label}
