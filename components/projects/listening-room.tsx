@@ -370,6 +370,8 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
             {
               key: "played",
               fill: length ? currentTime / length : 0,
+              // The rest is still being made.
+              there: length ? ready / length : 0,
             },
           ]}
           actions={

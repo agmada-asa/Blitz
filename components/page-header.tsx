@@ -9,12 +9,13 @@
  */
 
 import Link from "next/link"
-import type { MouseEvent, ReactNode, Ref } from "react"
+import { useSyncExternalStore, type MouseEvent, type ReactNode, type Ref } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { useHeaderArrival } from "@/components/motion/page-transition"
 import { SlidingPill } from "@/components/motion/sliding-pill"
 import type { BarSegment } from "@/components/progress/progress-path"
+import { NO_READING, type ReadingProgress } from "@/components/progress/use-reading-progress"
 import { Button } from "@/components/ui/button"
 import { ArrowLeftIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -41,6 +42,8 @@ type PageHeaderProps = {
   actions?: ReactNode
   /** The progress line's segments; an empty line is drawn without any. */
   progress?: BarSegment[]
+  /** Fills the segments as the page is scrolled, in place of their own `fill`. */
+  reading?: ReadingProgress
   /** Called with a segment's key when it is pressed; the line is plain without it. */
   onSegment?: (key: string) => void
 }
@@ -55,11 +58,12 @@ export function PageHeader({
   centerInline = false,
   actions,
   progress = [],
+  reading,
   onSegment,
 }: PageHeaderProps) {
   const Title = titleAsHeading ? "h1" : "p"
   return (
-    <HeaderFrame segments={progress} onSegment={onSegment}>
+    <HeaderFrame segments={progress} reading={reading} onSegment={onSegment}>
       <div
         className={cn(
           "group/row grid min-h-14 items-center gap-x-2 pr-2 pl-1 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 md:pr-4 md:pl-2.5",
@@ -120,10 +124,12 @@ export function PageHeader({
  */
 function HeaderFrame({
   segments,
+  reading,
   onSegment,
   children,
 }: {
   segments: BarSegment[]
+  reading?: ReadingProgress
   onSegment?: (key: string) => void
   children: ReactNode
 }) {
@@ -139,7 +145,7 @@ function HeaderFrame({
     >
       <div ref={barRef} className="@container/header relative nav-sidebar:pointer-events-auto nav-sidebar:rounded-full nav-sidebar:floating">
         {children}
-        <ProgressLine segments={segments} onSegment={onSegment} />
+        <ProgressLine segments={segments} reading={reading} onSegment={onSegment} />
       </div>
     </header>
   )
@@ -156,19 +162,29 @@ export function PageHeaderSkeleton() {
   )
 }
 
+/** Writes a share from 0 to 1 as a width. */
+function widthOf(share: number): string {
+  return `${Number((Math.min(1, Math.max(0, share)) * 100).toFixed(2))}%`
+}
+
 /**
  * The thin line along a header, one segment per unit, section, question or
- * card. Decorative: pressing a segment is a shortcut to something the page
+ * card. The colour is what the learner has been through, a pale form of it is
+ * what is there and waiting, and grey is what doesn't exist yet. Decorative: pressing a segment is a shortcut to something the page
  * also offers as an ordinary control, so it stays out of the tab order. Its
  * place in a floating header is `.header-progress` in `app/navigation.css`.
  */
 function ProgressLine({
   segments,
+  reading,
   onSegment,
 }: {
   segments: BarSegment[]
+  reading?: ReadingProgress
   onSegment?: (key: string) => void
 }) {
+  const { subscribe, read } = reading ?? NO_READING
+  const shares = useSyncExternalStore(subscribe, read, NO_READING.read)
   return (
     <div
       aria-hidden="true"
@@ -179,29 +195,48 @@ function ProgressLine({
         !segments.length && "nav-sidebar:hidden"
       )}
     >
-      {(segments.length ? segments : [{ key: "none", fill: 0 }]).map((segment: BarSegment) => (
-        <span
-          key={segment.key}
-          title={segment.title}
-          onClick={onSegment ? () => onSegment(segment.key) : undefined}
-          className={cn(
-            "relative flex-1 bg-muted",
-            // The line is too thin to press, so its target reaches above and below it.
-            onSegment && [
-              "cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1.5",
-              "nav-sidebar:after:pointer-events-auto nav-sidebar:after:top-auto nav-sidebar:after:h-3",
-            ]
-          )}
-        >
+      {(segments.length ? segments : [{ key: "none", fill: 0 }]).map((segment: BarSegment) => {
+        const tone = segment.tone ?? "bg-brand"
+        const fill = reading ? (shares.get(segment.key) ?? 0) : segment.fill
+        const there = segment.there ?? fill
+        return (
           <span
+            key={segment.key}
+            title={segment.title}
+            onClick={onSegment ? () => onSegment(segment.key) : undefined}
             className={cn(
-              "absolute inset-y-0 left-0 transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none",
-              segment.tone ?? "bg-brand"
+              "relative flex-1 bg-muted",
+              // The line is too thin to press, so its target reaches above and below it.
+              onSegment && [
+                "cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1.5",
+                "nav-sidebar:after:pointer-events-auto nav-sidebar:after:top-auto nav-sidebar:after:h-3",
+              ]
             )}
-            style={{ width: `${Math.round(Math.min(1, Math.max(0, segment.fill)) * 100)}%` }}
-          />
-        </span>
-      ))}
+          >
+            {/* The page's colour behind it keeps the pale form the same over the grey. */}
+            <span
+              className="absolute inset-y-0 left-0 bg-background transition-[width] duration-500 ease-out motion-reduce:transition-none"
+              style={{ width: widthOf(there) }}
+            >
+              <span
+                className={cn(
+                  "block h-full opacity-42 transition-[background-color] duration-500 ease-out motion-reduce:transition-none dark:opacity-55",
+                  tone
+                )}
+              />
+            </span>
+            <span
+              className={cn(
+                "absolute inset-y-0 left-0 duration-500 ease-out motion-reduce:transition-none",
+                // Easing after the page as it scrolls would only make the line late.
+                reading ? "transition-[background-color]" : "transition-[width,background-color]",
+                tone
+              )}
+              style={{ width: widthOf(Math.min(fill, there)) }}
+            />
+          </span>
+        )
+      })}
     </div>
   )
 }

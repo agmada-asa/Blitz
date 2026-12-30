@@ -106,13 +106,17 @@ export function unitStatus(unit: ProjectUnit): string {
   return `Section ${teach.sectionIndex + 1} of ${teach.sectionCount}`
 }
 
-/** One segment per unit, filled as far as its lesson has been taught. */
+/**
+ * One segment per unit, filled as far as its lesson has been taught. A unit is
+ * there once it has something to be taught from: material, or a shared lesson.
+ */
 function unitProgress(units: readonly ProjectUnit[]): BarSegment[] {
-  return units.map(({ id, teach }) => {
+  return units.map(({ id, sources, teach }) => {
     const covered = teach ? new Set([...teach.taughtSectionIds, ...teach.skippedSectionIds]).size : 0
     return {
       key: id,
       fill: teach?.completed ? 1 : teach?.sectionCount ? covered / teach.sectionCount : 0,
+      there: sources.length || teach?.sectionCount ? 1 : 0,
     }
   })
 }

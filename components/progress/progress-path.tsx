@@ -24,6 +24,12 @@ export type BarSegment = {
   key: string
   /** How much of the segment is filled, from 0 to 1. */
   fill: number
+  /**
+   * How much of what it stands for exists, from 0 to 1, such as a section that
+   * has been written. A page header shows what is there but not yet filled in
+   * a pale form of the colour, and the rest stays grey. Other bars ignore it.
+   */
+  there?: number
   /** Fill colour class; the brand colour when omitted. */
   tone?: string
   /** What the segment stands for, shown on hover where it can be pressed. */
@@ -76,7 +82,7 @@ export function SegmentedBar({
 
 /**
  * Converts path states to bar segments: done is full, current is half, and
- * ahead is empty, matching the Teach header.
+ * ahead is empty.
  * @param steps Each step's key and state, in order.
  */
 export function pathSegments(steps: Array<{ key: string; state: PathState }>): BarSegment[] {

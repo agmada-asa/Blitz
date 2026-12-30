@@ -219,7 +219,9 @@ export function ExamPaper({
           }
           progress={questions.map((question) => ({
             key: question.id,
+            // Follows the answers and not the scrolling, so a gap stands out before submitting.
             fill: hasAnswer(question, answers[question.id]) ? 1 : 0,
+            there: 1,
           }))}
         />
         {submitError ? (

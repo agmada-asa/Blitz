@@ -525,6 +525,7 @@ export function Feed({ initialFilter }: { initialFilter?: FeedFilter }) {
     return {
       key: String(index),
       fill: answer ? 1 : 0,
+      there: 1,
       ...(answer && !answer.correct ? { tone: "bg-warning" } : {}),
     }
   })
