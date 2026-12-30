@@ -9,7 +9,7 @@
 
 import { useEffect, useState, type RefObject } from "react"
 
-import { readingProgress } from "@/lib/reading-progress"
+import { followReading, type ReadingPlace } from "@/lib/reading-progress"
 
 /** How much of each part has been read, by its key, and a way to hear when it changes. */
 export type ReadingProgress = {
@@ -51,11 +51,11 @@ function scrollerOf(element: HTMLElement): Element {
 }
 
 /**
- * Measures the parts of a page and returns how much of each has been read.
+ * Measures where a page is scrolled to and where its parts are.
  * @param root Holds the parts.
  * @param idPrefix What comes before a part's key in its element's `id`.
  */
-function measure(root: HTMLElement, keys: readonly string[], idPrefix: string): Map<string, number> {
+function measure(root: HTMLElement, keys: readonly string[], idPrefix: string): ReadingPlace {
   const scroller = scrollerOf(root)
   const { scrollTop } = scroller
   const wholePage = scroller === document.scrollingElement
@@ -64,7 +64,7 @@ function measure(root: HTMLElement, keys: readonly string[], idPrefix: string): 
   const place = (y: number) => y - screenTop + scrollTop
   const header = root.closest("[data-page]")?.querySelector("[data-page-header]")
   const writing = root.querySelector("[data-writing]")
-  return readingProgress({
+  return {
     scrollTop,
     // A phone's browser gives the page more room as its toolbar hides, which only the window reports.
     height: wholePage ? window.innerHeight : scroller.clientHeight,
@@ -77,7 +77,7 @@ function measure(root: HTMLElement, keys: readonly string[], idPrefix: string): 
       return [{ key, top: place(top), bottom: place(bottom) }]
     }),
     writing: writing?.getClientRects().length ? place(writing.getBoundingClientRect().top) : undefined,
-  })
+  }
 }
 
 /**
@@ -104,12 +104,13 @@ export function useReadingProgress(
     const root = rootRef.current
     if (!root) return
     const parts = JSON.parse(joined) as string[]
+    const follow = followReading()
     let frame = 0
     /** Measures once in the next frame, however many things changed before it. */
     function later(): void {
       frame ||= requestAnimationFrame(() => {
         frame = 0
-        if (root!.getClientRects().length) progress.write(measure(root!, parts, idPrefix))
+        if (root!.getClientRects().length) progress.write(follow(measure(root!, parts, idPrefix)))
       })
     }
     /** Ignores scrolling in anything that doesn't hold the page, such as a chat beside it. */

@@ -6,7 +6,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { readingProgress, type ReadingPlace } from "../lib/reading-progress.ts"
+import { followReading, readingProgress, type ReadingPlace } from "../lib/reading-progress.ts"
 
 /** A page of three parts, 600px of it on screen under a 60px header, with room after the last part. */
 const PAGE: ReadingPlace = {
@@ -71,6 +71,27 @@ test("a part being written fills as it is read, and those before it stay read as
   })
   for (const length of [60, 200, 900, 4000]) assert.deepEqual(at(1800, written(length)), [100, 100, 0])
   assert.deepEqual(at(2650, written(1000)), [100, 100, 50])
+})
+
+test("what was read stays read when writing finishes, until the page is scrolled back up", () => {
+  const follow = followReading()
+  /** Measures the page with its last part 4000px long, as whole percentages in the parts' order. */
+  const next = (scrollTop: number, writing?: number) =>
+    [...follow({ ...PAGE, scrollHeight: 6340, parts, scrollTop, writing }).values()].map((share) => Math.round(share * 100))
+  const parts = [...PAGE.parts.slice(0, 2), { key: "c", top: 2300, bottom: 6300 }]
+  assert.deepEqual(next(1800, 2300), [100, 100, 0])
+  assert.deepEqual(next(1800), [100, 100, 0])
+  assert.deepEqual(next(1850), [100, 100, 0])
+  assert.deepEqual(next(1849.5), [100, 100, 0])
+  assert.deepEqual(next(1700), [100, 55, 0])
+  // Having let go, it doesn't come back on the way down.
+  assert.deepEqual(next(1800), [100, 65, 0])
+})
+
+test("a page nothing was written on always shows where it is", () => {
+  const follow = followReading()
+  assert.equal(follow({ ...PAGE, scrollTop: 0, scrollHeight: 600 }).get("a"), 1)
+  assert.equal(follow({ ...PAGE, scrollTop: 0 }).get("a"), 0)
 })
 
 test("a part being written again before others doesn't hold them back", () => {

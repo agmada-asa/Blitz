@@ -64,3 +64,28 @@ export function readingProgress({
     })
   )
 }
+
+/**
+ * Follows one page through its measurements, and returns how much has been read
+ * after each, as `readingProgress` does. When writing finishes the page gets its
+ * real end, which can be a long way further down, so what had been read by then
+ * is kept until the learner scrolls back up.
+ */
+export function followReading(): (place: ReadingPlace) => Map<string, number> {
+  let before: { read: Map<string, number>; writing: boolean } | undefined
+  /** What had been read when writing finished, and the furthest the page has been scrolled since. */
+  let kept: { read: Map<string, number>; scrollTop: number } | undefined
+  return (place) => {
+    const { scrollTop } = place
+    const writing = place.writing !== undefined
+    if (before?.writing && !writing) kept = { read: before.read, scrollTop }
+    // Browsers round scroll positions, so less than a pixel isn't the learner scrolling.
+    else if (writing || (kept && scrollTop < kept.scrollTop - 1)) kept = undefined
+    if (kept) kept.scrollTop = Math.max(kept.scrollTop, scrollTop)
+
+    const read = readingProgress(place)
+    for (const [key, share] of read) read.set(key, Math.max(share, kept?.read.get(key) ?? 0))
+    before = { read, writing }
+    return read
+  }
+}
