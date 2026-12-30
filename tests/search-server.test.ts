@@ -305,6 +305,44 @@ test("long lessons with some of the words don't hide an older one with them all,
   assert.deepEqual([exact.lessons.map(({ unitId }) => unitId), exact.chats.length], [["l0"], 1])
 })
 
+test("chats with some of the words don't hide an older one with them all", async () => {
+  /** Makes chats that say only one of the words, over and over, and an older one that says both. */
+  const make = (count: number, each: number, lessons: number) => {
+    const long = { citations: [{ text: "x".repeat(75_000) }] }
+    const newer = Array.from({ length: count }, (_, index) => `n${index}`)
+    const taught = Array.from({ length: lessons }, (_, index) => `l${index}`)
+    return memoryDb({
+      projects,
+      workspaceChats: [chat("exact"), ...newer.map((id) => chat(id)), ...taught.map((id) => chat(id, { purpose: "teach", unitId: id }))],
+      workspaceChatMessages: [
+        message("m9999", "exact", "sliding window"),
+        ...newer.flatMap((id) => Array.from({ length: each }, (_, index) => message(`${id}m${index}`, id, "congestion window"))),
+        ...taught.flatMap((id) => Array.from({ length: 8 }, (_, index) => message(`${id}m${index}`, id, `\`\`\`section\ns${index}\n\`\`\`\ncongestion window`, long))),
+      ],
+    })
+  }
+  for (const [count, each, lessons] of [[70, 12, 0], [150, 6, 0], [25, 12, 25], [0, 0, 37], [0, 0, 110]]) {
+    const { chats } = (await conversations({ db: make(count, each, lessons) }, { text: "sliding window", projectId: "open" })) as { chats: Array<{ chatId: string }> }
+    assert.deepEqual(chats.map(({ chatId }) => chatId), ["exact"], `${count} chats of ${each}, ${lessons} lessons`)
+  }
+})
+
+test("chats with some of the words don't crowd out a lesson's sections", async () => {
+  const taught = Array.from({ length: 5 }, (_, index) => `l${index}`)
+  const talked = Array.from({ length: 100 }, (_, index) => `n${index}`)
+  const twelve = Array.from({ length: 12 }, (_, index) => index)
+  const db = memoryDb({
+    projects,
+    workspaceChats: [...talked.map((id) => chat(id)), ...taught.map((id) => chat(id, { purpose: "teach", unitId: id }))],
+    workspaceChatMessages: [
+      ...talked.flatMap((id) => twelve.map((index) => message(`${id}m${index}`, id, "congestion window"))),
+      ...taught.flatMap((id) => twelve.map((index) => message(`${id}m${index}`, id, `\`\`\`section\ns${index}\n\`\`\`\nsliding window`))),
+    ],
+  })
+  const { lessons } = (await conversations({ db }, { text: "sliding window", projectId: "open" })) as { lessons: unknown[] }
+  assert.equal(lessons.length, 60)
+})
+
 test("a project's many matching sections don't use up its chats' places", async () => {
   const ids = Array.from({ length: 20 }, (_, index) => `l${index}`)
   const db = memoryDb({

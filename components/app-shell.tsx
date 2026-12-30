@@ -82,8 +82,8 @@ export function AppShell({ children }: AppShellProps) {
           <BlitzLogo size={28} className="shrink-0" />
         </Link>
         <nav aria-label="Primary navigation" className="flex flex-col gap-1">
-          <NavItem {...library} />
           <SearchNavItem />
+          <NavItem {...library} />
           {links.map((link) => (
             <NavItem key={link.label} {...link} />
           ))}
@@ -107,8 +107,8 @@ export function AppShell({ children }: AppShellProps) {
           studying && "hidden"
         )}
       >
-        <NavItem {...library} mobile />
         <SearchNavItem mobile />
+        <NavItem {...library} mobile />
         {links.map((link) => (
           <NavItem key={link.label} {...link} mobile />
         ))}
