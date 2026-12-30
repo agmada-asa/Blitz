@@ -338,6 +338,8 @@ html[data-fade]::view-transition-old(root) {
 .markdown-code-block .hljs-title, .markdown-code-block .hljs-section, .markdown-code-block .hljs-attr, .markdown-code-block .hljs-attribute, .markdown-code-block .hljs-variable, .markdown-code-block .hljs-property { color: #8aadf4; }
 .markdown-code-block .hljs-name, .markdown-code-block .hljs-selector-class, .markdown-code-block .hljs-selector-id { color: #f5a97f; }
 .chat-markdown pre code { padding: 0; background: transparent; }
+/* Code inside an answer or a heading, which has no `pre` or header. */
+.markdown-code-block > code { padding: 10px 14px; font-size: 15px; background: transparent; }
 /* Formula fonts and SVG diagrams keep their own layout inside scrollable reply regions. */
 .markdown-math { overflow-wrap: normal; }
 .markdown-math .katex { font-size: 1.1em; }

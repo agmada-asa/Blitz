@@ -97,6 +97,8 @@ type RenderOptions = CitationOptions & {
   fading?: boolean
   /** Whether it is drawn inside a button, a label or a heading, which can't hold blocks or stops for the keyboard. */
   within?: boolean
+  /** Whether links and citations are only their words, inside something that is itself pressed. */
+  linksAsText?: boolean
 }
 
 /** Describes a nested syntax token emitted by the highlighter. */
@@ -331,7 +333,7 @@ function fadingWords(text: string): ReactNode {
 /** Renders inline formatting and disables unsupported or unsafe links and images. */
 function inline(
   tokens: Token[],
-  options: CitationOptions & Pick<RenderOptions, "fading" | "within">
+  options: CitationOptions & Pick<RenderOptions, "fading" | "within" | "linksAsText">
 ): ReactNode {
   return tokens.map((token, key) => {
     const children =
@@ -391,7 +393,7 @@ function inline(
         const annotationMatch = /^annotation:(.+)$/.exec(token.href)
         if (annotationMatch) {
           const annotation = findLinkedAnnotation(annotationMatch[1], options.annotations)
-          if (annotation) {
+          if (annotation && !options.linksAsText) {
             return (
               <AnnotationLink key={key} annotation={annotation}>
                 {children}
@@ -402,7 +404,7 @@ function inline(
             <span
               key={key}
               className="text-muted-foreground"
-              title="This annotation could not be found"
+              title={annotation ? undefined : "This annotation could not be found"}
             >
               {children}
             </span>
@@ -412,7 +414,14 @@ function inline(
         if (citation && options.onCitation) {
           // Prose wrapped in a citation link stays in the sentence, before the chip.
           const prose = citationLinkProse(markdownText(token.text), citation)
-          const chip = (
+          const label =
+            (options.citationsSpanFiles ??
+            new Set(options.citations?.map((item) => item.filename)).size > 1)
+              ? `${citation.filename}, ${citation.label}`
+              : citation.label
+          const chip = options.linksAsText ? (
+            <span key={key}>{label}</span>
+          ) : (
             <Button
               key={key}
               type="button"
@@ -421,10 +430,7 @@ function inline(
               aria-label={`Open ${citation.filename}, ${citation.label}`}
               onClick={() => options.onCitation?.(citation)}
             >
-              {(options.citationsSpanFiles ??
-              new Set(options.citations?.map((item) => item.filename)).size > 1)
-                ? `${citation.filename}, ${citation.label}`
-                : citation.label}
+              {label}
             </Button>
           )
           return prose ? (
@@ -446,7 +452,7 @@ function inline(
             </span>
           )
         const href = markdownHref(token.href)
-        return href ? (
+        return href && !options.linksAsText ? (
           <a key={key} href={href} target="_blank" rel="noopener noreferrer">
             {children}
           </a>
@@ -489,7 +495,7 @@ function blocksWithin(tokens: Token[], options: RenderOptions): ReactNode {
           return <MarkdownMath key={key} text={token.text} display inline within />
         return (
           <span key={key} className="markdown-code-block block">
-            <code className="block px-3.5 py-2.5 text-left text-[15px] leading-relaxed font-normal tracking-normal whitespace-pre-wrap">
+            <code className="block text-left leading-relaxed font-normal tracking-normal whitespace-pre-wrap">
               <HighlightedCode code={token.text} language={token.lang ?? ""} />
             </code>
           </span>
@@ -511,20 +517,23 @@ function blocksWithin(tokens: Token[], options: RenderOptions): ReactNode {
       case "table": {
         const rows = [token.header, ...token.rows] as Tokens.TableCell[][]
         return (
-          <span key={key} role="table" className="table border-collapse text-[0.9em]">
-            {rows.map((row, index) => (
-              <span key={index} role="row" className="table-row">
-                {row.map((cell, column) => (
-                  <span
-                    key={column}
-                    role={index ? "cell" : "columnheader"}
-                    className={cn("table-cell border border-current/15 px-3 py-1.5", !index && "font-semibold")}
-                  >
-                    {inline(cell.tokens, options)}
-                  </span>
-                ))}
-              </span>
-            ))}
+          <span key={key} className="block overflow-x-auto">
+            {/* Words stay whole, and the table scrolls instead. */}
+            <span role="table" className="table border-collapse text-[0.9em] break-normal">
+              {rows.map((row, index) => (
+                <span key={index} role="row" className="table-row">
+                  {row.map((cell, column) => (
+                    <span
+                      key={column}
+                      role={index ? "cell" : "columnheader"}
+                      className={cn("table-cell border border-current/15 px-3 py-1.5", !index && "font-semibold")}
+                    >
+                      {inline(cell.tokens, options)}
+                    </span>
+                  ))}
+                </span>
+              ))}
+            </span>
           </span>
         )
       }
@@ -577,10 +586,10 @@ function nestedMarkdownRenderer(options: RenderOptions): MarkdownRenderer {
   const nested: RenderOptions = { ...options, interactive: false, fading: false }
   return function renderNestedMarkdown(
     text,
-    { inline: inlineOnly = false } = {}
+    { inline: inlineOnly = false, linksAsText = false } = {}
   ) {
     return inlineOnly ? (
-      markdownWithin(text, nested)
+      markdownWithin(text, { ...nested, linksAsText })
     ) : (
       <div className="chat-markdown">{blocks(parseMarkdown(text, { math: true }), nested)}</div>
     )

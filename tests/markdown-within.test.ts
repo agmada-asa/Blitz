@@ -19,8 +19,17 @@ const bundle = await build({
   stdin: {
     contents: `
       import { renderToStaticMarkup } from "react-dom/server"
-      import { plainMarkdownRenderer } from "@/components/ui/markdown"
+      import { createElement } from "react"
+      import { Markdown, plainMarkdownRenderer } from "@/components/ui/markdown"
       export const within = (text) => renderToStaticMarkup(plainMarkdownRenderer(text, { inline: true }))
+      export const quiz = (block, citations) =>
+        renderToStaticMarkup(
+          createElement(Markdown, {
+            text: "\`\`\`quiz\\n" + JSON.stringify(block) + "\\n\`\`\`",
+            citations,
+            onCitation: () => {},
+          })
+        )
     `,
     resolveDir: root,
     loader: "js",
@@ -35,13 +44,18 @@ const bundle = await build({
   external: ["mermaid", "next/*"],
   alias: { "@": path.resolve(root) },
 })
-const loaded = { exports: {} as { within: (text: string) => string } }
+const loaded = {
+  exports: {} as {
+    within: (text: string) => string
+    quiz: (block: object, citations: object[]) => string
+  },
+}
 new Function("require", "module", "exports", bundle.outputFiles[0]!.text)(
   createRequire(import.meta.url),
   loaded,
   loaded.exports
 )
-const { within } = loaded.exports
+const { within, quiz } = loaded.exports
 
 /** Elements that a browser moves out of a button or a paragraph, or that would take a press or the keyboard. */
 const NOT_ALLOWED = /<(?:div|p|ul|ol|li|pre|table|tr|td|th|blockquote|h[1-6]|hr|button|input|section)[\s>]|tabindex/i
@@ -76,6 +90,27 @@ test("code keeps its colours and lines, and a formula is typeset", () => {
   assert.match(code, /hljs-keyword/)
   assert.match(textOf(code), /def f\(\):\n {4}return 1/)
   assert.match(within("$$\\frac{a}{b}$$"), /katex-display/)
+})
+
+test("a link or a citation is only words in an answer, and still opens from the question", () => {
+  const html = quiz(
+    {
+      id: "q1",
+      concept: "Heaps",
+      type: "single-choice",
+      question: "Which one does [Page 8](citation:c1) describe?",
+      options: ["As in [Page 8](citation:c1)", "The [docs](https://example.com/docs)", "Neither"],
+      answer: 0,
+      explanation: "It says so.",
+    },
+    [{ id: "c1", filename: "notes.pdf", label: "Page 8", text: "", startOffset: 0, endOffset: 0 }]
+  )
+  const options = html.match(/<button[^>]*data-quiz-option[\s\S]*?<\/button>/g) ?? []
+  assert.equal(options.length, 3)
+  for (const option of options) assert.doesNotMatch(option.slice(1), /<(?:button|a)[\s>]/)
+  assert.match(textOf(options.join()), /As in.*Page 8/)
+  assert.match(textOf(options.join()), /The docs/)
+  assert.match(html, /<button[^>]*aria-label="Open notes\.pdf, Page 8"/)
 })
 
 test("a list keeps its numbers and its order", () => {

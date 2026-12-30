@@ -122,7 +122,7 @@ export function AnswerOptions({
       aria-label={label}
       aria-busy={pending}
       onKeyDown={moveFocus}
-      className={cn("grid", size === "large" ? "gap-2 md:gap-2.5" : "gap-2")}
+      className={cn("grid grid-cols-1", size === "large" ? "gap-2 md:gap-2.5" : "gap-2")}
     >
       {options.map((option, index) => {
         const picked = selected.includes(option.id)
@@ -173,7 +173,7 @@ export function AnswerOptions({
               </span>
             )}
             <span className="min-w-0 flex-1 break-words">
-              {renderMarkdown(option.text, { inline: true })}
+              {renderMarkdown(option.text, { inline: true, linksAsText: true })}
             </span>
             {pending && picked ? (
               <LoadingIcon size={18} aria-hidden="true" className="shrink-0 animate-spin text-brand" />

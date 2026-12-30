@@ -279,7 +279,7 @@ export function QuestionPreview({ question: { type, question, options, prompts }
         <p className="mt-1 text-[15px] text-muted-foreground">Choose all that apply.</p>
       ) : null}
       {prompts.length ? (
-        <ul className="mt-4.5 grid gap-2">
+        <ul className="mt-4.5 grid grid-cols-1 gap-2">
           {prompts.map((prompt, index) => (
             <li key={index} className="px-1 text-base leading-snug font-medium break-words">
               {plainMarkdownRenderer(prompt, { inline: true })}
@@ -288,7 +288,7 @@ export function QuestionPreview({ question: { type, question, options, prompts }
         </ul>
       ) : null}
       {options.length ? (
-        <ul className="mt-4.5 grid gap-2">
+        <ul className="mt-4.5 grid grid-cols-1 gap-2">
           {options.map((option, index) => (
             <li
               key={option.id}

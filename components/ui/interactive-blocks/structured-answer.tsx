@@ -179,7 +179,7 @@ function OrderingAnswer({
 
   return (
     <div className="space-y-3">
-      <ol ref={listRef} className="grid gap-2" aria-label="Your order">
+      <ol ref={listRef} className="grid grid-cols-1 gap-2" aria-label="Your order">
         {value.map((id, index) => {
           const option = byId.get(id)
           if (!option) return null
@@ -289,7 +289,7 @@ function MatchingAnswer({
   const prompts = shape.prompts ?? []
   const byId = new Map(shape.options.map((option) => [option.id, option]))
   return (
-    <div className="grid gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {prompts.map((prompt, index) => {
         const expected = answerKey?.correctOptionIds?.[index]
         const mark =
@@ -301,7 +301,7 @@ function MatchingAnswer({
             className={cn(
               rowClass(mark),
               // A grid keeps the item readable when feedback adds a second line.
-              "grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+              "grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
             )}
           >
             <span id={labelId} className="min-w-0 font-medium break-words">
@@ -326,7 +326,7 @@ function MatchingAnswer({
               <SelectContent>
                 {shape.options.map((option) => (
                   <SelectItem key={option.id} value={option.id} textValue={option.text}>
-                    {renderMarkdown(option.text, { inline: true })}
+                    {renderMarkdown(option.text, { inline: true, linksAsText: true })}
                   </SelectItem>
                 ))}
               </SelectContent>

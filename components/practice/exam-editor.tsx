@@ -366,7 +366,7 @@ function QuestionSummary({
         </>
       ) : (
         <>
-          <ul className="mt-4 grid gap-2.5 text-[17px] leading-snug">
+          <ul className="mt-4 grid grid-cols-1 gap-2.5 text-[17px] leading-snug">
             {question.options.map((option) => {
               const correct = question.correctOptionIds.includes(option.id)
               return (
