@@ -61,6 +61,8 @@ export type ChatRouteHarness = {
   compactedAfterReply: string[]
   /** The thread that was full enough to compact, if any. */
   compactsThread: string | undefined
+  /** Holds each compaction after a reply until it resolves; they end at once without it. */
+  compacting?: Promise<void>
   /** How full each lesson was, when the route offered to compact it after its reply. */
   lessonsOffered: Array<{
     chatId: string
@@ -152,6 +154,7 @@ export async function compactAfterReply(
 ): Promise<void> {
   harness.compactedAfterReply.push(key)
   if (harness.compactsThread) onCompacted?.(harness.compactsThread)
+  await harness.compacting
 }
 
 /** Records how full a lesson was when the route offered to compact it. */
@@ -166,6 +169,7 @@ export async function compactFullLesson(
     ...(usage?.percent === undefined ? {} : { percent: usage.percent }),
     ...options,
   })
+  await harness.compacting
 }
 
 /** Replaces the turn-scoped approval bridge, recording how it was set up. */

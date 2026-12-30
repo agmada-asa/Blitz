@@ -543,6 +543,21 @@ test("a chat is compacted after a finished reply, but not a lesson, a call or a 
   assert.deepEqual(harness.compactedAfterReply, [CHAT])
 })
 
+test("an update waits for a chat or lesson that is compacting after its reply", async () => {
+  const { activeChatRunCount } = await import("../lib/server/chat-run-registry.ts")
+  harness.attempts = [replies("Here.")]
+  for (const teach of [null, teachContext()]) {
+    harness.handlers["units:teachContext"] = () => teach
+    let finish = () => {}
+    harness.compacting = new Promise((resolve) => (finish = resolve))
+    await post(message())
+    assert.equal(activeChatRunCount(), 1)
+    finish()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(activeChatRunCount(), 0)
+  }
+})
+
 test("passages a chat's thread holds aren't sent again until it's compacted, fails or starts over", async () => {
   const passage = {
     id: "p_1",

@@ -120,11 +120,33 @@ export function hasChatRun(chatId: string, messageId: string): boolean {
   return registry().has(key(chatId, messageId))
 }
 
+const AFTER_REPLIES_KEY = Symbol.for("blitz.work-after-replies")
+type GlobalWithWork = typeof globalThis & { [AFTER_REPLIES_KEY]?: Set<Promise<void>> }
+
+/** Returns the HMR-stable set of work carrying on after replies in this process. */
+function workAfterReplies(): Set<Promise<void>> {
+  const target = globalThis as GlobalWithWork
+  return (target[AFTER_REPLIES_KEY] ??= new Set())
+}
+
 /**
- * Counts unexpired runs in this server process. The local updater waits for
- * zero before it restarts the server, so an update does not cut a reply short.
+ * Counts work that carries on after its reply, such as compacting the chat, as
+ * an active run until it ends, so an update doesn't restart the server during it.
+ *
+ * @param work - The work, which has its own time limit and never rejects.
+ */
+export function countAfterReply(work: Promise<void>): void {
+  const all = workAfterReplies()
+  all.add(work)
+  void work.finally(() => all.delete(work))
+}
+
+/**
+ * Counts unexpired runs in this server process, and work still going after
+ * them. The local updater waits for zero before it restarts the server, so an
+ * update does not cut a reply or a compaction short.
  */
 export function activeChatRunCount(): number {
   removeExpired()
-  return registry().size
+  return registry().size + workAfterReplies().size
 }

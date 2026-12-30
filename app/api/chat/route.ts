@@ -37,7 +37,7 @@ import { compactAfterReply } from "@/lib/server/providers/run-text-turn"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
 import { compactFullLesson } from "@/lib/server/teach-compaction"
 import { savedChatReplySelection } from "@/lib/server/teach-turn-settings"
-import { registerChatRun } from "@/lib/server/chat-run-registry"
+import { countAfterReply, registerChatRun } from "@/lib/server/chat-run-registry"
 import {
   combineWorkspaceChatContinuation,
   parseWorkspaceChatRequest,
@@ -397,13 +397,16 @@ async function runChatTurn(
   // In the background, while the learner reads the reply. In a call the next
   // words come straight away and would only wait for it.
   if (input.spoken) return
-  if (!teach) void compactAfterReply(workspace.chatFolderId, forgetHeldPassages)
+  if (!teach)
+    countAfterReply(compactAfterReply(workspace.chatFolderId, forgetHeldPassages))
   // The lesson goes on to its first section by itself once it is planned.
   else if (!lesson.planning)
-    void compactFullLesson(client, chatId, result.contextUsage, {
-      canCompact: features.compact,
-      restatedLastTurn: restated,
-    })
+    countAfterReply(
+      compactFullLesson(client, chatId, result.contextUsage, {
+        canCompact: features.compact,
+        restatedLastTurn: restated,
+      })
+    )
 }
 
 /** Saves what a failed turn had written, then its failure, and tells the browser. */

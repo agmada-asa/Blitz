@@ -2,7 +2,8 @@
  * Answers the local supervisor's liveness probe without rendering a page.
  *
  * The updater also reads `activeChatRuns` and holds a server restart until no
- * chat reply is streaming (see `electron/auto-update.mjs`).
+ * chat reply is streaming and no chat is compacting after one (see
+ * `electron/auto-update.mjs`).
  */
 
 import { activeChatRunCount } from "@/lib/server/chat-run-registry"
