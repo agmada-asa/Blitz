@@ -30,6 +30,7 @@ import type * as learning from "../learning.js";
 import type * as mentionFields from "../mentionFields.js";
 import type * as practice from "../practice.js";
 import type * as preparation from "../preparation.js";
+import type * as preparedSections from "../preparedSections.js";
 import type * as progress from "../progress.js";
 import type * as projectAgents from "../projectAgents.js";
 import type * as projects from "../projects.js";
@@ -84,6 +85,7 @@ declare const fullApi: ApiFromModules<{
   mentionFields: typeof mentionFields;
   practice: typeof practice;
   preparation: typeof preparation;
+  preparedSections: typeof preparedSections;
   progress: typeof progress;
   projectAgents: typeof projectAgents;
   projects: typeof projects;

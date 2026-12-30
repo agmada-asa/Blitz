@@ -12,6 +12,7 @@ import { reviewMemoryFields } from "./reviewFields"
 import {
   contextCompactionFields,
   contextUsageFields,
+  preparedBasisFields,
   providerEventFields,
   teachOutlineFields,
   teachPendingSectionFields,
@@ -923,6 +924,40 @@ export default defineSchema({
     content: v.string(),
     citations: v.array(citationFields),
   }).index("by_chat_section", ["chatId", "sectionId"]),
+
+  /**
+   * A lesson's next section, written while the learner reads the one before it,
+   * at most one per chat. `preparedSections.take` puts it in the lesson when
+   * they press Next. It was written on a copy of the lesson's session, so
+   * throwing it away leaves the lesson as it was.
+   */
+  preparedSections: defineTable({
+    chatId: v.id("workspaceChats"),
+    /** The outline section it teaches, or `done` for the recap. */
+    sectionId: v.string(),
+    /** The reply it follows. It is only used while that is still the latest. */
+    after: v.id("workspaceChatMessages"),
+    /** The lesson as it was written from; see `preparedSections.due`. */
+    basis: preparedBasisFields,
+    content: v.string(),
+    thought: v.optional(v.string()),
+    citations: v.array(citationFields),
+    durationMs: v.optional(v.number()),
+    /** Written to be read aloud, so it is only for a voice lesson. */
+    spoken: v.optional(v.boolean()),
+    providerId: v.string(),
+    /** The copied session, which becomes the lesson's own once the section is used. */
+    providerSessionId: v.string(),
+    providerTurnId: v.string(),
+    /** New IDs of the turns the copy came with, for the replies they wrote. */
+    copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
+    contextUsage: v.optional(contextUsageFields),
+    /** Whether its turn sent the unit's material again after a compaction. */
+    restated: v.boolean(),
+    /** Whether its turn told the session about a lesson update. */
+    updateDelivered: v.boolean(),
+    createdAt: v.number(),
+  }).index("by_chat", ["chatId"]),
 
   /** User and assistant messages retained for a general Blitz session. */
   workspaceChatMessages: defineTable({
