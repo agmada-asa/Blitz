@@ -6,8 +6,9 @@ One version covers everything: the Mac download, and every Blitz installed from 
 
 You need a Mac with a Developer ID Application certificate in its keychain, a notary profile saved with `xcrun notarytool store-credentials`, and the GitHub CLI signed in.
 
-1. Check out the commit to release. It must be on `main` with no local changes, or publishing stops.
-2. Build and publish for each processor, with the same version, higher than the last one:
+1. Write the version's [What's new tour](#the-whats-new-tour) and merge it. It ships inside the version, so it can't be added afterwards, and publishing stops without it.
+2. Check out the commit to release. It must be on `main` with no local changes, or publishing stops.
+3. Build and publish for each processor, with the same version, higher than the last one:
 
    ```bash
    node scripts/package-mac.mjs --arch arm64 --version 1.2.3 --notary-profile <profile> --publish
@@ -15,10 +16,24 @@ You need a Mac with a Developer ID Application certificate in its keychain, a no
    ```
 
    The first creates the GitHub Release and its tag. The second adds its files to the same release.
-3. Add the version to the top of `site/releases.md`, the website's [Releases page](https://blitz.allenasa.com/releases). Write what changed for the learner, and say so when older versions won't be able to open the data afterwards.
-4. Merge that. The site publishes itself, and its Download page finds the newest `.dmg` files on its own.
+4. Add the version to the top of `site/releases.md`, the website's [Releases page](https://blitz.allenasa.com/releases). Write what changed for the learner, and say so when older versions won't be able to open the data afterwards.
+5. Merge that. The site publishes itself, and its Download page finds the newest `.dmg` files on its own.
 
 To withdraw a version, delete its tag. That stops anyone who hasn't installed it yet, but those who have it stay on it. Blitz never goes back to an older version, because that could refuse study data a newer one saved.
+
+## The What's new tour
+
+After an update, Blitz opens a short tour of the new version the next time the learner is on the Library. It shows once per installation, covers any versions they skipped, and never opens on a new installation. **Settings › Guide** opens the latest one again. Someone on Beta updates sees a version's tour once that version is published, not while its features are being added.
+
+The tours are in `lib/whats-new.ts`, newest first. For a new version:
+
+- Pick the three or four features most worth trying. The full list belongs in `site/releases.md`.
+- Give each a title that says what the learner can do now, and one short sentence.
+- Give it a button wherever it can be used straight away. It can open search, a tab of the project they last studied, a project's **Icon and colour**, or a setting. `light` highlights the part of the page marked with that `data-tour`. A choice can work inside the tour with `control`.
+- Add a screenshot in both themes as `public/whats-new/<name>-light.webp` and `<name>-dark.webp`. Take them on a [test host](test-host.md) at `--size tour`, and convert them with `cwebp -q 82`.
+- For a version that only fixes things, add it with `steps: []`. Nothing opens.
+
+To see it, start a test host with the version set: `BLITZ_RELEASE_VERSION=1.6.0 npm run test:host -- start`. It opens by itself once, and from **Settings › Guide** after that.
 
 ## What gets built
 

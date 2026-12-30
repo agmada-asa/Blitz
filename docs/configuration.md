@@ -60,6 +60,7 @@ The downloaded Mac app keeps its database in `BLITZ_APP_DATA_DIR`. Any other Bli
 | --- | --- |
 | `BLITZ_VERBOSE=1` | Shows all service output from `npm run dev` in the terminal |
 | `BLITZ_OPEN=0` | Stops `npm run dev` opening a browser |
+| `BLITZ_RELEASE_VERSION` | Counts as this version for the [What's new tour](releasing.md#the-whats-new-tour), which a checkout or test host otherwise doesn't have |
 | `BLITZ_TEST_SPEECH_DIR` | Gives a [test host](test-host.md) its own speech folder |
 | `BLITZ_UPDATE_FEED` | Points the downloaded Mac app at another update feed |
 | `BLITZ_URL`, `BLITZ_PUBLIC_URL` | For the [MCP server](../mcp/README.md): the app to use, and the address its links open |

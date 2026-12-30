@@ -276,7 +276,9 @@ The downloaded Mac app can't be opened from a phone. It also keeps its own proje
 
 ### Updates
 
-Blitz updates itself, and your projects and progress stay in place. [What's new](https://blitz.allenasa.com/releases) lists the changes in each version.
+Blitz updates itself, and your projects and progress stay in place.
+
+After an update to a new version, a short tour of its new features opens the next time you're on the Library. Most have a button that takes you to the feature to try it, and **Next feature** there brings you back. To see it again, choose **What's new** in **Settings › Guide**. The [Releases page](https://blitz.allenasa.com/releases) lists everything that changed in each version.
 
 **The downloaded Mac app** checks when it opens and every few hours, or when you choose **Check for updates…** in the Blitz menu. When a new version is ready it asks to restart, or installs it the next time you quit.
 
@@ -286,7 +288,7 @@ These apply to Blitz installed from GitHub. The downloaded Mac app doesn't have 
 
 - **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows and Linux, you can also press **Alt** and choose it in the Blitz menu.
 - If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.
-- **Beta updates**, in the same place, gives you changes as soon as they're added, before they're fully tested. If you turn it off, Blitz stays as it is until the next version comes out.
+- **Beta updates**, in the same place, gives you changes as soon as they're added, before they're fully tested. Their tour waits until the version they belong to is out. If you turn it off, Blitz stays as it is until the next version comes out.
 
 ### If something isn't working
 
