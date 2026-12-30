@@ -77,7 +77,7 @@ function hasLesson(unit: ProjectUnit): boolean {
 
 /**
  * Returns one bar segment per section of a unit's outline: taught sections are
- * full, the current one half, and the rest empty, as in the lesson's header.
+ * full, the current one half, and the rest empty.
  */
 function unitSegments(unit: ProjectUnit) {
   const teach = unit.teach

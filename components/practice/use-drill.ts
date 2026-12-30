@@ -192,10 +192,11 @@ export function useDrill(
     setResults({})
   }
 
-  /** The header's line: one segment per question, amber where it was answered incorrectly. */
+  /** The header's line: one segment per question, filled once answered and amber if incorrect. */
   const segments: BarSegment[] = questions.map(({ itemId }) => ({
     key: itemId,
     fill: itemId in results ? 1 : 0,
+    there: 1,
     ...(results[itemId] === false ? { tone: "bg-warning" } : {}),
   }))
 

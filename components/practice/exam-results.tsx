@@ -10,11 +10,12 @@
 
 import Link from "next/link"
 import type { FunctionReturnType } from "convex/server"
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { PageContainer, PageList, PageRow, PageTitle, SectionHeading } from "@/components/page-container"
 import { AskBlitzButton, PageHeader } from "@/components/page-header"
+import { useReadingProgress } from "@/components/progress/use-reading-progress"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { QuestionResult, type ResultTone } from "@/components/study/question-result"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,9 @@ type ReviewItem = Review["items"][number]
 
 /** One topic in the breakdown. */
 type TopicRow = Review["breakdown"][number]
+
+/** What comes before a question's own id in its row's `id`. */
+const QUESTION_ID = "exam-question-"
 
 /** Formats marks, showing a half mark as .5. */
 function formatMarks(marks: number): string {
@@ -90,6 +94,12 @@ export function ExamResults({
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
   const { totals } = review
+  const questionsRef = useRef<HTMLOListElement>(null)
+  const reading = useReadingProgress(
+    questionsRef,
+    review.items.map(({ id }) => id),
+    QUESTION_ID
+  )
 
   /** Asks the server to mark the written answers again. */
   async function retryMarking() {
@@ -201,9 +211,12 @@ export function ExamResults({
           actions={<AskBlitzButton open={ask.open !== null} onClick={toggleAsk} />}
           progress={review.items.map((item) => ({
             key: item.id,
-            fill: item.outcome === "pending" ? 0 : 1,
+            fill: 0,
+            // There is nothing to read about an answer until it has been marked.
+            there: item.outcome === "pending" ? 0 : 1,
             ...(lostMarks(item) ? { tone: "bg-warning" } : {}),
           }))}
+          reading={reading}
         />
       }
     >
@@ -298,10 +311,11 @@ export function ExamResults({
 
         <section aria-labelledby="questions-heading">
           <SectionHeading id="questions-heading">Questions</SectionHeading>
-          <ol className="divide-y divide-border border-y border-border">
+          <ol ref={questionsRef} className="divide-y divide-border border-y border-border">
             {review.items.map((item) => (
               <QuestionResult
                 key={item.id}
+                id={QUESTION_ID + item.id}
                 number={item.number}
                 topic={item.concept}
                 {...questionMark(item)}
