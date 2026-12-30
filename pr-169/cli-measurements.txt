@@ -1,0 +1,40 @@
+Measured 30 December 2026 on test hosts with a real agent (Claude) and real lecture PDFs.
+"Before" is the current release, f695fbc6. "After" is this branch.
+
+CHAT: six deep questions, one run each
+                                   before    after
+Total reply time                   70.9 s    65.5 s
+New tokens after first message     109K      75K
+Size of the conversation at end    154K      115K
+Citations in the replies           35        47
+Citations that open a passage      -         76 of 76 (all chats on this branch)
+Whole-topic questions show their first words later (about 9 to 12 s), because the agent opens a file first.
+Ordinary follow-ups start in 1 to 3 s.
+
+LESSON: seven messages, two runs each
+                                   before               after
+New tokens after first message     146,857 / 145,686    31,887 / 34,125
+Total reply time                   129.6 / 132.2 s      117.6 / 121.0 s
+First words (average)              4.3 / 4.6 s          4.1 / 4.1 s
+Size of the conversation at end    about 243K           about 110K
+Quizzes                            15 to 16             15 to 16
+
+LESSON COMPACTION (limit lowered to 5% for the test, then put back to 80%)
+Before the next section (old way): held the reply 40 to 52 s
+Straight after a reply (new way):  25% -> 4% in 37 s, while the lesson is being read
+
+UNUSUAL CASES (real agent)
+File deleted and module renamed mid-chat   next reply lists the right files and the new name
+Module with no files                       says there are no files
+32,000 characters pasted                   finds a word near the end; citation opens
+Reply stopped halfway, then a follow-up    works; citations open
+Same message sent twice at once            one chat with two messages; the second request gets an error
+App restarted, then a follow-up            works; citation opens
+Chat started on the current release        carries on; citations open
+Lesson started on the current release      carries on; citations open
+An update arriving during a compaction      waits for it (the health check counts it; by test)
+Lesson menu while it compacts              Teach again is off, and comes back afterwards
+
+CHECKS
+Test suite 1,641 pass, 0 fail. Type check, lint and production build pass.
+NOT TRIED LIVE: Codex (no usage left), and saying "next" in a voice lesson while it compacts; a file longer than the 450 KB of text Blitz keeps (unit tests only).
