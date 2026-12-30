@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld("blitzDesktop", {
     ipcRenderer.invoke("desktop:reveal-file", { projectId, path }),
   /** Reveals the log of the last update that failed. */
   showBuildLog: () => ipcRenderer.invoke("desktop:show-build-log"),
+  /** Returns whether the system is known to block Blitz's notifications. */
+  notificationsBlocked: () => ipcRenderer.invoke("desktop:notifications-blocked"),
+  /** Opens the system's notification settings. */
+  openNotificationSettings: () => ipcRenderer.invoke("desktop:notification-settings"),
   // Only macOS has a share menu.
   ...(process.platform === "darwin"
     ? {

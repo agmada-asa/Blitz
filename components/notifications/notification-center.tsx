@@ -24,6 +24,7 @@ import {
   type NotificationRow,
   useNotifications,
 } from "@/components/notifications/notification-provider"
+import { NotificationsOff } from "@/components/notifications/notifications-off"
 import { EmptyNote, PageTitle, SectionHeading } from "@/components/page-container"
 import { Button } from "@/components/ui/button"
 import {
@@ -333,6 +334,7 @@ export function NotificationCenter() {
           </Button>
         ) : null}
       </div>
+      <NotificationsOff />
 
       {!snapshot ? (
         <div role="status" aria-label="Loading notifications" className="mt-10 space-y-3">
