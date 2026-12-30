@@ -3,7 +3,7 @@
 /** Provides short-lived background-job notices that survive client navigation. */
 
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import {
@@ -13,6 +13,9 @@ import {
   useState,
   type ReactNode,
 } from "react"
+
+import { fillsPhone } from "@/lib/study-routes"
+import { cn } from "@/lib/utils"
 
 /** Most notices shown at once; the newest keeps the corner stack short over page content. */
 const MAX_VISIBLE_NOTICES = 2
@@ -26,8 +29,11 @@ type BackgroundNotice = {
   href?: string
   label?: string
   /** Runs when the learner presses `label`. A notice with one stays until it is used or dismissed. */
-  onAction?: () => void
+  onAction?: NoticeActionHandler
 }
+
+/** What a notice's button does. It keeps showing that it was pressed, unless this returns `"done"`, which closes the notice. */
+type NoticeActionHandler = () => void | "done"
 
 /**
  * Adds one notice to the shared background-job tray.
@@ -39,7 +45,7 @@ type NotifyBackgroundNotice = (
   href?: string,
   label?: string,
   key?: string,
-  onAction?: () => void
+  onAction?: NoticeActionHandler
 ) => void
 
 const BackgroundNoticeContext = createContext<NotifyBackgroundNotice | null>(
@@ -57,8 +63,19 @@ function fitTray(notices: BackgroundNotice[]): BackgroundNotice[] {
   return fitTray(notices.filter((notice) => notice !== dropped))
 }
 
-/** Renders a notice's button, which shows that it was pressed until its action takes effect. */
-function NoticeAction({ label, onAction }: { label: string; onAction: () => void }) {
+/**
+ * Renders a notice's button, which shows that it was pressed until its action takes effect.
+ * @param onDone Closes the notice, for an action that takes effect at once.
+ */
+function NoticeAction({
+  label,
+  onAction,
+  onDone,
+}: {
+  label: string
+  onAction: NoticeActionHandler
+  onDone: () => void
+}) {
   const [pressed, setPressed] = useState(false)
   return (
     <Button
@@ -69,7 +86,7 @@ function NoticeAction({ label, onAction }: { label: string; onAction: () => void
       disabled={pressed}
       onClick={() => {
         setPressed(true)
-        onAction()
+        if (onAction() === "done") onDone()
       }}
     >
       {pressed ? (
@@ -88,6 +105,10 @@ function NoticeAction({ label, onAction }: { label: string; onAction: () => void
 export function BackgroundNotices({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<BackgroundNotice[]>([])
   const router = useRouter()
+  const pathname = usePathname()
+
+  /** Closes one notice. */
+  const remove = (id: number) => setNotices((current) => current.filter((item) => item.id !== id))
 
   /**
    * Shows one notice with an optional route or action. A keyed notice drops
@@ -113,7 +134,11 @@ export function BackgroundNotices({ children }: { children: ReactNode }) {
       {/* Below dialogs and a full-screen side panel (z-50), so a notice never covers what they show. */}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed inset-x-4 bottom-24 z-[45] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[min(24rem,calc(100vw-3rem))]"
+        className={cn(
+          "pointer-events-none fixed inset-x-4 bottom-24 z-[45] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[min(24rem,calc(100vw-3rem))]",
+          // Chat and Cards keep their message box or buttons at the bottom of a phone, so notices sit above those.
+          fillsPhone(pathname) && "max-sm:bottom-44"
+        )}
       >
         {notices.map((notice) => (
           <div
@@ -123,7 +148,7 @@ export function BackgroundNotices({ children }: { children: ReactNode }) {
           >
             <span className="min-w-0 flex-1">{notice.message}</span>
             {notice.onAction && notice.label ? (
-              <NoticeAction label={notice.label} onAction={notice.onAction} />
+              <NoticeAction label={notice.label} onAction={notice.onAction} onDone={() => remove(notice.id)} />
             ) : notice.href && notice.label ? (
               <Link
                 href={notice.href}
@@ -141,11 +166,7 @@ export function BackgroundNotices({ children }: { children: ReactNode }) {
               variant="ghost"
               size="icon"
               className="min-h-11 min-w-11 text-muted-foreground hover:bg-muted hover:text-foreground"
-              onClick={() =>
-                setNotices((current) =>
-                  current.filter((item) => item.id !== notice.id)
-                )
-              }
+              onClick={() => remove(notice.id)}
               aria-label="Dismiss"
             >
               ×
