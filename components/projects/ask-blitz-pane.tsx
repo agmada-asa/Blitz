@@ -350,9 +350,9 @@ export function AskBlitzLayout({
         width={paneWidth}
         header={header}
         className={cn(
-          fill && "h-dvh overflow-hidden",
+          fill && "h-[calc(100dvh-var(--window-strip))] overflow-hidden",
           fill === "above-bar" &&
-            "h-[calc(100svh-68px-env(safe-area-inset-bottom))] [--study-edge:0px] md:h-svh"
+            "h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] [--study-edge:0px] md:h-svh"
         )}
         pane={
           open ? (

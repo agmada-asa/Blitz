@@ -19,6 +19,7 @@ import { LogoMenu } from "@/components/logo-menu"
 import { SlidingPill } from "@/components/motion/sliding-pill"
 import { useNavigationStyle } from "@/components/navigation-style"
 import { useNotifications } from "@/components/notifications/notification-provider"
+import { usePanelStyle } from "@/components/panel-style"
 import { useSearchControls } from "@/components/search/search-provider"
 import { fillsPhone, isStudyRoute } from "@/lib/study-routes"
 import { cn } from "@/lib/utils"
@@ -50,6 +51,8 @@ export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname()
   const { unreadCount } = useNotifications()
   const navigation = useNavigationStyle()
+  // Read for the whole app, so a choice made in another window changes this one's panels.
+  usePanelStyle()
   const studying = isStudyRoute(pathname)
   const isFullHeightMobileRoute = studying || fillsPhone(pathname)
   const links: NavLink[] = [
@@ -91,7 +94,7 @@ export function AppShell({ children }: AppShellProps) {
   )
 
   return (
-    <div className="min-h-svh bg-background text-foreground">
+    <div className="min-h-[calc(100svh-var(--window-strip))] bg-background text-foreground">
       {/* The window's buttons go here in the Mac app, level with the page's header. */}
       <div data-window-drag="" className="fixed top-0 left-0 z-40 hidden h-19 w-19 nav-sidebar:block">
         <Link

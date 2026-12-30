@@ -64,6 +64,7 @@ import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
 import { startBundleUpdates } from "./bundle-updates.mjs"
 import {
   buttonsPlace,
+  closeMenuBar,
   followWindow,
   ownsTitleBar,
   placeButtons,
@@ -305,7 +306,7 @@ function registerIpc() {
   ipcMain.handle("desktop:place-window-buttons", (event, at) => {
     assertTrustedSender(event)
     const window = BrowserWindow.fromWebContents(event.sender)
-    if (window && ownsTitleBar) placeButtons(window, buttonsPlace(at))
+    if (window && ownsTitleBar) placeButtons(window, buttonsPlace(at, event.sender.getZoomFactor()))
   })
   ipcMain.handle("desktop:full-screen", (event) => {
     assertTrustedSender(event)
@@ -383,6 +384,7 @@ function installMenu() {
           { role: "quit" },
         ]
       : [...updateItems, { type: "separator" }, { role: "quit" }]
+  closeMenuBar(BrowserWindow.getFocusedWindow())
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { label: app.name, submenu: appMenu },

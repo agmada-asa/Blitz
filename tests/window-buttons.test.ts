@@ -21,6 +21,13 @@ test("a page can place the buttons near the window's top left, or hide them", ()
   assert.equal(buttonsPlace(null), null)
 })
 
+test("the buttons keep their middle over the same part of a zoomed page, inside the window", () => {
+  // Their middle is at (44, 39), over the middle of the sidebar and level with the header's.
+  assert.deepEqual(buttonsPlace({ x: 14, y: 32 }, 1.5), { x: 44 * 1.5 - 30, y: Math.round(39 * 1.5 - 7) })
+  assert.deepEqual(buttonsPlace({ x: 14, y: 32 }, 0.5), { x: 6, y: Math.round(39 * 0.5 - 7) })
+  assert.equal(buttonsPlace(null, 1.5), null)
+})
+
 test("anything else a page sends is refused", () => {
   for (const at of [undefined, "14,32", {}, { x: 14 }, { x: -1, y: 32 }, { x: 14, y: 900 }, { x: NaN, y: 32 }])
     assert.throws(() => buttonsPlace(at))

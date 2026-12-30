@@ -17,8 +17,20 @@ export type WindowButtonsPlace = { x: number; y: number }
  */
 export function useWindowButtons(place: WindowButtonsPlace | null): void {
   useEffect(() => {
-    // Moving them only fails while the window is closing, when it no longer matters.
-    window.blitzDesktop?.placeWindowButtons?.(place)?.catch(() => undefined)
+    const send = window.blitzDesktop?.placeWindowButtons
+    if (!send) return
+    let scale = window.devicePixelRatio
+    /** Asks for the place. It only fails while the window is closing, when it no longer matters. */
+    const ask = () => void send(place).catch(() => undefined)
+    /** Asks again once the page is zoomed, which moves everything on it but the buttons. */
+    const onResize = () => {
+      if (window.devicePixelRatio === scale) return
+      scale = window.devicePixelRatio
+      ask()
+    }
+    ask()
+    window.addEventListener("resize", onResize)
+    return () => window.removeEventListener("resize", onResize)
   }, [place])
 
   // macOS takes the buttons away in full screen, so the page stops keeping room for them.

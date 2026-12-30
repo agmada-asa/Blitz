@@ -31,7 +31,7 @@ function chatIdFromQuery(value?: string): Id<"workspaceChats"> | undefined {
 /** Fills the page with one line while what a link opens is loading, or when it is gone. */
 function ChatPageMessage({ alert = false, children }: { alert?: boolean; children: ReactNode }) {
   return (
-    <main className="flex min-h-[calc(100svh-68px-env(safe-area-inset-bottom))] items-center justify-center px-5">
+    <main className="flex min-h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] items-center justify-center px-5">
       <p className="text-base text-muted-foreground" role={alert ? "alert" : "status"}>
         {children}
       </p>

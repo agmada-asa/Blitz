@@ -525,7 +525,7 @@ export function ChatWorkspace({
         "flex min-h-0 w-full overflow-hidden",
         embedded
           ? "relative h-full"
-          : "h-[calc(100svh-68px-env(safe-area-inset-bottom))] md:h-svh"
+          : "h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] md:h-svh"
       )}
     >
       {embedded ? null : (

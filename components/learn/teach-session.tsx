@@ -817,7 +817,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     <PanelShown shown={inLesson} step={0}>
     <PaneLayout
       hidden={!inLesson}
-      className="h-dvh min-h-0 overflow-hidden text-foreground md:h-svh"
+      className="h-[calc(100dvh-var(--window-strip))] min-h-0 overflow-hidden text-foreground md:h-svh"
       open={panelOpen}
       width={panel.width}
       header={

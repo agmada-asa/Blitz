@@ -8,10 +8,19 @@
  */
 
 import { usePathname } from "next/navigation"
-import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react"
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent,
+  type ReactNode,
+} from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { useWindowButtons, type WindowButtonsPlace } from "@/hooks/use-window-buttons"
+import { isWide, subscribeWide } from "@/lib/client/wide-window"
 import { cn } from "@/lib/utils"
 
 /** How long the pointer may be off the menu before it closes, so cutting a corner doesn't close it. */
@@ -22,6 +31,9 @@ const BUTTONS_BY_SIDEBAR: WindowButtonsPlace = { x: 14, y: 32 }
 
 /** The window's buttons in the open menu, the same distance from its top and side. */
 const BUTTONS_IN_MENU: WindowButtonsPlace = { x: 22, y: 22 }
+
+/** The window's buttons above a phone's page, in the strip kept for them (`--window-strip` in `app/navigation.css`). */
+const BUTTONS_IN_STRIP: WindowButtonsPlace = { x: 10, y: 7 }
 
 /** The height of the menu's top row in pixels, matching its `pt-13`. */
 const TOP_ROW = 52
@@ -49,7 +61,8 @@ export function LogoMenu({
   const logoRef = useRef<HTMLButtonElement>(null)
   const timer = useRef<number | undefined>(undefined)
 
-  useWindowButtons(!inUse ? BUTTONS_BY_SIDEBAR : open ? BUTTONS_IN_MENU : null)
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => true)
+  useWindowButtons(!wide ? BUTTONS_IN_STRIP : !inUse ? BUTTONS_BY_SIDEBAR : open ? BUTTONS_IN_MENU : null)
 
   // Going somewhere from the menu is what it was opened for.
   if (openedOn !== pathname) {

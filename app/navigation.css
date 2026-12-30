@@ -43,6 +43,8 @@
   --page-gap: 20px;
   /* A floating header and the space around it: `pt-3`, `h-13.5` and `pb-1.5`. */
   --floating-header: 72px;
+  /* The strip kept for the window's buttons above a phone's page, further down. */
+  --window-strip: 0px;
 }
 
 .dark {
@@ -168,6 +170,33 @@
     }
     & > span:last-child {
       margin-right: calc(-1 * var(--edge));
+    }
+  }
+}
+
+/* A window without a title bar that is zoomed in far enough has a phone's page,
+   which has no place for the window's buttons. They get a strip of their own
+   above it, which also moves the window. A page as tall as the screen takes
+   `--window-strip` off its height. */
+@media (width < 48rem) {
+  html[data-window-buttons] {
+    --window-strip: 28px;
+
+    &::before {
+      content: "";
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 45;
+      height: var(--window-strip);
+      background: var(--background);
+      -webkit-app-region: drag;
+    }
+    & body {
+      padding-top: var(--window-strip);
+    }
+    /* Where the window scrolls. In a page as tall as the screen it is under the strip already. */
+    & [data-page-header]:not(.overflow-hidden *) {
+      top: var(--window-strip);
     }
   }
 }
