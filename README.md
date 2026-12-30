@@ -60,7 +60,7 @@ Blitz is built on a Mac, so Windows and Linux have had less real use.
 
 It reads PDFs with selectable text, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain text, subtitles, HTML, CSV, JSON, code files and public links.
 
-<img src="docs/images/blitz-project.png" alt="A Blitz project page with tabs for its units, practice, sources and recordings, the lesson to continue, and its list of units" width="100%">
+<img src="docs/images/blitz-project.png" alt="A Blitz project page with tabs for its units, practice, cards, labs, sources and recordings, the lesson to continue, and its list of units" width="100%">
 
 ## On your phone
 
