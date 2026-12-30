@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { nextStop, revealStops } from "../lib/reveal-text.ts"
+import { landingLength, nextStop, revealStops } from "../lib/reveal-text.ts"
 
 /** Splits a text at its stops, to read what arrives together. */
 function phrases(text: string, done = true): string[] {
@@ -124,4 +124,13 @@ test("walking the stops takes more at a time the further behind it is", () => {
   assert.equal(nextStop(stops, 20), 20)
   assert.equal(nextStop(stops, 0, 2), 10)
   assert.equal(nextStop([], 0), 0)
+})
+
+test("a reply lands at once only when it was written before it was asked for", () => {
+  const section = `${"Each layer does one job. ".repeat(16)}The next is $x`
+  assert.equal(landingLength(section, false), section.length)
+  assert.equal(section.slice(0, landingLength(section, true)).endsWith("one job."), true, "Half a formula waits")
+  assert.equal(landingLength("Each layer does", true), 0)
+  assert.equal(landingLength("Short recap.", false), 12)
+  assert.equal(landingLength("  \n", false), 0)
 })

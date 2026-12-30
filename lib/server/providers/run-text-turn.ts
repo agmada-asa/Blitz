@@ -66,6 +66,7 @@ import {
   runEngineCompaction,
   runEngineTurn,
   type EngineCompactionResult,
+  type EngineTurnRequest,
   type TurnProviderId,
 } from "./engine-turn.ts"
 import {
@@ -211,9 +212,10 @@ export interface RunProviderTextTurnRequest {
   readonly threadId?: string
   /**
    * Saved Codex or Claude Code session to copy into a new one instead of
-   * resuming `threadId`, through `throughTurnId` when given. OpenCode ignores it.
+   * resuming `threadId`, through `throughTurnId` when given. `onCopied` is told
+   * the new session's ID once it exists. OpenCode ignores it.
    */
-  readonly fork?: { readonly threadId: string; readonly throughTurnId?: string }
+  readonly fork?: EngineTurnRequest["fork"]
   /** Compacts the Codex or Claude Code thread before the turn. OpenCode ignores it. */
   readonly compactFirst?: boolean
   /** Prompt sent instead of `prompt` when `compactFirst` compacted the thread. */
@@ -1152,6 +1154,35 @@ export async function compactProviderThread(
       message: error instanceof Error ? error.message : "Unknown error",
     })
     return { compacted: false }
+  }
+}
+
+/**
+ * Deletes a saved Codex or Claude Code thread that never became part of a
+ * chat, such as a copy whose reply wasn't used.
+ *
+ * @param options.createEngine - Test seam for the engine.
+ * @returns Once it is gone, or couldn't be deleted. Never throws.
+ */
+export async function deleteProviderThread(
+  {
+    providerId,
+    workspaceDirectory,
+    threadId,
+  }: { providerId: AiProviderId; workspaceDirectory: string; threadId: string },
+  options: Pick<ProviderTextTurnOptions, "createEngine"> = {}
+): Promise<void> {
+  if (providerId !== "codex" && providerId !== "claude-code") return
+  let engine: Engine | undefined
+  try {
+    engine = (options.createEngine ?? defaultEngine)(providerId, { effortSelected: false })
+    await engine.deleteThread(threadId, { cwd: workspaceDirectory })
+  } catch (error) {
+    console.warn("A provider thread nobody uses could not be deleted", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    })
+  } finally {
+    await engine?.close().catch(() => undefined)
   }
 }
 

@@ -199,3 +199,17 @@ export function nextStop(stops: readonly number[], shown: number, behind = 8): n
   const count = stops.length - waiting
   return stops[waiting + Math.max(0, Math.ceil(count / behind) - 1)]!
 }
+
+/** The least that lands at once, in characters. Less than this is a reply that has only just begun. */
+const LANDS_FROM = 300
+
+/**
+ * Finds how much of a reply that has just been asked for is shown at once,
+ * because it was written beforehand.
+ * @returns A length of `text`, or 0 for a reply to show as it is written.
+ */
+export function landingLength(text: string, streaming: boolean): number {
+  if (!text.trim()) return 0
+  if (!streaming) return text.length
+  return text.length < LANDS_FROM ? 0 : (revealStops(text, false).at(-1) ?? 0)
+}
