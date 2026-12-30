@@ -19,6 +19,8 @@ import { ShareHost } from "@/components/share/share-host"
 import { UpdateNotice } from "@/components/update-notice"
 import { SpeechProvider } from "@/components/voice/speech-setup"
 import { WalkthroughProvider } from "@/components/walkthrough"
+import { DEFAULT_NAVIGATION, NAVIGATION_SCRIPT } from "@/lib/navigation-style"
+import { DEFAULT_PANELS, PANELS_SCRIPT } from "@/lib/panel-style"
 
 /** Default metadata used for Blitz routes. */
 export const metadata: Metadata = {
@@ -37,9 +39,17 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" data-accent="blue" suppressHydrationWarning>
+    <html
+      lang="en"
+      data-accent="blue"
+      data-navigation={DEFAULT_NAVIGATION}
+      data-panels={DEFAULT_PANELS}
+      suppressHydrationWarning
+    >
       <head>
         <script dangerouslySetInnerHTML={{ __html: accentBootstrapScript }} />
+        <script dangerouslySetInnerHTML={{ __html: NAVIGATION_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: PANELS_SCRIPT }} />
       </head>
       <body>
         <ThemeProvider>

@@ -1,9 +1,9 @@
 "use client"
 
 /**
- * Lets the learner choose Blitz's theme, accent colour and message box, and
- * whether project icons show. Settings shows the choices as a section, and the
- * walkthrough shows the same rows in a step.
+ * Lets the learner choose Blitz's theme, accent colour, navigation and panels,
+ * and whether project icons show. Settings shows the choices as a section,
+ * and the walkthrough shows the same rows over two steps.
  */
 
 import { SendIcon } from "@hugeicons/core-free-icons"
@@ -12,15 +12,11 @@ import { useTheme } from "next-themes"
 import { useSyncExternalStore, type ComponentType, type CSSProperties, type ReactNode } from "react"
 
 import { ACCENT_OPTIONS, useAccent } from "@/components/accent-provider"
-import {
-  MESSAGE_BOX_FILL,
-  MESSAGE_BOX_STYLES,
-  setMessageBoxStyle,
-  useMessageBoxStyle,
-  type MessageBoxStyle,
-} from "@/components/chat/message-box-style"
+import { BlitzLogo } from "@/components/blitz-logo"
 import { SlidingPill } from "@/components/motion/sliding-pill"
+import { NAVIGATION_STYLES, setNavigationStyle, useNavigationStyle } from "@/components/navigation-style"
 import { SectionHeading } from "@/components/page-container"
+import { PANEL_STYLES, setPanelStyle, usePanelStyle } from "@/components/panel-style"
 import {
   setIconsShown,
   useIconsShown,
@@ -30,6 +26,9 @@ import { ProjectIcon, type ProjectLook } from "@/components/projects/project-ico
 import { SettingList, SettingRow } from "@/components/settings/setting-row"
 import { SegmentedControl } from "@/components/ui/segmented-control"
 import { fadeWindow } from "@/lib/client/fade-window"
+import { isWide, subscribeWide } from "@/lib/client/wide-window"
+import type { NavigationStyle } from "@/lib/navigation-style"
+import type { PanelStyle } from "@/lib/panel-style"
 import { cn } from "@/lib/utils"
 
 /** Themes offered, named as `next-themes` stores them. */
@@ -172,14 +171,88 @@ function PictureChoice({
   )
 }
 
+/** Draws a small window with its navigation in one style, as a picture for that choice. */
+function NavigationPreview({ style }: { style: NavigationStyle }) {
+  /** What is in the window's corner: its buttons in the Mac app, and the logo everywhere else. */
+  const corner = (
+    <>
+      <span className="hidden gap-0.75 window-buttons:flex">
+        <span className="size-1.25 rounded-full bg-muted-foreground/60" />
+        <span className="size-1.25 rounded-full bg-muted-foreground/60" />
+        <span className="size-1.25 rounded-full bg-muted-foreground/60" />
+      </span>
+      <BlitzLogo size={11} className="window-buttons:hidden" />
+    </>
+  )
+  /** The page's own words, which both styles have. */
+  const lines = (
+    <>
+      <span className="block h-1.5 w-14 rounded-full bg-foreground/70" />
+      <span className="block h-1 w-full rounded-full bg-muted-foreground/30" />
+      <span className="block h-1 w-4/5 rounded-full bg-muted-foreground/30" />
+    </>
+  )
+  if (style === "sidebar")
+    return (
+      <>
+        <span className="absolute top-2 left-2 grid h-3.75 w-5.25 place-items-center">{corner}</span>
+        <span className="absolute top-6.5 left-2 flex w-5.25 flex-col items-center gap-1 rounded-full py-1.25 floating">
+          <span className="grid size-3 place-items-center rounded-full bg-brand/20">
+            <span className="size-1.25 rounded-full bg-brand" />
+          </span>
+          <span className="size-1.25 rounded-full bg-muted-foreground/60" />
+          <span className="size-1.25 rounded-full bg-muted-foreground/60" />
+          <span className="size-1.25 rounded-full bg-muted-foreground/60" />
+        </span>
+        <span className="absolute top-2 right-2.5 left-10 h-3.75 overflow-hidden rounded-full floating">
+          <span className="absolute bottom-0 left-1.5 h-0.5 w-1/2 bg-brand" />
+        </span>
+        <span className="absolute top-9 right-6 left-13 space-y-1.5">{lines}</span>
+      </>
+    )
+  return (
+    <>
+      <span className="absolute inset-x-0 top-0 h-5 border-b-2 border-muted">
+        <span className="absolute -bottom-0.5 left-0 h-0.5 w-1/2 bg-brand" />
+      </span>
+      <span className="absolute top-9 right-2 left-19 space-y-1.5">{lines}</span>
+      <span className="absolute top-1.5 left-1.5 flex w-15 flex-col gap-1.5 rounded-lg bg-popover p-1.75 shadow-md ring-1 ring-(--floating-line)">
+        <span className="mb-0.5 flex h-1.25 items-center">{corner}</span>
+        {["w-7", "w-5", "w-8", "w-6"].map((width, index) => (
+          <span key={width} className="flex items-center gap-1.25">
+            <span className={cn("size-1.5 rounded-full", index ? "bg-muted-foreground/60" : "bg-brand")} />
+            <span className={cn("h-1 rounded-full", width, index ? "bg-muted-foreground/40" : "bg-brand")} />
+          </span>
+        ))}
+      </span>
+    </>
+  )
+}
+
+/** Which of the choices to show: all of them, or one of the walkthrough's two steps of them. */
+type AppearancePart = "all" | "look" | "details"
+
 /**
  * Renders a row for each choice. Each applies and is saved as soon as it is
  * pressed. The saved theme is only known in the browser, so none is marked before then.
+ * @param part The walkthrough shows how the whole window looks first, then its details.
  */
-export function AppearanceChoices() {
+export function AppearanceChoices({ part = "all" }: { part?: AppearancePart }) {
+  return (
+    <SettingList>
+      {part === "details" ? null : <LookChoices />}
+      {part === "look" ? null : <DetailChoices />}
+    </SettingList>
+  )
+}
+
+/** Renders the choices that change the whole window: its theme, accent colour, navigation and panels. */
+function LookChoices() {
+  const panels = usePanelStyle()
   const { accent, setAccent } = useAccent()
   const { theme, setTheme } = useTheme()
-  const messageBox = useMessageBoxStyle()
+  const navigation = useNavigationStyle()
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => true)
   const mounted = useSyncExternalStore(
     () => () => undefined,
     () => true,
@@ -187,7 +260,7 @@ export function AppearanceChoices() {
   )
 
   return (
-    <SettingList>
+    <>
       <SettingRow title="Theme" stack>
         <SegmentedControl
           label="Theme"
@@ -218,51 +291,77 @@ export function AppearanceChoices() {
           ))}
         </div>
       </SettingRow>
-      <SettingRow title="Message box" stack>
-        <div role="group" aria-label="Message box" className="flex gap-3">
-          {MESSAGE_BOX_STYLES.map((option) => (
+      {/* A phone has its bar at the bottom whichever is chosen. */}
+      {wide ? (
+        <SettingRow title="Navigation" stack>
+          <div role="group" aria-label="Navigation" className="flex gap-3">
+            {NAVIGATION_STYLES.map((option) => (
+              <PictureChoice
+                key={option.value}
+                label={option.label}
+                selected={navigation === option.value}
+                onSelect={() => fadeWindow(() => setNavigationStyle(option.value))}
+              >
+                <NavigationPreview style={option.value} />
+              </PictureChoice>
+            ))}
+          </div>
+        </SettingRow>
+      ) : null}
+      <SettingRow title="Panels" stack>
+        <div role="group" aria-label="Panels" className="flex gap-3">
+          {PANEL_STYLES.map((option) => (
             <PictureChoice
               key={option.value}
               label={option.label}
-              selected={messageBox === option.value}
-              onSelect={() => setMessageBoxStyle(option.value)}
+              selected={panels === option.value}
+              onSelect={() => fadeWindow(() => setPanelStyle(option.value))}
             >
-              <MessageBoxPreview style={option.value} />
+              <PanelPreview style={option.value} header={wide && navigation === "sidebar"} />
             </PictureChoice>
           ))}
         </div>
       </SettingRow>
-      <IconChoice place="projects" title="Project icons" Preview={ProjectCardPreview} />
-      <IconChoice place="chats" title="Icons in chats" Preview={ChatRowsPreview} />
-    </SettingList>
+    </>
   )
 }
 
-/** Words of a reply for the previews, long enough to run under the box. */
-const PREVIEW_TEXT =
-  "Both sides have to prove two things: that they can send, and that they can receive. Two messages only prove that for one of them."
-
-/**
- * Draws a small message box over a reply, as a picture for one of the choices.
- * @param style The fill to show, drawn with the real box's classes.
- */
-function MessageBoxPreview({ style }: { style: MessageBoxStyle }) {
+/** Renders the choices about single parts of a page: where project icons show. */
+function DetailChoices() {
   return (
     <>
-      {/* Four lines: two above the box and two behind it, with none below, as in a chat. */}
-      <span className="mx-3 mt-2 block h-16 overflow-hidden text-[11px] leading-4 font-normal text-foreground">
-        {PREVIEW_TEXT}
-      </span>
-      <span
-        className={cn(
-          "absolute inset-x-2 bottom-2 flex h-9.5 items-center justify-end rounded-xl px-2",
-          MESSAGE_BOX_FILL[style]
-        )}
-      >
-        <span className="grid size-6 place-items-center rounded-full bg-brand text-brand-foreground">
-          <HugeiconsIcon icon={SendIcon} size={12} strokeWidth={2} />
+      <IconChoice place="projects" title="Project icons" Preview={ProjectCardPreview} />
+      <IconChoice place="chats" title="Icons in chats" Preview={ChatRowsPreview} />
+    </>
+  )
+}
+
+/** The lines of a page for the panels' previews: how far down each is and how wide, some of them behind a panel. */
+const PREVIEW_LINES = [
+  { place: "top-4 w-16", colour: "bg-foreground/75" },
+  { place: "top-9 w-26", colour: "bg-muted-foreground/45" },
+  { place: "top-14 w-20", colour: "bg-foreground/75" },
+  { place: "top-16.5 w-14", colour: "bg-brand" },
+]
+
+/**
+ * Draws a small chat with its header and message box over the page's lines, as
+ * a picture for one of the choices.
+ * @param style The panels to show, drawn with the real ones' classes.
+ * @param header Whether this learner's header is a panel too, as it is with the sidebar.
+ */
+function PanelPreview({ style, header }: { style: PanelStyle; header: boolean }) {
+  return (
+    <span data-panels={style} className="absolute inset-0">
+      {PREVIEW_LINES.map(({ place, colour }) => (
+        <span key={place} className={cn("absolute left-4 h-1.25 rounded-full", place, colour)} />
+      ))}
+      {header ? <span className="absolute inset-x-2 top-2 h-5 rounded-full floating" /> : null}
+      <span className="message-box absolute inset-x-2 bottom-2 flex h-8 items-center justify-end rounded-xl px-1.5">
+        <span className="grid size-5 place-items-center rounded-full bg-brand text-brand-foreground">
+          <HugeiconsIcon icon={SendIcon} size={11} strokeWidth={2} />
         </span>
       </span>
-    </>
+    </span>
   )
 }

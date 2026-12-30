@@ -47,7 +47,6 @@ import {
   useMentionPicker,
   type MentionPicker,
 } from "@/components/chat/mention-picker"
-import { MESSAGE_BOX_FILL, useMessageBoxStyle } from "@/components/chat/message-box-style"
 import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { MAX_MESSAGE_LENGTH, type ChatDraft } from "@/components/chat/use-chat-composer"
@@ -468,7 +467,6 @@ export function ChatComposer({
   const { queued } = view
   const voiceOn = voice.phase !== "off"
   const boxRef = useRef<HTMLDivElement>(null)
-  const boxStyle = useMessageBoxStyle()
   const queuedMentions = (queued?.attachments ?? []).flatMap(({ mention }) => mention ?? [])
   const picker = useMentionPicker({
     inputRef,
@@ -579,7 +577,6 @@ export function ChatComposer({
           ref={boxRef}
           className={cn(
             COMPOSER_BOX,
-            MESSAGE_BOX_FILL[boxStyle],
             files.dragging && "ring-2 ring-brand",
             (voiceOn || lesson?.voice?.bar) && "hidden"
           )}
@@ -657,13 +654,9 @@ export function ChatComposer({
           </div>
         </div>
       </div>
-      {/* Messages fade out before this line, so it stays readable. */}
-      <div
-        className={cn(
-          "relative bg-background pb-2 before:absolute before:inset-x-0 before:bottom-full before:-z-10 before:h-10 before:bg-linear-to-t before:from-background before:to-transparent",
-          !embedded && "md:pb-3"
-        )}
-      >
+      {/* Messages carry on under the box, and blur and fade towards the edge so this line stays readable. */}
+      <div className={cn("relative pb-2", !embedded && "md:pb-3")}>
+        <div aria-hidden="true" className="composer-fade absolute inset-x-0 -top-3 bottom-0 -z-10" />
         <div className="pointer-events-auto mx-auto min-h-6 w-full max-w-180 px-6 pt-2">
           {voiceOn ? null : <DictationStatus dictation={dictation} />}
           {files.uploading ? (

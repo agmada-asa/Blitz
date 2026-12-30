@@ -9,8 +9,8 @@
  * `convex/walkthrough.ts`), and lets Settings and the guide page reopen it with
  * `useWalkthrough().open()`. Closing it on any step records it as seen.
  *
- * The look step has the same choices as Settings › General › Appearance. The
- * agent step checks which AI agents are signed in. When none is, it can
+ * The two look steps have the same choices as Settings › General › Appearance:
+ * the whole window first, then its details. The agent step checks which AI agents are signed in. When none is, it can
  * take the learner to Settings › AI; the tour then picks up where it
  * left off the next time they open the Library. The access step after it sets
  * the level new chats start with. The full explanation lives in `BLITZ.md`,
@@ -70,8 +70,8 @@ type WalkthroughStep = {
   image?: { src: StaticImageData; alt: string }
   /** Best practices, shown as a scannable list. */
   tips?: WalkthroughTip[]
-  /** Lets the learner choose the theme, accent colour, message box and where project icons show. */
-  look?: true
+  /** Lets the learner choose the theme, accent colour, navigation and panels, or the details: where icons show. */
+  look?: "look" | "details"
   /** Shows which AI agents are signed in, and offers to connect one. */
   agents?: true
   /** Lets the learner choose the access level new chats start with. */
@@ -90,8 +90,13 @@ const STEPS: WalkthroughStep[] = [
   },
   {
     title: "Choose your look",
-    body: "You can change it later in Settings.",
-    look: true,
+    body: "Each choice shows straight away. You can change them later in Settings.",
+    look: "look",
+  },
+  {
+    title: "Choose the details",
+    body: "Where your projects' icons show.",
+    look: "details",
   },
   {
     title: "Connect your AI agent",
@@ -344,7 +349,7 @@ function WalkthroughDialog({
               <DialogDescription className="text-base leading-relaxed">{current.body}</DialogDescription>
             ) : null}
           </DialogHeader>
-          {current.look ? <AppearanceChoices /> : null}
+          {current.look ? <AppearanceChoices part={current.look} /> : null}
           {current.agents ? <AgentStatus onChecked={setAgentReady} /> : null}
           {current.access ? <NewChatAccessChoice /> : null}
           {current.tips ? (

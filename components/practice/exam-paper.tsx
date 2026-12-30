@@ -31,6 +31,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { MAX_WRITTEN_ANSWER_CHARS, type ExamAnswer } from "@/lib/exam-scoring"
 import { splitQuestion } from "@/lib/study-question"
+import { cn } from "@/lib/utils"
 
 /** The exam page's data for one paper. */
 type Session = NonNullable<FunctionReturnType<typeof api.exam.paperSession>>
@@ -49,6 +50,12 @@ type AnswerState = Record<string, AnswerValue>
 
 /** Delay after the last change before answers are saved. */
 const AUTOSAVE_DELAY_MS = 800
+
+/**
+ * A notice under the header: the header's own width and rounded while the
+ * header floats, else a full-width strip.
+ */
+const NOTICE = "bg-muted px-5 text-[15px] nav-sidebar:mx-(--page-gap) nav-sidebar:rounded-2xl"
 
 /** Joins a count and a noun, adding "s" for anything but one. */
 function plural(count: number, noun: string): string {
@@ -218,7 +225,7 @@ export function ExamPaper({
         {submitError ? (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 bg-muted px-5 py-2.5 text-[15px]"
+            className={cn(NOTICE, "flex flex-wrap items-center justify-center gap-x-4 gap-y-2 py-2.5")}
           >
             <p>{submitError}</p>
             <Button variant="brand" size="pill-sm" onClick={() => void submit(timeUp)}>
@@ -226,11 +233,11 @@ export function ExamPaper({
             </Button>
           </div>
         ) : timeUp ? (
-          <p role="status" className="bg-muted px-5 py-3 text-center text-[15px]">
+          <p role="status" className={cn(NOTICE, "py-3 text-center")}>
             Time is up. Submitting your paper.
           </p>
         ) : saveFailed ? (
-          <p role="alert" className="bg-muted px-5 py-3 text-center text-[15px]">
+          <p role="alert" className={cn(NOTICE, "py-3 text-center")}>
             Your answers aren&apos;t saving. Keep this page open; they are sent when you submit.
           </p>
         ) : null}

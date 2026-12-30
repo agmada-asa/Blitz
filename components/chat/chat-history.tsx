@@ -96,6 +96,8 @@ type ChatHistoryProps = ChatActions & {
   archivedCount?: number
   /** Every project, for each chat's project icon. Without it, chats show no icons. */
   projects?: ProjectLook[]
+  /** Whether the list starts at the window's top left corner, where the logo's menu can be. */
+  atWindowStart?: boolean
   className?: string
 }
 
@@ -364,6 +366,7 @@ export function ChatHistory({
   onOpenArchived,
   archivedCount = 0,
   projects,
+  atWindowStart = false,
   className,
   ...actions
 }: ChatHistoryProps) {
@@ -420,7 +423,10 @@ export function ChatHistory({
         className
       )}
     >
-      <div className="flex h-16 shrink-0 items-center justify-between pr-1 pl-3">
+      <div
+        data-window-drag=""
+        className={cn("flex h-16 shrink-0 items-center justify-between pr-1 pl-3", atWindowStart && "nav-menu:pl-14")}
+      >
         <h2 className="text-[30px] font-semibold tracking-tight md:text-xl">
           Chats
         </h2>

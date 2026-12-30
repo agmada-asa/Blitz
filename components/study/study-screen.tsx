@@ -55,6 +55,7 @@ export function StudyScreen({
         className={cn(
           // A card thrown to one side doesn't make the page scroll that way.
           "min-h-0 flex-1 overflow-x-hidden overflow-y-auto",
+          !top && "nav-sidebar:under-header",
           // On a tall window the bar sits just under the column, at the same height whatever is in it.
           top && actions && "md:flex-[0_1_496px]",
           centered && "grid items-center"

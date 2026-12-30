@@ -413,7 +413,7 @@ export function ListeningRoom({ projectId, audioId }: ListeningRoomProps) {
       }
     >
       <main className="flex h-full min-h-0 flex-col">
-        <div ref={transcriptRef} className="relative min-h-0 flex-1 overflow-y-auto">
+        <div ref={transcriptRef} className="relative min-h-0 flex-1 overflow-y-auto nav-sidebar:under-header">
           <section aria-label="Transcript" className="mx-auto max-w-[720px] px-3 py-5 md:px-5 md:py-9">
             {segments.map((segment, index) => {
               const active = index === activeIndex

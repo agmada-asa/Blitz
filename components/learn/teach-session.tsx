@@ -39,6 +39,7 @@ import { VoiceBar, VoiceError } from "@/components/voice/voice-conversation"
 import { useSpeech } from "@/components/voice/speech-setup"
 import { useMutation, useQuery } from "convex/react"
 import { EmptyPage } from "@/components/page-container"
+import { PageHeaderSkeleton } from "@/components/page-header"
 import { ProviderHandoffOffer } from "@/components/chat/provider-handoff-offer"
 import { useSavedChat } from "@/components/chat/use-saved-chat"
 import { TeachAskOverlay } from "@/components/learn/teach-ask-overlay"
@@ -52,7 +53,6 @@ import { flushSync } from "react-dom"
 import { PageLeaving, PageTransition } from "@/components/motion/page-transition"
 import { PanelShown } from "@/components/motion/panel-shown"
 import { dropFromAddress } from "@/hooks/use-arrival"
-import { useCarried } from "@/hooks/use-carried"
 import { useCentreGlide } from "@/hooks/use-centre-glide"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
@@ -92,6 +92,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { ArrowDownIcon } from "@/components/ui/icon"
+import { PAGE_COLUMN, PaneLayout } from "@/components/ui/pane-layout"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isHandoffReason } from "@/lib/provider-handoff"
 import { cn } from "@/lib/utils"
@@ -165,9 +166,7 @@ function UnitPage({ unitId }: { unitId: string }) {
   if (unit === undefined)
     return (
       <div role="status" aria-label="Loading the unit">
-        <div className="flex h-14 items-center border-b-[3px] border-muted px-5 md:h-[67px]">
-          <Skeleton className="h-5 w-40" />
-        </div>
+        <PageHeaderSkeleton />
         <PageTransition className="mx-auto max-w-[760px] space-y-4 px-5 pt-14">
           <Skeleton className="h-12 w-3/4" />
           <Skeleton className="h-6 w-1/2" />
@@ -217,8 +216,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
   const [sending, setSending] = useState(false)
   const [error, setError] = useState("")
-  /** The lesson and its side panel, measured so a wide panel never squeezes the lesson. */
-  const rowRef = useRef<HTMLDivElement>(null)
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const [summaryOpen, setSummaryOpen] = useState(false)
@@ -348,8 +345,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     unitTitle: unit.title,
   })
   const mainRef = useRef<HTMLElement>(null)
-  useCentreGlide(mainRef, Boolean(panel.chatOpen || panel.source))
-  const titleRef = useCarried<HTMLHeadingElement>(`unit-name:${unit.id}`)
+  const panelOpen = Boolean(panel.chatOpen || panel.source)
+  useCentreGlide(mainRef, panelOpen)
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -818,49 +815,70 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     {/* `overflow-hidden` keeps the lesson exactly one screen tall, so
         scrolling a reply into view never scrolls the page behind it. */}
     <PanelShown shown={inLesson} step={0}>
-    <div data-page="" hidden={!inLesson} className="flex h-dvh min-h-0 flex-col overflow-hidden text-foreground md:h-svh">
-      <UnitHeader
-        unit={context}
-        tab="lesson"
-        menu={inLesson ? menu : null}
-        live={voice.on}
-        find={finder.isOpen ? <FindBar find={finder} className="md:w-104" /> : undefined}
-        progress={
-          outline
-            ? sectionSegments({ outline, sectionIndex: shownIndex, taughtSectionIds, plan })
-            : []
-        }
-        onSegment={(key) => reveal(document.getElementById(`teach-section-${key}`))}
-        ask={{
-          open: panel.chatOpen,
-          onClick: () => (panel.chatOpen ? panel.closeChat() : panel.openChat()),
-        }}
-      />
-      {lessonUpdate ? (
-        <TeachUpdateNotice
-          className="mx-auto w-full max-w-[760px] shrink-0 px-5 py-2.5"
-          newFileCount={lessonUpdate.newSources.length}
-          runningFileCount={lessonUpdate.run?.sourceCount ?? 0}
-          running={updating}
-          error={
-            updateStartError ??
-            (lessonUpdate.run?.status === "failed" ? lessonUpdate.run.error : null)
+    <PaneLayout
+      hidden={!inLesson}
+      className="h-dvh min-h-0 overflow-hidden text-foreground md:h-svh"
+      open={panelOpen}
+      width={panel.width}
+      header={
+        <UnitHeader
+          unit={context}
+          tab="lesson"
+          menu={inLesson ? menu : null}
+          live={voice.on}
+          find={finder.isOpen ? <FindBar find={finder} className="md:w-104" /> : undefined}
+          progress={
+            outline
+              ? sectionSegments({ outline, sectionIndex: shownIndex, taughtSectionIds, plan })
+              : []
           }
-          blocked={running || compacting}
-          starting={startingUpdate}
-          onUpdate={() => void updateLesson()}
-          onDismiss={() => void dismissUpdateError()}
-          dismissing={dismissingUpdate}
+          onSegment={(key) => reveal(document.getElementById(`teach-section-${key}`))}
+          ask={{
+            open: panel.chatOpen,
+            onClick: () => (panel.chatOpen ? panel.closeChat() : panel.openChat()),
+          }}
         />
-      ) : null}
-      <PageTransition ref={rowRef} className="relative flex min-h-0 flex-1 overflow-x-clip">
+      }
+      notice={
+        lessonUpdate ? (
+          <TeachUpdateNotice
+            className="mx-auto w-full max-w-[760px] shrink-0 px-5 py-2.5 nav-sidebar:relative nav-sidebar:z-20 nav-sidebar:w-[calc(100%-2*var(--page-gap))] nav-sidebar:max-w-[720px] nav-sidebar:rounded-2xl nav-sidebar:floating"
+            newFileCount={lessonUpdate.newSources.length}
+            runningFileCount={lessonUpdate.run?.sourceCount ?? 0}
+            running={updating}
+            error={
+              updateStartError ??
+              (lessonUpdate.run?.status === "failed" ? lessonUpdate.run.error : null)
+            }
+            blocked={running || compacting}
+            starting={startingUpdate}
+            onUpdate={() => void updateLesson()}
+            onDismiss={() => void dismissUpdateError()}
+            dismissing={dismissingUpdate}
+          />
+        ) : null
+      }
+      pane={
+        <LessonSidePanel
+          panel={panel}
+          projectId={unit.projectId}
+          sideChatId={chat?.teachSideChatId ?? undefined}
+          voice={
+            voice.on
+              ? { ask: voice.ask, onAsked: voice.onAsked, bar: voiceBarInChat ? voiceBar : null }
+              : undefined
+          }
+        />
+      }
+    >
+      <PageTransition className={cn(PAGE_COLUMN, "relative flex min-h-0 flex-1 overflow-x-clip")}>
         <main ref={mainRef} aria-label="Lesson" className="relative min-w-0 flex-1">
-          {/* `relative` contains KaTeX's absolutely positioned accessible copies. */}
+          {/* `absolute` also contains KaTeX's absolutely positioned accessible copies. */}
           <div
             ref={scrollRef}
             onScroll={onScroll}
             className={cn(
-              "relative h-full overflow-y-auto transition-opacity duration-300",
+              "absolute inset-0 overflow-y-auto transition-opacity duration-300 nav-sidebar:under-header",
               // While the learner talks, the lesson steps back so the caption is the focus.
               (voice.session.phase === "hearing" || voice.session.phase === "thinking") && "opacity-55"
             )}
@@ -872,7 +890,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
               className="mx-auto w-full max-w-[760px] px-5 pt-8 pb-40 md:pt-14"
             >
               <header>
-                <h1 ref={titleRef} className="font-heading text-[36px] leading-[1.08] font-semibold tracking-[-0.032em] text-balance break-words md:text-[52px]">
+                <h1 className="font-heading text-[36px] leading-[1.08] font-semibold tracking-[-0.032em] text-balance break-words md:text-[52px]">
                   {unit.title}
                 </h1>
                 {received && outline ? (
@@ -1048,20 +1066,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             )}
           </div>
         </main>
-
-      <LessonSidePanel
-        panel={panel}
-        projectId={unit.projectId}
-        sideChatId={chat?.teachSideChatId ?? undefined}
-        voice={
-          voice.on
-            ? { ask: voice.ask, onAsked: voice.onAsked, bar: voiceBarInChat ? voiceBar : null }
-            : undefined
-        }
-        rowRef={rowRef}
-      />
       </PageTransition>
-    </div>
+    </PaneLayout>
     </PanelShown>
 
       {opened.has("test") ? (

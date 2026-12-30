@@ -135,7 +135,7 @@ export function MockExamPanel({ projectId }: { projectId: Id<"projects"> }) {
   return (
     <section
       aria-labelledby="mock-heading"
-      className="relative flex min-w-0 flex-col rounded-3xl bg-card p-5 ring-1 ring-border @3xl:p-6"
+      className="relative flex min-w-0 flex-col rounded-3xl bg-card p-5 ring-1 ring-border [--message-box:var(--muted)] @3xl:p-6"
       {...composer.dropArea(sending)}
     >
       {composer.dragging ? <DropOverlay message="Drop files to use in this exam" /> : null}

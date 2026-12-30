@@ -18,6 +18,7 @@ import type { SearchApp } from "@/app/api/search/app/route"
 import { api } from "@/convex/_generated/api"
 import type { Doc, Id } from "@/convex/_generated/dataModel"
 import { desktopAppAnswersLinks, isMacBrowser } from "@/lib/client/desktop-links"
+import { isWide } from "@/lib/client/wide-window"
 import type { ProjectAudioItem } from "@/lib/project-audio-types"
 import {
   chatEntries,
@@ -148,6 +149,7 @@ async function load(convex: ReturnType<typeof useConvex>): Promise<void> {
           "desktop-links": links ?? false,
           updates: Boolean(read?.updates),
           beta: read?.beta !== undefined,
+          "wide-window": isWide(),
         }),
         ...guideEntries(read?.guide ?? []),
       ]

@@ -7,7 +7,7 @@
  */
 
 import { useMutation } from "convex/react"
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import type { ChatLessonContext, LessonVoice } from "@/components/chat/chat-context"
 import type { LearningSourceSelection, SourceSelection } from "@/components/chat/source-pane"
@@ -16,9 +16,7 @@ import {
   LearningSidePane,
   type LearningSidePaneTab,
 } from "@/components/projects/learning-side-pane"
-import { PANE_LEAVE_MS } from "@/components/projects/ask-blitz-pane"
-import { ResizeHandle } from "@/components/ui/resize-handle"
-import { SidePanelLeaving } from "@/components/ui/side-panel"
+import { PANE_LEAVE_MS, SidePane } from "@/components/ui/pane-layout"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useLingering } from "@/hooks/use-lingering"
@@ -29,19 +27,9 @@ import { cutText } from "@/lib/cut-text"
 import { MAX_LESSON_SECTION_CHARACTERS } from "@/lib/lesson-passage"
 import type { SearchAsk } from "@/lib/search-ask"
 import { parseTeachSectionMarker, stripTeachMarkers, type TeachOutline } from "@/lib/teach"
-import { cn } from "@/lib/utils"
 
 /** Where the side panel's dragged width is saved in this browser. */
 const SIDE_PANE_WIDTH_KEY = "blitz.teach.sidePaneWidth"
-
-/** The side panel's narrowest width, matching its `min-w-96` class. */
-const SIDE_PANE_MIN_WIDTH = 384
-
-/**
- * Room the lesson keeps beside a dragged side panel, matching the panel's
- * `max-w-[calc(100%-30rem)]` class.
- */
-const LESSON_MIN_WIDTH = 480
 
 /** What is open beside a lesson, and the ways to change it. */
 export type LessonSidePanelState = ReturnType<typeof useLessonSidePanel>
@@ -222,26 +210,23 @@ export function useLessonSidePanel({
 
 /**
  * Renders the panel while anything is open in it: beside the lesson on a
- * computer, and over it on a smaller screen.
+ * computer, and over it on a smaller screen. Goes in the lesson's `PaneLayout`.
  *
  * @param props.sideChatId - Side chat saved with the lesson, to reopen.
  * @param props.voice - Spoken questions for the side chat, during a voice lesson.
- * @param props.rowRef - The lesson and this panel, measured so a wide panel never squeezes the lesson.
  */
 export function LessonSidePanel({
   panel,
   projectId,
   sideChatId,
   voice,
-  rowRef,
 }: {
   panel: LessonSidePanelState
   projectId: Id<"projects">
   sideChatId: Id<"workspaceChats"> | undefined
   voice: LessonVoice | undefined
-  rowRef: RefObject<HTMLDivElement | null>
 }) {
-  const { quote, followUp, askedSection, width } = panel
+  const { quote, followUp, askedSection } = panel
   const showing = useMemo(
     () => (panel.chatOpen || panel.source ? { source: panel.source, chatOpen: panel.chatOpen } : null),
     [panel.chatOpen, panel.source]
@@ -251,28 +236,7 @@ export function LessonSidePanel({
   if (!shown) return null
   const { source, chatOpen } = shown
   return (
-    <SidePanelLeaving value={leaving}>
-    <div
-      inert={leaving}
-      // The max width keeps a saved width from crowding the lesson after the window shrinks.
-      className={cn(
-        "contents lg:block lg:h-full lg:w-[min(36vw,480px)] lg:max-w-[calc(100%-30rem)] lg:min-w-96 lg:shrink-0",
-        leaving
-          ? "lg:absolute lg:inset-y-0 lg:right-0 lg:animate-out lg:duration-220 lg:ease-in lg:fill-mode-forwards lg:slide-out-to-right"
-          : "lg:relative lg:animate-in lg:duration-350 lg:ease-out lg:slide-in-from-right"
-      )}
-      style={width.width === null ? undefined : { width: width.width }}
-    >
-      {/* Only the desktop panel resizes; on smaller screens it is a full-screen dialog. */}
-      <ResizeHandle
-        label="Resize side panel"
-        min={SIDE_PANE_MIN_WIDTH}
-        max={() => (rowRef.current?.clientWidth ?? window.innerWidth) - LESSON_MIN_WIDTH}
-        onResize={width.resize}
-        onResizeEnd={width.save}
-        onReset={width.reset}
-        className="hidden lg:block"
-      />
+    <SidePane leaving={leaving}>
       <LearningSidePane
         sourceSelection={source}
         chatOpen={chatOpen}
@@ -303,7 +267,6 @@ export function LessonSidePanel({
         onClose={panel.close}
         onOpenSource={panel.showSource}
       />
-    </div>
-    </SidePanelLeaving>
+    </SidePane>
   )
 }

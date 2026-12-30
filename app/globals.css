@@ -8,6 +8,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "./theme.css";
+@import "./navigation.css";
 
 /* How everything moves: quick off the mark with a long, soft stop. Scripts use
    the same curve (`lib/client/motion.ts`). The spring runs a little past its end

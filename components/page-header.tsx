@@ -3,7 +3,7 @@
 /**
  * The one header every page inside a project, a unit or Settings has: a way
  * back, the page's title, its tabs or clock in the middle, and Ask Blitz and
- * the page's menu on the right, over a single thin progress line. On a phone
+ * the page's menu on the right, and its progress along the bottom. On a phone
  * the middle drops to its own row. Sharing it keeps leaving, asking and moving
  * between a page's parts in the same place everywhere.
  */
@@ -12,10 +12,12 @@ import Link from "next/link"
 import type { MouseEvent, ReactNode, Ref } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
+import { useHeaderArrival } from "@/components/motion/page-transition"
 import { SlidingPill } from "@/components/motion/sliding-pill"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { Button } from "@/components/ui/button"
 import { ArrowLeftIcon } from "@/components/ui/icon"
+import { Skeleton } from "@/components/ui/skeleton"
 import { rememberEverything } from "@/lib/client/motion"
 import { cn } from "@/lib/utils"
 
@@ -57,16 +59,19 @@ export function PageHeader({
 }: PageHeaderProps) {
   const Title = titleAsHeading ? "h1" : "p"
   return (
-    <header data-page-header="" className="sticky top-0 z-30 shrink-0 bg-background text-foreground">
+    <HeaderFrame segments={progress} onSegment={onSegment}>
       <div
         className={cn(
-          "grid min-h-14 items-center gap-x-2 pr-2 pl-1 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 md:pr-4 md:pl-2.5",
+          "group/row grid min-h-14 items-center gap-x-2 pr-2 pl-1 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 md:pr-4 md:pl-2.5",
+          "nav-menu:pl-17 nav-sidebar:h-13.5 nav-sidebar:min-h-0 nav-sidebar:pr-1.75 nav-sidebar:pl-1.5",
+          // Where the middle would leave the title too little room, it moves over to the buttons.
+          "md:@max-[64rem]/header:grid-cols-[minmax(0,1fr)_auto_auto] md:has-[nav>a:nth-child(5)]:@max-[76rem]/header:grid-cols-[minmax(0,1fr)_auto_auto]",
           centerInline
             ? "grid-cols-[minmax(0,1fr)_auto_auto]"
             : "grid-cols-[minmax(0,1fr)_auto]"
         )}
       >
-        <div className={cn("flex min-h-12 min-w-0 items-center gap-1", !back && "pl-4 md:pl-3.5")}>
+        <div className={cn("flex min-h-12 min-w-0 items-center gap-1", !back && "pl-4 md:pl-3.5 nav-menu:pl-1")}>
           {back ? (
             <Button asChild variant="ghost" className="size-11 shrink-0 rounded-full">
               <Link href={back.href} aria-label={`Back to ${back.label}`} title={back.label}>
@@ -74,8 +79,18 @@ export function PageHeader({
               </Link>
             </Button>
           ) : null}
-          <Title className="min-w-0 truncate text-[17px] font-semibold md:text-base">{title}</Title>
-          {meta ? <div className="ml-1.5 shrink-0 text-sm text-muted-foreground">{meta}</div> : null}
+          <Title
+            className={cn(
+              "min-w-0 truncate text-[17px] font-semibold md:text-base",
+              // Beside a wide pane there is only room for its first letters, which say nothing.
+              "md:@max-[28rem]/header:sr-only md:group-has-[nav>a:nth-child(5)]/row:@max-[37rem]/header:sr-only"
+            )}
+          >
+            {title}
+          </Title>
+          {meta ? (
+            <div className="ml-1.5 shrink-0 text-sm text-muted-foreground md:@max-[38rem]/header:hidden">{meta}</div>
+          ) : null}
         </div>
         {center ? (
           <div
@@ -91,15 +106,61 @@ export function PageHeader({
         )}
         <div className="flex shrink-0 items-center justify-end gap-1">{actions}</div>
       </div>
-      <ProgressLine segments={progress} onSegment={onSegment} />
-    </header>
+    </HeaderFrame>
   )
 }
 
 /**
- * The thin line under a header, one segment per unit, section, question or
+ * The header's shape and place, around its row and progress. With the sidebar
+ * navigation it floats over the page: a rounded bar whose bottom edge is
+ * the progress. A page that scrolls in a part of its own puts that part behind
+ * it with `nav-sidebar:under-header`. Otherwise it runs edge to edge over the progress line. What is
+ * inside it folds by the header's own width (`@container/header`), which a pane
+ * beside it changes, and not the window's.
+ */
+function HeaderFrame({
+  segments,
+  onSegment,
+  children,
+}: {
+  segments: BarSegment[]
+  onSegment?: (key: string) => void
+  children: ReactNode
+}) {
+  const barRef = useHeaderArrival<HTMLDivElement>()
+  return (
+    <header
+      data-page-header=""
+      className={cn(
+        "sticky top-0 z-30 shrink-0 bg-background text-foreground",
+        // The page passes behind the bar and shows around it, so only the bar takes presses.
+        "nav-sidebar:pointer-events-none nav-sidebar:bg-transparent nav-sidebar:px-(--page-gap) nav-sidebar:pt-3 nav-sidebar:pb-1.5"
+      )}
+    >
+      <div ref={barRef} className="@container/header relative nav-sidebar:pointer-events-auto nav-sidebar:rounded-full nav-sidebar:floating">
+        {children}
+        <ProgressLine segments={segments} onSegment={onSegment} />
+      </div>
+    </header>
+  )
+}
+
+/** Stands in for a header while its page loads. */
+export function PageHeaderSkeleton() {
+  return (
+    <HeaderFrame segments={[]}>
+      <div className="flex h-14 items-center px-5 md:h-16 nav-menu:pl-19 nav-sidebar:h-13.5">
+        <Skeleton className="h-5 w-40" />
+      </div>
+    </HeaderFrame>
+  )
+}
+
+/**
+ * The thin line along a header, one segment per unit, section, question or
  * card. Decorative: pressing a segment is a shortcut to something the page
- * also offers as an ordinary control, so it stays out of the tab order.
+ * also offers as an ordinary control, so it stays out of the tab order. Its
+ * place in a floating header is `.header-progress` in `app/navigation.css`.
  */
 function ProgressLine({
   segments,
@@ -109,7 +170,15 @@ function ProgressLine({
   onSegment?: (key: string) => void
 }) {
   return (
-    <div aria-hidden="true" className={cn("flex h-[3px]", segments.length > 24 ? "gap-px" : "gap-1")}>
+    <div
+      aria-hidden="true"
+      className={cn(
+        "header-progress flex h-[3px]",
+        segments.length > 24 ? "gap-px" : "gap-1",
+        // The line also divides a header from the page, which a floating one doesn't need.
+        !segments.length && "nav-sidebar:hidden"
+      )}
+    >
       {(segments.length ? segments : [{ key: "none", fill: 0 }]).map((segment: BarSegment) => (
         <span
           key={segment.key}
@@ -118,7 +187,10 @@ function ProgressLine({
           className={cn(
             "relative flex-1 bg-muted",
             // The line is too thin to press, so its target reaches above and below it.
-            onSegment && "cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1.5"
+            onSegment && [
+              "cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1.5",
+              "nav-sidebar:after:pointer-events-auto nav-sidebar:after:top-auto nav-sidebar:after:h-3",
+            ]
           )}
         >
           <span
@@ -153,23 +225,24 @@ export const TAB_ICON_CLASS = "size-5.5 shrink-0 md:size-4.5"
  * icon and name. On a phone or a narrow window only the open tab is named, and
  * its name slides open as its page shows.
  *
- * The two sets differ only in the window width that fits every name beside the
+ * The two sets differ only in the header width that fits every name beside the
  * page's title and buttons, spelt out in full because Tailwind reads class
  * names from the source.
  */
 const ICON_TABS = {
-  /** Up to four tabs, named from 1024px. */
+  /** Up to four tabs, named in a header from 832px wide. */
   few: {
-    tab: "lg:w-auto lg:px-3.5",
-    name: "lg:ml-2 lg:grid-cols-[1fr] lg:opacity-100",
-    opening: "lg:starting:ml-2 lg:starting:grid-cols-[1fr] lg:starting:opacity-100",
-  },
-  /** Five or six tabs, named from 1120px. In rem, as a px width would sort before `md` and lose to it. */
-  many: {
-    tab: "min-[70rem]:w-auto min-[70rem]:px-3.5",
-    name: "min-[70rem]:ml-2 min-[70rem]:grid-cols-[1fr] min-[70rem]:opacity-100",
+    tab: "@min-[52rem]/header:w-auto @min-[52rem]/header:px-3.5",
+    name: "@min-[52rem]/header:ml-2 @min-[52rem]/header:grid-cols-[1fr] @min-[52rem]/header:opacity-100",
     opening:
-      "min-[70rem]:starting:ml-2 min-[70rem]:starting:grid-cols-[1fr] min-[70rem]:starting:opacity-100",
+      "@min-[52rem]/header:starting:ml-2 @min-[52rem]/header:starting:grid-cols-[1fr] @min-[52rem]/header:starting:opacity-100",
+  },
+  /** Five or six tabs, named from 992px. */
+  many: {
+    tab: "@min-[62rem]/header:w-auto @min-[62rem]/header:px-3.5",
+    name: "@min-[62rem]/header:ml-2 @min-[62rem]/header:grid-cols-[1fr] @min-[62rem]/header:opacity-100",
+    opening:
+      "@min-[62rem]/header:starting:ml-2 @min-[62rem]/header:starting:grid-cols-[1fr] @min-[62rem]/header:starting:opacity-100",
   },
 }
 
@@ -226,7 +299,7 @@ export function HeaderTabs({
   }
   const sizes = tabs.length > 4 ? ICON_TABS.many : ICON_TABS.few
   return (
-    <nav aria-label={label} className="flex w-full rounded-full bg-muted p-1 md:w-auto">
+    <nav aria-label={label} className="flex w-full rounded-full bg-muted p-1 md:w-auto nav-sidebar:bg-transparent">
       {tabs.map((tab) => {
         const open = tab.value === current
         return (
@@ -302,14 +375,14 @@ export function AskBlitzButton({
       aria-pressed={open}
       onClick={(event) => onClick(event.currentTarget)}
       className={cn(
-        "size-11 rounded-full p-0 text-[15px] md:h-10 md:w-auto md:gap-2 md:px-4",
+        "size-11 rounded-full p-0 text-[15px] md:h-10 md:@min-[44rem]/header:w-auto md:@min-[44rem]/header:gap-2 md:@min-[44rem]/header:px-4",
         open
           ? "bg-brand/18 text-brand hover:bg-brand/25 aria-pressed:text-brand"
           : "max-md:bg-transparent"
       )}
     >
       <BlitzLogo mono size={18} className="size-4.5 text-brand" />
-      <span className="hidden md:inline">Ask Blitz</span>
+      <span className="hidden md:@min-[44rem]/header:inline">Ask Blitz</span>
     </Button>
   )
 }
