@@ -216,13 +216,14 @@
    macOS goes by the order on the page and not by what is drawn on top: a part
    that moves the window takes the presses of everything before it. Children are
    such parts too, so a header's progress, which is as tall as the header, isn't
-   one. Its segments can be pressed along the edge. */
+   one: `initial` leaves it out, while `none` would stop the header under it from
+   moving the window. Its segments can be pressed along the edge. */
 html[data-window-buttons] {
   & :is([data-page-header], [data-window-drag]) {
     -webkit-app-region: drag;
   }
   & .header-progress {
-    -webkit-app-region: none;
+    -webkit-app-region: initial;
   }
   & .header-progress > span::after,
   & [data-window-press],
