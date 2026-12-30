@@ -53,7 +53,7 @@ const MAX_CHATS_LOOKED_IN = 160
 const MESSAGES_PER_CHAT = 12
 const MESSAGES_PER_LESSON = 40
 
-/** How much of what a search may read goes to one project's lessons before its other chats are looked in. */
+/** How much of what a search may read goes on the first look in a project's lessons, so its chats get one too. */
 const LESSON_SHARE = 0.7
 
 /** Questions kept for one search. */
@@ -229,9 +229,9 @@ type Found = { hasChat: (chatId: Id<"workspaceChats">) => boolean; hasEverySecti
 
 /**
  * Reads messages with the words in them, best first, in one project's chats or
- * in all, until there is no more room. In one project it reads the best reply
- * of every lesson, then the next best of each, so none is left out because
- * others are long, and its chats before the lessons have used all the room.
+ * in all, until there is no more room. In one project it reads the best one of
+ * every lesson and then of every chat, then the next best of each, and so on,
+ * so none is left out because others are long or only have some of the words.
  */
 async function* messagesWith(
   ctx: ReadContext,
@@ -263,42 +263,43 @@ async function* messagesWith(
     // Leaves room for the messages, which are what is searched.
     if (looked >= MAX_PROJECT_CHATS || reading.bytes >= MAX_BYTES / 2) break
   }
-  /** Finds one chat's messages with the words in them, best first. */
-  const messagesOf = (chatId: Id<"workspaceChats">) =>
-    ctx.db
+  /** Starts on one chat's messages with the words in them, best first. */
+  const begin = (chatId: Id<"workspaceChats">, left: number) => ({
+    chatId,
+    left,
+    messages: ctx.db
       .query("workspaceChatMessages")
       .withSearchIndex("search_content", (q) => q.search("content", search.words).eq("chatId", chatId))
-
-  let unread = lessons.map((chatId) => messagesOf(chatId)[Symbol.asyncIterator]())
-  let depth = 0
-  /** Reads the next best reply of every lesson, round after round, while `goOn` allows another. */
-  async function* readLessons(goOn: () => boolean): AsyncGenerator<Doc<"workspaceChatMessages">> {
-    while (unread.length && depth < MESSAGES_PER_LESSON && !found.hasEverySection() && goOn()) {
-      depth += 1
-      const more: typeof unread = []
-      for (const lesson of unread) {
-        const { value, done } = await lesson.next()
-        if (done) continue
-        yield value
-        if (readEnough(reading, value)) return
-        more.push(lesson)
-      }
-      unread = more
+      [Symbol.asyncIterator](),
+  })
+  type Waiting = ReturnType<typeof begin>[]
+  /**
+   * Reads the next best message of each chat waiting, while less than `share`
+   * of the room is used. Those with more to read wait behind any it didn't reach.
+   */
+  async function* readRound(waiting: Waiting, share: number): AsyncGenerator<Doc<"workspaceChatMessages">> {
+    const again: Waiting = []
+    while (waiting.length && reading.rows < MAX_ROWS * share && reading.bytes < MAX_BYTES * share) {
+      const chat = waiting.shift()!
+      if (found.hasChat(chat.chatId)) continue
+      const { value, done } = await chat.messages.next()
+      if (done) continue
+      yield value
+      readEnough(reading, value)
+      chat.left -= 1
+      if (chat.left > 0) again.push(chat)
     }
+    waiting.push(...again)
   }
 
-  yield* readLessons(() => reading.rows < MAX_ROWS * LESSON_SHARE && reading.bytes < MAX_BYTES * LESSON_SHARE)
-  if (isFull(reading)) return
-  for (const chatId of others.slice(0, MAX_CHATS_LOOKED_IN)) {
-    let read = 0
-    for await (const message of messagesOf(chatId)) {
-      yield message
-      if (readEnough(reading, message)) return
-      read += 1
-      if (read >= MESSAGES_PER_CHAT || found.hasChat(chatId)) break
-    }
+  const inLessons = lessons.map((chatId) => begin(chatId, MESSAGES_PER_LESSON))
+  const inChats = others.slice(0, MAX_CHATS_LOOKED_IN).map((chatId) => begin(chatId, MESSAGES_PER_CHAT))
+  yield* readRound(inLessons, LESSON_SHARE)
+  while ((inLessons.length || inChats.length) && !isFull(reading)) {
+    yield* readRound(inChats, 1)
+    if (found.hasEverySection()) inLessons.length = 0
+    yield* readRound(inLessons, 1)
   }
-  yield* readLessons(() => true)
 }
 
 /** Whether a lesson reply has been taught again, so another stands in its place. */
