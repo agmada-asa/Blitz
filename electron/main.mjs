@@ -61,6 +61,14 @@ import { findRunningStack, resolveLocalConvexPorts, ServiceManager } from "./ser
 import { assertProjectPath, repositoryRoot } from "./paths.mjs"
 import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
 import { startBundleUpdates } from "./bundle-updates.mjs"
+import {
+  buttonsPlace,
+  followWindow,
+  ownsTitleBar,
+  placeButtons,
+  titleBarOptions,
+  WINDOW_BUTTONS_FLAG,
+} from "./window-buttons.mjs"
 import { ensureLocalDatabase } from "../scripts/install-home.mjs"
 
 const desktopPort = Number(process.env.BLITZ_PORT || 3008)
@@ -108,7 +116,7 @@ const updatable = !bundle || Boolean(bundle.updateFeed)
 function statusPage(message) {
   const text = message.replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   return `data:text/html;charset=utf-8,${encodeURIComponent(
-    `<!doctype html><title>Blitz</title><style>html{color-scheme:dark;height:100%}body{height:100%;margin:0;display:grid;place-items:center;background:#111;color:#999;font:14px -apple-system,sans-serif}</style><p>${text}</p>`
+    `<!doctype html><title>Blitz</title><style>html{color-scheme:dark;height:100%}body{height:100%;margin:0;display:grid;place-items:center;background:#111;color:#999;font:14px -apple-system,sans-serif;-webkit-app-region:drag}</style><p>${text}</p>`
   )}`
 }
 
@@ -130,21 +138,27 @@ function serviceOutput() {
  * @param {number} height
  */
 function appWindow(width, height) {
-  return new BrowserWindow({
+  const window = new BrowserWindow({
     width,
     height,
     minWidth: 960,
     minHeight: 640,
     icon: appIconPath,
     backgroundColor: "#111111",
+    ...titleBarOptions(),
     webPreferences: {
       preload: join(repositoryRoot(), "electron", "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      additionalArguments: updatable ? ["--blitz-updatable"] : [],
+      additionalArguments: [
+        ...(updatable ? ["--blitz-updatable"] : []),
+        ...(ownsTitleBar ? [WINDOW_BUTTONS_FLAG] : []),
+      ],
     },
   })
+  followWindow(window)
+  return window
 }
 
 /** Opens the main window straight away, showing that Blitz is starting. */
@@ -287,6 +301,15 @@ function registerIpc() {
     assertTrustedSender(event)
     checkForUpdates()
   })
+  ipcMain.handle("desktop:place-window-buttons", (event, at) => {
+    assertTrustedSender(event)
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window && ownsTitleBar) placeButtons(window, buttonsPlace(at))
+  })
+  ipcMain.handle("desktop:full-screen", (event) => {
+    assertTrustedSender(event)
+    return BrowserWindow.fromWebContents(event.sender)?.isFullScreen() ?? false
+  })
   // Whatever a file was shared with last time has read it by now.
   const shared = join(app.getPath("temp"), "blitz-shared")
   rmSync(shared, { recursive: true, force: true })
@@ -306,7 +329,8 @@ function checkForUpdates() {
 
 /**
  * Installs the app menu with the update actions: beside the standard items in
- * macOS's app menu, and in a Blitz menu in the window's menu bar elsewhere.
+ * macOS's app menu, and in a Blitz menu in the window's menu bar elsewhere,
+ * which Alt brings up.
  * The self-contained app only checks for a new release (`./bundle-updates.mjs`),
  * and has no update actions when it was built without an update feed. Others
  * can't be used while the one last chosen is running; call this again when
