@@ -13,7 +13,7 @@ Project sources go through the usual [ingestion](source-ingestion.md). Files att
 | Images | The image, up to 50 MB, or [a smaller copy](#images) |
 | Anything else | A line naming the file, which the agent can open with its own tools |
 
-A message sends at most 96,000 characters of attachment text. Every file is also copied into the agent's `attachments/` folder, with its paths in the prompt. There's no size limit except for images. A public PDF or PowerPoint link keeps its downloaded original too. Other links keep their text and the address.
+Every file is also copied into the agent's `attachments/` folder, with its paths in the prompt, and a readable one gets a text copy beside it whose passages carry their citation links. The prompt holds the passages closest to the message, not the whole file, and the agent opens the copy for the rest. A call's agent has no time for that, so there the text itself is sent, up to 96,000 characters a message. There's no size limit except for images. A public PDF or PowerPoint link keeps its downloaded original too. Other links keep their text and the address.
 
 Sending a message uses the saved document, never text supplied by the browser. A branch gets its own document records, pointing at the same originals. Deleting a chat removes the records it owned without a project. Project uploads stay until the project is deleted. The files on disk are kept either way.
 
@@ -35,12 +35,25 @@ Before a reply starts, `chatCitations.prepare` builds a manifest from attachment
 
 - **Splitting**: `sourcePassages` (`lib/citations.ts`) cuts at markers and at sentence or paragraph breaks, at most 1,800 characters each.
 - **Labels**: a page, slide or timestamp if there is one, else the nearest heading, else `Section N`. A heading never replaces a page or slide, so a `# comment` in lecture code keeps its page. Times are read only outside pages and slides.
-- **Limits**: 80 passages and 48,000 characters. Passages matching the question come first, with one kept for each source, and previously cited ones are kept for follow-ups. A lesson ranks by the section being taught (`citationFocus`), because "Next section" says nothing about the topic. Only the latest 32 attachments and 24 messages are considered.
+- **Limits**: 28 passages and 28,000 characters in a typed chat, whose agent can [open the files](#opening-the-files) for more. What the message attaches has 12 more of its own, and an attached file under 6,000 characters goes whole. Lessons and calls get 80 passages and 48,000 characters. Passages matching the question come first, with one kept for each source, and previously cited ones are kept for follow-ups. A lesson ranks by the section being taught (`citationFocus`), because "Next section" says nothing about the topic. Only the latest 32 attachments and 24 messages are considered.
 - **Books**: a source row stores at most 450 KB of text. Past that, a passage comes from its own chunk (`chunkPassages`), which knows its page.
 
 The model gets the manifest as untrusted JSON and cites `citation:ID` links. Only IDs in that reply's manifest become links, so the model can't invent a file, path or address. This proves where a citation points, not that the passage supports the claim. That's for the reader to check, which is why it's shown.
 
+A passage's ID (`lib/citable-text.ts`) is made from its file, the file's text and its place in it. The same passage has the same ID in every message, so its text is sent [only once](workspace-chat.md#long-chats). When a file's text changes, so do its IDs, and an old one can't open the wrong words.
+
 The manifest is saved before the reply streams, so reloads, retries and branches keep it. When the material can't answer a question about what it says, the prompt tells the model to say so.
+
+### Opening the files
+
+A typed chat's agent finds more than its message brought by searching and opening text copies of the module's files itself.
+
+- **Copies** (`lib/server/chat-turn/course-files.ts`): each file's text, with a `cite as [Page 8](citation:ID)` line above every passage. They're kept in the module's project folder under `attachments/course/`, written once, and written again only when a file's text changes. A chat that works in another folder gets clones of them.
+- **The list** of files goes with a chat's first message, and again only when it changes. If the copies can't be made, the chat goes on with its passages alone.
+- **What it cites from them** isn't in the manifest, so `lib/server/chat-turn/found-citations.ts` watches the reply. `chatCitations.addCited` splits the file again and adds the passage with that ID, before the text that cites it is saved. It only looks in the chat's own projects and attachments, so an ID the model made up, or one from elsewhere, is left out.
+- **How to use them** is in `COURSE_MATERIAL_RULES` (`lib/citations.ts`): answer from the passages when they cover the question, and search with one plain `grep`, because Claude Code asks the learner to approve anything longer.
+
+Lessons and calls don't do this. A lesson's session opens with the unit's whole material, and in a call nobody can wait for it.
 
 ## The reader
 
@@ -77,4 +90,4 @@ A saved HTML page is shown as text only, because drawing untrusted HTML in the a
 
 ## Tests
 
-`tests/citations.test.ts` covers passages, labels and matching for each type. `tests/citation-persistence.test.ts` runs the Convex handlers for attachments, ownership, branches and deleted sources. `tests/research-units.test.ts` checks that an imported page can be cited as soon as it lands.
+`tests/citations.test.ts` covers passages, labels and matching for each type. `tests/citation-persistence.test.ts` runs the Convex handlers for attachments, ownership, branches, deleted sources and passages the agent found itself. `tests/course-files.test.ts` covers the text copies and the watch on a reply. `tests/research-units.test.ts` checks that an imported page can be cited as soon as it lands.

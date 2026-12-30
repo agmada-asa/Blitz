@@ -564,8 +564,9 @@ test("an edited message takes the original's place in the same chat", async () =
   // The copy gave the earlier turn a new ID, which the next edit cuts at.
   await api.complete!(
     { db },
-    { chatId, messageId: again.assistantMessageId, providerSessionId: "session_b", providerTurnId: "turn_b", reply: "Fine" }
+    { chatId, messageId: again.assistantMessageId, providerSessionId: "session_b", providerTurnId: "turn_b", rulesVersion: "typed", reply: "Fine" }
   )
+  assert.equal((await db.get(chatId))?.agentRulesVersion, "typed")
   const last = db.rows.find((row) => row.content === "Two, once more")!
   const third = await sendEdit(api, db, chatId, last._id, "Two, a third time")
   assert.deepEqual(third.fork, { sessionId: "session_b", throughTurnId: "turn_1b" })
@@ -1052,6 +1053,28 @@ test("Compact now holds the session, then marks the next turn to restate", async
     { chatId, clientMessageId: "y", message: "Next section", attachments: [] }
   )) as { context: { compactFirst: boolean; restate: boolean } }
   assert.deepEqual(next.context, { compactFirst: false, restate: true })
+  // Blitz compacts a full session itself after a reply. When the runtime can't
+  // say how full it is afterwards, the old count doesn't have it compact again.
+  const full = seedChat(
+    db,
+    {
+      purpose: "teach",
+      projectId: "projects_1",
+      providerId: "claude-code",
+      providerSessionId: "s_full",
+      contextUsage: { usedTokens: 170_000, maxTokens: 200_000, percent: 85, updatedAt: 1 },
+    },
+    [{ request: "Next section", reply: "Section", turnId: "turn_1" }]
+  )
+  await api.beginCompaction!({ db }, { chatId: full.chatId })
+  await api.endCompaction!({ db }, { chatId: full.chatId, compacted: true, origin: "auto" })
+  const compacted = await db.get(full.chatId)
+  assert.equal((compacted?.contextCompactions as Array<{ origin: string }>)[0].origin, "auto")
+  const after = (await api.startTurn!(
+    { db },
+    { chatId: full.chatId, clientMessageId: "z", message: "Next section", attachments: [] }
+  )) as { context: { compactFirst: boolean; restate: boolean } }
+  assert.deepEqual(after.context, { compactFirst: false, restate: true })
   // OpenCode sessions cannot be compacted.
   const other = seedChat(
     db,

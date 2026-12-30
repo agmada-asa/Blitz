@@ -18,6 +18,7 @@ import {
   type WorkspaceChatRequest,
 } from "../workspace-chat.ts"
 import type { NativeImages, TurnImage } from "./attachments.ts"
+import type { TurnCitations } from "./citations.ts"
 import type { createTurnEvents } from "./events.ts"
 import type { StartedTurn } from "./functions.ts"
 import type { SessionPlan, TurnPrompts } from "./session.ts"
@@ -151,6 +152,7 @@ export function createAttemptRunner(options: {
               access,
               additionalInstructions: workspace.additionalInstructions,
               workingProjectId: workspace.workingProjectId,
+              spoken: input.spoken === true,
             })),
         // The chat stays on Plan when it moves to a provider without plan
         // mode, which asks first instead, so it applies again on return. An
@@ -196,8 +198,10 @@ type ReplyOptions = {
   turn: StartedTurn
   plan: SessionPlan
   prompts: TurnPrompts
-  /** The part of every prompt that lists what the reply can cite. */
-  citations: string
+  /** What each prompt lists for the reply to cite. */
+  citations: TurnCitations
+  /** Blitz's rules, when a session that carries on may have been given others. */
+  rules: string | undefined
   native: NativeImages
   /** The attempt so far, as the turn's events record it. */
   attempt: ReturnType<typeof createTurnEvents>["state"]
@@ -211,8 +215,13 @@ async function firstAttempt(options: ReplyOptions): Promise<CardChatResult> {
   const { run, turn, plan, prompts, citations, native, attempt } = options
   /** Starts a new session from the chat's transcript. */
   const replay = async (): Promise<CardChatResult> =>
-    run(`${await prompts.withReplay()}\n\n${citations}`)
-  const prompt = `${plan.prompt}\n\n${citations}`
+    run(`${await prompts.withReplay()}\n\n${citations.whole}`)
+  // The rules go after the message, where a move to another provider leaves them out.
+  const prompt = [
+    plan.prompt,
+    plan.restated ? citations.whole : citations.carriedOn,
+    ...(options.rules ? [options.rules] : []),
+  ].join("\n\n")
   try {
     return await run(prompt, {
       ...(plan.threadId ? { threadId: plan.threadId } : {}),
@@ -221,7 +230,7 @@ async function firstAttempt(options: ReplyOptions): Promise<CardChatResult> {
       ...(plan.compactFirst
         ? {
             compactFirst: true,
-            compactedPrompt: `${prompts.teachPrompt(true, { afterCompaction: true })}\n\n${citations}`,
+            compactedPrompt: `${prompts.teachPrompt(true, { afterCompaction: true })}\n\n${citations.whole}`,
           }
         : {}),
       ...(plan.rewindBeforeTurnId ? { rewindBeforeTurnId: plan.rewindBeforeTurnId } : {}),
@@ -285,7 +294,7 @@ export async function runReply(
       images: [],
       compactFirst: true,
       compactedPrompt: options.teach
-        ? `${prompts.teachPrompt(true, { afterCompaction: true, message: continuation })}\n\n${options.citations}`
+        ? `${prompts.teachPrompt(true, { afterCompaction: true, message: continuation })}\n\n${options.citations.whole}`
         : continuation,
     })
     return { result, carriedText }

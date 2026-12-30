@@ -819,6 +819,8 @@ export default defineSchema({
     agentPlanFirst: v.optional(v.boolean()),
     /** Version of the app-owned interactive tool set attached to the provider session. */
     agentRequestToolsVersion: v.optional(v.number()),
+    /** Which of Blitz's rules the saved session was last given; absent when that isn't known. */
+    agentRulesVersion: v.optional(v.string()),
     /** Manual history state. Optional keeps chats created before this feature readable. */
     isUnread: v.optional(v.boolean()),
     isPinned: v.optional(v.boolean()),

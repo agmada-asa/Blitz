@@ -1355,6 +1355,8 @@ export const complete = mutation({
     providerTurnId: v.optional(v.string()),
     codexThreadId: v.optional(v.string()),
     codexTurnId: v.optional(v.string()),
+    /** Which of Blitz's rules the turn ran with; absent for a lesson. */
+    rulesVersion: v.optional(v.string()),
     reply: v.string(),
     thought: v.optional(v.string()),
     durationMs: v.optional(v.number()),
@@ -1421,6 +1423,7 @@ export const complete = mutation({
             ),
           }
         : {}),
+      ...(args.rulesVersion ? { agentRulesVersion: args.rulesVersion } : {}),
       codexContextReady: true,
       providerHandoff: undefined,
       status: "idle",
@@ -1649,11 +1652,13 @@ export const beginCompaction = mutation({
   },
 })
 
-/** Ends a Compact now request, recording the compaction when it ran. */
+/** Frees a session held by `beginCompaction`, recording the compaction when it ran. */
 export const endCompaction = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     compacted: v.boolean(),
+    /** `auto` when Blitz compacted a full session by itself; otherwise the learner asked. */
+    origin: v.optional(v.union(v.literal("manual"), v.literal("auto"))),
     usage: v.optional(contextUsageFields),
   },
   handler: async (ctx, args) => {
@@ -1666,11 +1671,12 @@ export const endCompaction = mutation({
         ? {
             contextCompactions: withCompaction(chat, {
               at: Date.now(),
-              origin: "manual",
+              origin: args.origin ?? "manual",
               ...(fromPercent !== undefined ? { fromPercent } : {}),
             }),
             contextRestatePending: true,
-            ...(args.usage ? { contextUsage: args.usage } : {}),
+            // The old count would have the next turn compact all over again.
+            contextUsage: args.usage,
           }
         : {}),
     })

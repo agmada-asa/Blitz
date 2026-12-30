@@ -112,6 +112,7 @@ export async function POST(request: Request): Promise<Response> {
           access,
           additionalInstructions,
           workingProjectId,
+          spoken: body.spoken === true,
         }),
       },
       {

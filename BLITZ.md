@@ -201,6 +201,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - Plan and Auto need Claude Code or Codex. On OpenCode and Antigravity, a chat on either asks first.
 - When the agent asks, you can allow it once, accept all its edits from then on, or allow that exact command for the rest of the chat.
 - While a reply is being written you can pause it, or write another message to send next.
+- When a chat gets long, Blitz summarises the earlier part for the agent so it has room to carry on. It does this after a reply, while you read. If you send a message before it's done, the reply says **Compacting the chat** while it waits. Your messages all stay in the chat.
 - In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu.
 - Chats can be shown by date or by project, with each day or project as one block. Under a day, each chat shows its project's icon and name. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
 - If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.

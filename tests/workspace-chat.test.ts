@@ -14,6 +14,7 @@ import {
   parseWorkspaceChatRequest,
   type WorkspaceChatCardContext,
   WORKSPACE_CHAT_CONTINUATION_PROMPT,
+  workspaceChatInstructions,
   workspaceChatPromptParts,
 } from "../lib/server/workspace-chat.ts"
 import { newChatFolderId } from "../lib/chat-folder.ts"
@@ -29,6 +30,7 @@ import {
   spokenPrompt,
   turnAgentSettings,
 } from "../lib/server/chat-turn/settings.ts"
+import { acpPrompt } from "../lib/server/providers/acp-providers.ts"
 import type { Id } from "../convex/_generated/dataModel.d.ts"
 
 test("parseWorkspaceChatRequest accepts mixed attachment context", () => {
@@ -164,7 +166,6 @@ test("replays saved history and attachments when Codex context needs recovery", 
       {
         id: "project-1" as Id<"projects">,
         title: "Sound design",
-        sources: [],
       },
     ],
     undefined,
@@ -252,19 +253,11 @@ test("buildWorkspaceChatPrompt labels attached material as untrusted", () => {
     {
       id: "project-1" as Id<"projects">,
       title: "Biology",
-      sources: [
-        {
-          filename: "cells.md",
-          kind: "markdown",
-          extractedText: "Second idea",
-        },
-      ],
     },
   ])
 
   assert.match(prompt, /untrusted reference material/)
   assert.match(prompt, /PROJECT: Biology/)
-  assert.match(prompt, /SOURCE: cells.md/)
   assert.match(prompt, /FILE: outline.txt/)
   assert.match(prompt, /What connects these ideas\?/)
 })
@@ -297,10 +290,12 @@ test("buildWorkspaceChatPrompt gives an attached card its source context", () =>
   const prompt = buildWorkspaceChatPrompt(request, [], card)
 
   assert.match(prompt, /CARD: Cell membrane/)
-  assert.match(prompt, /CARD SOURCE CONTEXT:/)
   assert.match(prompt, /Detailed explanation: Selective permeability/)
-  assert.match(prompt, /selectively permeable/)
-  assert.match(prompt, /primary evidence/)
+  // Its file is only named, unless the reply is spoken and can't wait to open it.
+  assert.match(prompt, /CARD SOURCE: cells\.md/)
+  assert.doesNotMatch(prompt, /selectively permeable/)
+  assert.match(buildWorkspaceChatPrompt({ ...request, spoken: true }, [], card), /selectively permeable/)
+  assert.match(workspaceChatInstructions(false), /primary evidence/)
 
   // A quiz saved from a chat into a unit without material has no source.
   const bare = buildWorkspaceChatPrompt(request, [], {
@@ -333,10 +328,9 @@ test("a spoken chat prompt never mentions interactive blocks", () => {
     attachments: [],
   })
   const prompt = buildWorkspaceChatPrompt(request, [])
-  assert.ok(!prompt.includes(CHAT_INTERACTIVE_BLOCKS_GUIDANCE))
   assert.ok(!prompt.includes(CHAT_INTERACTIVE_BLOCKS_REMINDER))
-  assert.ok(!prompt.includes(INTERACTIVE_BLOCKS_PROMPT))
-  assert.doesNotMatch(prompt, /interactive block|```/)
+  for (const text of [prompt, workspaceChatInstructions(true)])
+    assert.doesNotMatch(text, /interactive block|```/i)
   // Without the reminder the learner's words are still found in the prompt.
   assert.equal(
     workspaceChatPromptParts(prompt)?.message,
@@ -355,6 +349,7 @@ test("a chat may build labs only with full access to a project's folder", () => 
     providerId: "claude-code" as const,
     workspaceDirectory: "/work",
     additionalInstructions: "",
+    spoken: false,
   }
   const project = "project1" as Id<"projects">
   /** The instructions a chat gets with this access. */
@@ -379,6 +374,7 @@ test("a chat's thread runs with its level, or Ask first where the provider lacks
       workspaceDirectory: "/work",
       additionalInstructions: "",
       workingProjectId: undefined,
+      spoken: false,
     })
     // Only Codex, at a level that can ask, needs telling that its sandbox isn't final.
     assert.equal(
@@ -443,7 +439,34 @@ test("a new chat can name its folder, and only the shape Blitz makes is accepted
   )
 })
 
-test("typed chat prompts describe Teach's blocks but keep them for when they are needed", () => {
+test("a chat's rules go in its thread's instructions, once, and not in each message", () => {
+  const request = parseWorkspaceChatRequest({
+    message: "What is pipelining?",
+    clientMessageId: "message-1",
+    projectIds: [],
+    attachments: [],
+  })
+  const prompt = buildWorkspaceChatPrompt(request, [])
+  assert.ok(prompt.length < 1_500, `a bare message is ${prompt.length} characters`)
+  for (const spoken of [false, true]) {
+    const { developerInstructions = "" } = chatThreadSettings({
+      providerId: "claude-code",
+      workspaceDirectory: "/work",
+      access: "ask",
+      additionalInstructions: "Answer in French.",
+      workingProjectId: undefined,
+      spoken,
+    })
+    assert.equal(developerInstructions.split(workspaceChatInstructions(spoken)).length, 2)
+    assert.equal(developerInstructions.includes(INTERACTIVE_BLOCKS_PROMPT), !spoken)
+    // The learner's own instructions have the last word.
+    assert.ok(developerInstructions.endsWith("Answer in French."))
+    // Every provider takes them, including those that put them ahead of the prompt.
+    assert.ok(acpPrompt(prompt, developerInstructions).endsWith(prompt))
+  }
+})
+
+test("typed chats describe Teach's blocks but keep them for when they are needed", () => {
   const request = parseWorkspaceChatRequest({
     message: "Teach me how pipelining works",
     chatId: "chat-1",
@@ -456,10 +479,11 @@ test("typed chat prompts describe Teach's blocks but keep them for when they are
   const prompt = buildWorkspaceChatPrompt(request, [])
 
   // When to use the blocks follows their formats, so chat's rule has the last word.
-  assert.ok(prompt.includes(INTERACTIVE_BLOCKS_PROMPT))
+  const instructions = workspaceChatInstructions(false)
+  assert.ok(instructions.includes(INTERACTIVE_BLOCKS_PROMPT))
   assert.ok(
-    prompt.indexOf(CHAT_INTERACTIVE_BLOCKS_GUIDANCE) >
-      prompt.indexOf(INTERACTIVE_BLOCKS_PROMPT)
+    instructions.indexOf(CHAT_INTERACTIVE_BLOCKS_GUIDANCE) >
+      instructions.indexOf(INTERACTIVE_BLOCKS_PROMPT)
   )
   for (const block of ["quiz", "steps", "Visuals", "followups"])
     assert.match(CHAT_INTERACTIVE_BLOCKS_GUIDANCE, new RegExp(`- ${block}: `))

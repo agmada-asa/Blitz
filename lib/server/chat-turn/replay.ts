@@ -48,10 +48,7 @@ export async function replayedChatPrompt(
     missingProjectIds.map(async (projectId) => {
       try {
         return (
-          await client.query(getProjectContext, {
-            projectIds: [projectId],
-            question: request.message,
-          })
+          await client.query(getProjectContext, { projectIds: [projectId] })
         )[0]
       } catch {
         return undefined

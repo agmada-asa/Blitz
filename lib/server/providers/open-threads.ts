@@ -8,9 +8,14 @@
  * takes closes itself after `OPEN_THREAD_TTL_MS`. A turn whose settings or
  * saved thread differ closes the open one and starts its own, so reuse never
  * changes what a turn runs with, and two runtimes never hold one conversation.
- * Typing or pressing Talk also opens a thread here before its turn is sent. The pool
- * lives on `globalThis` so the chat and prewarm routes share it within one
- * server process, across hot reloads.
+ * Typing or pressing Talk also opens a thread here before its turn is sent.
+ *
+ * Between turns a waiting thread can also be worked on (`workOnOpenThread`),
+ * which is how a full chat is compacted after its reply. The chat's next turn
+ * waits for that work, and so does closing the thread.
+ *
+ * The pool lives on `globalThis` so the chat and prewarm routes share it within
+ * one server process, across hot reloads.
  */
 
 import type { Engine, Thread, ThreadOptions } from "agent-engines"
@@ -63,13 +68,24 @@ type Entry = {
   readonly onUnused?: () => void | Promise<void>
 }
 
+/** Work being done on a waiting thread between its chat's turns. */
+type ThreadWork = {
+  readonly entry: Entry
+  /** Settles once the thread is free again. Never rejects. */
+  done: Promise<void>
+  /** Whether a turn has come for the chat since the work began. */
+  wanted: boolean
+}
+
 const OPEN_KEY = Symbol.for("blitz.open-threads")
 const CLOSING_KEY = Symbol.for("blitz.closing-threads")
 const CLAIMED_KEY = Symbol.for("blitz.claimed-threads")
+const WORK_KEY = Symbol.for("blitz.thread-work")
 type GlobalWithThreads = typeof globalThis & {
   [OPEN_KEY]?: Map<string, Entry>
   [CLOSING_KEY]?: Map<string, Promise<void>>
   [CLAIMED_KEY]?: Set<string>
+  [WORK_KEY]?: Map<string, ThreadWork>
 }
 
 /** Returns the process-wide open threads, keyed by chat. */
@@ -93,6 +109,12 @@ function claimedChats(): Set<string> {
   return (target[CLAIMED_KEY] ??= new Set())
 }
 
+/** Work under way on chats' threads, keyed by chat. It outlives its entry when another chat takes the entry's place. */
+function threadWork(): Map<string, ThreadWork> {
+  const target = globalThis as GlobalWithThreads
+  return (target[WORK_KEY] ??= new Map())
+}
+
 /** Resolves with the operation, or undefined once `ms` pass or it fails. */
 function within<T>(operation: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -111,11 +133,16 @@ function remove(key: string, entry: Entry): void {
 }
 
 /**
- * Closes an entry's runtime, now or as soon as it has opened. Resolves within
- * a short bound, so a caller can wait for the conversation to be let go.
+ * Closes an entry's runtime, now or as soon as it has opened and any work on
+ * its thread is done. Resolves within a short bound, so a caller can wait for
+ * the conversation to be let go.
  */
 async function close(entry: Entry): Promise<void> {
-  const closing = entry.opening.then(({ engine }) => engine.close())
+  const closing = entry.opening.then(async ({ engine }) => {
+    const work = [...threadWork().values()].find((item) => item.entry === entry)
+    await work?.done
+    await engine.close()
+  })
   await within(closing, CLOSE_TIMEOUT_MS)
 }
 
@@ -226,6 +253,60 @@ function matches(entry: Entry, match: OpenThreadMatch): boolean {
 export function hasOpenThread(key: string, match: OpenThreadMatch): boolean {
   const entry = threads().get(key)
   return entry !== undefined && matches(entry, match)
+}
+
+/**
+ * Works on a chat's waiting thread before its next turn. The thread stays in
+ * the pool meanwhile; a turn must wait for `openThreadWork` before taking it.
+ * Does nothing when the chat has no thread waiting that has run a turn.
+ *
+ * @param key - The chat's key.
+ * @param work - Given the thread, and a check for whether a turn has come for
+ *   the chat since. Resolves with whether the thread can still be used; one
+ *   that can't, or work that fails, closes it.
+ * @returns Once the thread is free again. Never rejects.
+ */
+export async function workOnOpenThread(
+  key: string,
+  work: (thread: Thread, wanted: () => boolean) => Promise<boolean>
+): Promise<void> {
+  const entry = threads().get(key)
+  if (!entry || entry.fresh || threadWork().has(key)) return
+  const item: ThreadWork = { entry, wanted: false, done: Promise.resolve() }
+  threadWork().set(key, item)
+  item.done = (async () => {
+    let usable = false
+    try {
+      const { thread } = await entry.opening
+      usable = await work(thread, () => item.wanted)
+    } catch {
+      // The thread's state is unknown, so the next turn opens its own.
+    }
+    // First, because closing waits for the work on the thread.
+    threadWork().delete(key)
+    if (usable) return
+    remove(key, entry)
+    await close(entry)
+  })()
+  await item.done
+}
+
+/**
+ * The work under way on a chat's thread, for its next turn to wait for.
+ *
+ * @param key - The chat's key.
+ * @returns A promise that never rejects, or undefined when the thread is free.
+ */
+export function openThreadWork(key: string): Promise<void> | undefined {
+  const item = threadWork().get(key)
+  if (!item) return undefined
+  item.wanted = true
+  return item.done
+}
+
+/** Whether a chat's thread is being worked on, so nothing else may open the conversation. */
+export function isOpenThreadBusy(key: string): boolean {
+  return threadWork().has(key)
 }
 
 /**

@@ -15,7 +15,8 @@ import { replayedAnnotationsText } from "../lib/annotation-links"
 import { chatAutonomy } from "../lib/chat-access"
 import { isChatFolderId } from "../lib/chat-folder"
 import { MAX_REPLAY_ATTACHMENTS } from "../lib/chat-replay"
-import { shouldCompactBeforeTurn } from "../lib/context-usage"
+import { MAX_SAVED_ATTACHMENT_CHARACTERS } from "../lib/citable-text"
+import { isLessonFull } from "../lib/context-usage"
 import { cutText } from "../lib/cut-text"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { requestText } from "../lib/chat-request-text"
@@ -46,8 +47,6 @@ const MAX_REPLAY_MESSAGE_CHARACTERS = 32_000
 const MAX_REPLAY_MESSAGES = 24
 /** Maximum inline context text returned when a Codex thread needs recovery. */
 const MAX_REPLAY_ATTACHMENT_CHARACTERS = 96_000
-/** Maximum text saved for one attachment. */
-const MAX_ATTACHMENT_CHARACTERS = 48_000
 
 type Chat = Doc<"workspaceChats">
 type Message = Doc<"workspaceChatMessages">
@@ -250,7 +249,7 @@ function teachContextPlan(
     chat.codexContextReady === true
   const compactFirst =
     hasSession &&
-    shouldCompactBeforeTurn(chat.contextUsage, {
+    isLessonFull(chat.contextUsage, {
       canCompact: providerThreadFeatures(provider).compact,
       restatedLastTurn: Boolean(
         lastReply && chat.contextRestatedMessageId === lastReply._id
@@ -738,7 +737,7 @@ async function saveAttachments(
     const text =
       cutText(
         attachment.text?.trim() || document?.text.trim() || "",
-        MAX_ATTACHMENT_CHARACTERS
+        MAX_SAVED_ATTACHMENT_CHARACTERS
       ) || undefined
     const mimeType =
       attachment.mimeType ??

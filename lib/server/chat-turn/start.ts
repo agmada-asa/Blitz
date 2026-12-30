@@ -42,7 +42,7 @@ export type TurnContext = {
   native: NativeImages
   /** The study card attached to this message, if any. */
   card: WorkspaceChatCardContext | undefined
-  /** Projects attached to this message, with the sources that suit it. */
+  /** Projects attached to this message. */
   projects: WorkspaceChatProjectContext[]
   /** What to search the course material for. */
   searches: string[]
@@ -77,10 +77,7 @@ export async function loadTurnContext(
     : undefined
   const searches = chatSearches(input.message, input.annotations, card)
   const projects = input.projectIds.length
-    ? await client.query(getProjectContext, {
-        projectIds: input.projectIds,
-        question: searches[0],
-      })
+    ? await client.query(getProjectContext, { projectIds: input.projectIds })
     : []
   const modelSettings = await loadSavedAiModelSettings(client)
   return {

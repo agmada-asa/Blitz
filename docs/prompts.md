@@ -10,7 +10,8 @@ change together; this page is the map.
 | --- | --- | --- |
 | Teaching voice for lessons, questions, and tutor replies | `lib/teaching-voice.ts` | Teach, practice questions, chat, podcasts, project agents |
 | Interactive blocks: quiz (choice, cloze, ordering, matching, code output), steps, viz, graph, followups | `INTERACTIVE_BLOCKS_PROMPT` in `lib/interactive-blocks.ts`; see [interactive blocks](interactive-blocks.md) | Teach, chat |
-| Citation links to supplied passages | `citationPrompt` in `lib/citations.ts` | Teach, chat |
+| Citation links to supplied passages | `citationPrompt` in `lib/citations.ts` | Teach, calls |
+| Using and citing the course's files, for an agent that can open them | `COURSE_MATERIAL_RULES`, with each message's `closestPassagesPrompt`, in `lib/citations.ts` | Typed chat |
 
 Prompts that carry learner material mark it as untrusted reference text,
 never instructions. Most fence it between explicit `BEGIN`/`END` markers;
@@ -37,6 +38,7 @@ podcast scripts use `SOURCE:` lines and `<source>` tags, and narration
 
 | Instructions | Where |
 | --- | --- |
+| How chats answer, with the interactive block formats | `workspaceChatInstructions` in `lib/server/workspace-chat.ts` |
 | Project folder rules for chat agents and Teach workspaces | `projectAgentInstructions` in `lib/server/project-agent.ts` |
 | Provider execution and sandbox notes | `providerExecutionInstructions` in `lib/provider-execution.ts` |
 | Approval and question requests shown in the composer | `lib/server/agent-request.ts` |

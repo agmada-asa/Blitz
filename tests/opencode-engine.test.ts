@@ -10,6 +10,7 @@ import { test } from "node:test"
 import type { AgentRequest } from "agent-engines"
 
 import { CardChatError, type CardChatEvent } from "../lib/server/card-chat.ts"
+import { MAX_ACP_INSTRUCTIONS_LENGTH } from "../lib/server/providers/acp-providers.ts"
 import { OPENCODE_AGENT_NAME } from "../lib/server/providers/opencode.ts"
 import {
   runProviderTextTurn,
@@ -349,7 +350,7 @@ test("OpenCode turns with approvals off refuse permission requests without askin
 test("OpenCode refuses a workspace-only sandbox and oversized instructions before starting", async () => {
   for (const request of [
     { sandbox: "workspace-write" as const },
-    { developerInstructions: "x".repeat(16_001) },
+    { developerInstructions: "x".repeat(MAX_ACP_INSTRUCTIONS_LENGTH + 1) },
   ]) {
     const peer = new FakeOpenCode()
     const { result } = await run(peer, request)

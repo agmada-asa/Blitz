@@ -5,7 +5,7 @@ import { existsSync } from "node:fs"
 import test from "node:test"
 
 import { BLITZ_GUIDE_PATH, BLITZ_GUIDE_PROMPT, readBlitzGuide } from "../lib/server/blitz-guide.ts"
-import { buildWorkspaceChatPrompt, parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
+import { workspaceChatInstructions } from "../lib/server/workspace-chat.ts"
 
 test("the guide exists where the prompt says it is", async () => {
   assert.ok(existsSync(BLITZ_GUIDE_PATH), `missing ${BLITZ_GUIDE_PATH}`)
@@ -22,14 +22,7 @@ test("the guide names the screens and settings the app shows", async () => {
   }
 })
 
-test("workspace chat prompts point the agent at the guide", () => {
-  const request = parseWorkspaceChatRequest({
-    message: "How do I add a past paper?",
-    chatId: "chat-1",
-    clientMessageId: "message-1",
-    projectIds: [],
-    attachments: [],
-  })
-  const prompt = buildWorkspaceChatPrompt(request, [])
-  assert.ok(prompt.includes(BLITZ_GUIDE_PROMPT))
+test("workspace chats point the agent at the guide", () => {
+  for (const spoken of [false, true])
+    assert.ok(workspaceChatInstructions(spoken).includes(BLITZ_GUIDE_PROMPT))
 })

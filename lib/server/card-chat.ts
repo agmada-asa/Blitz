@@ -101,6 +101,15 @@ export interface CardChatNoticeEvent {
   readonly notice: TurnNotice
 }
 
+/**
+ * The reply is waiting while the thread's context is compacted. Followed by
+ * `compacted`, unless the compaction failed and the reply went on without it.
+ */
+export interface CardChatCompactingEvent {
+  /** Discriminator for the start of a compaction. */
+  readonly type: "compacting"
+}
+
 /** The runtime compacted the thread's context, on Blitz's request or by itself. */
 export interface CardChatCompactedEvent {
   /** Discriminator for context compaction. */
@@ -179,6 +188,7 @@ export type CardChatEvent =
   | CardChatCompletionEvent
   | CardChatErrorEvent
   | CardChatNoticeEvent
+  | CardChatCompactingEvent
   | CardChatCompactedEvent
   | CardChatRewoundEvent
 

@@ -28,13 +28,18 @@ export async function syncTurnArtifacts(
   }
 }
 
-/** Saves the whole reply and marks its turn complete, with the session it ran in. */
+/**
+ * Saves the whole reply and marks its turn complete, with the session it ran in.
+ *
+ * @param rulesVersion - Which rules that session now has; undefined for a lesson.
+ */
 export async function completeTurn(
   client: ConvexHttpClient,
   ids: { chatId: Id<"workspaceChats">; messageId: Id<"workspaceChatMessages"> },
   providerId: AiProviderId,
   reply: string,
-  result: CardChatResult
+  result: CardChatResult,
+  rulesVersion: string | undefined
 ): Promise<void> {
   await client.mutation(completeWorkspaceTurn, {
     ...ids,
@@ -44,6 +49,7 @@ export async function completeTurn(
     ...(providerId === "codex"
       ? { codexThreadId: result.threadId, codexTurnId: result.turnId }
       : {}),
+    ...(rulesVersion ? { rulesVersion } : {}),
     reply,
     thought: result.thought,
     durationMs: result.durationMs,

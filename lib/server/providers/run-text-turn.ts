@@ -62,6 +62,7 @@ import {
   type EngineProviderId,
 } from "./engines.ts"
 import {
+  compactThreadIfFull,
   runEngineCompaction,
   runEngineTurn,
   type EngineCompactionResult,
@@ -77,8 +78,11 @@ import {
 import {
   hasOpenThread,
   holdOpenThread,
+  isOpenThreadBusy,
   openThreadSettings,
+  openThreadWork,
   takeOpenThread,
+  workOnOpenThread,
   type OpenThread,
 } from "./open-threads.ts"
 import {
@@ -1073,6 +1077,8 @@ export async function openProviderThread(
     // The last turn may have left this very thread open.
     if (hasOpenThread(key, { settings, ...(threadId ? { threadId } : {}) }))
       return true
+    // A second runtime mustn't open a conversation that is being compacted.
+    if (isOpenThreadBusy(key)) return false
     const held = holdableEngine(providerId, effortSelected, options)
     const opened = held.engine
     engine = opened
@@ -1149,20 +1155,88 @@ export async function compactProviderThread(
   }
 }
 
+/**
+ * Compacts the thread a chat's last reply left open, if its next message might
+ * not fit, so that message doesn't wait for it. Call it once the reply is
+ * finished, without waiting for it. A chat whose thread isn't open is left to
+ * the runtime, which compacts by itself during a turn.
+ *
+ * @param key - The chat's open-thread key, which its turns pass as `openThreadKey`.
+ * @param onCompacted - Told which thread a compaction was tried on, before the
+ *   chat's next turn can use it. A branch shares its source's key, so it may
+ *   not be the thread of the reply that asked.
+ * @returns Once the thread is free again. Never throws.
+ */
+export async function compactAfterReply(
+  key: string,
+  onCompacted?: (threadId: string) => void
+): Promise<void> {
+  await workOnOpenThread(key, async (thread, wanted) => {
+    const outcome = await compactThreadIfFull(thread, wanted)
+    if (outcome !== "skipped" && thread.id) onCompacted?.(thread.id)
+    return outcome !== "stopped"
+  })
+}
+
+/**
+ * Waits for a compaction that began after the chat's last reply, reporting it
+ * like one the runtime makes itself.
+ *
+ * @returns How long it waited, in milliseconds.
+ * @throws CardChatError when the turn is stopped meanwhile. The compaction carries on.
+ */
+async function waitForCompaction(
+  request: RunProviderTextTurnRequest,
+  options: ProviderTextTurnOptions
+): Promise<number> {
+  const work =
+    options.openThreadKey === undefined
+      ? undefined
+      : openThreadWork(options.openThreadKey)
+  if (!work) return 0
+  const startedAt = Date.now()
+  const { signal } = request
+  options.onEvent?.({ type: "compacting" })
+  let stop: (() => void) | undefined
+  try {
+    await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        stop = () =>
+          reject(new CardChatError("aborted", "Provider turn was interrupted"))
+        if (signal?.aborted) stop()
+        else signal?.addEventListener("abort", stop, { once: true })
+      }),
+    ])
+  } finally {
+    if (stop) signal?.removeEventListener("abort", stop)
+  }
+  options.onEvent?.({ type: "compacted", origin: "requested" })
+  return Date.now() - startedAt
+}
+
 /** Runs the selected provider and returns the result shape expected by Blitz features. */
 export async function runProviderTextTurn(
   request: RunProviderTextTurnRequest,
   options: ProviderTextTurnOptions = {}
 ): Promise<CardChatResult> {
+  const waitedMs = await waitForCompaction(request, options)
   const { selection, instructions } = await turnBasics(request)
-  return withTurnImages(request.providerId, request.attachments ?? [], (images) =>
-    runEngineProviderTurn(
-      request.providerId,
-      request,
-      images,
-      selection,
-      instructions,
-      options
-    )
+  const result = await withTurnImages(
+    request.providerId,
+    request.attachments ?? [],
+    (images) =>
+      runEngineProviderTurn(
+        request.providerId,
+        request,
+        images,
+        selection,
+        instructions,
+        options
+      )
   )
+  // The wait was part of how long the learner's reply took.
+  return waitedMs && result.durationMs !== undefined
+    ? { ...result, durationMs: result.durationMs + waitedMs }
+    : result
 }

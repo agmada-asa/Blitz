@@ -5,9 +5,10 @@
  * chat's runtime session instead of replaying its transcript, redoes a Teach
  * reply in place by rewinding its turn, compacts a long Teach session before
  * it overflows (and restates the unit material, outline, and plan after), and
- * finishes a reply cut off by a full context once compaction frees room.
- * Refusals, denied tools, and safety checks are saved beside the reply. A lab
- * the agent made or changed is opened before the reply finishes.
+ * finishes a reply cut off by a full context once compaction frees room. A
+ * nearly full chat is compacted once its reply has finished. Refusals, denied
+ * tools, and safety checks are saved beside the reply. A lab the agent made or
+ * changed is opened before the reply finishes.
  *
  * This file owns the request: its stream, stopping it, saving a failure and
  * cleaning up. The steps of a turn live in `lib/server/chat-turn/`, in the
@@ -31,16 +32,20 @@ import {
 } from "@/lib/server/workspace-chat-failure"
 import { prepareLabsFolder } from "@/lib/server/labs/app-folders"
 import { watchLabs } from "@/lib/server/labs/app-watch"
+import { isOpenThreadBusy } from "@/lib/server/providers/open-threads"
+import { compactAfterReply } from "@/lib/server/providers/run-text-turn"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
+import { compactFullLesson } from "@/lib/server/teach-compaction"
 import { savedChatReplySelection } from "@/lib/server/teach-turn-settings"
-import { registerChatRun } from "@/lib/server/chat-run-registry"
+import { countAfterReply, registerChatRun } from "@/lib/server/chat-run-registry"
 import {
   combineWorkspaceChatContinuation,
   parseWorkspaceChatRequest,
   type WorkspaceChatRequest,
 } from "@/lib/server/workspace-chat"
 import { fitTurnImages } from "@/lib/server/chat-turn/attachments"
-import { turnCitations } from "@/lib/server/chat-turn/citations"
+import { citedProjects, turnCitations } from "@/lib/server/chat-turn/citations"
+import { prepareCourseFiles } from "@/lib/server/chat-turn/course-files"
 import {
   createActivityLog,
   createTurnEvents,
@@ -51,6 +56,12 @@ import {
   failWorkspaceTurn,
   saveWorkspaceProgress,
 } from "@/lib/server/chat-turn/functions"
+import {
+  forgetHeldPassages,
+  holdPassages,
+  takeHeldPassages,
+} from "@/lib/server/chat-turn/held-passages"
+import { createFoundCitations } from "@/lib/server/chat-turn/found-citations"
 import { openTurnLabs } from "@/lib/server/chat-turn/labs"
 import { withMentions } from "@/lib/server/chat-turn/mentions"
 import { receivedReply } from "@/lib/server/chat-turn/received"
@@ -60,7 +71,11 @@ import {
   planSession,
   withEarlierProjects,
 } from "@/lib/server/chat-turn/session"
-import { applySpokenModel, mayBuildLabs } from "@/lib/server/chat-turn/settings"
+import {
+  applySpokenModel,
+  mayBuildLabs,
+  restatedChatRules,
+} from "@/lib/server/chat-turn/settings"
 import {
   answeredRequest,
   loadLesson,
@@ -162,13 +177,17 @@ async function runChatTurn(
   const answered = await answeredRequest(client, input, turn, context)
   const lesson = await loadLesson(client, input, turn, answered.request)
   const { teach } = lesson
+  const found = createFoundCitations(client, reply)
   const progress = (open.progress = createChatProgress(
-    (text, thought) =>
-      client.mutation(saveWorkspaceProgress, {
+    async (text, thought) => {
+      // First, so a citation is never shown before it can be opened.
+      await found.check(text)
+      await client.mutation(saveWorkspaceProgress, {
         ...reply,
         reply: text,
         ...(thought ? { thought } : {}),
-      }),
+      })
+    },
     turn.replyPrefix
   ))
   send({ type: "started", ...reply })
@@ -231,8 +250,7 @@ async function runChatTurn(
     projects: await withEarlierProjects(
       client,
       context.projects,
-      turn.replayContext.projectIds,
-      answered.searches[0]
+      turn.replayContext.projectIds
     ),
     native,
     owners: { ...ownership, ...(input.chatId ? { chatId: input.chatId } : {}) },
@@ -248,18 +266,40 @@ async function runChatTurn(
     resetContext: workspace.resetContext,
     workspaceDirectory,
   })
+  // Taken out even when it can't be used, so a turn that then fails leaves no
+  // record behind. A branch leaves its source's session, and record, alone.
+  const recorded =
+    plan.threadId && !plan.fork ? takeHeldPassages(plan.threadId) : new Set<string>()
+  // Only a conversation that carries on holds earlier passages. One that is
+  // being compacted soon won't, and a redo takes back what its turn was sent.
+  const carriesOn =
+    !plan.seed &&
+    !plan.restated &&
+    !plan.rewindBeforeTurnId &&
+    !isOpenThreadBusy(workspace.chatFolderId)
+  const held = carriesOn ? recorded : new Set<string>()
+  const projectIds = citedProjects([
+    ownerProjectId,
+    ...input.projectIds,
+    ...turn.replayContext.projectIds,
+    answered.card?.projectId,
+  ])
+  // A call can't wait while its agent opens files, and a lesson brings its own material.
+  const opensFiles = !teach && !input.spoken
+  const files = opensFiles
+    ? await prepareCourseFiles(client, { projectIds, workspaceDirectory, workingProjectId })
+    : undefined
   const citations = await turnCitations(client, {
     reply,
     teach,
-    projectIds: [
-      ownerProjectId,
-      ...input.projectIds,
-      ...turn.replayContext.projectIds,
-      answered.card?.projectId,
-    ],
+    held,
+    projectIds,
     searches: answered.searches,
     chunkIds: input.attachments.flatMap(({ chunkIds }) => chunkIds ?? []),
+    opensFiles,
+    ...(files ? { files } : {}),
   })
+  if (opensFiles) found.expect(citations.ids, files?.sources ?? new Map())
   const run = createAttemptRunner({
     input,
     selection,
@@ -278,6 +318,14 @@ async function runChatTurn(
     plan,
     prompts,
     citations,
+    // A copy, as an edited message makes, may be cut before they were restated.
+    rules:
+      providerId === "codex" &&
+      !teach &&
+      !plan.seed &&
+      (plan.fork || (plan.threadId && workspace.rulesChanged))
+        ? restatedChatRules(input.spoken === true)
+        : undefined,
     native,
     attempt: events.state,
     teach: Boolean(teach),
@@ -315,6 +363,8 @@ async function runChatTurn(
   // A rewound redo whose section marker only came together across
   // retries removes the reply it replaces now, before progress is read.
   await events.confirmReplacement(text)
+  const { requestedCompacted, runtimeCompacted, compactionOrigin } = events.state
+  const restated = (plan.restated || requestedCompacted) && !runtimeCompacted
   // Teach progress (section, plan) is saved before the chat goes idle,
   // so a `Next section` sent the moment it does sees where the lesson is.
   if (teach)
@@ -324,17 +374,39 @@ async function runChatTurn(
       reply: text,
       planning: lesson.planning,
       contextUsage: result.contextUsage,
-      restated:
-        (plan.restated || events.state.requestedCompacted) &&
-        !events.state.runtimeCompacted,
+      restated,
     })
-  await completeTurn(client, reply, providerId, text, result)
+  await found.check(text)
+  await completeTurn(client, reply, providerId, text, result, workspace.rulesVersion)
+  const { threadId } = result
+  // A compaction on the way may have summarised the passages, so then they are all sent again.
+  if (!runtimeCompacted && compactionOrigin !== "overflow") {
+    const startedOver = requestedCompacted || threadId !== plan.threadId
+    holdPassages(threadId, [
+      ...(startedOver ? [] : held),
+      ...(startedOver || plan.restated ? citations.material : []),
+      ...citations.ids,
+    ])
+  }
   send({
     type: "complete",
     chatId,
     threadId: result.threadId,
     durationMs: result.durationMs,
   })
+  // In the background, while the learner reads the reply. In a call the next
+  // words come straight away and would only wait for it.
+  if (input.spoken) return
+  if (!teach)
+    countAfterReply(compactAfterReply(workspace.chatFolderId, forgetHeldPassages))
+  // The lesson goes on to its first section by itself once it is planned.
+  else if (!lesson.planning)
+    countAfterReply(
+      compactFullLesson(client, chatId, result.contextUsage, {
+        canCompact: features.compact,
+        restatedLastTurn: restated,
+      })
+    )
 }
 
 /** Saves what a failed turn had written, then its failure, and tells the browser. */

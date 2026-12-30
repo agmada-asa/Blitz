@@ -583,7 +583,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     chat,
     outline,
     receivedNext,
-    running,
+    busy: running || compacting,
     showing: inLesson,
     panel,
     send,
@@ -911,7 +911,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                       plan={plan}
                       unwritten={unwritten}
                       pending={pendingSections}
-                      busy={running || updating}
+                      busy={running || updating || compacting}
                       sectionReplies={sectionReplies}
                       onOpenSection={openSection}
                       onJumpToSection={jumpToSection}

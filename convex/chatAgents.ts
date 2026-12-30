@@ -254,8 +254,8 @@ export const setAccess = mutation({
  * chat's only when the chat still has the level it had as the message was sent:
  * one the learner has chosen since is for the next message, and stays.
  *
- * @returns Whether the saved session can't be used, and the commands the turn
- *   may run without asking.
+ * @returns Whether the saved session can't be used, whether it may have been
+ *   given other rules, and the commands the turn may run without asking.
  */
 export const configure = mutation({
   args: {
@@ -266,6 +266,8 @@ export const configure = mutation({
     savedAccess: v.optional(chatAccessField),
     additionalInstructions: v.string(),
     workingProjectId: v.optional(v.id("projects")),
+    /** Which of Blitz's rules the turn runs with; absent for a lesson. */
+    rulesVersion: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const chat = await chatFor(ctx, args.chatId)
@@ -297,7 +299,11 @@ export const configure = mutation({
       previous.instructions !== instructions ||
       previous.projectId !== args.workingProjectId ||
       chat.agentRequestToolsVersion !== AGENT_REQUEST_TOOLS_VERSION
+    const rulesChanged =
+      args.rulesVersion !== undefined && chat.agentRulesVersion !== args.rulesVersion
     await ctx.db.patch(args.chatId, {
+      // Unknown until the reply is saved, so a turn that fails is told them again.
+      ...(rulesChanged ? { agentRulesVersion: undefined } : {}),
       ...accessFields(access),
       agentSessionFull: args.access === "full",
       agentInstructions: instructions,
@@ -311,6 +317,7 @@ export const configure = mutation({
     })
     return {
       resetContext,
+      rulesChanged,
       allowedCommands:
         keepsCommands && args.access === access ? (chat.agentAllowedCommands ?? []) : [],
     }

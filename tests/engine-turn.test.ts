@@ -780,14 +780,15 @@ test("a failed compaction is logged and the turn still runs", async () => {
 test("reports a compaction the runtime makes by itself mid-turn", async () => {
   const engine = new FakeEngine("claude", (turn) => {
     turn.push({ type: "turn.started" })
+    turn.push({ type: "status", status: { state: "compacting" } })
     turn.push({ type: "compacted", beforeTokens: 190_000 })
     turn.answer("Still here.")
   })
   const { events, result } = await run(engine, { threadId: "thr_saved" })
   await result
   assert.deepEqual(
-    events.filter((event) => event.type === "compacted"),
-    [{ type: "compacted", origin: "runtime", beforeTokens: 190_000 }]
+    events.filter((event) => event.type === "compacting" || event.type === "compacted"),
+    [{ type: "compacting" }, { type: "compacted", origin: "runtime", beforeTokens: 190_000 }]
   )
 })
 

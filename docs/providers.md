@@ -68,6 +68,7 @@ Every turn, sign-in check and catalogue read creates its own engine and closes i
 - The next turn uses the thread only if its provider, thread ID and every option match. Otherwise the open one closes first, so two runtimes never hold one conversation.
 - Only one is kept, because a Codex runtime with the learner's tools loaded was measured at about 1 GB.
 - A reply the learner stops leaves the thread open. Any other failure closes it. Plan first turns and lessons don't use open threads.
+- A nearly full chat is compacted on this thread once its reply has finished (`compactAfterReply`; see [long chats](workspace-chat.md#long-chats)). The chat's next turn waits for it, and nothing else opens the conversation meanwhile. If another chat takes its place, the thread closes when the compaction ends.
 
 **A new lesson is prewarmed.** Opening one calls `POST /api/teach/prewarm`, which starts the engine with the exact options the first turn will send (`lib/server/teach-turn-settings.ts`). The first turn claims it, or it closes after three minutes. A resumed lesson isn't prewarmed. How much this saves hasn't been measured (see [measuring speed](teach.md#measuring-speed)).
 
@@ -129,7 +130,7 @@ On Codex and Claude Code, `engine-turn.ts` can also:
 
 - **fork** a saved thread, for branched and edited chats. If it fails, the chat replays its transcript instead. Claude Code gives a copy's turns new IDs, so they are matched to the original's and saved with the replies, which lets the copy be forked again;
 - **rewind** before a turn, so a lesson section can be redone in place. If it fails, the new reply is added after the old one;
-- **compact** before a turn, or outside one with `runEngineCompaction` (**Compact now**, five minute limit);
+- **compact** before a turn, on a chat's open thread after a reply (`compactThreadIfFull`, two minute limit), or outside a turn with `runEngineCompaction` (a lesson after its reply, or **Compact now**, five minute limit);
 - **read context usage** after a turn, for the lesson's context meter.
 
 Each chat's thread takes the chat's title and is deleted with it. A branch has its own thread but runs in its source chat's folder. Editing a message gives the chat a new thread and deletes the old one. Deleting a chat whose handoff hasn't run also deletes the old provider's thread.

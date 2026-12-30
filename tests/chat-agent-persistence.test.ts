@@ -125,7 +125,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       workingProjectId: undefined,
     }
   )
-  assert.deepEqual(first, { resetContext: true, allowedCommands: [] })
+  assert.deepEqual(first, { resetContext: true, rulesChanged: false, allowedCommands: [] })
   const changed = await handlers.configure(
     { db },
     {
@@ -135,7 +135,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       workingProjectId: projectId,
     }
   )
-  assert.deepEqual(changed, { resetContext: true, allowedCommands: [] })
+  assert.deepEqual(changed, { resetContext: true, rulesChanged: false, allowedCommands: [] })
   const unchanged = await handlers.configure(
     { db },
     {
@@ -145,7 +145,7 @@ test("configure reports context resets and rejects unknown projects", async () =
       workingProjectId: projectId,
     }
   )
-  assert.deepEqual(unchanged, { resetContext: false, allowedCommands: [] })
+  assert.deepEqual(unchanged, { resetContext: false, rulesChanged: false, allowedCommands: [] })
   await assert.rejects(
     handlers.configure(
       { db },
@@ -158,6 +158,26 @@ test("configure reports context resets and rejects unknown projects", async () =
     ),
     /Project not found/
   )
+})
+
+test("a session's rules count as changed until a reply given the current ones is saved", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  // An older chat, whose session was never told them.
+  const chatId = db.seed("workspaceChats", { status: "idle" })
+  const settings = { chatId, access: "ask", additionalInstructions: "" }
+  /** Starts a turn with these rules and says whether the session needs telling. */
+  const changed = async (rulesVersion: string): Promise<boolean> =>
+    ((await handlers.configure({ db }, { ...settings, rulesVersion })) as { rulesChanged: boolean })
+      .rulesChanged
+  assert.equal(await changed("typed"), true)
+  assert.equal(await changed("typed"), true)
+  // `workspaceChats.complete` records them.
+  await db.patch(chatId, { agentRulesVersion: "typed" })
+  assert.equal(await changed("typed"), false)
+  assert.equal(await changed("spoken"), true)
+  // That turn failed, so which rules the session follows isn't known.
+  assert.equal(await changed("typed"), true)
 })
 
 test("approval remains active after decision until the running turn completes", async () => {
@@ -470,7 +490,7 @@ test("changing level keeps the session, except to or from full access", async ()
     if (how === "chosen") await handlers.setAccess({ db }, { chatId, access })
     const savedAccess = (await db.get(chatId))?.agentAccess
     const configured = await handlers.configure({ db }, { ...settings, access, savedAccess })
-    assert.deepEqual(configured, { resetContext, allowedCommands: [] }, access)
+    assert.deepEqual(configured, { resetContext, rulesChanged: false, allowedCommands: [] }, access)
     const chat = await db.get(chatId)
     assert.equal(chat?.agentAccess, access)
     // Labs, and an older version opening the same data, still read this one.

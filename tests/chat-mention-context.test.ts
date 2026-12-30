@@ -10,6 +10,8 @@ import { getFunctionName } from "convex/server"
 
 import type { ChatMention } from "../lib/chat-mentions.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
+import { citationKey } from "../lib/citable-text.ts"
+import { textCopy } from "../lib/server/chat-turn/course-files.ts"
 import { mentionExcerpt, withMentions } from "../lib/server/chat-turn/mentions.ts"
 import { readLabText } from "../lib/server/labs/app-text.ts"
 import {
@@ -48,6 +50,7 @@ const notes: ChatMention = { type: "file", id: "s1", label: "Notes.pdf", project
 /** A file as `chatMentions.file` returns it. */
 const file = (text: string, later: unknown[] = []) => ({
   projectId: "p1",
+  sourceId: "s1",
   filename: "Notes.pdf",
   text,
   later,
@@ -70,11 +73,19 @@ test("a file's text goes with the message, under the name the message uses", asy
       text: "Trees have no cycles.",
       mention: { type: "file", id: "s1" },
       projectId: "p1",
+      fullText: textCopy("Notes.pdf", "s1", "Trees have no cycles."),
     },
   ])
   const prompt = buildWorkspaceChatPrompt(sent, [])
   assert.match(prompt, /FILE: Notes\.pdf\nTrees have no cycles\./)
   assert.match(prompt, /Where the user's message has @ and a name/)
+  // Once its text is in the agent's folder the prompt only says where, except in a call.
+  sent.attachments[0].textWorkspacePath = "attachments/file-s1.txt"
+  assert.match(
+    buildWorkspaceChatPrompt(sent, []),
+    /FILE: Notes\.pdf\nText copy: attachments\/file-s1\.txt\nATTACHED CONTEXT END/
+  )
+  assert.match(buildWorkspaceChatPrompt({ ...sent, spoken: true }, []), /Trees have no cycles\./)
   assert.doesNotMatch(buildWorkspaceChatPrompt(request("Hello", []), []), /has @ and a name/)
 })
 
@@ -95,11 +106,14 @@ test("a long file sends what suits the question, and the rest for the agent's fo
   assert.match(attachment.text, /^\[Page 1\]/)
   assert.match(attachment.text, /Dijkstra settles the nearest vertex/)
   assert.match(attachment.text, /\[Page 900\]\nDijkstra again/)
-  assert.equal(attachment.fullText, text)
+  assert.equal(attachment.fullText, textCopy("Notes.pdf", "s1", text))
+  const { fullText } = attachment
+  // Each passage in the copy has the link that cites it.
+  assert.ok(fullText!.includes(`cite as [Page 151](citation:${citationKey("s1", text)}_150)\n[Page 151]\nDijkstra settles`))
   assert.deepEqual(attachment.chunkIds, ["c9"])
 })
 
-test("a whole book's file in the agent's folder isn't called its full text", async () => {
+test("a whole book's file in the agent's folder says it is only the opening part", async () => {
   const text = "Opening words. ".repeat(5_000)
   /** Writes the prompt once the text has been put in the agent's folder. */
   const prompt = async (partial: boolean) => {
@@ -110,9 +124,8 @@ test("a whole book's file in the agent's folder isn't called its full text", asy
     sent.attachments[0].textWorkspacePath = "attachments/file-s1.txt"
     return buildWorkspaceChatPrompt(sent, [])
   }
-  assert.match(await prompt(false), /Full extracted text: attachments/)
-  assert.match(await prompt(true), /Opening part of the extracted text, which stops before the end/)
-  assert.doesNotMatch(await prompt(true), /Full extracted text/)
+  assert.match(await prompt(false), /Text copy: attachments/)
+  assert.match(await prompt(true), /Text copy of the opening part only, .*: attachments/)
 })
 
 test("several mentions share the room one message has", async () => {
@@ -149,7 +162,7 @@ test("a lesson brings what it taught, the learner's answers and its files", asyn
     title: "Graphs",
     outline: { title: "Graphs", sections: [{ id: "a", title: "Trees" }, { id: "b", title: "Cycles" }] },
     messages: [reply("r1", "```section\na\n```\n\nA tree has no cycles.", 1)],
-    files: [{ filename: "week1.pdf", text: "[Page 1]\nVertices and edges.", later: [] }],
+    files: [{ sourceId: "s1", filename: "week1.pdf", text: "[Page 1]\nVertices and edges.", later: [] }],
     answers: [
       { question: "Has a tree cycles?", right: false, guessed: false, answer: "Yes", correctAnswer: "No" },
       { question: "Edges in a tree?", right: true, guessed: true, answer: "n - 1", correctAnswer: "n - 1" },
@@ -163,7 +176,8 @@ test("a lesson brings what it taught, the learner's answers and its files", asyn
   assert.match(text, /- Wrong: Has a tree cycles\?\n {2}They answered: Yes\n {2}Right answer: No/)
   assert.match(text, /- Right, but a guess: Edges in a tree\?/)
   assert.match(text, /File: week1\.pdf\n\[Page 1\]\nVertices and edges\./)
-  assert.equal(fullText, undefined)
+  assert.ok(fullText!.includes(`cite as [Page 1](citation:${citationKey("s1", lesson.files[0].text)}_0)`))
+  assert.match(fullText!, /## Trees\n\nA tree has no cycles\./)
   assert.match(buildWorkspaceChatPrompt(sent, []), /LESSON: Graphs/)
 
   const untaught = await withMentions(
@@ -179,7 +193,7 @@ test("a long lesson keeps some of each part within its limit", async () => {
     title: "Graphs",
     outline: null,
     messages: [],
-    files: ["a.pdf", "b.pdf", "c.pdf"].map((filename) => ({ filename, text: `${filename} opening. ${"Words go here. ".repeat(5_000)}`, later: [] })),
+    files: ["a.pdf", "b.pdf", "c.pdf"].map((filename) => ({ sourceId: filename, filename, text: `${filename} opening. ${"Words go here. ".repeat(5_000)}`, later: [] })),
     answers: Array.from({ length: 60 }, (_, index) => ({
       question: `Question ${index} ${"long ".repeat(60)}`,
       right: false,

@@ -57,6 +57,19 @@ export type ChatRouteHarness = {
   codexModels: Array<{ id: string; reasoningEfforts?: string[] }>
   /** Failure of the initial catalogue probe, when the turn should retry it. */
   codexCatalogError?: Error
+  /** Open-thread keys the route asked to compact once a reply had finished. */
+  compactedAfterReply: string[]
+  /** The thread that was full enough to compact, if any. */
+  compactsThread: string | undefined
+  /** Holds each compaction after a reply until it resolves; they end at once without it. */
+  compacting?: Promise<void>
+  /** How full each lesson was, when the route offered to compact it after its reply. */
+  lessonsOffered: Array<{
+    chatId: string
+    percent?: number
+    canCompact: boolean
+    restatedLastTurn: boolean
+  }>
 }
 
 /** The live harness; replaced by `resetChatRouteHarness`. */
@@ -77,6 +90,9 @@ function emptyHarness(projectsDirectory: string): ChatRouteHarness {
     filePaths: new Map(),
     projectsDirectory,
     codexModels: [],
+    compactedAfterReply: [],
+    compactsThread: undefined,
+    lessonsOffered: [],
   }
 }
 
@@ -131,6 +147,31 @@ export async function runProviderTextTurn(
   return script(request, options)
 }
 
+/** Records which chat the route asked to compact after its reply. */
+export async function compactAfterReply(
+  key: string,
+  onCompacted?: (threadId: string) => void
+): Promise<void> {
+  harness.compactedAfterReply.push(key)
+  if (harness.compactsThread) onCompacted?.(harness.compactsThread)
+  await harness.compacting
+}
+
+/** Records how full a lesson was when the route offered to compact it. */
+export async function compactFullLesson(
+  _client: unknown,
+  chatId: string,
+  usage: { percent?: number } | undefined,
+  options: { canCompact: boolean; restatedLastTurn: boolean }
+): Promise<void> {
+  harness.lessonsOffered.push({
+    chatId,
+    ...(usage?.percent === undefined ? {} : { percent: usage.percent }),
+    ...options,
+  })
+  await harness.compacting
+}
+
 /** Replaces the turn-scoped approval bridge, recording how it was set up. */
 export function createChatAgentSession(options: Record<string, unknown>) {
   harness.agentSessions.push(options)
@@ -164,6 +205,11 @@ export async function startFirstQuestionBank(unitId: string): Promise<void> {
 /** Places each project's folder under the harness directory. */
 export async function prepareProjectAgentWorkspace(projectId: string) {
   return { projectDirectory: join(harness.projectsDirectory, projectId) }
+}
+
+/** Names each project's own folder, where its files' text copies are kept. */
+export async function ensureProjectDirectory(projectId: string): Promise<string> {
+  return join(harness.projectsDirectory, projectId)
 }
 
 /** Names the folder in the agent's instructions so a test can see which one it was given. */

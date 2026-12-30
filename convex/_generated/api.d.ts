@@ -20,6 +20,7 @@ import type * as chatMentions from "../chatMentions.js";
 import type * as chatTurns from "../chatTurns.js";
 import type * as citationFields from "../citationFields.js";
 import type * as conversations from "../conversations.js";
+import type * as courseFiles from "../courseFiles.js";
 import type * as exam from "../exam.js";
 import type * as examFields from "../examFields.js";
 import type * as labApps from "../labApps.js";
@@ -73,6 +74,7 @@ declare const fullApi: ApiFromModules<{
   chatTurns: typeof chatTurns;
   citationFields: typeof citationFields;
   conversations: typeof conversations;
+  courseFiles: typeof courseFiles;
   exam: typeof exam;
   examFields: typeof examFields;
   labApps: typeof labApps;

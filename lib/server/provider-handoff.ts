@@ -66,8 +66,12 @@ function fitLearnerMessage(text: string): string {
   const message = shorten(parts.message, MAX_HANDOFF_MESSAGE)
   const room = MAX_HANDOFF_MESSAGE - message.length
   const context = room > 100 ? shorten(parts.context, room) : ""
+  // OpenCode and Antigravity record the instructions sent ahead of each prompt, which are Blitz's too.
+  const earlier = parts.earlier
+    .replace(/<blitz_application_context>[\s\S]*?<\/blitz_application_context>/g, "")
+    .trim()
   return [
-    shorten(parts.earlier, MAX_HANDOFF_EARLIER),
+    shorten(earlier, MAX_HANDOFF_EARLIER),
     context ? `Attached context:\n${context}` : "",
     message,
   ]

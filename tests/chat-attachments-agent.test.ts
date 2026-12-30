@@ -57,7 +57,6 @@ test("buildWorkspaceChatPrompt renders workspacePath and filePath for attachment
       {
         id: "project-1" as Id<"projects">,
         title: "Test Project",
-        sources: [],
       },
     ]
   )
@@ -185,7 +184,7 @@ test("scanProjectArtifacts excludes attachments directory from agent output arti
   )
 })
 
-test("buildWorkspaceChatPrompt points the agent at full text when only a preview is inline", () => {
+test("buildWorkspaceChatPrompt points the agent at a file's text copy instead of sending its text", () => {
   const request = parseWorkspaceChatRequest({
     message: "Teach me section 3.3",
     clientMessageId: "msg-long-pdf",
@@ -200,14 +199,12 @@ test("buildWorkspaceChatPrompt points the agent at full text when only a preview
   })
   request.attachments[0].workspacePath = "attachments/doc-textbook.pdf"
   request.attachments[0].textWorkspacePath =
-    "attachments/doc-textbook.pdf.pages.txt"
+    "attachments/doc-textbook.pdf.txt"
 
   const prompt = buildWorkspaceChatPrompt(request, [])
 
-  assert.match(
-    prompt,
-    /Full extracted text: attachments\/doc-textbook\.pdf\.pages\.txt \(pages begin with \[Page N\] markers/
-  )
+  assert.match(prompt, /Text copy: attachments\/doc-textbook\.pdf\.txt/)
+  assert.doesNotMatch(prompt, /Contents/)
 })
 
 test("a request's access is one of the levels, or left to the chat's saved one", () => {
