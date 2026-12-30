@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/interactive-blocks"
 import { type ChatAnnotation } from "@/components/ui/markdown"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { useSmoothText } from "@/hooks/use-smooth-text"
 import { useStableHandlers } from "@/hooks/use-stable-handlers"
 import type { AgentRequest } from "@/lib/agent-request"
@@ -50,6 +51,7 @@ import type { ChatMention } from "@/lib/chat-mentions"
 import type { CitationLink } from "@/lib/citations"
 import { liftSent } from "@/lib/client/motion"
 import { agentRequestFromValue } from "@/lib/client/workspace-chat-events"
+import { dayAndTime, startOfLocalDay } from "@/lib/day-groups"
 import type { LabBlock } from "@/lib/interactive-blocks"
 import { LESSON_SECTION_LABEL_PREFIX } from "@/lib/lesson-passage"
 import type { ProviderActivityEvent } from "@/lib/provider-activity"
@@ -63,15 +65,6 @@ const QUIZ_ME_MESSAGE =
 
 /** Opens a fenced block that draws or changes an interactive page. */
 const PAGE_FENCE = /(```|~~~)[ \t]*viz/i
-
-/** Formats a message creation time as a local 24-hour clock value. */
-function formatMessageTime(timestamp: number): string {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(timestamp)
-}
 
 /** Copies text on localhost and LAN browsers that lack the async Clipboard API. */
 async function writeClipboardText(text: string): Promise<void> {
@@ -233,6 +226,8 @@ export type MessageRowProps = {
   /** Whether one of this message's own actions is running. */
   pending: boolean
   copied: boolean
+  /** When today began, in milliseconds, which the time it was sent is worded from. */
+  today: number
   /** The text in the edit field, while this message is being edited. */
   editText?: string
   /** Whether sending that edit removes later messages of the learner's. */
@@ -463,6 +458,7 @@ export const MessageRow = memo(function MessageRow({
   running,
   pending,
   copied,
+  today,
   editText,
   editRemovesLater = false,
   attachments,
@@ -544,7 +540,7 @@ export const MessageRow = memo(function MessageRow({
           status={message.status}
           content={message.content}
           time={{
-            label: formatMessageTime(message.createdAt),
+            label: dayAndTime(message.createdAt, today),
             iso: new Date(message.createdAt).toISOString(),
           }}
           latest={latest}
@@ -611,6 +607,8 @@ export function ChatMessages({
 }) {
   const { messages } = chat
   const [copiedId, setCopiedId] = useState<string>()
+  // Not the minute itself, which would draw every message again as it passed.
+  const today = startOfLocalDay(useMinuteClock())
   const sent = sentAnnotations(messages)
   const onReplies = [
     ...sent.map((item) => ({ ...item, isDraft: false })),
@@ -700,6 +698,7 @@ export function ChatMessages({
             running={replies.running}
             pending={actionId === message.id}
             copied={copiedId === message.id}
+            today={today}
             editText={editing.messageId === message.id ? editing.text : undefined}
             editRemovesLater={
               editing.messageId === message.id &&

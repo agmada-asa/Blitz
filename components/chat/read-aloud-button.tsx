@@ -38,7 +38,10 @@ export function claimReadAloud(stop: () => void): () => void {
   }
 }
 
-/** Reads one item; prepare opts only active content into quiet preparation while visible. */
+/**
+ * Reads one item; prepare opts only active content into quiet preparation while visible.
+ * Without `compact` it has words beside its icon, except in a narrow `@container`.
+ */
 export function ReadAloudButton({
   text,
   prepare = false,
@@ -182,14 +185,14 @@ export function ReadAloudButton({
         className={
           compact
             ? "size-11 rounded-full p-0 text-muted-foreground hover:text-foreground md:size-10"
-            : "h-10 gap-2 rounded-full px-3 text-[15px] font-normal max-sm:gap-1.5 max-sm:px-2"
+            : "h-10 gap-2 rounded-full px-3 text-[15px] font-normal @max-lg:w-10"
         }
         aria-label={
           state === "playing" || state === "loading"
             ? "Stop read aloud"
             : "Read aloud"
         }
-        title={compact ? "Read aloud" : undefined}
+        title="Read aloud"
         onPointerEnter={prepareOpening}
         onFocus={prepareOpening}
         onPointerLeave={() => releasePreparationRef.current?.()}
@@ -208,11 +211,15 @@ export function ReadAloudButton({
             aria-hidden="true"
           />
         )}
-        {compact ? null : state === "loading"
-          ? "Preparing audio…"
-          : state === "playing"
-            ? "Stop reading"
-            : "Read aloud"}
+        {compact ? null : (
+          <span className="@max-lg:hidden">
+            {state === "loading"
+              ? "Preparing audio…"
+              : state === "playing"
+                ? "Stop reading"
+                : "Read aloud"}
+          </span>
+        )}
       </Button>
       {state === "error" ? (
         <span role="status" className="px-2 text-xs text-destructive">
