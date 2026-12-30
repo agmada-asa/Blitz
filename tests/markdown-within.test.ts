@@ -115,6 +115,7 @@ test("a link or a citation is only words in an answer, and still opens from the 
 
 test("a list keeps its numbers and its order", () => {
   assert.match(textOf(within("3. three\n4. four")), /3\.three4\.four/)
+  assert.match(textOf(within("0. zero\n1. one")), /0\.zero1\.one/)
 })
 
 test("one line is a phrase, even when it starts like a list, a quote or a heading", () => {

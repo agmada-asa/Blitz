@@ -509,7 +509,7 @@ function blocksWithin(tokens: Token[], options: RenderOptions): ReactNode {
             {(token.items as Tokens.ListItem[]).map((item, index) => (
               <span key={index} className="flex gap-2.5">
                 <span aria-hidden={!token.ordered} className="shrink-0 tabular-nums">
-                  {token.ordered ? `${Number(token.start || 1) + index}.` : "•"}
+                  {token.ordered ? `${Number(token.start) + index}.` : "•"}
                 </span>
                 <span className="min-w-0 flex-1">{blocksWithin(item.tokens, options)}</span>
               </span>
