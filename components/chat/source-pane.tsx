@@ -142,7 +142,7 @@ export function SourcePane({
         }}
       >
         <DialogContent
-          className="h-[100dvh] max-h-none max-w-none rounded-none p-0 sm:max-w-none"
+          className="h-[100dvh] max-h-none max-w-none rounded-none p-0 pt-(--window-top) sm:max-w-none sm:pt-[max(1.5rem,var(--window-top))]"
           aria-describedby={undefined}
         >
           <DialogTitle className="sr-only">Source reader</DialogTitle>

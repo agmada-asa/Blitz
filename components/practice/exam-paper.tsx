@@ -199,7 +199,7 @@ export function ExamPaper({
 
   return (
     <>
-      <div className="sticky top-0 z-30">
+      <div className="sticky top-(--window-strip) z-30">
         <PageHeader
           back={{ href: practiceHref, label: "Practice" }}
           title={title}

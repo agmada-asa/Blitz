@@ -195,7 +195,7 @@ export function SearchDialog({
           if (askedRef.current) event.preventDefault()
         }}
         className={cn(
-          "flex flex-col overflow-hidden max-md:inset-0 max-md:bg-background max-md:pt-[env(safe-area-inset-top)]",
+          "flex flex-col overflow-hidden max-md:inset-0 max-md:bg-background max-md:pt-[max(var(--window-top),env(safe-area-inset-top))]",
           "md:top-[9vh] md:left-1/2 md:h-[80vh] md:w-250 md:max-w-[calc(100vw-48px)] md:-translate-x-1/2 md:rounded-2xl md:border md:border-border md:shadow-lg"
         )}
       >

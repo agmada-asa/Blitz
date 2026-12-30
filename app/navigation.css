@@ -45,6 +45,8 @@
   --floating-header: 72px;
   /* The strip kept for the window's buttons above a phone's page, further down. */
   --window-strip: 0px;
+  /* How far down the window's buttons reach. Anything opened over the whole window starts below it. */
+  --window-top: 0px;
 }
 
 .dark {
@@ -181,6 +183,7 @@
 @media (width < 48rem) {
   html[data-window-buttons] {
     --window-strip: 28px;
+    --window-top: var(--window-strip);
 
     &::before {
       content: "";
@@ -201,6 +204,13 @@
   }
 }
 
+/* Above the sidebar they are always there. The logo menu hides them while it is closed. */
+@media (width >= 48rem) {
+  html[data-window-buttons][data-navigation="sidebar"] {
+    --window-top: 52px;
+  }
+}
+
 /* Without a title bar, the window is moved by the parts of the page along its
    top. What can be pressed there still can, and so can anything open over them.
    macOS goes by the order on the page and not by what is drawn on top: a part
@@ -217,7 +227,7 @@ html[data-window-buttons] {
   & .header-progress > span::after,
   & [data-window-press],
   & :is([data-page-header], [data-window-drag]) :is(a, button, input, select, textarea, [role="button"]),
-  & :is([role="dialog"], [role="separator"], [data-radix-popper-content-wrapper]),
+  & :is([role="dialog"], dialog:modal, [role="separator"], [data-radix-popper-content-wrapper]),
   & [role="dialog"] [data-window-drag] {
     -webkit-app-region: no-drag;
   }

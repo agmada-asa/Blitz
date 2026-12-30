@@ -57,7 +57,7 @@ const STRIP_PLACE = { x: 10, y: 7 }
 const STRIP_CSS = `
 html::before { content: ""; position: fixed; inset: 0 0 auto; height: ${STRIP}px; z-index: 2147483647; background: var(--background, #111); -webkit-app-region: drag; }
 body { padding-top: ${STRIP}px; }
-aside.inset-y-0, [data-page-header] { top: ${STRIP}px; }
+aside.inset-y-0, [data-page-header], .sticky:has(> [data-page-header]) { top: ${STRIP}px; }
 .overflow-hidden [data-page-header] { top: 0; }
 .min-h-svh { min-height: calc(100svh - ${STRIP}px); }
 @media (min-width: 48rem) { .md\\:h-svh { height: calc(100svh - ${STRIP}px); } }
