@@ -2,6 +2,8 @@
 import type { ShareChoice, ShareContents, ShareTarget } from "@/lib/share/contents"
 import type { ShareFileProblem, ShareManifest } from "@/lib/share/format"
 
+import { SHARE_EXTENSION } from "../share/format.ts"
+
 /** Browser event that opens the share dialog. */
 export const SHARE_EVENT = "blitz:share"
 /** Browser event that opens a file. */
@@ -18,6 +20,23 @@ export function openShare(request: ShareRequest): void {
 /** Asks for a `.blitz` file and shows what is in it. */
 export function openImport(): void {
   window.dispatchEvent(new Event(IMPORT_EVENT))
+}
+
+/**
+ * The files the import picker offers, as an input's `accept`. A computer goes
+ * by a file's ending, so it offers only `.blitz` files. Phones and tablets go
+ * by the type an app gives the file, which for a `.blitz` file can be anything,
+ * so a filter there could grey out a real one. They offer every file, and
+ * Blitz says so when the one picked isn't its own.
+ * @param userAgent `navigator.userAgent`.
+ * @param maxTouchPoints `navigator.maxTouchPoints`. iPads, and Android tablets
+ *   that ask for desktop sites, call themselves computers but have a touch
+ *   screen. A Linux laptop with one looks the same, so it isn't filtered either.
+ * @returns `.blitz`, or an empty string for any file.
+ */
+export function importAccept(userAgent: string, maxTouchPoints: number): string {
+  if (/Android|iPhone|iPad|iPod/.test(userAgent)) return ""
+  return /Windows/.test(userAgent) || maxTouchPoints <= 1 ? SHARE_EXTENSION : ""
 }
 
 /** Result of a request: its data, or an error in words for the learner. */
