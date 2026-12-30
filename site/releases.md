@@ -11,13 +11,13 @@ What's new in each version. The Mac app updates itself, or you can [download the
 
 30 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.6.0)
 
-- **More room for your work.** The header and sidebar are now rounded panels that float over the page, and the desktop app has no title bar. In **Settings › General › Appearance**:
-  - **Navigation** keeps the sidebar at the left, or puts it in a menu behind the Blitz logo.
-  - **Panels** are solid, or glass that lets the page show through. This replaces **Message box**, and keeps glass if you had chosen it.
+- **Cleaner navigation and headers.** On a computer, the header and sidebar have a new floating design, and the desktop app no longer has a title bar. Moving between pages is smoother everywhere, because each page now moves as one piece.
+- **Two ways to get around.** On a computer, use the sidebar, or a menu that opens from the Blitz logo. Choose under **Navigation** in **Settings › General › Appearance**.
+- **Solid or glass panels.** **Panels**, in the same place, covers the header and sidebar as well as the message box. It replaces **Message box**, and keeps glass if you had chosen it.
 - **The next section is ready sooner.** On Codex and Claude Code, Blitz writes a lesson's next section while you read, so it's usually there when you press **Next**. It stays one section ahead, and opening an old lesson writes nothing.
 - **See how far you've got.** The line along the header fills as you go through a lesson, exam results, cards, a recording or a project. The pale part is ready for you, and grey isn't made yet.
 - **Long chats keep moving.** Blitz now makes room in a long chat after a reply, while you read, instead of holding up your next message. It also stops sending your AI the same material with every message. A question about a whole topic can take a few seconds longer to start, because the AI opens the file first.
-- **A tour of what's new.** After an update, a few short steps show the main new features, most with a button to try them. Open it again from **Settings › Guide**.
+- **A tour of what's new.** After an update, a few short steps show the main new features and let you try most of them. Open it again from **Settings › Guide**.
 - **Find what you asked.** The ticks beside a long chat now scroll and list your messages by day. On a phone or in a narrow window, **Your messages** has a search box.
 - **Wide diagrams have more space.** In chats and lessons on a computer, they use the empty space beside the text.
 - **Notifications turned off?** If your computer is blocking them, the desktop app's **Notifications** page now says so and opens the right setting.
@@ -29,7 +29,6 @@ Fixed:
 - Lists, formulas, tables and code show properly in questions and their answers.
 - Code is easier to read in the light theme.
 - **Import** only offers `.blitz` files on a computer.
-- Pages move as one piece when you go between them.
 
 Once you've used 1.6.0, older versions of Blitz can't open your data.
 
