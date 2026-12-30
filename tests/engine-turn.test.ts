@@ -842,7 +842,7 @@ test("forks a saved thread through a turn instead of resuming it", async () => {
   ])
 })
 
-test("says which thread was made by a copy, even once the turn was stopped", async () => {
+test("a copy that opens once the turn was stopped is closed, and says which thread it made", async () => {
   const engine = new FakeEngine("claude")
   const copied: string[] = []
   let copy: () => void = () => {}
@@ -860,9 +860,11 @@ test("says which thread was made by a copy, even once the turn was stopped", asy
   stop.abort()
   await rejectsWith(result, "aborted")
   assert.deepEqual(copied, [])
+  assert.equal(engine.threadCloses, 0)
   copy()
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.deepEqual(copied, ["thr_fork"])
+  assert.equal(engine.threadCloses, 1)
 })
 
 test("a copied thread reports the new IDs its turns were given", async () => {

@@ -317,13 +317,20 @@ async function readContextUsage(
   }
 }
 
-/** Copies a saved thread into a new one, and says so once it exists. */
+/**
+ * Copies a saved thread into a new one, and says so once it exists.
+ *
+ * @param stopped - Whether the turn has been stopped. It doesn't wait for the
+ *   copy to open, so one that opens later is closed here, as nothing else would.
+ */
 async function copyThread(
   engine: Engine,
   { threadId, throughTurnId, onCopied }: NonNullable<EngineTurnRequest["fork"]>,
-  thread: ThreadOptions
+  thread: ThreadOptions,
+  stopped: () => boolean
 ): Promise<Thread> {
   const copy = await engine.forkThread(threadId, { ...thread, ...(throughTurnId ? { throughTurnId } : {}) })
+  if (stopped()) await bounded(copy.close())
   onCopied?.(copy.id)
   return copy
 }
@@ -798,7 +805,7 @@ async function runTurn(
     try {
       thread = request.openThread ?? await race(
         request.fork
-          ? copyThread(request.engine, request.fork, request.thread)
+          ? copyThread(request.engine, request.fork, request.thread, () => cancelReason !== undefined)
           : request.threadId
             ? request.engine.resumeThread(request.threadId, request.thread)
             : request.engine.startThread(request.thread)

@@ -72,6 +72,8 @@ export type ChatRouteHarness = {
   }>
   /** Copied threads deleted because nothing used them. */
   deletedThreads: string[]
+  /** What a deletion waits for, when set. */
+  deleting?: Promise<void>
 }
 
 /** The live harness; replaced by `resetChatRouteHarness`. */
@@ -152,6 +154,7 @@ export async function runProviderTextTurn(
 
 /** Records a copied thread the route deleted because nothing used it. */
 export async function deleteProviderThread({ threadId }: { threadId: string }): Promise<void> {
+  await harness.deleting
   harness.deletedThreads.push(threadId)
 }
 

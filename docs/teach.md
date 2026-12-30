@@ -209,7 +209,9 @@ can copy a session, so OpenCode and Antigravity lessons are written on Next.
   so Next is ignored for 0.7 seconds after it does (`NEXT_AGAIN_MS`).
 
 A restart of Blitz loses only a section still being written, and its copied
-session can stay behind in the Codex or Claude app. An update waits for it.
+session can stay behind in the Codex or Claude app. An update waits for it. A
+copy that is made but then fails to open stays behind too, as Blitz never
+learns its ID.
 
 The learner's quiz answers don't reach the tutor on Next, so nothing is lost by
 writing before they answer. In 54 lessons, the median section took 20 seconds to

@@ -1923,6 +1923,7 @@ test("a copy that is there before or after its writing was stopped is deleted, w
     await pressNext({ message: "Teach section 1: Caches" })
     await settled()
     if (late) copied()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     assert.deepEqual(harness.deletedThreads, ["copy-1"], late ? "after" : "before")
   }
 })
@@ -1946,11 +1947,17 @@ test("Next asks for itself when the copy it waited for fails before its turn", a
   await pressNext({ clientMessageId: "client-1" })
   await begun
   harness.handlers["preparedSections:due"] = () => null
+  // Deleting the copy can take as long as it likes.
+  let deleted: () => void = () => {}
+  harness.deleting = new Promise((resolve) => (deleted = resolve))
   const pressed = pressNext()
   setTimeout(() => fail(), 20)
   const { events } = await pressed
-  await settled()
   assert.equal(events.at(-1)?.type, "complete")
+  assert.deepEqual(harness.deletedThreads, [])
+  deleted()
+  await settled()
+  await new Promise((resolve) => setTimeout(resolve, 0))
   assert.deepEqual(harness.deletedThreads, ["copy-1"])
 })
 

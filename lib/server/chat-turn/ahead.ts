@@ -111,14 +111,14 @@ type DueSection = NonNullable<FunctionReturnType<typeof api.preparedSections.due
  * turn has taken it over by then.
  *
  * @param run - Told about the writing as it goes.
- * @param accept - Called once, when the runtime has taken the turn.
+ * @param accept - Called when the runtime has taken the turn, or with nothing if it never did.
  */
 async function writeSection(
   client: ConvexHttpClient,
   chatId: Id<"workspaceChats">,
   due: DueSection,
   run: AheadRun,
-  accept: (writing: { asked: Asked; result: Promise<CardChatResult> }) => void
+  accept: (writing?: { asked: Asked; result: Promise<CardChatResult> }) => void
 ): Promise<void> {
   const { teach, precheck } = await loadLessonContext(client, chatId, TEACH_QUICK_REPLIES.next)
   if (!teach?.turnInstruction) return
@@ -245,7 +245,9 @@ async function writeSection(
   } finally {
     run.ended = true
     // A turn that follows it, even just after the last word, carries on in its session.
-    // One that never started can't be followed, and a turn may be waiting to hear so.
+    // One that never started can't be followed, and a turn may be waiting to hear so:
+    // it is told before the copy is deleted, which can take a while.
+    if (!started) accept()
     const followed = started ? await run.claim : false
     if (!kept && !followed) {
       dropped = true
