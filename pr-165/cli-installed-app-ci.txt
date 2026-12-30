@@ -1,0 +1,13 @@
+Starts on Windows	Start Blitz and open a project	2026-12-30T10:54:10.4265567Z [smoke] Blitz started, saved project kx72qvrg46fk1hwwj9eezn8kwn8n3dh5 and served its page.
+Starts on Windows	Start Blitz and open a project	2026-12-30T10:54:15.9222661Z [smoke] The test host's sample module can still be made.
+Starts on Linux	Start Blitz and open a project	2026-12-30T10:53:30.7778297Z [smoke] Blitz started, saved project kx7dvrhaa1kpwyy5gnjyjv5f018n3jsv and served its page.
+Starts on Linux	Start Blitz and open a project	2026-12-30T10:53:38.5031934Z [smoke] The test host's sample module can still be made.
+Desktop app on Windows	Open the app and use Blitz	2026-12-30T11:03:17.3516510Z [smoke] The installed app started Blitz, saved project kx79akynsr8t8d9vg40a6pkavh8n3zsh and served its page.
+Desktop app on Windows	Open the app and use Blitz	2026-12-30T11:03:21.7531018Z [smoke] The app warned while notifications were off, and stopped once they were on.
+Desktop app on Windows	Open the app and use Blitz	2026-12-30T11:03:21.7543448Z [smoke] The app fetched main to check for updates.
+Desktop app on macOS	Open the app and use Blitz	2026-12-30T10:55:14.1394410Z [smoke] The installed app started Blitz, saved project kx7016vz101ckpve4ptpvjbdq58n3ytt and served its page.
+Desktop app on macOS	Open the app and use Blitz	2026-12-30T10:55:16.5321030Z [smoke] The app shows no notification warning.
+Desktop app on macOS	Open the app and use Blitz	2026-12-30T10:55:18.5269480Z [smoke] The app fetched main to check for updates.
+Desktop app on Linux	Open the app and use Blitz (Linux)	2026-12-30T10:53:37.5602217Z [smoke] The installed app started Blitz, saved project kx7753ds73k9hxs97m135ywyvd8n20h1 and served its page.
+Desktop app on Linux	Open the app and use Blitz (Linux)	2026-12-30T10:53:38.3835490Z [smoke] The app warned while notifications were off, and stopped once they were on.
+Desktop app on Linux	Open the app and use Blitz (Linux)	2026-12-30T10:53:38.3843743Z [smoke] The app fetched main to check for updates.

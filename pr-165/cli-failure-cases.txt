@@ -1,0 +1,4 @@
+damaged compiled copy -> false
+folder not writable -> false
+no Apple tools -> build refused before clang: no developer tools
+asked 20 times at once -> Set(1) { false } files: 1
