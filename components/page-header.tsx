@@ -17,6 +17,7 @@ import { SlidingPill } from "@/components/motion/sliding-pill"
 import type { BarSegment } from "@/components/progress/progress-path"
 import { NO_READING, type ReadingProgress } from "@/components/progress/use-reading-progress"
 import { Button } from "@/components/ui/button"
+import { CutText } from "@/components/ui/cut-text"
 import { ArrowLeftIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { rememberEverything } from "@/lib/client/motion"
@@ -85,12 +86,13 @@ export function PageHeader({
           ) : null}
           <Title
             className={cn(
-              "min-w-0 truncate text-[17px] font-semibold md:text-base",
+              "min-w-0 text-[17px] font-semibold md:text-base",
+              typeof title !== "string" && "truncate",
               // Beside a wide pane there is only room for its first letters, which say nothing.
               "md:@max-[28rem]/header:sr-only md:group-has-[nav>a:nth-child(5)]/row:@max-[37rem]/header:sr-only"
             )}
           >
-            {title}
+            {typeof title === "string" ? <CutText text={title} /> : title}
           </Title>
           {meta ? (
             <div className="ml-1.5 shrink-0 text-sm text-muted-foreground md:@max-[38rem]/header:hidden">{meta}</div>
