@@ -3,10 +3,13 @@
  *
  * After each Teach turn the server reads the runtime's context usage and saves
  * it on the chat; the Teach header shows it as a quiet meter and a sheet with
- * the breakdown. When the context passes `AUTO_COMPACT_PERCENT`, the next turn
- * compacts the thread first and restates the unit material, outline, and plan,
- * so a long unit does not run out of room late in the session. This module is
- * pure so the server, Convex, and the Teach screen share one set of rules.
+ * the breakdown. When the context passes `AUTO_COMPACT_PERCENT`, the thread is
+ * compacted once the reply has finished, or before the next turn if that didn't
+ * happen, and the next turn restates the unit material, outline, and plan, so a
+ * long unit does not run out of room late in the session. An ordinary chat
+ * compacts after its reply too, so the next one doesn't wait.
+ * This module is pure so the server, Convex, and the Teach screen share one set
+ * of rules.
  */
 
 /** One slice of the context, grouped under a plain label. */
@@ -31,7 +34,7 @@ export type TurnContextUsage = {
   categories?: ContextUsageCategory[]
 }
 
-/** Context fullness, in percent, at which Blitz compacts before the next turn. */
+/** Context fullness, in percent, at which Blitz compacts. */
 export const AUTO_COMPACT_PERCENT = 80
 
 /** Most categories kept; the runtime's list is grouped down to these. */
@@ -108,7 +111,7 @@ export function normalizeContextUsage(usage: {
 }
 
 /**
- * Whether the next turn should compact the thread before it runs.
+ * Whether a Teach session is full enough to compact before its next turn runs.
  *
  * Compaction restates the unit material afterwards, so it is skipped when the
  * last turn was itself the restating one: with a small context window the
@@ -118,7 +121,7 @@ export function normalizeContextUsage(usage: {
  * @param options.canCompact - Whether the chat's provider compacts threads.
  * @param options.restatedLastTurn - Whether the last turn followed a compaction.
  */
-export function shouldCompactBeforeTurn(
+export function isLessonFull(
   usage: TurnContextUsage | undefined | null,
   options: { canCompact: boolean; restatedLastTurn: boolean }
 ): boolean {
@@ -127,6 +130,36 @@ export function shouldCompactBeforeTurn(
     !options.restatedLastTurn &&
     typeof usage?.percent === "number" &&
     usage.percent >= AUTO_COMPACT_PERCENT
+  )
+}
+
+/**
+ * Room a chat keeps free for its next message, in tokens. A message with its
+ * passages was measured adding 20,000 to 40,000, and Claude Code compacts by
+ * itself 33,000 before the window is full (December 2026).
+ */
+const NEXT_MESSAGE_ROOM = 60_000
+
+/**
+ * Fullness, in percent, below which a chat never compacts to make that room.
+ * In a small window it would otherwise compact after almost every reply.
+ */
+const MIN_COMPACT_PERCENT = 65
+
+/**
+ * Whether a chat should compact now that its reply has finished, because its
+ * next message might not fit without the runtime stopping to compact first.
+ *
+ * @param usage - Usage read from the chat's thread, if it could be.
+ */
+export function shouldCompactAfterReply(
+  usage: TurnContextUsage | undefined
+): boolean {
+  if (!usage?.maxTokens || usage.percent === undefined) return false
+  return (
+    usage.percent >= AUTO_COMPACT_PERCENT ||
+    (usage.percent >= MIN_COMPACT_PERCENT &&
+      usage.maxTokens - usage.usedTokens < NEXT_MESSAGE_ROOM)
   )
 }
 

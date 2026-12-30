@@ -12,7 +12,7 @@ import test from "node:test"
 import {
   AUTO_COMPACT_PERCENT,
   normalizeContextUsage,
-  shouldCompactBeforeTurn,
+  isLessonFull,
 } from "../lib/context-usage.ts"
 import { providerThreadFeatures } from "../lib/provider-thread-features.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
@@ -88,26 +88,26 @@ test("context usage keeps used categories, grouped, and works out the percentage
 test("compaction runs past the threshold, never twice in a row, and only where supported", () => {
   const full = { usedTokens: 170_000, maxTokens: 200_000, percent: 85 }
   assert.equal(
-    shouldCompactBeforeTurn(full, { canCompact: true, restatedLastTurn: false }),
+    isLessonFull(full, { canCompact: true, restatedLastTurn: false }),
     true
   )
   assert.equal(
-    shouldCompactBeforeTurn(full, { canCompact: true, restatedLastTurn: true }),
+    isLessonFull(full, { canCompact: true, restatedLastTurn: true }),
     false
   )
   assert.equal(
-    shouldCompactBeforeTurn(full, { canCompact: false, restatedLastTurn: false }),
+    isLessonFull(full, { canCompact: false, restatedLastTurn: false }),
     false
   )
   assert.equal(
-    shouldCompactBeforeTurn(
+    isLessonFull(
       { usedTokens: 10, percent: AUTO_COMPACT_PERCENT - 1 },
       { canCompact: true, restatedLastTurn: false }
     ),
     false
   )
   assert.equal(
-    shouldCompactBeforeTurn(undefined, { canCompact: true, restatedLastTurn: false }),
+    isLessonFull(undefined, { canCompact: true, restatedLastTurn: false }),
     false
   )
 })

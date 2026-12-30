@@ -25,6 +25,12 @@ import {
   type StartedTurn,
 } from "./functions.ts"
 
+/**
+ * How long a reply waits for a compaction before its step shows. Real ones take
+ * half a minute; Claude Code also announces some it then skips.
+ */
+const COMPACTION_SHOWN_AFTER_MS = 2_000
+
 /** Writes one event to the browser stream. */
 export type SendEvent = (value: unknown) => void
 
@@ -198,8 +204,62 @@ export function createTurnEvents(options: {
     )
   }
 
+  /** The compaction the reply is waiting for, shown as a step beside it once it has taken a while. */
+  let compacting:
+    | { step: ProviderActivityEvent; shown: boolean; timer: ReturnType<typeof setTimeout> }
+    | undefined
+  let compactions = 0
+
+  /** Starts a compaction's step, unless one is already waited for. */
+  const startCompacting = (): void => {
+    if (compacting) return
+    compactions += 1
+    const step: ProviderActivityEvent = {
+      id: `compaction-${compactions}`,
+      type: "tool",
+      title: "Compacting the chat",
+      status: "running",
+      startedAt: Date.now(),
+    }
+    const current = {
+      step,
+      shown: false,
+      timer: setTimeout(() => {
+        current.shown = true
+        activity.append(step)
+      }, COMPACTION_SHOWN_AFTER_MS),
+    }
+    compacting = current
+  }
+
+  /** Marks the compaction the reply was waiting for as done, if there was one. */
+  const finishCompacting = (): void => {
+    if (!compacting) return
+    clearTimeout(compacting.timer)
+    if (compacting.shown)
+      activity.append({
+        ...compacting.step,
+        title: "Compacted the chat",
+        status: "completed",
+        completedAt: Date.now(),
+      })
+    compacting = undefined
+  }
+
   /** Handles one provider event. */
   const onEvent = (event: CardChatEvent): void => {
+    if (event.type === "compacting") {
+      // A lesson shows its compactions between sections instead.
+      if (!options.teach) startCompacting()
+      return
+    }
+    // Any output means it is over, even if the runtime never said so.
+    if (
+      event.type === "compacted" ||
+      event.type === "text-delta" ||
+      event.type === "thought-delta"
+    )
+      finishCompacting()
     const recorded = normalizeProviderActivity(event, activity.events)
     if (recorded) activity.append(recorded)
     if (event.type === "notice") {
@@ -284,8 +344,9 @@ export function createTurnEvents(options: {
     async confirmReplacement(reply: string): Promise<void> {
       await dropReplacedIfReady(reply)
     },
-    /** Waits for every notice, compaction, and redo write. */
+    /** Waits for every notice, compaction, and redo write, ending a compaction the turn stopped in. */
     settle(): Promise<unknown> {
+      finishCompacting()
       return Promise.all(writes)
     },
   }

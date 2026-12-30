@@ -48,6 +48,7 @@ import {
 import { PLAN_STOPPED_MESSAGE, refuseAgentRequest } from "../agent-request.ts"
 import {
   normalizeContextUsage,
+  shouldCompactAfterReply,
   type TurnContextUsage,
 } from "../../context-usage.ts"
 import { formatUsd } from "../../spending-limits.ts"
@@ -609,6 +610,9 @@ async function runTurn(
       case "reasoning.done":
         if (event.text.trim()) thoughts.push(event.text.trim())
         return
+      case "status":
+        if (event.status.state === "compacting") emit({ type: "compacting" })
+        return
       case "compacted":
         // The runtime compacted by itself mid-turn.
         emit({
@@ -913,6 +917,74 @@ async function runTurn(
   }
 }
 
+/**
+ * Compacts an open thread as a turn of its own, stopping it at the deadline.
+ * Never throws; a compaction that doesn't complete is logged.
+ *
+ * @returns `failed` when the runtime declined or couldn't, which leaves the
+ *   thread as it was; `stopped` when it ran over, so its state is unknown.
+ */
+async function compactThread(
+  thread: Thread,
+  timeoutMs: number
+): Promise<"compacted" | "failed" | "stopped"> {
+  let running: Turn | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs)
+  })
+  try {
+    const compaction = (running = thread.compact())
+    // Drain events so the turn can settle; only its result matters here.
+    const drained = (async () => {
+      for await (const event of compaction) void event
+    })()
+    const result = await Promise.race([compaction.result, deadline])
+    if (result === "timeout") {
+      console.warn("Provider took too long to compact the thread")
+      return "stopped"
+    }
+    running = undefined
+    await Promise.race([drained, deadline])
+    if (result.status === "completed") return "compacted"
+    console.warn("Provider could not compact the thread", {
+      status: result.status,
+      kind: result.error?.kind ?? "unknown",
+    })
+    return "failed"
+  } catch (error) {
+    console.warn("Provider could not compact the thread", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    })
+    return running ? "stopped" : "failed"
+  } finally {
+    clearTimeout(timer)
+    if (running) await bounded(running.interrupt())
+  }
+}
+
+/** Longest a chat's compaction after a reply may run; real ones took 31 to 57 seconds (December 2026). */
+const AFTER_REPLY_COMPACTION_TIMEOUT_MS = 2 * 60 * 1_000
+
+/**
+ * Compacts a chat's open thread after a reply when its next message might not
+ * fit. Skipped when that message has already come, because the runtime still
+ * has some room and compacts by itself once it doesn't.
+ *
+ * @param thread - The chat's thread, with no turn running.
+ * @param wanted - Whether a turn is waiting for the thread.
+ * @returns How it went; `skipped` when there was no need. A `stopped` thread
+ *   can't be used again. Never throws.
+ */
+export async function compactThreadIfFull(
+  thread: Thread,
+  wanted: () => boolean
+): Promise<"skipped" | "compacted" | "failed" | "stopped"> {
+  const usage = await readContextUsage(thread)
+  if (!shouldCompactAfterReply(usage) || wanted()) return "skipped"
+  return compactThread(thread, AFTER_REPLY_COMPACTION_TIMEOUT_MS)
+}
+
 /** A compaction of a saved thread, outside any turn (Compact now). */
 export interface EngineCompactionRequest {
   /** Engine created for this compaction alone. It is closed when it ends. */
@@ -942,8 +1014,8 @@ export interface EngineCompactionResult {
 export async function runEngineCompaction(
   request: EngineCompactionRequest
 ): Promise<EngineCompactionResult> {
+  const startedAt = Date.now()
   let thread: Thread | undefined
-  let compaction: Turn | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const deadline = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), request.timeoutMs)
@@ -955,23 +1027,9 @@ export async function runEngineCompaction(
     ])
     if (opened === "timeout") return { compacted: false }
     thread = opened
-    compaction = opened.compact()
-    const running = compaction
-    // Drain events so the turn can settle; only its result matters here.
-    const drained = (async () => {
-      for await (const event of running) void event
-    })()
-    const result = await Promise.race([running.result, deadline])
-    if (result === "timeout") return { compacted: false }
-    await Promise.race([drained, deadline])
-    if (result.status !== "completed") {
-      console.warn("Provider could not compact the thread", {
-        status: result.status,
-        kind: result.error?.kind ?? "unknown",
-      })
+    const remainingMs = Math.max(0, startedAt + request.timeoutMs - Date.now())
+    if ((await compactThread(opened, remainingMs)) !== "compacted")
       return { compacted: false }
-    }
-    compaction = undefined
     const contextUsage = await readContextUsage(opened)
     return { compacted: true, ...(contextUsage ? { contextUsage } : {}) }
   } catch (error) {
@@ -981,7 +1039,6 @@ export async function runEngineCompaction(
     return { compacted: false }
   } finally {
     clearTimeout(timer)
-    if (compaction) await bounded(compaction.interrupt())
     if (thread) await bounded(thread.close())
     await bounded(request.engine.close())
   }

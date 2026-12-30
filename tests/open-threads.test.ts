@@ -1,7 +1,7 @@
 /**
  * Exercises keeping a chat's runtime thread open between turns: reuse by the
- * next matching turn, closing one that doesn't match, a cut-off reply, and a
- * thread opened before a call's first words. Engines are in-memory fakes, so
+ * next matching turn, closing one that doesn't match, a cut-off reply, a thread
+ * opened before a call's first words, and compacting a full one after a reply. Engines are in-memory fakes, so
  * no runtime process or model turn is used.
  */
 
@@ -11,6 +11,7 @@ import { test } from "node:test"
 import { CardChatError } from "../lib/server/card-chat.ts"
 import { claimOpenThread } from "../lib/server/providers/open-threads.ts"
 import {
+  compactAfterReply,
   openProviderThread,
   runProviderTextTurn,
   type ProviderTextTurnOptions,
@@ -194,4 +195,136 @@ test("a thread that fails to open, or that nobody takes, is let go", async () =>
     await openProviderThread("acp", { ...replaced.request, providerId: "opencode" }),
     false
   )
+})
+
+/** Context usage of a chat too full for its next message. */
+const FULL = { usedTokens: 340_000, maxTokens: 400_000, percent: 85 }
+
+/** Lets timers and promises already due run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
+
+/** A chat whose first reply has left a thread open with the given context usage. */
+async function answeredChat(key: string, usage = FULL) {
+  const conversation = chat(key)
+  const { threadId } = await conversation.send()
+  const engine = conversation.used()[0]
+  engine.contextReport = usage
+  /** Lets the compaction finish; it runs until this is called. */
+  let finish = () => {}
+  engine.compactScript = (turn) => {
+    finish = () => {
+      turn.push({ type: "compacted" })
+      turn.finish({ status: "completed" })
+    }
+  }
+  return { ...conversation, engine, threadId, finish: () => finish() }
+}
+
+test("a full chat compacts after its reply, and the next turn carries on in the same thread", async () => {
+  const { send, engine, threadId, used, finish } = await answeredChat("full")
+  const compacting = compactAfterReply("full")
+  await settle()
+  assert.deepEqual(engine.compactions, [threadId])
+  finish()
+  await compacting
+  await send({ threadId })
+  assert.equal(used().length, 1)
+  assert.equal(engine.runs.length, 2)
+  assert.equal(engine.closed, false)
+})
+
+test("a chat with room, one with no thread open, and one not used yet are left alone", async () => {
+  const roomy = await answeredChat("roomy", {
+    usedTokens: 200_000,
+    maxTokens: 400_000,
+    percent: 50,
+  })
+  await compactAfterReply("roomy")
+  assert.deepEqual(roomy.engine.compactions, [])
+  await compactAfterReply("never-opened")
+  const fresh = chat("fresh")
+  await openProviderThread("fresh", fresh.request, fresh.options)
+  fresh.used()[0].contextReport = FULL
+  await compactAfterReply("fresh")
+  assert.deepEqual(fresh.used()[0].compactions, [])
+})
+
+test("a message sent during the compaction waits for it, and the chat says why", async () => {
+  const { request, options, engine, threadId, finish } = await answeredChat("waits")
+  const events: string[] = []
+  const compacting = compactAfterReply("waits")
+  await settle()
+  const reply = runProviderTextTurn(
+    { ...request, prompt: "Question", threadId },
+    { ...options, onEvent: (event) => events.push(event.type) }
+  )
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  assert.equal(engine.runs.length, 1)
+  assert.deepEqual(events, ["compacting"])
+  finish()
+  const result = await reply
+  await compacting
+  assert.equal(engine.runs.length, 2)
+  assert.deepEqual(events.slice(0, 3), ["compacting", "compacted", "turn-started"])
+  // The learner waited for all of it, so the reply's time says so.
+  assert.ok((result.durationMs ?? 0) >= 40)
+})
+
+test("a message that comes before the compaction starts goes first", async () => {
+  const { send, engine, threadId } = await answeredChat("goes-first")
+  const compacting = compactAfterReply("goes-first")
+  await send({ threadId })
+  await compacting
+  assert.deepEqual(engine.compactions, [])
+  assert.equal(engine.runs.length, 2)
+})
+
+test("stopping a message that is waiting leaves the compaction to finish", async () => {
+  const { send, engine, threadId, finish } = await answeredChat("stopped")
+  const compacting = compactAfterReply("stopped")
+  await settle()
+  const controller = new AbortController()
+  const reply = send({ threadId, signal: controller.signal })
+  controller.abort()
+  await assert.rejects(
+    reply,
+    (error: unknown) => error instanceof CardChatError && error.reason === "aborted"
+  )
+  finish()
+  await compacting
+  await send({ threadId })
+  assert.equal(engine.runs.length, 2)
+})
+
+test("another chat's reply, or typing, never opens a conversation that is compacting", async () => {
+  const { send, request, options, engine, threadId, used, finish } = await answeredChat("evicted")
+  const compacting = compactAfterReply("evicted")
+  await settle()
+  // One thread is kept open, so this takes the compacting one's place.
+  await chat("other").send()
+  assert.equal(engine.closed, false)
+  assert.equal(await openProviderThread("evicted", { ...request, threadId }, options), false)
+  const reply = send({ threadId })
+  await settle()
+  assert.equal(used().length, 1)
+  finish()
+  await compacting
+  await reply
+  assert.equal(engine.closed, true)
+  assert.equal(used()[1].resumed[0].id, threadId)
+})
+
+test("a failed compaction keeps the thread for the next turn", async () => {
+  const { send, engine, threadId, used } = await answeredChat("declined")
+  engine.compactScript = (turn) => turn.finish({ status: "failed" })
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    await compactAfterReply("declined")
+  } finally {
+    console.warn = warn
+  }
+  await send({ threadId })
+  assert.equal(used().length, 1)
+  assert.equal(engine.runs.length, 2)
 })

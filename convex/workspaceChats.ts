@@ -1649,11 +1649,13 @@ export const beginCompaction = mutation({
   },
 })
 
-/** Ends a Compact now request, recording the compaction when it ran. */
+/** Frees a session held by `beginCompaction`, recording the compaction when it ran. */
 export const endCompaction = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     compacted: v.boolean(),
+    /** `auto` when Blitz compacted a full session by itself; otherwise the learner asked. */
+    origin: v.optional(v.union(v.literal("manual"), v.literal("auto"))),
     usage: v.optional(contextUsageFields),
   },
   handler: async (ctx, args) => {
@@ -1666,11 +1668,12 @@ export const endCompaction = mutation({
         ? {
             contextCompactions: withCompaction(chat, {
               at: Date.now(),
-              origin: "manual",
+              origin: args.origin ?? "manual",
               ...(fromPercent !== undefined ? { fromPercent } : {}),
             }),
             contextRestatePending: true,
-            ...(args.usage ? { contextUsage: args.usage } : {}),
+            // The old count would have the next turn compact all over again.
+            contextUsage: args.usage,
           }
         : {}),
     })
