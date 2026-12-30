@@ -2,10 +2,23 @@
  * Checks that a version can be published from a checkout. Its tag decides what
  * every Blitz installed from GitHub updates to (`fetchTarget` in
  * `electron/release-manager.mjs`), so it must name exactly the code that was
- * packaged, on `main`. `scripts/package-mac.mjs --publish` runs this first.
+ * packaged, on `main`. The version's What's new tour ships inside it, so that
+ * must be written too. `scripts/package-mac.mjs --publish` runs both checks first.
  */
 
 import { execFileSync } from "node:child_process"
+import { RELEASE_TOURS } from "../lib/whats-new.ts"
+
+/**
+ * Makes sure a version has its entry in the What's new tour, which can't be added once it is out.
+ * @param {string} version The version, such as `1.6.0`.
+ * @param {readonly import("../lib/whats-new.ts").ReleaseTour[]} [tours] Every version's tour.
+ * @throws When there is no entry. One without steps is fine, for a version of fixes.
+ */
+export function requireTour(version, tours = RELEASE_TOURS) {
+  if (!tours.some((tour) => tour.version === version))
+    throw new Error(`lib/whats-new.ts has nothing for ${version}. Add its new features, or an entry with no steps if it only fixes things, and merge that first.`)
+}
 
 /**
  * Makes sure the checkout's commit can be tagged as a version.

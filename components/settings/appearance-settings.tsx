@@ -229,8 +229,11 @@ function NavigationPreview({ style }: { style: NavigationStyle }) {
   )
 }
 
-/** Which of the choices to show: all of them, or one of the walkthrough's two steps of them. */
-type AppearancePart = "all" | "look" | "details"
+/**
+ * Which of the choices to show: all of them, one of the walkthrough's two steps of them, or only the
+ * navigation and panels, for the What's new tour.
+ */
+type AppearancePart = "all" | "look" | "window" | "details"
 
 /**
  * Renders a row for each choice. Each applies and is saved as soon as it is
@@ -240,19 +243,17 @@ type AppearancePart = "all" | "look" | "details"
 export function AppearanceChoices({ part = "all" }: { part?: AppearancePart }) {
   return (
     <SettingList>
-      {part === "details" ? null : <LookChoices />}
-      {part === "look" ? null : <DetailChoices />}
+      {part === "all" || part === "look" ? <ColourChoices /> : null}
+      {part === "details" ? null : <WindowChoices />}
+      {part === "all" || part === "details" ? <DetailChoices /> : null}
     </SettingList>
   )
 }
 
-/** Renders the choices that change the whole window: its theme, accent colour, navigation and panels. */
-function LookChoices() {
-  const panels = usePanelStyle()
+/** Renders the choices of colour: the theme and the accent colour. */
+function ColourChoices() {
   const { accent, setAccent } = useAccent()
   const { theme, setTheme } = useTheme()
-  const navigation = useNavigationStyle()
-  const wide = useSyncExternalStore(subscribeWide, isWide, () => true)
   const mounted = useSyncExternalStore(
     () => () => undefined,
     () => true,
@@ -291,6 +292,18 @@ function LookChoices() {
           ))}
         </div>
       </SettingRow>
+    </>
+  )
+}
+
+/** Renders the choices of what is around the page: the navigation and the panels. */
+function WindowChoices() {
+  const panels = usePanelStyle()
+  const navigation = useNavigationStyle()
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => true)
+
+  return (
+    <>
       {/* A phone has its bar at the bottom whichever is chosen. */}
       {wide ? (
         <SettingRow title="Navigation" stack>
