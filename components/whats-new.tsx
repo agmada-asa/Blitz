@@ -58,6 +58,9 @@ const FIND_MS = 10_000
 /** How long the Library shows before the tour opens over it, in milliseconds. */
 const SETTLE_MS = 800
 
+/** How soon after a step comes up a press still belongs to the step before, in milliseconds. */
+const DOUBLE_PRESS_MS = 350
+
 /** A step, with the version it came in. */
 type Step = TourStep & { version: string }
 
@@ -285,6 +288,16 @@ function WhatsNewDialog({
   // The feature's own button is the main one, where there is one.
   const move = attempt ? "secondary" : "brand"
 
+  /** When the step came up. */
+  const shownAt = useRef(0)
+  useEffect(() => {
+    shownAt.current = performance.now()
+  }, [open, position])
+  /** Does something that leaves the tour, unless it is the second press of a quick double press on Next. */
+  const leave = (action: () => void) => {
+    if (performance.now() - shownAt.current > DOUBLE_PRESS_MS) action()
+  }
+
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent className="sm:max-w-lg">
@@ -313,11 +326,11 @@ function WhatsNewDialog({
               Back
             </Button>
           ) : null}
-          <Button variant={move} onClick={last ? onClose : () => onMove(position + 1)}>
+          <Button variant={move} onClick={() => (last ? leave(onClose) : onMove(position + 1))}>
             {last ? "Done" : "Next"}
           </Button>
           {attempt ? (
-            <Button variant="brand" onClick={onTry}>
+            <Button variant="brand" onClick={() => leave(onTry)}>
               {attempt.label}
             </Button>
           ) : null}
