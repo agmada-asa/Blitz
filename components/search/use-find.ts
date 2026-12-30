@@ -23,6 +23,7 @@ export type Find = ReturnType<typeof useFind>
  *
  * @param options.place - What is being looked through, as the bar names it.
  * @param options.rootRef - The element whose words are found.
+ * @param options.bar - What holds the bar and the buttons beside it, when that is outside the page's own part. The keyboard there counts as in it.
  * @param options.main - Whether it is what the page is about, so ⌘F there finds in it wherever the keyboard is.
  * @param options.enabled - Whether there is anything to look through now. Turning it off closes the bar.
  * @param options.scrollTo - Scrolls the page, for one that has to know when it is moved.
@@ -30,12 +31,14 @@ export type Find = ReturnType<typeof useFind>
 export function useFind({
   place,
   rootRef,
+  bar,
   main,
   enabled,
   scrollTo,
 }: {
   place: "lesson" | "chat"
   rootRef: RefObject<HTMLElement | null>
+  bar?: HTMLElement | null
   main: boolean
   enabled: boolean
   scrollTo?: (top: number) => void
@@ -138,11 +141,12 @@ export function useFind({
   useEffect(() => {
     if (!enabled) return
     return registerFinder({
-      hasFocus: () => Boolean(rootRef.current?.closest("main")?.contains(document.activeElement)),
+      hasFocus: () =>
+        [bar, rootRef.current?.closest("main")].some((part) => part?.contains(document.activeElement)),
       main,
       open,
     })
-  }, [enabled, main, open, registerFinder, rootRef])
+  }, [bar, enabled, main, open, registerFinder, rootRef])
 
   useEffect(() => {
     if (!isOpen) return

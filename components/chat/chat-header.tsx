@@ -246,6 +246,7 @@ export function ChatHeader({
           variant="ghost"
           size="icon-pill"
           className={cn("text-muted-foreground hover:text-foreground", besideFind)}
+          data-close-pane=""
           aria-label="Close Ask Blitz"
           title="Close Ask Blitz"
           onClick={onClose}

@@ -440,6 +440,7 @@ export function ChatWorkspace({
   const find = useFind({
     place: "chat",
     rootRef: conversationRef,
+    bar: actionsSlot,
     main: !embedded,
     enabled: messages.length > 0 && showing,
     scrollTo: goTo,

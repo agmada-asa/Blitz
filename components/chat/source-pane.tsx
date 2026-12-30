@@ -215,6 +215,7 @@ export function CloseSourceButton({
       variant="ghost"
       size="icon-pill"
       className="absolute top-1.5 right-[calc(0.5rem+var(--close-end,0px))] z-10 text-muted-foreground hover:text-foreground"
+      data-close-pane=""
       aria-label="Close source"
       title="Close source"
       onClick={onClick}
