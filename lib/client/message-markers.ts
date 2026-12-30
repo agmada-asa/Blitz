@@ -109,3 +109,25 @@ export function tickAt(offset: number, height: number, count: number): number {
   if (height <= 0) return 0
   return Math.min(count - 1, Math.max(0, Math.floor((offset / height) * count)))
 }
+
+/** How many ticks either side of the pointer grow towards it. */
+const SWELL = 3
+
+/**
+ * Works out how a tick looks: longest and solid for the message being read, then
+ * the one pointed at, with those near the pointer growing towards it.
+ *
+ * @param index - The tick's place on the rail.
+ * @param at.reading - The place of the message being read.
+ * @param at.pointed - The place of the tick under the pointer, when there is one.
+ * @returns Its width in pixels and how solid it is.
+ */
+export function tickLook(
+  index: number,
+  { reading, pointed }: { reading: number; pointed: number | undefined }
+): { width: number; opacity: number } {
+  if (index === reading) return { width: 24, opacity: 1 }
+  if (index === pointed) return { width: 20, opacity: 0.9 }
+  const near = pointed === undefined ? 0 : Math.max(0, 1 - Math.abs(index - pointed) / SWELL)
+  return { width: 14 + near * 5, opacity: 0.3 + near * 0.3 }
+}

@@ -13,6 +13,7 @@ import {
   messageMarkers,
   searchMarkers,
   tickAt,
+  tickLook,
 } from "../lib/client/message-markers.ts"
 
 /** A chat of this many questions, each with a reply. */
@@ -98,4 +99,19 @@ test("ticks share the rail evenly, and a pointer just off it gets the nearest", 
   assert.equal(tickAt(-3, 140, 10), 0)
   assert.equal(tickAt(140, 140, 10), 9)
   assert.equal(tickAt(5, 0, 10), 0)
+})
+
+test("the tick being read is longest, and ticks near the pointer grow towards it", () => {
+  const widths = Array.from({ length: 12 }, (_, index) => tickLook(index, { reading: 1, pointed: 7 }).width)
+  assert.equal(Math.max(...widths), widths[1])
+  assert.ok(widths[7]! > widths[6]! && widths[6]! > widths[5]! && widths[5]! > widths[4]!)
+  assert.equal(widths[6], widths[8])
+  assert.equal(widths[4], widths[11])
+  // With no pointer, every other tick is alike.
+  assert.deepEqual(
+    tickLook(0, { reading: 1, pointed: undefined }),
+    tickLook(9, { reading: 1, pointed: undefined })
+  )
+  // Pointing at the message being read leaves it as it is.
+  assert.deepEqual(tickLook(3, { reading: 3, pointed: 3 }), { width: 24, opacity: 1 })
 })
