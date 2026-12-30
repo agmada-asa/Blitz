@@ -50,6 +50,17 @@ The sidebar has Search first, then four places. On a phone it's the bar at the b
 - **Notifications**: finished questions, exam papers, marking, searches, web imports and chat replies, each linking to its result. The desktop app says here if your computer has Blitz's notifications turned off, and **Open settings** takes you to where you allow them.
 - **Settings**: **General** (daily goal, reminder, appearance, and updates when Blitz was installed from GitHub), **Audio** (voices), **AI** (agents and models) and **Guide**.
 
+### The line along the header
+
+Study pages have a thin line along the bottom of the header, which shows how far through you are. The full colour is what you've been through, a paler form of it is what's there and waiting for you, and grey is what doesn't exist yet.
+
+- **In a lesson**, each piece is a section and fills as you scroll through it. Grey is a section that isn't written yet, or one you skipped because you know it. Press a piece to go to its section.
+- **In exam results**, each piece is a question and fills as you scroll past it. Amber means you lost marks, and grey is an answer still being marked.
+- **In practice, Review and exams**, a piece fills when you answer its question. In practice and Review it turns amber if the answer was wrong.
+- **In cards**, it fills up to the card you're on, half when you flip it and the rest when you move on.
+- **In a recording**, it's how much you've played, and grey is the part still being made.
+- **On a project**, each piece is a unit and fills as you're taught it. Grey is a unit with no material.
+
 ### Search and Find
 
 Choose **Search**, or press **⌘K** (**Ctrl+K** on Windows and Linux).

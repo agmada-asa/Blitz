@@ -52,8 +52,8 @@ the lesson at the section covering a topic, which is how **Go to lesson** and
 **View in lesson** work from questions and results.
 
 The header (`components/learn/unit-header.tsx`) carries the unit title, the
-tabs, **Ask Blitz**, a thin line with one segment per section (taught, current,
-or ahead), and a three-dot **Unit options** menu. In the lesson the menu holds
+tabs, **Ask Blitz**, a thin line with one segment per section, which fills as
+the learner scrolls through it, and a three-dot **Unit options** menu. In the lesson the menu holds
 **Pause writing** while the tutor is writing, **Voice lesson**, **Read replies
 aloud** (with **Stop reading** during playback; see [voice](voice.md)),
 **Sources**, **Session context** (on providers that report it), **Restart
@@ -79,9 +79,15 @@ progress always reads the same way:
 - **Segmented bar** (`SegmentedBar`): one segment per section or unit, filled
   as far as it has gone. The Library's Continue card and the module page's next
   lesson draw a unit's sections, and Library rows draw one segment per unit.
-  The page header (`components/page-header.tsx`) draws the same thing as the
-  thin line under it: sections in a lesson, questions in a drill, cards in a
-  deck.
+- **Header line** (`ProgressLine` in `components/page-header.tsx`): the thin
+  line along a page's header, one segment per section, question, card or unit.
+  Solid (`fill`) is what the learner has been through, pale (`there`) is what
+  exists and is waiting, and grey is what doesn't exist yet. A lesson and an
+  exam's results fill as they are scrolled: `useReadingProgress`
+  (`components/progress/use-reading-progress.ts`) measures the page once a
+  frame and `lib/reading-progress.ts` works out the shares, and only the line
+  redraws. The rest follow something scrolling says nothing about: answers,
+  cards passed, time played or sections taught.
 - **Path** (`PathMarker`, `PathConnector`): numbered markers joined by a line
   that fills as steps are done. A lesson's contents uses it for sections, the
   module page for units (taught, up next, ahead), and the Library's first steps
