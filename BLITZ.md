@@ -47,7 +47,7 @@ The sidebar has Search first, then four places. On a phone it's the bar at the b
 - **Search**: finds anything in Blitz, over whichever page you're on. See [Search and Find](#search-and-find).
 - **Library**: the start page, with your streak, the lesson to continue, Review and your projects.
 - **Chat**: conversations about your material, or anything else.
-- **Notifications**: finished questions, exam papers, marking, searches, web imports and chat replies, each linking to its result.
+- **Notifications**: finished questions, exam papers, marking, searches, web imports and chat replies, each linking to its result. The desktop app says here if your computer has Blitz's notifications turned off, and **Open settings** takes you to where you allow them.
 - **Settings**: **General** (daily goal, reminder, appearance, and updates when Blitz was installed from GitHub), **Audio** (voices), **AI** (agents and models) and **Guide**.
 
 ### Search and Find

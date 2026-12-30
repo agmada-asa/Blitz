@@ -212,10 +212,24 @@ jobs:
         if: runner.os != 'Linux'
         run: node scripts/smoke-desktop.mjs
 
-      # The app needs a display; Xvfb provides one without a desktop.
+      # The app needs a display; Xvfb provides one without a desktop. GNOME's
+      # settings, kept by dconf over D-Bus, say whether notifications are on.
       - name: Open the app and use Blitz (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/smoke-desktop.mjs
+        env:
+          XDG_CURRENT_DESKTOP: ubuntu:GNOME
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends dbus dconf-gsettings-backend gsettings-desktop-schemas libglib2.0-bin libnotify4
+          dbus-run-session -- xvfb-run -a node scripts/smoke-desktop.mjs
+
+      - name: Read the system's notification switch
+        if: runner.os != 'Linux'
+        run: node --test --experimental-strip-types tests/notification-status.test.ts
+
+      - name: Read the system's notification switch (Linux)
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- node --test --experimental-strip-types tests/notification-status.test.ts
 
   check:
     runs-on: ubuntu-latest
