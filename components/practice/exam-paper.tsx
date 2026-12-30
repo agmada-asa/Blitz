@@ -295,7 +295,7 @@ export function PaperQuestionHeading({
   id: string
   question: Pick<PaperQuestion, "number" | "marks" | "prompt">
 }) {
-  const { heading, rest } = splitQuestion(question.prompt)
+  const { setup, ask, after } = splitQuestion(question.prompt)
   return (
     <>
       <h2 id={id} className="flex min-h-6.5 flex-wrap items-center gap-x-3 text-[15px] text-muted-foreground">
@@ -303,12 +303,13 @@ export function PaperQuestionHeading({
         <span>{plural(question.marks, "mark")}</span>
       </h2>
       <div id={`${id}-text`} className="mt-1 min-w-0 text-[17px] break-words">
-        {heading ? (
+        {setup ? <div className={cn(ask && "mb-4")}>{plainMarkdownRenderer(setup)}</div> : null}
+        {ask ? (
           <p className="text-lg leading-snug font-semibold tracking-[-0.01em] text-pretty md:text-xl md:leading-snug">
-            {plainMarkdownRenderer(heading, { inline: true })}
+            {plainMarkdownRenderer(ask, { inline: true })}
           </p>
         ) : null}
-        {rest ? <div className="mt-3">{plainMarkdownRenderer(rest)}</div> : null}
+        {after ? <div className="mt-3">{plainMarkdownRenderer(after)}</div> : null}
       </div>
     </>
   )

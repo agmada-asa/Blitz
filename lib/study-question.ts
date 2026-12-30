@@ -14,6 +14,7 @@ import type { QuizAnswerKey } from "./drill.ts"
 import type { QuizBlock } from "./interactive-blocks.ts"
 import type { LearningAnswer, QuestionFeedCard } from "./learning/client-contracts.ts"
 import type { SessionQuestion } from "./learning/session-contracts.ts"
+import { parseMarkdown } from "./markdown.ts"
 
 /** The two options of a true or false question, which are never stored. */
 const TRUE_FALSE_OPTIONS = [
@@ -106,21 +107,59 @@ export function questionFromSession(question: SessionQuestion, projectId: string
   }
 }
 
+/** A question's text in the order it is shown, each part empty when there is none. */
+export type QuestionParts = {
+  /** Markdown that leads up to the question, such as a scenario and its figures. */
+  setup: string
+  /** What is being asked, as one paragraph, which is set in bold or as the page's heading. */
+  ask: string
+  /** Markdown the question is about, such as the code under "What does this print?". */
+  after: string
+}
+
+/** Ends in a question mark, whatever closes the sentence around it. */
+const ASKS = /\?["'”’)\]*_]*\s*$/
+
+/** A last line that asks something straight under a list, with no marker or indent of its own. */
+const ASKED_UNDER_LIST = /\n(?![ \t]|[-*+] |\d+[.)] )([^\n]+)$/
+
 /**
- * Splits a question into the line shown as the page's heading and the Markdown
- * under it, so a paragraph of set-up or a block of code is never set in heading
- * type.
- * @returns `heading` as one paragraph, empty when the question opens with
- *   code, and `rest`, empty when there is nothing more.
+ * Splits a question into what is asked and the Markdown around it, so a
+ * paragraph of set-up, a list, a formula or code is never set in bold with it.
+ * Lessons, chats, practice and exams all lay a question out from these parts.
+ *
+ * The last paragraph that ends in a question mark is what is asked, or the
+ * last paragraph when none does. A longer question with no paragraph at all,
+ * such as code alone, has an empty `ask`.
  */
-export function splitQuestion(question: string): { heading: string; rest: string } {
+export function splitQuestion(question: string): QuestionParts {
   const text = question.trim()
-  const breaks = [text.search(/\n\s*\n/), text.search(/^\s*(```|~~~|[-*] |\d+\. |\|)/m)].filter(
-    (index) => index >= 0
-  )
-  if (!breaks.length) return { heading: text, rest: "" }
-  const at = Math.min(...breaks)
-  return { heading: text.slice(0, at).trim(), rest: text.slice(at).replace(/^\s*\n/, "").trimEnd() }
+  // One line is the question even when it starts like a list or a quote, as "> 5 what?" does.
+  if (!text.includes("\n")) return { setup: "", ask: text, after: "" }
+  const parts = parseMarkdown(text, { math: true })
+    .filter(({ type }) => type !== "space")
+    .flatMap(({ type, raw }) => {
+      // Markdown counts a line straight under a list as part of its last item.
+      const under = type === "list" ? ASKED_UNDER_LIST.exec(raw.trimEnd()) : null
+      return under && ASKS.test(under[1]!)
+        ? [
+            { type, raw: raw.slice(0, under.index) },
+            { type: "paragraph", raw: under[1]! },
+          ]
+        : [{ type, raw }]
+    })
+  const asks = parts.findLastIndex(({ type, raw }) => type === "paragraph" && ASKS.test(raw))
+  const at = asks >= 0 ? asks : parts.findLastIndex(({ type }) => type === "paragraph")
+  /** Puts blocks back together as Markdown. */
+  const joined = (blocks: typeof parts): string =>
+    blocks.map(({ raw }) => raw.replace(/^\n+|\s+$/g, "")).join("\n\n")
+  return at < 0
+    ? { setup: joined(parts), ask: "", after: "" }
+    : {
+        setup: joined(parts.slice(0, at)),
+        ask: parts[at]!.raw.trim(),
+        after: joined(parts.slice(at + 1)),
+      }
 }
 
 /**

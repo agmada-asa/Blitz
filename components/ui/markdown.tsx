@@ -9,12 +9,14 @@ import {
   markdownHref,
   markdownImageSrc,
   markdownText,
+  parseInlineMarkdown,
   parseMarkdown,
   splitMath,
 } from "@/lib/markdown"
 import { findLinkedAnnotation, type LinkedAnnotation } from "@/lib/annotation-links"
 import { highlightCode } from "@/lib/code-highlight"
 import { sameValue } from "@/lib/same-value"
+import { cn } from "@/lib/utils"
 import {
   citationLinkProse,
   resolveCitation,
@@ -83,6 +85,8 @@ type RenderOptions = CitationOptions & {
   interactive: boolean
   /** Whether each word fades in as it is first drawn, for the part of a reply being written. */
   fading?: boolean
+  /** Whether it is drawn inside a button, a label or a heading, which can't hold blocks or stops for the keyboard. */
+  within?: boolean
 }
 
 /** Describes a nested syntax token emitted by the highlighter. */
@@ -148,6 +152,24 @@ function renderHighlightNodes(
 }
 
 /**
+ * Colours source code by its syntax.
+ * @param code Exact fenced source text.
+ * @param language Markdown fence language used for highlighting or automatic detection.
+ * @returns The coloured code, and the language's name.
+ */
+function useHighlighted(code: string, language: string): { label: string; nodes: ReactNode } {
+  return useMemo(() => {
+    const { label, markup } = highlightCode(code, language)
+    return { label, nodes: renderHighlightNodes(parseHighlightMarkup(markup)) }
+  }, [code, language])
+}
+
+/** Source code coloured by its syntax, for inside a `code` element with a look of its own. */
+function HighlightedCode({ code, language }: { code: string; language: string }) {
+  return useHighlighted(code, language).nodes
+}
+
+/**
  * Renders source code and its language label; Copy writes the exact source to the clipboard.
  * @param code Exact fenced source text.
  * @param language Markdown fence language used for highlighting or automatic detection.
@@ -155,10 +177,7 @@ function renderHighlightNodes(
  */
 function CodeBlock({ code, language }: { code: string; language: string }) {
   const [copied, setCopied] = useState(false)
-  const highlighted = useMemo(
-    () => highlightCode(code, language),
-    [code, language]
-  )
+  const highlighted = useHighlighted(code, language)
 
   /**
    * Copies the exact source and briefly confirms success, leaving the action unchanged if clipboard access fails.
@@ -192,9 +211,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
         </Button>
       </div>
       <pre tabIndex={0}>
-        <code>
-          {renderHighlightNodes(parseHighlightMarkup(highlighted.markup))}
-        </code>
+        <code>{highlighted.nodes}</code>
       </pre>
     </div>
   )
@@ -302,7 +319,10 @@ function fadingWords(text: string): ReactNode {
 }
 
 /** Renders inline formatting and disables unsupported or unsafe links and images. */
-function inline(tokens: Token[], options: CitationOptions & Pick<RenderOptions, "fading">): ReactNode {
+function inline(
+  tokens: Token[],
+  options: CitationOptions & Pick<RenderOptions, "fading" | "within">
+): ReactNode {
   return tokens.map((token, key) => {
     const children =
       "tokens" in token && token.tokens
@@ -320,6 +340,7 @@ function inline(tokens: Token[], options: CitationOptions & Pick<RenderOptions, 
             text={token.text}
             display={token.display}
             inline
+            within={options.within}
           />
         )
       case "strong":
@@ -436,12 +457,111 @@ function inline(tokens: Token[], options: CitationOptions & Pick<RenderOptions, 
   })
 }
 
+/** Whether a fenced block holds a formula rather than code. */
+const isMathFence = (language: string): boolean => ["math", "latex", "tex", "katex"].includes(language)
+
+/**
+ * Draws block structure with elements that are allowed inside a button, a
+ * label or a heading: lists, code, formulas and tables look as they should, but
+ * are made of spans and have nothing of their own to press.
+ */
+function blocksWithin(tokens: Token[], options: RenderOptions): ReactNode {
+  return tokens.map((token, key) => {
+    switch (token.type) {
+      case "space":
+      case "checkbox":
+        return null
+      case "math":
+        return <MarkdownMath key={key} text={token.text} display inline within />
+      case "code": {
+        const language = token.lang?.split(/[\s,]/)[0]?.toLowerCase() ?? ""
+        if (isMathFence(language))
+          return <MarkdownMath key={key} text={token.text} display inline within />
+        return (
+          <span key={key} className="markdown-code-block block">
+            <code className="block px-3.5 py-2.5 text-left text-[15px] leading-relaxed font-normal tracking-normal whitespace-pre-wrap">
+              <HighlightedCode code={token.text} language={token.lang ?? ""} />
+            </code>
+          </span>
+        )
+      }
+      case "list":
+        return (
+          <span key={key} className="block space-y-1">
+            {(token.items as Tokens.ListItem[]).map((item, index) => (
+              <span key={index} className="flex gap-2.5">
+                <span aria-hidden={!token.ordered} className="shrink-0 tabular-nums">
+                  {token.ordered ? `${Number(token.start || 1) + index}.` : "•"}
+                </span>
+                <span className="min-w-0 flex-1">{blocksWithin(item.tokens, options)}</span>
+              </span>
+            ))}
+          </span>
+        )
+      case "table": {
+        const rows = [token.header, ...token.rows] as Tokens.TableCell[][]
+        return (
+          <span key={key} role="table" className="table border-collapse text-[0.9em]">
+            {rows.map((row, index) => (
+              <span key={index} role="row" className="table-row">
+                {row.map((cell, column) => (
+                  <span
+                    key={column}
+                    role={index ? "cell" : "columnheader"}
+                    className={cn("table-cell border border-current/15 px-3 py-1.5", !index && "font-semibold")}
+                  >
+                    {inline(cell.tokens, options)}
+                  </span>
+                ))}
+              </span>
+            ))}
+          </span>
+        )
+      }
+      case "blockquote":
+        return (
+          <span key={key} className="block space-y-2 border-l-2 border-brand pl-3">
+            {blocksWithin(token.tokens ?? [], options)}
+          </span>
+        )
+      case "hr":
+        return <span key={key} className="block h-px bg-current/15" />
+      default:
+        return (
+          <span key={key} className={cn("block", token.type === "heading" && "font-semibold")}>
+            {"tokens" in token && token.tokens
+              ? inline(token.tokens, options)
+              : markdownText("text" in token ? token.text : token.raw)}
+          </span>
+        )
+    }
+  })
+}
+
+/**
+ * Draws Markdown inside a button, a label or a heading. Text on one line is a
+ * phrase, so an answer such as "> 5" or "# of packets" keeps its first character
+ * instead of turning into a quote or a heading.
+ */
+function markdownWithin(text: string, options: RenderOptions): ReactNode {
+  const within: RenderOptions = { ...options, within: true }
+  const tokens = parseMarkdown(text, { math: true }).filter(({ type }) => type !== "space")
+  if (tokens.length === 1 && tokens[0].type === "paragraph")
+    return inline(tokens[0].tokens ?? [], within)
+  const phrase = text.trim()
+  return phrase.includes("\n") || tokens[0]?.type === "math" ? (
+    <span className="block space-y-2">{blocksWithin(tokens, within)}</span>
+  ) : (
+    inline(parseInlineMarkdown(phrase), within)
+  )
+}
+
 /**
  * Creates the Markdown renderer used inside interactive blocks. It keeps citation handling but disables
  * interactive blocks, so nested fences render as code and rendering cannot recurse.
  * @param options Options of the Markdown containing the interactive block.
- * @returns A renderer for block Markdown, or a single paragraph's inline content when `inline` is set;
- * inline text that is not a single paragraph is shown as plain text.
+ * @returns A renderer for block Markdown, or with `inline` set, for Markdown inside a button, a label or a
+ * heading: the same formatting, lists, formulas and code, made only of elements allowed there.
  */
 function nestedMarkdownRenderer(options: RenderOptions): MarkdownRenderer {
   const nested: RenderOptions = { ...options, interactive: false, fading: false }
@@ -449,13 +569,11 @@ function nestedMarkdownRenderer(options: RenderOptions): MarkdownRenderer {
     text,
     { inline: inlineOnly = false } = {}
   ) {
-    const tokens = parseMarkdown(text, { math: true })
-    if (!inlineOnly)
-      return <div className="chat-markdown">{blocks(tokens, nested)}</div>
-    const content = tokens.filter((token) => token.type !== "space")
-    return content.length === 1 && content[0].type === "paragraph"
-      ? inline(content[0].tokens ?? [], nested)
-      : markdownText(text)
+    return inlineOnly ? (
+      markdownWithin(text, nested)
+    ) : (
+      <div className="chat-markdown">{blocks(parseMarkdown(text, { math: true }), nested)}</div>
+    )
   }
 }
 
@@ -572,7 +690,7 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
           )
           if (rendered !== undefined) return rendered
         }
-        if (["math", "latex", "tex", "katex"].includes(language))
+        if (isMathFence(language))
           return <MarkdownMath key={key} text={token.text} display />
         if (language === "mermaid")
           return (

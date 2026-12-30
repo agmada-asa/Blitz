@@ -318,15 +318,15 @@ function MatchingAnswer({
               }}
             >
               <SelectTrigger
-                className="h-11 w-full min-w-0 rounded-xl text-base"
+                className="h-auto min-h-11 w-full min-w-0 rounded-xl text-base [&>[data-slot=select-value]]:line-clamp-none [&>[data-slot=select-value]]:min-w-0"
                 aria-labelledby={labelId}
               >
                 <SelectValue placeholder="Choose a match" />
               </SelectTrigger>
               <SelectContent>
                 {shape.options.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.text}
+                  <SelectItem key={option.id} value={option.id} textValue={option.text}>
+                    {renderMarkdown(option.text, { inline: true })}
                   </SelectItem>
                 ))}
               </SelectContent>

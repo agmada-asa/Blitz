@@ -152,7 +152,7 @@ export function AnswerOptions({
                 ? "min-h-14 px-4 py-2.5 text-[17px] leading-snug md:min-h-15.5 md:px-5 md:py-3 md:text-lg"
                 : "min-h-13 px-4 py-2.5 text-base leading-snug",
               answerRowClass(state, picked),
-              locked ? "cursor-default" : "cursor-pointer hover:ring-1 hover:ring-brand",
+              !locked && "hover:ring-1 hover:ring-brand",
               state === "incorrect" && "text-destructive",
               // A right answer has its tick; the pulse is for answers without one.
               state === "incorrect" && cue === "wrong" && answerCueClass(cue)
