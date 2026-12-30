@@ -3,11 +3,13 @@
  * end to end: the app starts the local services from the release in the
  * Blitz home, a project can be saved and read back, and its page is served.
  * It also checks the app was registered where each system looks for apps and
- * `blitz://` links. CI runs it on macOS, Windows, and Linux after the
- * install, so a change that breaks installing or opening the app fails a
- * check instead of a friend's first try.
+ * `blitz://` links, and that it warns when the system has its notifications
+ * off. CI runs it on macOS, Windows, and Linux after the install, so a change
+ * that breaks installing or opening the app fails a check instead of a
+ * friend's first try.
  *
- * Usage: node scripts/smoke-desktop.mjs (on Linux CI, under `xvfb-run`)
+ * Usage: node scripts/smoke-desktop.mjs (on Linux CI, under `xvfb-run` and
+ * `dbus-run-session`, with GNOME's settings installed)
  */
 
 import { execFileSync, spawn } from "node:child_process"
@@ -15,11 +17,14 @@ import { existsSync, readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { readServerState } from "../electron/auto-update.mjs"
+import { GNOME_APP_ID, WINDOWS_APP_ID } from "../electron/notification-status.mjs"
 import { blitzHome, homePaths } from "../electron/release-manager.mjs"
 import { callConvex } from "./test-host/sample-module.mjs"
 
 /** The port the app serves on when it hosts the services itself. */
 const DESKTOP_PORT = 3008
+/** Where the app lets this script look at its window. */
+const DEBUGGING_PORT = 9444
 const READY_TIMEOUT_MS = 10 * 60_000
 const dataHome = process.env.XDG_DATA_HOME?.trim() || join(homedir(), ".local", "share")
 const localAppData = process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local")
@@ -65,7 +70,7 @@ try {
       throw new Error(`blitz:// links do not open the installed app:\n${command}`)
   }
 
-  app = spawn(install.executable, [], {
+  app = spawn(install.executable, [`--remote-debugging-port=${DEBUGGING_PORT}`], {
     stdio: ["ignore", "inherit", "inherit"],
     detached: process.platform !== "win32",
   })
@@ -92,6 +97,7 @@ try {
   const page = await fetch(`${origin}/projects/${projectId}`)
   if (!page.ok) throw new Error(`The project page answered ${page.status}.`)
   console.log(`\n[smoke] The installed app started Blitz, saved project ${projectId} and served its page.`)
+  await checkNotificationWarning(origin)
   await waitForUpdateCheck()
   console.log("[smoke] The app fetched main to check for updates.")
   exitCode = 0
@@ -106,6 +112,76 @@ try {
 } finally {
   await stopApp()
   process.exit(exitCode)
+}
+
+/**
+ * Turns Blitz's notifications off or on where the system keeps the choice, as
+ * its settings would. CI's Macs have no such choice until someone answers
+ * macOS's question, so there this does nothing.
+ * @param {boolean} allowed Whether notifications may show.
+ * @returns {boolean} Whether this system could be changed.
+ */
+function setNotifications(allowed) {
+  if (process.platform === "win32") {
+    const key = `HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\${WINDOWS_APP_ID}`
+    const value = allowed ? "1" : "0"
+    execFileSync("reg", ["add", key, "/v", "Enabled", "/t", "REG_DWORD", "/d", value, "/f"], { stdio: "ignore" })
+    return true
+  }
+  if (process.platform === "linux") {
+    const path = `/org/gnome/desktop/notifications/application/${GNOME_APP_ID}/`
+    const schema = `org.gnome.desktop.notifications.application:${path}`
+    execFileSync("gsettings", ["set", schema, "enable", String(allowed)])
+    return true
+  }
+  return false
+}
+
+/**
+ * Checks the Notifications page in the app's own window: it warns while the
+ * system has Blitz's notifications off, and stops once they are back on.
+ * @param {string} origin Where the app serves Blitz.
+ * @throws When the warning is missing, stays, or shows for no reason.
+ */
+async function checkNotificationWarning(origin) {
+  const { chromium } = await import("playwright-core")
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${DEBUGGING_PORT}`)
+  // The window shows a status page until the services are up.
+  const page = await retry(async () => {
+    const open = browser.contexts()[0].pages().find((candidate) => candidate.url().startsWith(origin))
+    if (!open) throw new Error("The app's window did not open Blitz.")
+    return open
+  })
+  await page.waitForLoadState()
+  await page.goto(`${origin}/notifications`)
+  await page.getByRole("heading", { name: "Notifications", exact: true }).waitFor()
+  const warning = page.getByText("Notifications are off for Blitz")
+  /** Comes back to the window, as the learner does from the system's settings. */
+  const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event("focus")))
+
+  // Windows learns the app's ID from its first notification. If Electron ever
+  // changes that ID, the switch read for the warning would be the wrong one.
+  await page.evaluate(() => void new Notification("Blitz smoke test"))
+  if (process.platform === "win32")
+    await retry(async () => {
+      const apps = execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-StartApps | Format-List"], {
+        encoding: "utf8",
+      })
+      const id = apps.match(/Name\s*:\s*Blitz\s+AppID\s*:\s*(\S.*)/)?.[1].trim()
+      if (id !== WINDOWS_APP_ID) throw new Error(`Windows knows Blitz as ${id}, not ${WINDOWS_APP_ID}.`)
+    }, 30_000)
+
+  if (await warning.count()) throw new Error("The app says notifications are off when they are not.")
+  if (!setNotifications(false)) {
+    console.log("[smoke] The app shows no notification warning.")
+    return
+  }
+  await comeBack()
+  await warning.waitFor({ timeout: 30_000 })
+  setNotifications(true)
+  await comeBack()
+  await warning.waitFor({ state: "detached", timeout: 30_000 })
+  console.log("[smoke] The app warned while notifications were off, and stopped once they were on.")
 }
 
 /**
