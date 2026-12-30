@@ -199,6 +199,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - Files, links and notes can be sent without a message.
 - Replies cite your material. When it can't answer the question, the agent may search the web and keeps those findings separate from your sources.
 - A reply can hold an interactive page: a diagram you can work through, a simulation, a game or a revision plan. Blitz adds one when trying something out beats reading about it, or when you ask. Your place in it is saved, and the button at its top right fills the screen. When you've used a page, it goes with your next message, so you can ask "why was that wrong?" and Blitz can answer from where you are or change the page. To leave it out, press the **×** on its name above the message box.
+- On a computer, a wide diagram in a chat or lesson takes some of the space beside the text, and so does a new interactive page with controls to put next to its picture. When space gets tight, as with a side pane open, they go back to the text's width.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
 - Under a reply, **Start practice quiz** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
 - The day and time a message was sent are under it. On a computer, point at the message to see them.
@@ -214,7 +215,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - When the agent asks, you can allow it once, accept all its edits from then on, or allow that exact command for the rest of the chat.
 - While a reply is being written you can pause it, or write another message to send next.
 - When a chat gets long, Blitz summarises the earlier part for the agent so it has room to carry on. It does this after a reply, while you read. If you send a message before it's done, the reply says **Compacting the chat** while it waits. Your messages all stay in the chat.
-- In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu. It lists them by day, and the box at the top searches them.
+- In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. When there are more ticks than fit, scroll on them to reach the rest; the chat stays where it is. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu. It lists them by day, and the box at the top searches them.
 - Chats can be shown by date or by project, with each day or project as one block. Under a day, each chat shows its project's icon and name. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
 - If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
 
