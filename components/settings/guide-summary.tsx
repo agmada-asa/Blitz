@@ -22,7 +22,7 @@ export async function GuideSummary() {
         <ShowWalkthroughButton />
         <ShowWhatsNewButton />
         {guide ? (
-          <Button asChild variant="ghost" size="pill">
+          <Button asChild variant="secondary" size="pill">
             <Link href="/guide">Full guide</Link>
           </Button>
         ) : null}

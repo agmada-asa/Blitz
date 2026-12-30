@@ -297,14 +297,11 @@ function WhatsNewDialog({
           {step.image ? <StepImage image={step.image} /> : null}
           {step.control === "window" ? <AppearanceChoices part="window" /> : null}
           {last ? (
-            <a
-              href={RELEASES_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="w-fit text-[15px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-            >
-              See everything that changed
-            </a>
+            <Button asChild variant="secondary" size="pill" className="w-fit">
+              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
+                See everything that changed
+              </a>
+            </Button>
           ) : null}
         </StepContent>
         <DialogFooter className={STEP_FOOTER}>
