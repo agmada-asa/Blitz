@@ -547,6 +547,8 @@ export function ChatWorkspace({
         className={cn(
           "relative flex min-w-0 flex-1 flex-col",
           !embedded && historyOpen && "max-md:hidden",
+          // The source beside it has the corner with the window's buttons.
+          sourceSelection && "lg:[--header-end:0px]",
           composer.files.dragging && "bg-brand/5"
         )}
         {...composer.files.dropArea(replies.running || Boolean(replies.continuable))}

@@ -157,7 +157,7 @@ export function SourcePane({
       className={
         resizable
           ? // The max width keeps a saved width from crowding the chat after the window shrinks.
-            "relative h-full w-[min(45vw,680px)] max-w-[calc(100%-30rem)] min-w-96 shrink-0 nav-sidebar:py-3 nav-sidebar:pr-3"
+            "relative h-full w-[min(45vw,680px)] max-w-[calc(100%-30rem)] min-w-96 shrink-0 nav-sidebar:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:pr-3 nav-sidebar:pb-3"
           : "sticky top-6 h-[calc(100dvh-3rem)] w-full min-w-0"
       }
       style={
@@ -186,7 +186,7 @@ export function SourcePane({
         />
       ) : null}
       <div className="flex h-full flex-col nav-menu:border-l nav-menu:bg-background nav-sidebar:floating-panel">
-        <div data-window-drag="" className="flex justify-end border-b px-3 py-1">
+        <div data-window-drag="" className="flex items-center justify-end border-b px-3 py-1 nav-menu:min-h-(--controls-height) nav-menu:pr-[calc(0.75rem+var(--controls-width))]">
           <Button ref={closeRef} variant="ghost" size="sm" onClick={onClose}>
             Close source
           </Button>

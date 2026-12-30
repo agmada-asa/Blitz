@@ -49,10 +49,10 @@ export function PageContainer({
 }
 
 /**
- * Looks after the top of the window on a page without a header. The Mac app's
- * window is moved by the empty space above the page. Under the logo's menu the
- * page fades out as it scrolls by, where the window is too narrow for the page
- * to pass beside it.
+ * Looks after the top of the window on a page without a header. The app's
+ * window is moved by the empty space above the page. Under the logo's menu, and
+ * the window's buttons on Windows and Linux, the page fades out as it scrolls
+ * by, where the window is too narrow for the page to pass beside them.
  */
 function WindowTop() {
   return (
@@ -60,7 +60,7 @@ function WindowTop() {
       <div data-window-drag="" className="absolute inset-x-0 top-0 hidden h-12 md:block" />
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-0 z-30 hidden h-16 bg-linear-to-b from-background from-60% to-transparent nav-menu:max-[72.5rem]:block"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 hidden h-16 bg-linear-to-b from-background from-60% to-transparent nav-menu:max-[72.5rem]:block nav-sidebar:window-controls:h-[calc(var(--controls-height)-12px)] nav-sidebar:window-controls:from-75% window-controls:md:max-[78rem]:block"
       />
     </>
   )

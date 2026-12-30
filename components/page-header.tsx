@@ -63,7 +63,7 @@ export function PageHeader({
       <div
         className={cn(
           "group/row grid min-h-14 items-center gap-x-2 pr-2 pl-1 md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-x-4 md:pr-4 md:pl-2.5",
-          "nav-menu:pl-17 nav-sidebar:h-13.5 nav-sidebar:min-h-0 nav-sidebar:pr-1.75 nav-sidebar:pl-1.5",
+          "nav-menu:pr-[calc(1rem+var(--header-end))] nav-menu:pl-17 nav-sidebar:h-13.5 nav-sidebar:min-h-0 nav-sidebar:pr-1.75 nav-sidebar:pl-1.5",
           // Where the middle would leave the title too little room, it moves over to the buttons.
           "md:@max-[64rem]/header:grid-cols-[minmax(0,1fr)_auto_auto] md:has-[nav>a:nth-child(5)]:@max-[76rem]/header:grid-cols-[minmax(0,1fr)_auto_auto]",
           centerInline
@@ -134,7 +134,7 @@ function HeaderFrame({
       className={cn(
         "sticky top-0 z-30 shrink-0 bg-background text-foreground",
         // The page passes behind the bar and shows around it, so only the bar takes presses.
-        "nav-sidebar:pointer-events-none nav-sidebar:bg-transparent nav-sidebar:px-(--page-gap) nav-sidebar:pt-3 nav-sidebar:pb-1.5"
+        "nav-sidebar:pointer-events-none nav-sidebar:bg-transparent nav-sidebar:pl-(--page-gap) nav-sidebar:pr-[max(var(--page-gap),calc(var(--header-end)+12px))] nav-sidebar:pt-3 nav-sidebar:pb-1.5"
       )}
     >
       <div ref={barRef} className="@container/header relative nav-sidebar:pointer-events-auto nav-sidebar:rounded-full nav-sidebar:floating">

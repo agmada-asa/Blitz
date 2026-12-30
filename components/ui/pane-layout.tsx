@@ -10,6 +10,10 @@
  * the window, and the header sits beside it, as far from the pane as it is from
  * the sidebar at any width the pane is dragged to. With the logo menu the header
  * runs across the window and the pane joins it underneath.
+ *
+ * On Windows and Linux the window's buttons are in the top right corner. The
+ * header stops short of them, and a floating pane, which has that corner while
+ * it is open, starts under them.
  */
 
 import {
@@ -50,7 +54,8 @@ const PaneLayoutContext = createContext<PaneLayoutValue | null>(null)
 
 /**
  * Moves the header's far edge along with the pane as it opens and closes. The
- * header has its new width at once, so this starts from the old one.
+ * header has its new width at once, so this starts from the old one. Its width
+ * is without the space it keeps at its end, which differs beside a pane.
  * @param open Whether the pane is open. Only a change in it moves the header.
  */
 function useHeaderSlide(ref: RefObject<HTMLElement | null>, open: boolean): void {
@@ -59,10 +64,11 @@ function useHeaderSlide(ref: RefObject<HTMLElement | null>, open: boolean): void
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
-    const width = element.clientWidth
+    const header = element.querySelector("[data-page-header]")
+    const width = element.clientWidth - (header ? parseFloat(getComputedStyle(header).paddingRight) : 0)
     const before = last.current
     last.current = { open, width }
-    if (!before || before.open === open || !before.width || !width || before.width === width) return
+    if (!before || before.open === open || before.width <= 0 || width <= 0 || before.width === width) return
     play(element, [{ marginRight: `${width - before.width}px` }, { marginRight: "0px" }], open ? SLIDE.in : SLIDE.out)
   })
 }
@@ -115,7 +121,13 @@ export function PaneLayout({
     >
       {/* `contents` on a small screen, where the header sticks to the top of the whole page. */}
       {header ? (
-        <div ref={headerRef} className="contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1">
+        <div
+          ref={headerRef}
+          className={cn(
+            "contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1",
+            open && "nav-sidebar:lg:[--header-end:0px]"
+          )}
+        >
           {header}
         </div>
       ) : null}
@@ -146,7 +158,7 @@ export function SidePane({ leaving, children }: { leaving: boolean; children: Re
       <div
         inert={leaving}
         className={cn(
-          "contents lg:row-start-3 lg:block lg:min-h-0 lg:min-w-0 nav-sidebar:lg:row-span-full nav-sidebar:lg:py-3 nav-sidebar:lg:pr-3",
+          "contents lg:row-start-3 lg:block lg:min-h-0 lg:min-w-0 nav-sidebar:lg:row-span-full nav-sidebar:lg:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:lg:pr-3 nav-sidebar:lg:pb-3",
           leaving
             ? "lg:absolute lg:inset-y-0 lg:right-0 lg:w-(--pane) lg:animate-out lg:duration-220 lg:ease-in lg:fill-mode-forwards lg:slide-out-to-right"
             : "lg:relative lg:col-start-2 lg:animate-in lg:duration-350 lg:ease-out lg:slide-in-from-right"

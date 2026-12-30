@@ -64,10 +64,11 @@ import { assertBundlePorts, provideBundledNode, readBundle } from "./bundle.mjs"
 import { startBundleUpdates } from "./bundle-updates.mjs"
 import {
   buttonsPlace,
-  closeMenuBar,
+  controlsLook,
   followWindow,
-  ownsTitleBar,
+  MENU_PLACE,
   placeButtons,
+  placesButtons,
   titleBarOptions,
   WINDOW_BUTTONS_FLAG,
 } from "./window-buttons.mjs"
@@ -155,11 +156,11 @@ function appWindow(width, height) {
       sandbox: true,
       additionalArguments: [
         ...(updatable ? ["--blitz-updatable"] : []),
-        ...(ownsTitleBar ? [WINDOW_BUTTONS_FLAG] : []),
+        WINDOW_BUTTONS_FLAG,
       ],
     },
   })
-  followWindow(window)
+  followWindow(window, () => Menu.getApplicationMenu()?.popup({ window, ...MENU_PLACE }))
   return window
 }
 
@@ -306,7 +307,14 @@ function registerIpc() {
   ipcMain.handle("desktop:place-window-buttons", (event, at) => {
     assertTrustedSender(event)
     const window = BrowserWindow.fromWebContents(event.sender)
-    if (window && ownsTitleBar) placeButtons(window, buttonsPlace(at, event.sender.getZoomFactor()))
+    if (window && placesButtons) placeButtons(window, buttonsPlace(at, event.sender.getZoomFactor()))
+  })
+  ipcMain.handle("desktop:window-controls", (event, dark, height) => {
+    assertTrustedSender(event)
+    if (placesButtons) return
+    BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay(
+      controlsLook(dark, height, event.sender.getZoomFactor())
+    )
   })
   ipcMain.handle("desktop:full-screen", (event) => {
     assertTrustedSender(event)
@@ -343,8 +351,8 @@ function checkForUpdates() {
 
 /**
  * Installs the app menu with the update actions: beside the standard items in
- * macOS's app menu, and in a Blitz menu in the window's menu bar elsewhere,
- * which Alt brings up.
+ * macOS's app menu, and in the Blitz menu elsewhere, where Alt opens them all
+ * (`./window-buttons.mjs`).
  * The self-contained app only checks for a new release (`./bundle-updates.mjs`),
  * and has no update actions when it was built without an update feed. Others
  * can't be used while the one last chosen is running; call this again when
@@ -384,7 +392,6 @@ function installMenu() {
           { role: "quit" },
         ]
       : [...updateItems, { type: "separator" }, { role: "quit" }]
-  closeMenuBar(BrowserWindow.getFocusedWindow())
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { label: app.name, submenu: appMenu },

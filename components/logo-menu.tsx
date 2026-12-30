@@ -35,6 +35,13 @@ const BUTTONS_IN_MENU: WindowButtonsPlace = { x: 22, y: 22 }
 /** The window's buttons above a phone's page, in the strip kept for them (`--window-strip` in `app/navigation.css`). */
 const BUTTONS_IN_STRIP: WindowButtonsPlace = { x: 10, y: 7 }
 
+/**
+ * How tall the top of the page is in each case, which has the window's buttons
+ * in its middle on Windows and Linux: as far below the floating header as above
+ * it, the header across the page, and the strip.
+ */
+const TOP_HEIGHT = { sidebar: 78, menu: 64, strip: 32 }
+
 /** The height of the menu's top row in pixels, matching its `pt-13`. */
 const TOP_ROW = 52
 
@@ -62,7 +69,10 @@ export function LogoMenu({
   const timer = useRef<number | undefined>(undefined)
 
   const wide = useSyncExternalStore(subscribeWide, isWide, () => true)
-  useWindowButtons(!wide ? BUTTONS_IN_STRIP : !inUse ? BUTTONS_BY_SIDEBAR : open ? BUTTONS_IN_MENU : null)
+  useWindowButtons(
+    !wide ? BUTTONS_IN_STRIP : !inUse ? BUTTONS_BY_SIDEBAR : open ? BUTTONS_IN_MENU : null,
+    TOP_HEIGHT[!wide ? "strip" : inUse ? "menu" : "sidebar"]
+  )
 
   // Going somewhere from the menu is what it was opened for.
   if (openedOn !== pathname) {
