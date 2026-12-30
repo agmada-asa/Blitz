@@ -22,21 +22,11 @@ type Place = {
   height: number
   /** Where its row of choices was, when it was in one. */
   row?: { left: number; top: number }
-  fontSize: number
   until: number
 }
 
 /** The rows of choices a pill slides along. */
 const ROW = '[role="tablist"], [role="group"], nav'
-
-/**
- * How something moves. `travel` sizes it by its text, for words that may wrap
- * differently, and `scale` by its width, for icons. `stretch` moves its four
- * edges instead, so a rounded background keeps its corners; the element must be
- * absolutely positioned to its parent's edges. It moves along its row of
- * choices, wherever the change has put that row on the screen.
- */
-export type CarryStyle = "travel" | "scale" | "stretch"
 
 /** Places left behind by things that have just gone, by the name they were carried under. */
 const places = new Map<string, Place>()
@@ -78,7 +68,6 @@ export function rememberPlace(name: string, element: HTMLElement, keepMs = FRESH
     width,
     height,
     row: element.closest(ROW)?.getBoundingClientRect(),
-    fontSize: parseFloat(getComputedStyle(element).fontSize) || 16,
     until: now + keepMs,
   })
 }
@@ -139,9 +128,12 @@ export function liftSent(text: string, bubble: HTMLElement): void {
 
 /**
  * Moves an element from the last place its name was seen to where it is now.
- * Does nothing when the name hasn't just been seen anywhere.
+ * Does nothing when the name hasn't just been seen anywhere. It moves its four
+ * edges, so a rounded background keeps its corners; the element must be
+ * absolutely positioned to its parent's edges. It moves along its row of
+ * choices, wherever the change has put that row on the screen.
  */
-export function carryFrom(name: string, element: HTMLElement, how: CarryStyle): void {
+export function carryFrom(name: string, element: HTMLElement): void {
   carrying.get(element)?.cancel()
   const from = takePlace(name)
   if (!from) return
@@ -149,35 +141,18 @@ export function carryFrom(name: string, element: HTMLElement, how: CarryStyle): 
   if (!to.width || !to.height) return
   let x = from.left - to.left
   let y = from.top - to.top
-  let animation: Animation | undefined
-  if (how === "stretch") {
-    // Choosing can move the row itself, as when it makes a centred dialog taller.
-    const row = from.row && element.closest(ROW)?.getBoundingClientRect()
-    if (from.row && row) {
-      x += row.left - from.row.left
-      y += row.top - from.row.top
-    }
-    const right = to.width - from.width - x
-    const bottom = to.height - from.height - y
-    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(right), Math.abs(bottom)) < 1) return
-    animation = play(element, [
-      { left: `${x}px`, top: `${y}px`, right: `${right}px`, bottom: `${bottom}px` },
-      { left: "0px", top: "0px", right: "0px", bottom: "0px" },
-    ])
-  } else {
-    const size =
-      how === "scale"
-        ? from.width / to.width
-        : from.fontSize / (parseFloat(getComputedStyle(element).fontSize) || 16)
-    if (Math.abs(x) < 1 && Math.abs(y) < 1 && Math.abs(size - 1) < 0.01) return
-    animation = play(
-      element,
-      [
-        { transformOrigin: "0 0", transform: `translate(${x}px, ${y}px) scale(${size})` },
-        { transformOrigin: "0 0", transform: "none" },
-      ],
-      { duration: 480 }
-    )
+  // Choosing can move the row itself, as when it makes a centred dialog taller.
+  const row = from.row && element.closest(ROW)?.getBoundingClientRect()
+  if (from.row && row) {
+    x += row.left - from.row.left
+    y += row.top - from.row.top
   }
+  const right = to.width - from.width - x
+  const bottom = to.height - from.height - y
+  if (Math.max(Math.abs(x), Math.abs(y), Math.abs(right), Math.abs(bottom)) < 1) return
+  const animation = play(element, [
+    { left: `${x}px`, top: `${y}px`, right: `${right}px`, bottom: `${bottom}px` },
+    { left: "0px", top: "0px", right: "0px", bottom: "0px" },
+  ])
   if (animation) carrying.set(element, animation)
 }

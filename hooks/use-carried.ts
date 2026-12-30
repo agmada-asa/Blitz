@@ -1,31 +1,28 @@
 "use client"
 
 /**
- * Carries something from one place to another as the page around it changes:
- * the open tab's background to the next tab, or a project's name from its card
- * to its page. Give both the same name; whichever arrives starts from where the
- * other just was.
+ * Carries something from one place to another as what is around it changes: the
+ * open tab's background to the next tab. Give both the same name; whichever
+ * arrives starts from where the other just was. Only for something in a part
+ * that holds still, such as a header or the navigation: inside a page that is
+ * sliding in, it would move against the page.
  */
 
 import { useLayoutEffect, useRef, type RefObject } from "react"
 
 import { usePanelShown } from "@/components/motion/panel-shown"
-import { carryFrom, listCarriable, rememberPlace, type CarryStyle } from "@/lib/client/motion"
+import { carryFrom, listCarriable, rememberPlace } from "@/lib/client/motion"
 
 /**
- * @param name What is being carried. Leave it out to stay put.
- * @param how How it moves.
+ * @param name What is being carried.
  * @returns The ref of the element that moves.
  */
-export function useCarried<Element extends HTMLElement>(
-  name: string | undefined,
-  how: CarryStyle = "travel"
-): RefObject<Element | null> {
+export function useCarried<Element extends HTMLElement>(name: string): RefObject<Element | null> {
   const ref = useRef<Element>(null)
   const shown = usePanelShown()
   useLayoutEffect(() => {
     const element = ref.current
-    if (!element || !name || !shown) return
+    if (!element || !shown) return
     let current = true
     let arrived = false
     // After the rest of this change has been laid out and the new page has
@@ -33,7 +30,7 @@ export function useCarried<Element extends HTMLElement>(
     queueMicrotask(() => {
       if (!current) return
       arrived = true
-      carryFrom(name, element, how)
+      carryFrom(name, element)
     })
     const unlist = listCarriable(name, element)
     return () => {
@@ -44,6 +41,6 @@ export function useCarried<Element extends HTMLElement>(
       // place it came from is still waiting to be used.
       if (arrived) rememberPlace(name, element)
     }
-  }, [name, how, shown])
+  }, [name, shown])
   return ref
 }
