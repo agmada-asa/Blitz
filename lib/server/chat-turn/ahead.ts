@@ -163,6 +163,12 @@ async function writeSection(
   let unusual = false
   /** Whether the copied session is somebody else's now, so it isn't deleted here. */
   let kept = false
+  /** The copied session, which can be there before its turn starts, or after the writing was stopped. */
+  let copy: string | undefined
+  /** The writing came to nothing, so its session goes too. */
+  let dropped = false
+  /** Deletes the copied session. */
+  const drop = (threadId: string): Promise<void> => deleteProviderThread({ providerId, workspaceDirectory, threadId })
   const result = runProviderTextTurn(
     {
       providerId,
@@ -171,7 +177,14 @@ async function writeSection(
       model: selection.model,
       effort: selection.effort,
       ...teachTurnSettings(providerId, workspaceDirectory),
-      fork: { threadId: sessionId, throughTurnId: due.throughTurnId },
+      fork: {
+        threadId: sessionId,
+        throughTurnId: due.throughTurnId,
+        onCopied: (threadId) => {
+          copy = threadId
+          if (dropped) void drop(threadId)
+        },
+      },
       readContextUsage: true,
       signal: run.abort.signal,
       timeoutMs: AHEAD_TIMEOUT_MS,
@@ -232,8 +245,12 @@ async function writeSection(
   } finally {
     run.ended = true
     // A turn that follows it, even just after the last word, carries on in its session.
-    if (started && !kept && !(await run.claim))
-      await deleteProviderThread({ providerId, workspaceDirectory, threadId: started.threadId })
+    // One that never started can't be followed, and a turn may be waiting to hear so.
+    const followed = started ? await run.claim : false
+    if (!kept && !followed) {
+      dropped = true
+      if (copy) await drop(copy)
+    }
   }
 }
 

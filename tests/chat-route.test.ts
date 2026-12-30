@@ -234,7 +234,8 @@ function replies(
     before = [],
   }: { threadId?: string; turnId?: string; before?: Record<string, unknown>[] } = {}
 ): ProviderScript {
-  return async (_request, options) => {
+  return async (request, options) => {
+    request.fork?.onCopied?.(threadId)
     emit(options, { type: "turn-started", threadId, turnId })
     for (const event of before) emit(options, event)
     emit(options, { type: "text-delta", delta: text })
@@ -1753,6 +1754,7 @@ function writesAhead() {
   let stopped = false
   const script: ProviderScript = (request, options) =>
     new Promise((resolve, reject) => {
+      request.fork?.onCopied?.("copy-1")
       emit(options, { type: "turn-started", threadId: "copy-1", turnId: "turn-2" })
       emit(options, { type: "text-delta", delta: SECTION.slice(0, 40) })
       request.signal?.addEventListener("abort", () => {
@@ -1789,7 +1791,8 @@ test("a lesson's next section is written on a copy of its session once a reply i
   await pressNext()
   await settled()
   const [asked, ahead] = harness.requests
-  assert.deepEqual(ahead.fork, { threadId: "lesson-1", throughTurnId: "turn-1" })
+  assert.equal(ahead.fork?.threadId, "lesson-1")
+  assert.equal(ahead.fork?.throughTurnId, "turn-1")
   assert.equal(ahead.threadId, undefined)
   assert.equal(ahead.prompt, asked.prompt, "It is asked for exactly as Next would")
   const [saved] = calls("preparedSections:save")
@@ -1896,6 +1899,59 @@ test("anything but Next stops the section being written, and deletes its copy", 
     assert.deepEqual(harness.deletedThreads, ["copy-1"])
     assert.deepEqual(calls("preparedSections:save"), [])
   }
+})
+
+test("a copy that is there before or after its writing was stopped is deleted, with no turn begun in it", async () => {
+  for (const late of [false, true]) {
+    lessonWithNextDue()
+    harness.requests.length = 0
+    harness.deletedThreads.length = 0
+    let copying: () => void = () => {}
+    const begun = new Promise<void>((resolve) => (copying = resolve))
+    let copied: () => void = () => {}
+    const stopsInTime: ProviderScript = (request) =>
+      new Promise((_resolve, reject) => {
+        copied = () => request.fork?.onCopied?.("copy-1")
+        if (!late) copied()
+        request.signal?.addEventListener("abort", () => reject(new CardChatError("aborted", "Stopped")))
+        copying()
+      })
+    harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), stopsInTime, replies("Taught.", { threadId: "lesson-1" })]
+    await pressNext({ clientMessageId: "client-1" })
+    await begun
+    harness.handlers["preparedSections:due"] = () => null
+    await pressNext({ message: "Teach section 1: Caches" })
+    await settled()
+    if (late) copied()
+    assert.deepEqual(harness.deletedThreads, ["copy-1"], late ? "after" : "before")
+  }
+})
+
+test("Next asks for itself when the copy it waited for fails before its turn", async () => {
+  lessonWithNextDue()
+  let fail: () => void = () => {}
+  let copying: () => void = () => {}
+  const begun = new Promise<void>((resolve) => (copying = resolve))
+  const failsLate: ProviderScript = (request) =>
+    new Promise((_resolve, reject) => {
+      request.fork?.onCopied?.("copy-1")
+      fail = () => reject(new CardChatError("transport", "The copy could not be read"))
+      copying()
+    })
+  harness.attempts = [
+    replies("Taught.", { threadId: "lesson-1" }),
+    failsLate,
+    replies(SECTION, { threadId: "lesson-1", turnId: "turn-3" }),
+  ]
+  await pressNext({ clientMessageId: "client-1" })
+  await begun
+  harness.handlers["preparedSections:due"] = () => null
+  const pressed = pressNext()
+  setTimeout(() => fail(), 20)
+  const { events } = await pressed
+  await settled()
+  assert.equal(events.at(-1)?.type, "complete")
+  assert.deepEqual(harness.deletedThreads, ["copy-1"])
 })
 
 test("a press from a tab the lesson has moved past leaves the section being written alone", async () => {

@@ -842,6 +842,29 @@ test("forks a saved thread through a turn instead of resuming it", async () => {
   ])
 })
 
+test("says which thread was made by a copy, even once the turn was stopped", async () => {
+  const engine = new FakeEngine("claude")
+  const copied: string[] = []
+  let copy: () => void = () => {}
+  const wait = new Promise<void>((resolve) => (copy = resolve))
+  const fork = engine.forkThread.bind(engine)
+  engine.forkThread = async (id, options) => {
+    await wait
+    return fork(id, options)
+  }
+  const stop = new AbortController()
+  const { result } = await run(engine, {
+    fork: { threadId: "thr_source", onCopied: (id) => copied.push(id) },
+    signal: stop.signal,
+  })
+  stop.abort()
+  await rejectsWith(result, "aborted")
+  assert.deepEqual(copied, [])
+  copy()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(copied, ["thr_fork"])
+})
+
 test("a copied thread reports the new IDs its turns were given", async () => {
   const started = async (savedTurns: Record<string, string[]>) => {
     const engine = new FakeEngine("claude")

@@ -66,6 +66,7 @@ import {
   runEngineCompaction,
   runEngineTurn,
   type EngineCompactionResult,
+  type EngineTurnRequest,
   type TurnProviderId,
 } from "./engine-turn.ts"
 import {
@@ -211,9 +212,10 @@ export interface RunProviderTextTurnRequest {
   readonly threadId?: string
   /**
    * Saved Codex or Claude Code session to copy into a new one instead of
-   * resuming `threadId`, through `throughTurnId` when given. OpenCode ignores it.
+   * resuming `threadId`, through `throughTurnId` when given. `onCopied` is told
+   * the new session's ID once it exists. OpenCode ignores it.
    */
-  readonly fork?: { readonly threadId: string; readonly throughTurnId?: string }
+  readonly fork?: EngineTurnRequest["fork"]
   /** Compacts the Codex or Claude Code thread before the turn. OpenCode ignores it. */
   readonly compactFirst?: boolean
   /** Prompt sent instead of `prompt` when `compactFirst` compacted the thread. */
