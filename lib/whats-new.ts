@@ -51,14 +51,14 @@ export const RELEASE_TOURS: readonly ReleaseTour[] = [
     version: "1.6.0",
     steps: [
       {
-        title: "Give your work more room",
-        body: "The header and sidebar now float over the page. Hide the sidebar behind the logo, or make the panels glass.",
+        title: "Cleaner navigation and headers",
+        body: "Both have a new floating design, and you can now get around with a sidebar or a logo menu.",
         control: "window",
         wideOnly: true,
       },
       {
         title: "See how far you’ve got",
-        body: "The line along the header fills as you study. The pale part is ready for you, and grey isn’t made yet.",
+        body: "The line along the header fills as you study, with pale for what’s ready and grey for what isn’t made yet.",
         image: { name: "header-line", alt: "A lesson whose header line has one section filled, one part filled and one grey" },
         try: {
           label: "See it on a project",
