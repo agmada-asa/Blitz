@@ -86,8 +86,10 @@ progress always reads the same way:
   exam's results fill as they are scrolled: `useReadingProgress`
   (`components/progress/use-reading-progress.ts`) measures the page once a
   frame and `lib/reading-progress.ts` works out the shares, and only the line
-  redraws. The rest follow something scrolling says nothing about: answers,
-  cards passed, time played or sections taught.
+  redraws. A reply being written is marked `data-writing`, so its section
+  doesn't count as read for being the end of the page. The rest follow
+  something scrolling says nothing about: answers, cards passed, time played or
+  sections taught.
 - **Path** (`PathMarker`, `PathConnector`): numbered markers joined by a line
   that fills as steps are done. A lesson's contents uses it for sections, the
   module page for units (taught, up next, ahead), and the Library's first steps

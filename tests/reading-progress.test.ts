@@ -15,11 +15,10 @@ const PAGE: ReadingPlace = {
   scrollHeight: 3200,
   covered: 60,
   parts: [
-    { key: "a", top: 300 },
-    { key: "b", top: 1300 },
-    { key: "c", top: 2300 },
+    { key: "a", top: 300, bottom: 1300 },
+    { key: "b", top: 1300, bottom: 2300 },
+    { key: "c", top: 2300, bottom: 3000 },
   ],
-  end: 3000,
 }
 
 /** Reads the page at a scroll position, as whole percentages in the parts' order; null for one not on it. */
@@ -53,7 +52,30 @@ test("scrolling down never takes anything back, and scrolling up does", () => {
 test("the end of the page is the end of the last part, whatever its length", () => {
   assert.deepEqual(at(2600), [100, 100, 100])
   assert.deepEqual(at(2599.4), [100, 100, 100])
-  assert.deepEqual(at(2600, { parts: [...PAGE.parts.slice(0, 2), { key: "c", top: 2990 }] }), [100, 100, 100])
+  const short = { key: "c", top: 2990, bottom: 3000 }
+  assert.deepEqual(at(2600, { parts: [...PAGE.parts.slice(0, 2), short] }), [100, 100, 100])
+})
+
+test("what follows a part, such as a recap or an earlier version of the next one, isn't counted in it", () => {
+  const parts = [PAGE.parts[0], { key: "b", top: 1700, bottom: 2300 }, PAGE.parts[2]]
+  assert.deepEqual(at(1150, { scrollHeight: 6000, parts }), [100, 0, 0])
+  assert.deepEqual(at(2850, { scrollHeight: 6000, parts }), [100, 100, 100])
+})
+
+test("a part being written fills as it is read, and those before it stay read as it grows", () => {
+  /** The page's last part, begun with the screen at the end of the one before and grown to `length`. */
+  const written = (length: number) => ({
+    scrollHeight: 2300 + length + 40,
+    parts: [...PAGE.parts.slice(0, 2), { key: "c", top: 2300, bottom: 2300 + length }],
+    writing: 2300,
+  })
+  for (const length of [60, 200, 900, 4000]) assert.deepEqual(at(1800, written(length)), [100, 100, 0])
+  assert.deepEqual(at(2650, written(1000)), [100, 100, 50])
+})
+
+test("a part being written again before others doesn't hold them back", () => {
+  assert.deepEqual(at(2600, { writing: 1300 }), [100, 100, 100])
+  assert.deepEqual(at(1650, { writing: 1300 }), [100, 50, 0])
 })
 
 test("a page that is pulled past its ends stays within them", () => {
@@ -62,21 +84,25 @@ test("a page that is pulled past its ends stays within them", () => {
 })
 
 test("a page too short to scroll counts as read", () => {
-  assert.deepEqual(at(0, { scrollHeight: 600, end: 500 }), [100, 100, 100])
+  assert.deepEqual(at(0, { scrollHeight: 600 }), [100, 100, 100])
 })
 
 test("a short page starts with less left to read the less there is to scroll", () => {
-  const parts = [{ key: "a", top: 200 }, { key: "b", top: 350 }, { key: "c", top: 500 }]
-  assert.deepEqual(at(0, { scrollHeight: 1200, parts, end: 650 }), [0, 0, 0])
-  assert.deepEqual(at(0, { scrollHeight: 750, parts, end: 650 }), [100, 92, 0])
-  assert.deepEqual(at(0, { scrollHeight: 610, parts, end: 650 }), [100, 100, 62])
-  assert.deepEqual(at(150, { scrollHeight: 750, parts, end: 650 }), [100, 100, 100])
+  const parts = [
+    { key: "a", top: 200, bottom: 350 },
+    { key: "b", top: 350, bottom: 500 },
+    { key: "c", top: 500, bottom: 650 },
+  ]
+  assert.deepEqual(at(0, { scrollHeight: 1200, parts }), [0, 0, 0])
+  assert.deepEqual(at(0, { scrollHeight: 750, parts }), [100, 92, 0])
+  assert.deepEqual(at(0, { scrollHeight: 610, parts }), [100, 100, 62])
+  assert.deepEqual(at(150, { scrollHeight: 750, parts }), [100, 100, 100])
 })
 
-test("a part that isn't on the page is left out, and the others close up around it", () => {
-  assert.deepEqual(at(1150, { parts: [PAGE.parts[0], PAGE.parts[2]] }), [50, null, 0])
+test("a part that isn't on the page is left out", () => {
+  assert.deepEqual(at(650, { parts: [PAGE.parts[0], PAGE.parts[2]] }), [50, null, 0])
 })
 
-test("parts are taken in the order they are on the page", () => {
+test("the parts can be given in any order", () => {
   assert.deepEqual(at(1650, { parts: PAGE.parts.toReversed() }), [100, 50, 0])
 })

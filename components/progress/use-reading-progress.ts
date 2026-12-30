@@ -52,35 +52,42 @@ function scrollerOf(element: HTMLElement): Element {
 
 /**
  * Measures the parts of a page and returns how much of each has been read.
- * @param root Holds the parts, and ends where the last one does.
+ * @param root Holds the parts.
  * @param idPrefix What comes before a part's key in its element's `id`.
  */
 function measure(root: HTMLElement, keys: readonly string[], idPrefix: string): Map<string, number> {
   const scroller = scrollerOf(root)
   const { scrollTop } = scroller
-  const screenTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top
+  const wholePage = scroller === document.scrollingElement
+  const screenTop = wholePage ? 0 : scroller.getBoundingClientRect().top
   /** Turns a place on screen into one from the top of what scrolls. */
   const place = (y: number) => y - screenTop + scrollTop
   const header = root.closest("[data-page]")?.querySelector("[data-page-header]")
+  const writing = root.querySelector("[data-writing]")
   return readingProgress({
     scrollTop,
-    height: scroller.clientHeight,
+    // A phone's browser gives the page more room as its toolbar hides, which only the window reports.
+    height: wholePage ? window.innerHeight : scroller.clientHeight,
     scrollHeight: scroller.scrollHeight,
     covered: Math.max(0, (header?.getBoundingClientRect().bottom ?? 0) - screenTop),
     parts: keys.flatMap((key) => {
       const part = document.getElementById(idPrefix + key)
-      return part && root.contains(part) ? [{ key, top: place(part.getBoundingClientRect().top) }] : []
+      if (!part || !root.contains(part)) return []
+      const { top, bottom } = part.getBoundingClientRect()
+      return [{ key, top: place(top), bottom: place(bottom) }]
     }),
-    end: place(root.getBoundingClientRect().bottom),
+    writing: writing?.getClientRects().length ? place(writing.getBoundingClientRect().top) : undefined,
   })
 }
 
 /**
  * Follows the learner's place in a page. It measures again when the page
- * scrolls, is resized, or its contents grow, and keeps the last place while the
- * page is hidden behind another tab.
- * @param rootRef Holds the parts, and ends where the last one does. It has to be
- *   on the page for as long as the component is.
+ * scrolls, is resized, or its contents change height, and keeps the last place
+ * while the page is hidden behind another tab. A part still being written is
+ * marked `data-writing` on its element, so it doesn't count as read for being
+ * the end of the page.
+ * @param rootRef Holds the parts. It has to be on the page for as long as the
+ *   component is.
  * @param keys The parts' keys, which match the line's segments.
  * @param idPrefix What comes before a part's key in its element's `id`.
  * @returns What the page's header takes as `reading`, the same object each time.
@@ -112,14 +119,19 @@ export function useReadingProgress(
     // What scrolls differs with the window's width, and scrolling is only heard on its way down.
     document.addEventListener("scroll", onScroll, { capture: true, passive: true })
     window.addEventListener("resize", later)
-    // Hears the contents grow, and a tab being shown again. It also reports once at the start.
+    // Hears the contents change height, and a tab being shown again. It also reports once at the
+    // start. The boxes around the parts hold the rest of the page, which can move them or its end.
     const sizes = new ResizeObserver(later)
-    sizes.observe(root)
+    for (let box: HTMLElement | null = root; box; box = box.parentElement) sizes.observe(box)
+    // Hears writing finish, which needn't change any height.
+    const written = new MutationObserver(later)
+    written.observe(root, { subtree: true, attributeFilter: ["data-writing"] })
     return () => {
       cancelAnimationFrame(frame)
       document.removeEventListener("scroll", onScroll, { capture: true })
       window.removeEventListener("resize", later)
       sizes.disconnect()
+      written.disconnect()
     }
   }, [rootRef, joined, idPrefix, progress])
   return progress

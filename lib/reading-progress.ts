@@ -19,10 +19,10 @@ export type ReadingPlace = {
   scrollHeight: number
   /** How much of the top of the screen the header covers. */
   covered: number
-  /** Where each part on the page begins, in any order. A part that isn't on the page is left out. */
-  parts: readonly { key: string; top: number }[]
-  /** Where the last part ends. */
-  end: number
+  /** Where each part on the page begins and ends, in any order. A part that isn't on the page is left out. */
+  parts: readonly { key: string; top: number; bottom: number }[]
+  /** Where something still being written begins, whether or not it is one of the parts. */
+  writing?: number
 }
 
 /** Keeps a number from 0 to 1. */
@@ -36,6 +36,10 @@ function share(value: number): number {
  * left to scroll, that point runs down to the bottom, so the end of the page
  * always counts as the end of the last part. A shorter page starts with the
  * point part of the way down, and one that needs no scrolling counts as read.
+ *
+ * What is still being written has no end yet, so its point stays under the
+ * header. When it is the last thing on the page, the page counts as ending
+ * where it begins, so the parts before it don't empty as it grows.
  */
 export function readingProgress({
   scrollTop,
@@ -43,20 +47,20 @@ export function readingProgress({
   scrollHeight,
   covered,
   parts,
-  end,
+  writing,
 }: ReadingPlace): Map<string, number> {
-  const left = scrollHeight - height - scrollTop
+  const writtenLast = writing !== undefined && parts.every(({ top }) => top <= writing)
+  const left = (writtenLast ? writing : scrollHeight) - height - scrollTop
   // Browsers round scroll positions, so the last pixel may never be reached.
   const ending = left <= 1 ? 1 : share(1 - left / height)
   const under = Math.min(covered + READING_OFFSET, height)
-  const reading = scrollTop + under + (height - under) * ending
 
-  const inOrder = [...parts].sort((a, b) => a.top - b.top)
   return new Map(
-    inOrder.map(({ key, top }, index): [string, number] => {
-      const length = (inOrder[index + 1]?.top ?? end) - top
-      if (ending === 1) return [key, 1]
-      return [key, length > 0 ? share((reading - top) / length) : reading >= top ? 1 : 0]
+    parts.map(({ key, top, bottom }): [string, number] => {
+      const unfinished = top === writing
+      if (ending === 1 && !unfinished) return [key, 1]
+      const reading = scrollTop + under + (unfinished ? 0 : (height - under) * ending)
+      return [key, bottom > top ? share((reading - top) / (bottom - top)) : reading >= top ? 1 : 0]
     })
   )
 }
