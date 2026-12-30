@@ -53,7 +53,7 @@ const MAX_CHATS_LOOKED_IN = 160
 const MESSAGES_PER_CHAT = 12
 const MESSAGES_PER_LESSON = 40
 
-/** How much of what a search may read goes on the first look in a project's lessons, so its chats get one too. */
+/** How much of what a search may read goes to a project's lessons before its chats, since a lesson can have a result for every section. */
 const LESSON_SHARE = 0.7
 
 /** Questions kept for one search. */
@@ -122,12 +122,12 @@ function sizeOf(row: object): number {
 function readEnough(reading: Reading, row: object): boolean {
   reading.rows += 1
   reading.bytes += sizeOf(row)
-  return isFull(reading)
+  return !hasRoom(reading)
 }
 
-/** Whether a search has read all it may. */
-function isFull(reading: Reading): boolean {
-  return reading.rows >= MAX_ROWS || reading.bytes >= MAX_BYTES
+/** Whether a search may read on, within a share of all it may read. */
+function hasRoom(reading: Reading, share = 1): boolean {
+  return reading.rows < MAX_ROWS * share && reading.bytes < MAX_BYTES * share
 }
 
 /** Reads projects by ID, each once, and leaves out archived ones. */
@@ -230,8 +230,9 @@ type Found = { hasChat: (chatId: Id<"workspaceChats">) => boolean; hasEverySecti
 /**
  * Reads messages with the words in them, best first, in one project's chats or
  * in all, until there is no more room. In one project it reads the best one of
- * every lesson and then of every chat, then the next best of each, and so on,
- * so none is left out because others are long or only have some of the words.
+ * every lesson, then the next best of each, until they have had their share.
+ * It then does the same for its chats. None is left out because others are long
+ * or only have some of the words.
  */
 async function* messagesWith(
   ctx: ReadContext,
@@ -279,7 +280,7 @@ async function* messagesWith(
    */
   async function* readRound(waiting: Waiting, share: number): AsyncGenerator<Doc<"workspaceChatMessages">> {
     const again: Waiting = []
-    while (waiting.length && reading.rows < MAX_ROWS * share && reading.bytes < MAX_BYTES * share) {
+    while (waiting.length && hasRoom(reading, share)) {
       const chat = waiting.shift()!
       if (found.hasChat(chat.chatId)) continue
       const { value, done } = await chat.messages.next()
@@ -294,8 +295,9 @@ async function* messagesWith(
 
   const inLessons = lessons.map((chatId) => begin(chatId, MESSAGES_PER_LESSON))
   const inChats = others.slice(0, MAX_CHATS_LOOKED_IN).map((chatId) => begin(chatId, MESSAGES_PER_CHAT))
-  yield* readRound(inLessons, LESSON_SHARE)
-  while ((inLessons.length || inChats.length) && !isFull(reading)) {
+  while (inLessons.length && !found.hasEverySection() && hasRoom(reading, LESSON_SHARE))
+    yield* readRound(inLessons, LESSON_SHARE)
+  while ((inLessons.length || inChats.length) && hasRoom(reading)) {
     yield* readRound(inChats, 1)
     if (found.hasEverySection()) inLessons.length = 0
     yield* readRound(inLessons, 1)

@@ -327,6 +327,22 @@ test("chats with some of the words don't hide an older one with them all", async
   }
 })
 
+test("chats with some of the words don't crowd out a lesson's sections", async () => {
+  const taught = Array.from({ length: 5 }, (_, index) => `l${index}`)
+  const talked = Array.from({ length: 100 }, (_, index) => `n${index}`)
+  const twelve = Array.from({ length: 12 }, (_, index) => index)
+  const db = memoryDb({
+    projects,
+    workspaceChats: [...talked.map((id) => chat(id)), ...taught.map((id) => chat(id, { purpose: "teach", unitId: id }))],
+    workspaceChatMessages: [
+      ...talked.flatMap((id) => twelve.map((index) => message(`${id}m${index}`, id, "congestion window"))),
+      ...taught.flatMap((id) => twelve.map((index) => message(`${id}m${index}`, id, `\`\`\`section\ns${index}\n\`\`\`\nsliding window`))),
+    ],
+  })
+  const { lessons } = (await conversations({ db }, { text: "sliding window", projectId: "open" })) as { lessons: unknown[] }
+  assert.equal(lessons.length, 60)
+})
+
 test("a project's many matching sections don't use up its chats' places", async () => {
   const ids = Array.from({ length: 20 }, (_, index) => `l${index}`)
   const db = memoryDb({
