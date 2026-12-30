@@ -308,6 +308,7 @@ export function AnnotatedAssistantMessage({
           citations={citations}
           citationsSpanFiles={citationsSpanFiles}
           annotations={allChatAnnotations}
+          wide
           onCitation={onCitation}
         />
       </div>

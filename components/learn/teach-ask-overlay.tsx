@@ -34,6 +34,14 @@ const MARK_SIZE = 32
 /** Where the mark reads when no pointer says otherwise, as a share of the view's height. */
 const READING_LINE = 0.38
 
+/** Finds where a passage ends on the right: the text's edge, or further out for a diagram or page wider than it. */
+function rightEdge(range: Range, textRight: number): number {
+  const start = range.startContainer
+  const element = start instanceof Element ? start : start.parentElement
+  const wide = element?.closest(".markdown-diagram, [data-ask-block]")?.querySelector(".wide-block")
+  return Math.max(textRight, wide?.getBoundingClientRect().right ?? 0)
+}
+
 /** Props for the overlay. */
 type TeachAskOverlayProps = {
   /** The lesson's scrolling element; the overlay sits in its positioned parent. */
@@ -96,7 +104,7 @@ export function TeachAskOverlay({
     targetRef.current = found
     setMark({
       left: Math.min(
-        textRight - frameBox.left + 6,
+        rightEdge(found.range, textRight) - frameBox.left + 6,
         frameBox.width - MARK_SIZE - 2
       ),
       top: found.lineCenter - frameBox.top - MARK_SIZE / 2,

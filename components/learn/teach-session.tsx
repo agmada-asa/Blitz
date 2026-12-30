@@ -903,7 +903,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
             ref={scrollRef}
             onScroll={onScroll}
             className={cn(
-              "absolute inset-0 overflow-y-auto transition-opacity duration-300 nav-sidebar:under-header",
+              "wide-room absolute inset-0 overflow-y-auto transition-opacity duration-300 nav-sidebar:under-header",
               // While the learner talks, the lesson steps back so the caption is the focus.
               (voice.session.phase === "hearing" || voice.session.phase === "thinking") && "opacity-55"
             )}

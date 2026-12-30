@@ -374,6 +374,7 @@ const TutorReply = memo(function TutorReply({
             citations={message.citations}
             citationsSpanFiles={message.citationsSpanFiles}
             streaming={writing}
+            wide
             onCitation={openCitation}
           />
         </InteractiveBlocksProvider>

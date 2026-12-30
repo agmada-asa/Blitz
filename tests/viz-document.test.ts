@@ -8,6 +8,7 @@ import {
   VIZ_INLINE_SCRIPTS_POLICY,
   VIZ_LIBRARIES,
   vizLibraries,
+  vizUsesRoom,
   type VizTheme,
 } from "../lib/viz-document.ts"
 import { VIZ_FONT_DATA_URL } from "../lib/viz-font.ts"
@@ -130,6 +131,22 @@ test("a page's libraries are put inside it, and unknown ones are left out", () =
   const page = innerDocument(buildVizDocument(html, { theme, libraries: { chart: "window.Chart='$&'" } }))
   assert.match(page, /<script nonce=viz>window\.Chart='\$&'<\/script>/)
   assert.doesNotMatch(page, /blitz:/)
+})
+
+test("only a page with its parts in a `beside` uses the room next to the text", () => {
+  for (const html of [
+    `<div class="beside"><svg></svg><div></div></div>`,
+    `<p>Hi</p>\n<section id='a' class='card beside'></section>`,
+    `<div class=beside></div>`,
+  ])
+    assert.equal(vizUsesRoom(html), true, html)
+  for (const html of [
+    `<div class="besides"></div>`,
+    `<div class="not-beside"></div>`,
+    `<p>One beside the other</p>`,
+    `<svg viewBox="0 0 900 400" width="100%"></svg><div class="row">beside</div>`,
+  ])
+    assert.equal(vizUsesRoom(html), false, html)
 })
 
 test("each library is one script that can sit inside a page", () => {

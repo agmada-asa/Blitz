@@ -78,6 +78,16 @@ type MarkdownOptions = CitationOptions & {
   streaming?: boolean
 }
 
+/** Props of `Markdown`. */
+type MarkdownProps = MarkdownOptions & {
+  text: string
+  /**
+   * Whether diagrams and pages laid out for it may be wider than the text, where the `wide-room` it is
+   * in has space beside the column. For a lesson and a chat's replies, whose text is a centred column.
+   */
+  wide?: boolean
+}
+
 /** Resolved options threaded through block rendering. */
 type RenderOptions = CitationOptions & {
   streaming: boolean
@@ -827,13 +837,14 @@ const TopLevelBlock = memo(
 export const Markdown = memo(function Markdown({
   text,
   streaming,
+  wide = false,
   ...options
-}: { text: string } & MarkdownOptions) {
+}: MarkdownProps) {
   const interactive = useInteractiveBlocks()
   const isStreaming = streaming ?? interactive.streaming ?? false
   const tokens = parseMarkdown(text, { math: true, mentions: options.mentions?.named })
   return (
-    <div className="chat-markdown">
+    <div className={wide ? "chat-markdown markdown-wide" : "chat-markdown"}>
       {tokens.map((token, index) => (
         <TopLevelBlock
           key={index}

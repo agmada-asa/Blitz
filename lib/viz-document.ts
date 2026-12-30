@@ -352,9 +352,10 @@ addEventListener("message", function (event) {
 
 /**
  * Base styles so pages match the app: its font, colours and control styles (pill buttons, inputs,
- * sliders, focus rings), plus a few classes the prompt names (`row`, `cell`, `on`, `off`, `note`) so
- * models lay out values and controls without styling them themselves. Everything sits in `:where()` so
- * a page's own rules still win.
+ * sliders, focus rings), plus a few classes the prompt names (`beside`, `row`, `cell`, `on`, `off`,
+ * `note`) so models lay out values and controls without styling them themselves. Everything sits in
+ * `:where()` so a page's own rules still win. `beside` follows the frame's own width, so it stacks
+ * again when the lesson or chat gets narrow.
  */
 const baseStyles = `
 *, *::before, *::after { box-sizing: border-box; }
@@ -395,6 +396,8 @@ html.full #blitz-viz-root { min-height: calc(100vh - 8px); }
 :where(.cell.on) { border-color: var(--brand); background: var(--accent); color: var(--accent-foreground); }
 :where(.cell.off) { border-style: dashed; background: transparent; color: var(--muted-foreground); }
 :where(.note) { color: var(--muted-foreground); font-size: 15px; }
+:where(.beside) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 800px) { :where(.beside) { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: 32px; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }`
@@ -410,6 +413,19 @@ const LIBRARY_TAG = /<script\b[^>]*\bsrc\s*=\s*["']?blitz:([a-z]+)["']?[^>]*>\s*
 export function vizLibraries(html: string): VizLibrary[] {
   const asked = [...html.matchAll(LIBRARY_TAG)].map((match) => match[1].toLowerCase())
   return VIZ_LIBRARIES.filter((name) => asked.includes(name))
+}
+
+/** Matches a tag with the class `beside`, alone or among others. */
+const BESIDE_TAG = /<[a-z][^>]*\sclass\s*=\s*(?:"(?:[^"]*\s)?beside(?:\s[^"]*)?"|'(?:[^']*\s)?beside(?:\s[^']*)?'|beside(?=[\s>]))/i
+
+/**
+ * Tells whether a page is laid out to use more room than the text has: its picture and its controls in a
+ * `beside`. Any other page keeps the text's width, since a picture that fills the page would only grow
+ * taller with it.
+ * @param html Model-authored HTML.
+ */
+export function vizUsesRoom(html: string): boolean {
+  return BESIDE_TAG.test(html)
 }
 
 /** Writes a value as JSON that can sit inside a script element. */

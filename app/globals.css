@@ -352,6 +352,26 @@ html[data-fade]::view-transition-old(root) {
 .markdown-diagram-canvas svg { display: block; max-width: none; height: auto; margin-inline: auto; }
 /* In the larger view, a diagram scales up to fill the dialog instead of keeping its natural width. */
 .markdown-diagram-expanded svg { width: 100% !important; height: auto; max-height: calc(100dvh - 8rem); }
+/* In a lesson or a chat, a diagram or a page laid out for it can be wider than the text when there is room.
+   The room is measured inside the lesson or chat itself, so opening a side pane or making the window
+   smaller takes it back to the text's width. `--wide-margin` is what stays clear on the two sides
+   together: room for the Ask Blitz mark in a lesson, and more in a chat for its message ticks. */
+.wide-room { container: wide-room / inline-size; }
+.wide-room .markdown-wide > .markdown-diagram, .wide-room .markdown-wide > [data-ask-block] > .wide-page { display: grid; grid-template-columns: minmax(0, 1fr); }
+.wide-room .markdown-wide .wide-block { justify-self: center; }
+/* `--needs` is the diagram's natural width. The button for the larger view gets a row of its own when
+   the diagram would otherwise run under it. */
+.wide-room .markdown-wide > .markdown-diagram > .wide-block { width: max(100%, min(var(--needs, 0px), 100cqw - var(--wide-margin, 80px))); }
+.wide-room .markdown-wide > .markdown-diagram > .wide-block > .markdown-diagram-canvas { padding-top: clamp(12px, (var(--needs, 0px) + 88px - 100%) * 999, 44px); }
+@container wide-room (min-width: 1040px) {
+  .markdown-wide > [data-ask-block] > .wide-page > .wide-block { width: min(1040px, 100cqw - var(--wide-margin, 80px)); max-width: none; }
+}
+/* On a phone, a diagram runs to the edges of the screen. */
+@container wide-room (max-width: 599px) {
+  .wide-room .markdown-wide > .markdown-diagram > .wide-block { width: 100cqw; }
+  .markdown-wide > .markdown-diagram > .wide-block > .markdown-diagram-canvas { padding-inline: 20px; }
+  .markdown-wide > .markdown-diagram > .wide-block > .markdown-diagram-expand { right: 12px; }
+}
 .markdown-diagram-source { margin-top: 8px; }
 .markdown-diagram-source summary { display: flex; width: fit-content; align-items: center; gap: 6px; cursor: pointer; color: var(--muted-foreground); font-size: .85em; border-radius: 4px; }
 .markdown-diagram-source[open] summary { margin-bottom: 8px; }
