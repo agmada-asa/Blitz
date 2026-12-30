@@ -34,6 +34,16 @@
     background: var(--foreground);
     color: var(--background);
   }
+  /* Everything that can be pressed has the hand, so nothing needs a class for it.
+     What can't be pressed right now keeps the arrow, and a text field its own. */
+  :where(
+    button, summary, select,
+    input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+    label:has(input:is([type="checkbox"], [type="radio"]):enabled, button:is([role="checkbox"], [role="radio"], [role="switch"]):enabled),
+    [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role^="menuitem"]
+  ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
 }
 
 /* The lesson passage the side chat would quote, or has quoted. */
@@ -333,6 +343,9 @@ html[data-fade]::view-transition-old(root) {
 .markdown-math .katex { font-size: 1.1em; }
 .markdown-math-display { display: block; overflow-x: auto; max-width: 100%; padding: 4px 0; }
 .markdown-math-display .katex-display { margin: .5em 0; }
+/* In an answer or a heading, a formula lines up with the text rather than the middle. */
+.markdown-math-within .katex-display { margin: 0; }
+.markdown-math-within .katex-display, .markdown-math-within .katex-display > .katex { text-align: inherit; }
 .markdown-math-fallback { overflow-wrap: anywhere; }
 .markdown-diagram { min-width: 0; }
 .markdown-diagram-canvas { overflow-x: auto; max-width: 100%; padding: 12px 0; }
