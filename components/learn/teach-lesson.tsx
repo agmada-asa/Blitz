@@ -13,7 +13,7 @@
  */
 
 import type { FunctionReturnType } from "convex/server"
-import { memo, useCallback, useMemo } from "react"
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
 
 import { ReadAloudButton } from "@/components/chat/read-aloud-button"
 import { ContinuedWithNote } from "@/components/chat/provider-handoff-offer"
@@ -27,6 +27,7 @@ import type { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useSmoothText } from "@/hooks/use-smooth-text"
 import type { CitationLink } from "@/lib/citations"
+import { playSection, SECTION_ARRIVAL_MS, SECTION_LANDING_MS } from "@/lib/client/section-reveal"
 import type { QuizBlock, VizBlock, VizUpdateBlock } from "@/lib/interactive-blocks"
 import {
   isTeachPrecheck,
@@ -98,6 +99,10 @@ type TeachLessonProps = {
   updates: readonly TeachUpdateRecord[]
   /** Each reply's section marker, in lesson order. */
   replyMarkers: readonly TeachReplyMarker[]
+  /** The reply to what was last pressed on this page, which plays its arrival if it was already written. */
+  arrivingId?: string
+  /** Told once such a reply is on screen, just before it is painted. */
+  onArrive: (reply: HTMLElement) => void
 }
 
 /** A quiet divider marking something that happened to the session itself. */
@@ -143,6 +148,8 @@ export function TeachLesson({
   compactions,
   updates,
   replyMarkers,
+  arrivingId,
+  onArrive,
 }: TeachLessonProps) {
   // A reply still being finished after it ran out of room says so in place;
   // its divider appears once it is done.
@@ -234,6 +241,8 @@ export function TeachLesson({
             finishingAfterOverflow={finishing.has(message.id)}
             updateLabel={updateLabels.get(message.id)}
             anchored={anchoredReplies.has(message.id)}
+            arriving={message.id === arrivingId}
+            onArrive={onArrive}
           />
         ),
         ...(message ? movedDividers(message.id, false) : []),
@@ -270,6 +279,38 @@ type TutorReplyProps = {
   updateLabel: TeachReplyUpdateLabel | undefined
   /** This is the latest reply for its section, so the outline scrolls to it. */
   anchored: boolean
+  /** It answers what was last pressed on this page. */
+  arriving: boolean
+  onArrive: TeachLessonProps["onArrive"]
+}
+
+/**
+ * Plays a section's arrival when it was written before Next was pressed.
+ *
+ * @param landed Whether the reply was there, in whole or in part, when it was asked for.
+ * @returns Whether it is still arriving.
+ */
+function useSectionArrival(
+  ref: RefObject<HTMLElement | null>,
+  landed: boolean,
+  onArrive: TeachLessonProps["onArrive"]
+): boolean {
+  const [arrived, setArrived] = useState(false)
+  const arriving = landed && !arrived
+  useLayoutEffect(() => {
+    const reply = ref.current
+    if (!arriving || !reply) return
+    // Behind another tab there is nothing to watch, so it is simply there on return.
+    const visible = reply.getClientRects().length > 0
+    if (visible) onArrive(reply)
+    const stop = visible ? playSection(reply) : undefined
+    const timer = window.setTimeout(() => setArrived(true), visible ? SECTION_ARRIVAL_MS : 0)
+    return () => {
+      window.clearTimeout(timer)
+      stop?.()
+    }
+  }, [ref, arriving, onArrive])
+  return arriving
 }
 
 /**
@@ -288,12 +329,16 @@ const TutorReply = memo(function TutorReply({
   finishingAfterOverflow,
   updateLabel,
   anchored,
+  arriving,
+  onArrive,
 }: TutorReplyProps) {
   const streaming = message.status === "running"
   const marker = useMemo(() => parseTeachSectionMarker(message.content), [message.content])
   const precheck = useMemo(() => isTeachPrecheck(message.content), [message.content])
   const body = useMemo(() => stripTeachMarkers(message.content), [message.content])
-  const { shown, writing } = useSmoothText(body, streaming)
+  const { shown, writing, landed } = useSmoothText(body, streaming, arriving ? SECTION_LANDING_MS : undefined)
+  const articleRef = useRef<HTMLElement>(null)
+  const landing = useSectionArrival(articleRef, landed, onArrive)
   /** Opens a source of this reply. Kept the same, so the parts already written aren't drawn again. */
   const openCitation = useCallback(
     (citation: CitationLink) => onCitation(message.id, citation),
@@ -321,6 +366,7 @@ const TutorReply = memo(function TutorReply({
 
   return (
     <article
+      ref={articleRef}
       id={
         !anchored
           ? undefined
@@ -372,6 +418,7 @@ const TutorReply = memo(function TutorReply({
             citations={message.citations}
             citationsSpanFiles={message.citationsSpanFiles}
             streaming={writing}
+            arriving={landing}
             onCitation={openCitation}
           />
         </InteractiveBlocksProvider>

@@ -48,7 +48,7 @@ import {
   useReadRepliesSetting,
   useReplyReader,
 } from "@/components/learn/teach-voice"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom"
 import { PageLeaving, PageTransition } from "@/components/motion/page-transition"
 import { PanelShown } from "@/components/motion/panel-shown"
@@ -101,6 +101,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import type { CitationLink } from "@/lib/citations"
 import { arriveAt } from "@/lib/client/find-text"
 import { findInLesson, setLessonHighlight } from "@/lib/client/lesson-passage-dom"
+import { glideToTop } from "@/lib/client/section-reveal"
 import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
 import { inlineMathToText } from "@/lib/math-text"
@@ -126,6 +127,9 @@ import { arrangeTeachReplacements, isTeachUpdateRunning } from "@/lib/teach-upda
 
 /** How long a Compact now request holds a session, matching the server's lease. */
 const COMPACTION_LEASE_MS = 5 * 60 * 1_000
+
+/** How long after something is sent the button says the tutor is on it, in milliseconds. */
+const WAITING_AFTER_MS = 350
 
 /** How long a topic found in the lesson stays highlighted. */
 const FOUND_HIGHLIGHT_MS = 4_000
@@ -215,6 +219,10 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const restartTeach = useMutation(api.units.restartTeach)
   const [chatId, setChatId] = useState<Id<"workspaceChats">>()
   const [sending, setSending] = useState(false)
+  /** What was sent has taken long enough to say so. A section written ahead is there sooner. */
+  const [waiting, setWaiting] = useState(false)
+  /** The reply that was the latest when something was last sent, so one after it is the answer. */
+  const [movedFrom, setMovedFrom] = useState<string | null>()
   const [error, setError] = useState("")
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [sourcesOpen, setSourcesOpen] = useState(false)
@@ -267,7 +275,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   )
   const messages = useMemo(() => chat?.messages ?? [], [chat?.messages])
   const lastMessage = messages.at(-1)
-  const running = chat?.status === "running" || sending
+  const running = chat?.status === "running" || (sending && waiting)
+  const lastAssistantId = messages.findLast((message) => message.role === "assistant")?.id
   const features = providerThreadFeatures(chat?.providerId)
   const compacting =
     compactRequested ||
@@ -385,6 +394,8 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     async (message: string, continuationOf?: string, spoken = false, after?: string) => {
       if (!activeChatId || sending || chat?.status === "running") return false
       setSending(true)
+      setMovedFrom(lastAssistantId ?? null)
+      const wait = window.setTimeout(() => setWaiting(true), WAITING_AFTER_MS)
       setError("")
       revealNextReplyRef.current = true
       const controller = new AbortController()
@@ -398,13 +409,15 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         signal: controller.signal,
       })
       abortRef.current = undefined
+      window.clearTimeout(wait)
+      setWaiting(false)
       setSending(false)
       // Another tab or device already moved the lesson on; nothing went wrong.
       const movedOn = !result.ok && Boolean(after && result.movedOn)
       if (!result.ok && !result.paused && !movedOn) setError(result.error)
       return result.ok || Boolean(result.paused) || movedOn
     },
-    [activeChatId, sending, chat?.status]
+    [activeChatId, sending, chat?.status, lastAssistantId]
   )
 
   // Starts teaching as soon as a new session opens; the learner chose this unit.
@@ -444,16 +457,31 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
 
   // Brings a new reply's opening into view once it appears, or once the
   // learner comes back to the lesson from another tab.
-  const lastAssistantId = [...messages]
-    .reverse()
-    .find((message) => message.role === "assistant")?.id
+  const firstReply = messages.length < 3
   useEffect(() => {
     if (!inLesson || !lastAssistantId || !revealNextReplyRef.current) return
     revealNextReplyRef.current = false
     // The first reply plans the lesson, whose title and contents are above it.
-    if (messages.length < 3) return
+    if (firstReply) return
     reveal(document.querySelector(`[data-message-id="${lastAssistantId}"]`))
-  }, [inLesson, lastAssistantId, messages.length])
+  }, [inLesson, lastAssistantId, firstReply])
+
+  /** Whether the reply that is arriving is still being written, for the page to follow it to the top. */
+  const stillWritingRef = useRef(false)
+  useLayoutEffect(() => {
+    stillWritingRef.current = chat?.status === "running"
+  }, [chat?.status])
+  const glideRef = useRef<() => void>(undefined)
+  useEffect(() => () => glideRef.current?.(), [])
+  /** Glides to a section that was already written, as its words come in. */
+  const onArrive = useCallback(
+    (reply: HTMLElement) => {
+      revealNextReplyRef.current = false
+      glideRef.current?.()
+      if (!firstReply) glideRef.current = glideToTop(reply, () => stillWritingRef.current)
+    },
+    [firstReply]
+  )
 
   // The last reply in the lesson as shown. A section taught again in place is
   // the newest reply but sits earlier, so "latest" means the end of the lesson.
@@ -583,7 +611,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     chat,
     outline,
     receivedNext,
-    busy: running || compacting,
+    busy: running || sending || compacting,
     showing: inLesson,
     panel,
     send,
@@ -644,6 +672,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     async (messageId: string, style: TeachRedoStyle) => {
       if (!activeChatId || sending || chat?.status === "running") return
       setSending(true)
+      setWaiting(true)
       setError("")
       revealNextReplyRef.current = true
       const controller = new AbortController()
@@ -655,6 +684,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
         signal: controller.signal,
       })
       abortRef.current = undefined
+      setWaiting(false)
       setSending(false)
       if (!result.ok && !result.paused) setError(result.error)
     },
@@ -942,6 +972,10 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
                     compactions={chat.contextCompactions}
                     updates={lessonUpdates}
                     replyMarkers={replyMarkers}
+                    arrivingId={
+                      movedFrom !== undefined && lastAssistantId !== movedFrom ? lastAssistantId : undefined
+                    }
+                    onArrive={onArrive}
                   />
                 ) : (
                   <div className="space-y-3" aria-hidden="true">

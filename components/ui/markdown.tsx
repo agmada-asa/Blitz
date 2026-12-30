@@ -74,6 +74,8 @@ type MarkdownOptions = CitationOptions & {
    * instead of raw code. Defaults to `streaming` from `InteractiveBlocksProvider`, then false.
    */
   streaming?: boolean
+  /** Puts every word in an element of its own for as long as `playSection` is bringing them in. */
+  arriving?: boolean
 }
 
 /** Resolved options threaded through block rendering. */
@@ -709,6 +711,7 @@ const TopLevelBlock = memo(
 export const Markdown = memo(function Markdown({
   text,
   streaming,
+  arriving = false,
   ...options
 }: { text: string } & MarkdownOptions) {
   const interactive = useInteractiveBlocks()
@@ -724,7 +727,7 @@ export const Markdown = memo(function Markdown({
             ...options,
             streaming: isStreaming,
             interactive: true,
-            fading: isStreaming && index >= tokens.length - FADING_BLOCKS,
+            fading: arriving || (isStreaming && index >= tokens.length - FADING_BLOCKS),
           }}
         />
       ))}
