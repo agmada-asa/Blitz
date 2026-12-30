@@ -11,15 +11,12 @@ import { useSearchParams } from "next/navigation"
 import { useEffect } from "react"
 
 import { dropFromAddress } from "@/hooks/use-arrival"
-import { play } from "@/lib/client/motion"
+import { lightUp, whenOnPage } from "@/lib/client/light-up"
 import { guideSectionIds } from "@/lib/guide-sections"
 import { settingById } from "@/lib/settings-list"
 
 /** How long to wait for a setting that is still loading, in milliseconds. */
 const WAIT_MS = 4_000
-
-/** How long the place stays lit, in milliseconds. */
-const LIT_MS = 2_200
 
 /** Finds the row or section of a setting on the page. */
 function settingPlace(id: string): HTMLElement | null {
@@ -43,31 +40,15 @@ export function OpenAt({ kind }: { kind: "setting" | "guide" }) {
 
   useEffect(() => {
     if (!id) return
-    const started = performance.now()
-    let frame = 0
-    /** Looks again each frame until the place is there, or it has been too long. */
-    function look(): void {
-      const place = kind === "setting" ? settingPlace(id!) : guidePlace(id!)
-      if (!place) {
-        if (performance.now() - started < WAIT_MS) frame = requestAnimationFrame(look)
-        return
-      }
-      dropFromAddress([name])
-      place.scrollIntoView({ block: kind === "setting" ? "center" : "start" })
-      if (kind === "guide") return
-      const lit = "color-mix(in oklab, var(--brand) 16%, transparent)"
-      play(
-        place,
-        [
-          { backgroundColor: lit, boxShadow: `0 0 0 10px ${lit}`, borderRadius: "12px" },
-          { backgroundColor: lit, boxShadow: `0 0 0 10px ${lit}`, borderRadius: "12px", offset: 0.6 },
-          { backgroundColor: "transparent", boxShadow: "0 0 0 10px transparent", borderRadius: "12px" },
-        ],
-        { duration: LIT_MS, easing: "ease-out" }
-      )
-    }
-    frame = requestAnimationFrame(look)
-    return () => cancelAnimationFrame(frame)
+    return whenOnPage(
+      () => (kind === "setting" ? settingPlace(id) : guidePlace(id)),
+      (place) => {
+        dropFromAddress([name])
+        place.scrollIntoView({ block: kind === "setting" ? "center" : "start" })
+        if (kind === "setting") lightUp(place)
+      },
+      WAIT_MS
+    )
   }, [id, kind, name])
 
   return null
