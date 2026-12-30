@@ -11,7 +11,7 @@ import type { SearchEntry } from "./search.ts"
 export type SettingsTab = "general" | "audio" | "ai"
 
 /** What a setting needs before it is offered. */
-type Needs = "speech" | "desktop-links" | "updates" | "beta"
+type Needs = "speech" | "desktop-links" | "updates" | "beta" | "wide-window"
 
 /** One setting. */
 export type SettingItem = {
@@ -32,7 +32,19 @@ export const SETTINGS_LIST: readonly SettingItem[] = [
   { id: "daily-reminder", title: "Daily reminder", tab: "general", keywords: "notification alert time" },
   { id: "theme", title: "Theme", tab: "general", keywords: "dark light mode appearance colours night" },
   { id: "accent-colour", title: "Accent colour", tab: "general", keywords: "color appearance theme" },
-  { id: "message-box", title: "Message box", tab: "general", keywords: "composer glass chat appearance" },
+  {
+    id: "navigation",
+    title: "Navigation",
+    tab: "general",
+    keywords: "sidebar logo menu window layout title bar appearance",
+    needs: "wide-window",
+  },
+  {
+    id: "panels",
+    title: "Panels",
+    tab: "general",
+    keywords: "solid glass transparent message box composer header sidebar chat appearance",
+  },
   { id: "project-icons", title: "Project icons", tab: "general", keywords: "pictures library appearance" },
   { id: "icons-in-chats", title: "Icons in chats", tab: "general", keywords: "pictures appearance" },
   {

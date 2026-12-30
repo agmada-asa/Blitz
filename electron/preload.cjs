@@ -24,6 +24,20 @@ contextBridge.exposeInMainWorld("blitzDesktop", {
         shareFile: (token) => ipcRenderer.invoke("desktop:share-file", token),
       }
     : {}),
+  // The window has no title bar, so the page makes room for its buttons.
+  ...(process.argv.includes("--blitz-window-buttons")
+    ? {
+        /** Moves the window's buttons to a point on the page, or hides them. */
+        placeWindowButtons: (at) => ipcRenderer.invoke("desktop:place-window-buttons", at),
+        /** Follows whether the window fills the screen, starting with whether it does now. */
+        onFullScreen: (listener) => {
+          const onChange = (_event, fullScreen) => listener(fullScreen)
+          ipcRenderer.on("desktop:full-screen", onChange)
+          ipcRenderer.invoke("desktop:full-screen").then(listener, () => undefined)
+          return () => ipcRenderer.removeListener("desktop:full-screen", onChange)
+        },
+      }
+    : {}),
   ...(process.argv.includes("--blitz-updatable")
     ? {
         /** Looks for a new version, as the app menu does. */

@@ -134,6 +134,7 @@ function ChatActionsMenu({
  * @param props.context - Cards and projects the chat holds, named under its title.
  * @param props.lessonProjectId - Project whose lesson the chat's card came from, to go back to.
  * @param props.project - The chat's project, whose icon goes before the title unless icons in chats are off.
+ * @param props.listShown - Whether the Chat page's list is beside the conversation on a computer.
  * @param props.newChatPage - Whether the Chat page shows a chat that hasn't been started.
  * @param props.find - Finds words in the chat, when it has any. Its bar goes in the row, and takes all of it where that is narrow.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
@@ -144,6 +145,7 @@ export function ChatHeader({
   listed,
   management,
   embedded,
+  listShown,
   newChatPage,
   context,
   lessonProjectId,
@@ -160,6 +162,7 @@ export function ChatHeader({
   listed: ChatHistoryItem | undefined
   management: ChatManagement
   embedded: boolean
+  listShown: boolean
   newChatPage: boolean
   context: SavedChatAttachment[]
   lessonProjectId: Id<"projects"> | undefined
@@ -180,13 +183,24 @@ export function ChatHeader({
       className={cn(
         "shrink-0",
         // A new chat has nothing to title on a computer, where the list is beside it.
-        newChatPage ? "md:hidden" : "border-b border-border"
+        newChatPage ? "md:hidden" : "border-b border-border",
+        // With the sidebar navigation the row floats over the chat, as every page's header does.
+        !embedded &&
+          "nav-sidebar:pointer-events-none nav-sidebar:relative nav-sidebar:z-30 nav-sidebar:border-0 nav-sidebar:px-(--page-gap) nav-sidebar:pt-3 nav-sidebar:pb-1.5 nav-sidebar:*:pointer-events-auto"
       )}
     >
       <div
+        data-window-drag=""
         className={cn(
           "flex items-center gap-1 pr-2 pl-1",
-          embedded ? "h-14" : "h-14 md:h-16 md:pr-3.5 md:pl-8"
+          embedded
+            ? "h-14"
+            : [
+                "h-14 md:h-16 md:pr-3.5 md:pl-8",
+                "nav-sidebar:h-13.5 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
+                // The logo's menu is above the list of chats, which a source takes the place of.
+                !listShown && "nav-menu:pl-19",
+              ]
         )}
       >
         <div className={cn("flex min-w-0 flex-1 items-center gap-1", besideFind)}>
@@ -262,11 +276,11 @@ export function ChatHeader({
         <div
           className={cn(
             "flex min-h-9 items-center justify-between gap-2 px-4 pb-2.5",
-            !embedded && "md:px-8"
+            !embedded && "md:px-8 nav-sidebar:px-5.5 nav-sidebar:pt-2"
           )}
         >
           {lessonProjectId ? (
-            <Button asChild variant="ghost" size="pill-sm" className="-ml-3 px-3">
+            <Button asChild variant="ghost" size="pill-sm" className={cn("-ml-3 px-3", !embedded && "nav-sidebar:bg-muted")}>
               <Link href={`/projects/${encodeURIComponent(lessonProjectId)}/learn?resume=1`}>
                 <ArrowLeftIcon aria-hidden="true" />
                 Lesson

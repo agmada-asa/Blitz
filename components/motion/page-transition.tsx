@@ -5,6 +5,7 @@
  * page's leaves quickly and the new one's follows it in, from the right going
  * further in and from the left coming back. Headers stay outside it: they hold
  * still, their tabs slide by themselves, and they can be pressed throughout.
+ * One that comes after a page without a header fades in.
  *
  * The new page slides itself in, so it can be pressed from the start. The old
  * one has already gone by then, so its picture is moved by the browser's view
@@ -22,6 +23,7 @@ import {
   type ComponentProps,
   type ReactNode,
   type Ref,
+  type RefObject,
 } from "react"
 
 import { usePanelShown, usePanelStep } from "@/components/motion/panel-shown"
@@ -47,8 +49,36 @@ let way = 1
 /** When the latest page change was drawn. */
 let changedAt = -Infinity
 
+/** When a page's header last went, to tell whether the next one takes its place. */
+let headerLeftAt = -Infinity
+
 /** Whether this is already inside a moving part, which takes it along. */
 const InsidePage = createContext(false)
+
+/**
+ * Fades a page's header in when the page before it had none, as the Library
+ * doesn't. One that takes another's place is there at once, so it seems to hold still.
+ * @returns The ref of the part that fades.
+ */
+export function useHeaderArrival<Element extends HTMLElement>(): RefObject<Element | null> {
+  const ref = useRef<Element>(null)
+  const inside = useContext(InsidePage)
+  useLayoutEffect(() => {
+    // The first page of a visit is already on the screen, and headers that go
+    // leave just before the ones that follow them arrive. A unit's parts each
+    // have their own, and keep it while another part is showing.
+    const follows =
+      !last ||
+      performance.now() - headerLeftAt < LEAVE_MS ||
+      document.querySelectorAll("[data-page-header]").length > 1
+    if (ref.current && !inside && !follows)
+      play(ref.current, [{ opacity: 0 }, { opacity: 1 }], { duration: SLIDE_MS, delay: LEAVE_MS })
+    return () => {
+      headerLeftAt = performance.now()
+    }
+  }, [inside])
+  return ref
+}
 
 /** Notes the page now showing, and which way the change to it went. */
 function noteChange(pathname: string, step: number): void {

@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/page-container"
 /** Renders the notification center route. */
 export default function NotificationsPage() {
   return (
-    <PageContainer>
+    <PageContainer topmost>
       <NotificationCenter />
     </PageContainer>
   )

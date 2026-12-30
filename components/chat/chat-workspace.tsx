@@ -514,6 +514,7 @@ export function ChatWorkspace({
       onOpenArchived={() => setArchivedDialogOpen(true)}
       archivedCount={archivedChats?.length ?? 0}
       projects={projects}
+      atWindowStart={!embedded}
     />
   )
 
@@ -524,7 +525,7 @@ export function ChatWorkspace({
         "flex min-h-0 w-full overflow-hidden",
         embedded
           ? "relative h-full"
-          : "h-[calc(100svh-68px-env(safe-area-inset-bottom))] md:h-svh"
+          : "h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] md:h-svh"
       )}
     >
       {embedded ? null : (
@@ -532,11 +533,13 @@ export function ChatWorkspace({
           aria-label="Chats"
           className={cn(
             "w-full shrink-0 border-border md:block md:w-78 md:border-r",
+            // It floats beside the sidebar, as far from it as every page's header is.
+            "nav-sidebar:w-[calc(18rem+var(--page-gap))] nav-sidebar:border-r-0 nav-sidebar:py-3 nav-sidebar:pl-(--page-gap)",
             !historyOpen && "hidden",
             sourceSelection && "md:hidden"
           )}
         >
-          {history}
+          <div className="h-full nav-sidebar:floating-panel">{history}</div>
         </aside>
       )}
 
@@ -554,6 +557,7 @@ export function ChatWorkspace({
           listed={listed}
           management={management}
           embedded={embedded}
+          listShown={!sourceSelection}
           newChatPage={!embedded && !chatId && !card}
           context={chatContext(saved, homeProjectId)}
           lessonProjectId={embedded ? undefined : card?.projectId}
@@ -587,7 +591,12 @@ export function ChatWorkspace({
             if (!isFollowing()) showScrollbar()
           }}
           onScrollEnd={onScrollEnd}
-          className="fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto"
+          className={cn(
+            // Room for a scroll bar on both sides, or one that takes up space would push the chat off the header's middle.
+            "fading-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable_both-edges]",
+            // A new chat has no header on a computer to pass behind.
+            !embedded && (chatId || card) && "nav-sidebar:under-header"
+          )}
         >
           <section
             ref={conversationRef}

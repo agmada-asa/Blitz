@@ -42,7 +42,7 @@ This guide is for learners. The part above is shown in the app at **Settings ›
 
 ### The four screens and Search
 
-The sidebar (or the bar at the bottom on a phone) has Search first, then four places:
+The sidebar has Search first, then four places. On a phone it's the bar at the bottom, and on a computer you can have it as a [menu behind the Blitz logo](#how-blitz-looks) instead.
 
 - **Search**: finds anything in Blitz, over whichever page you're on. See [Search and Find](#search-and-find).
 - **Library**: the start page, with your streak, the lesson to continue, Review and your projects.
@@ -242,7 +242,8 @@ You choose this in the walkthrough, and can change it in **Settings › General 
 
 - **Theme** is light, dark, or whichever your device is using.
 - **Accent colour** is the colour of buttons, links and highlights.
-- **Message box** is **Glass**, which lets the page show through it, or **Solid**, which doesn't. It applies in chat, Ask Blitz and labs. The box for a mock exam is always solid.
+- **Navigation** is the **Sidebar**, always at the left, or the **Logo menu**, which stays out of the way until you point at the Blitz logo in the top left corner. In the Mac app, the window's close, minimise and zoom buttons are at the top of that menu. This one is for computers; a phone always has the bar at the bottom.
+- **Panels** are **Solid**, or **Glass**, which lets the page show through. This covers the message box everywhere, and on a computer with the sidebar, the sidebar itself, the header, the list of chats and Ask Blitz too.
 - **Project icons** and **Icons in chats** are each **On** or **Off**, with a picture of both. The first covers the Library and project pages, the second the chat list and a chat's title. Each works on its own.
 
 ### Your data
@@ -269,7 +270,7 @@ Blitz updates itself, and your projects and progress stay in place. [What's new]
 
 These apply to Blitz installed from GitHub. The downloaded Mac app doesn't have them.
 
-- **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows, use the Blitz menu.
+- **Settings › General › Updates** shows your version, the last check and each step of an update. Press **Check for updates** to check now, from your phone too. On Windows, press **Alt** to show the menus, then choose it in the Blitz menu.
 - If an update fails, Blitz stays on the version you have and tries again within a day, or when you press **Try again**.
 - **Beta updates**, in the same place, gives you changes as soon as they're added, before they're fully tested. If you turn it off, Blitz stays as it is until the next version comes out.
 

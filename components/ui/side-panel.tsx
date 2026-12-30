@@ -147,7 +147,7 @@ export function SidePanel({ modal: sheet, label, onEscape, children }: SidePanel
                   ? "duration-220 ease-in animate-out fill-mode-forwards slide-out-to-bottom"
                   : "duration-380 ease-out animate-in slide-in-from-bottom",
               ]
-            : "h-full border-l bg-background"
+            : "h-full nav-menu:border-l nav-menu:bg-background nav-sidebar:floating-panel"
         )}
         onKeyDown={(event) => {
           // A menu or dialog inside the panel closes itself first.

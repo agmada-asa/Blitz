@@ -21,7 +21,7 @@ export default function SourcePage({
       <p className="p-6">Open a citation from a chat to read its source.</p>
     )
   return (
-    <main className="mx-auto flex h-[calc(100svh-68px-env(safe-area-inset-bottom))] max-w-5xl flex-col md:h-svh">
+    <main className="mx-auto flex h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] max-w-5xl flex-col md:h-svh">
       <SourceReader
         selection={{
           chatId: chatId as Id<"workspaceChats">,

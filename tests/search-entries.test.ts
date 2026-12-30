@@ -154,9 +154,12 @@ test("every setting in search is a row on the Settings page", () => {
   assert.deepEqual(rows.filter((title) => !inside.includes(title) && !SETTINGS_LIST.some((item) => item.title === title)), [])
   assert.equal(settingHref(settingById("theme")!), "/settings?setting=theme")
   assert.equal(settingHref(settingById("narrator")!), "/settings?tab=audio&setting=narrator")
-  const none = { speech: false, "desktop-links": false, updates: false, beta: false }
+  const none = { speech: false, "desktop-links": false, updates: false, beta: false, "wide-window": false }
   const listed = settingEntries(none).map(({ title }) => title)
   assert.ok(listed.includes("Theme") && !listed.includes("Narrator") && !listed.includes("Updates"))
+  // A phone's navigation is always its bar at the bottom.
+  assert.ok(!listed.includes("Navigation"))
+  assert.ok(settingEntries({ ...none, "wide-window": true }).some(({ title }) => title === "Navigation"))
 })
 
 test("the guide splits into sections that can be linked to", () => {

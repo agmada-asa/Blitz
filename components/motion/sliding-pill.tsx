@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils"
  * @param group Names the row, so its pill only ever comes from the same row.
  */
 export function SlidingPill({ group, className }: { group: string; className?: string }) {
-  const ref = useCarried<HTMLSpanElement>(`pill:${group}`, "stretch")
+  const ref = useCarried<HTMLSpanElement>(`pill:${group}`)
   return (
     <span
       ref={ref}

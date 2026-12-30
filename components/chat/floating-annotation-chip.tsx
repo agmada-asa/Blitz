@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { CancelIcon } from "@/components/ui/icon"
 import { QuotedPassage } from "@/components/ui/markdown"
 import { Textarea } from "@/components/ui/textarea"
+import { viewTop } from "@/lib/client/view-top"
 import { cn } from "@/lib/utils"
 
 /** Annotation model rendered as an anchored floating chip on a model reply. */
@@ -64,7 +65,7 @@ function belongsAbove(card: HTMLElement): boolean {
   let scroller = card.parentElement
   while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY))
     scroller = scroller.parentElement
-  return box.top - box.height > (scroller?.getBoundingClientRect().top ?? 0) + 24
+  return box.top - box.height > (scroller ? viewTop(scroller) : 0) + 24
 }
 
 /** Renders a floating numbered chip that expands into a small textarea card or read-only bubble. */

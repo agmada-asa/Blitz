@@ -4,13 +4,13 @@ Parts of Blitz move from where they were to where they are, so a change is easy 
 
 - **One curve.** Tailwind's `ease-out` and `EASE_OUT` in `lib/client/motion.ts` are the same. Short changes take 150 to 250 ms, things that travel 300 to 500 ms.
 - **`play`** in `lib/client/motion.ts` runs keyframes from a layout effect. It does nothing under reduced motion, so the finished state must already be in the markup.
+- **A page moves as one piece.** Nothing inside a page has a move of its own while the page slides in, or the two pull against each other. Between parts of the app the page goes the way the navigation's highlight does; within a part, further in comes from the right and back from the left (`lib/page-direction.ts`).
 - **Nothing waits for an animation.** Buttons work while things move, and a new page can be pressed from its first frame. What leaves is a copy, or is `inert`, and has the `leaving-copy` class so it doesn't play its arrival again.
 
 | Piece | For |
 | --- | --- |
 | `PageTransition`, `PageLeaving` (`components/motion/page-transition.tsx`) | A page or tab sliding in, and the old one leaving. `PageContainer` and `AskBlitzLayout` already use them |
-| `Carried`, `useCarried` | Something that is on both sides of a change, such as a project's icon and name |
-| `SlidingPill` | The background of the chosen tab or option. Its row needs to be a `nav`, or have the role `tablist` or `group` |
+| `SlidingPill`, made with `useCarried` | The background of the chosen tab or option. Its row needs to be a `nav`, or have the role `tablist` or `group` |
 | `TabPanels` (`components/ui/tabs.tsx`), `useEasedHeight` | Tabs that differ in height, such as in a dialog |
 | `RollingLabel` | Words that change in place. A `Button` that is only words does this by itself |
 | `Fold` | Opening and closing something by its height |

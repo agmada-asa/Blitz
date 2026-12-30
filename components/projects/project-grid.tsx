@@ -9,7 +9,6 @@ import { useMutation } from "convex/react"
 import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 
-import { Carried } from "@/components/motion/carried"
 import { SectionHeading } from "@/components/page-container"
 import { SegmentedBar } from "@/components/progress/progress-path"
 import { useIconsShown } from "@/components/projects/icon-visibility"
@@ -27,7 +26,6 @@ import {
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
-import { useCarried } from "@/hooks/use-carried"
 import { openImport } from "@/lib/client/share"
 import { isArchived } from "@/lib/projects"
 import { cn } from "@/lib/utils"
@@ -281,8 +279,6 @@ function ProjectCard({
   showIcon: boolean
 }) {
   const progress = moduleProgress?.[project._id]
-  // The name travels to the project's page and back.
-  const nameRef = useCarried<HTMLHeadingElement>(`project-name:${project._id}`)
   const progressBlock = (
     <div
       className={cn(
@@ -322,12 +318,10 @@ function ProjectCard({
           href={`/projects/${project._id}`}
           className="grid h-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-2.5 rounded-[18px] p-3.5 pr-13 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:min-h-30.5 sm:grid-rows-[auto_1fr] sm:items-start sm:gap-x-3 sm:gap-y-5 sm:pr-3.5 md:p-4.5"
         >
-          <Carried name={`project-icon:${project._id}`} how="scale" className="max-sm:row-span-2">
-            <ProjectIcon project={project} size="lg" />
-          </Carried>
+          <ProjectIcon project={project} size="lg" className="max-sm:row-span-2" />
           {/* Centred on the icon while it fits on one line. On a computer the floated spacer keeps
               the first line clear of the menu button; on a phone the button has its own column. */}
-          <h3 ref={nameRef} className="self-end text-base leading-[1.3] font-medium break-words sm:min-h-10 sm:content-center sm:self-start md:text-[17px]">
+          <h3 className="self-end text-base leading-[1.3] font-medium break-words sm:min-h-10 sm:content-center sm:self-start md:text-[17px]">
             <span
               aria-hidden="true"
               className="float-right h-5 w-7 max-sm:hidden"
@@ -344,7 +338,7 @@ function ProjectCard({
           {/* The full name wraps instead of being clipped; the card grows to fit it. The floated
               spacer keeps the first line clear of the menu button while later lines use the
               full width, so long single words still fit on a phone. */}
-          <h3 ref={nameRef} className="text-base leading-[1.3] font-medium break-words md:text-[17px]">
+          <h3 className="text-base leading-[1.3] font-medium break-words md:text-[17px]">
             <span aria-hidden="true" className="float-right h-5 w-7" />
             {project.title}
           </h3>

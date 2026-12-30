@@ -1,0 +1,234 @@
+/* The frame of a page on a computer, in the two styles Settings › Appearance
+   offers (`components/navigation-style.ts`).
+
+   Sidebar: the navigation, the page's header, and the chat list or Ask Blitz
+   pane are separate rounded shapes that float over one background. The header
+   keeps `--page-gap` clear on both sides, so it is as far from the sidebar as
+   it is from an open pane.
+
+   Logo menu: the header runs edge to edge and joins the panes under it, and the
+   navigation opens from the logo at its start.
+
+   A phone has neither: its bar is at the bottom, and both variants are off. */
+
+@custom-variant nav-sidebar {
+  @media (width >= 48rem) {
+    html[data-navigation="sidebar"] & {
+      @slot;
+    }
+  }
+}
+
+@custom-variant nav-menu {
+  @media (width >= 48rem) {
+    html[data-navigation="menu"] & {
+      @slot;
+    }
+  }
+}
+
+/* The window's close, minimise and zoom buttons are drawn over the page, as in
+   the Mac app. A browser, a full screen and other systems have none there. */
+@custom-variant window-buttons {
+  html[data-window-buttons] & {
+    @slot;
+  }
+}
+
+:root {
+  /* Behind everything that floats. */
+  --floating: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  --on-floating: color-mix(in oklab, var(--foreground) 8.5%, var(--background));
+  --floating-line: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --page-gap: 20px;
+  /* A floating header and the space around it: `pt-3`, `h-13.5` and `pb-1.5`. */
+  --floating-header: 72px;
+  /* The strip kept for the window's buttons above a phone's page, further down. */
+  --window-strip: 0px;
+  /* How far down the window's buttons reach. Anything opened over the whole window starts below it. */
+  --window-top: 0px;
+}
+
+.dark {
+  --floating: color-mix(in oklab, var(--foreground) 6.5%, var(--background));
+  --on-floating: color-mix(in oklab, var(--foreground) 11%, var(--background));
+}
+
+@media (width >= 87.5rem) {
+  :root {
+    --page-gap: 28px;
+  }
+}
+
+/* What panels are made of (`components/panel-style.ts`): solid, or glass that
+   the page shows through. The choice is on the root element, and on the pictures
+   of both in Settings, so the nearest one counts. A little of the accent colour
+   falls on glass from its corner, as a pane beside the page has nothing behind
+   it to show. */
+:root,
+[data-panels="solid"] {
+  --panel-fill: 100%;
+  --panel-filter: none;
+  --panel-light: none;
+}
+
+[data-panels="glass"] {
+  --panel-fill: 75%;
+  --panel-filter: blur(12px) saturate(1.5);
+  --panel-light: radial-gradient(420px 320px at 0 0, color-mix(in oklab, var(--brand) 9%, transparent), transparent);
+  --floating-line: color-mix(in oklab, var(--foreground) 14%, transparent);
+}
+
+/* A floating shape: a soft fill with a faint edge. Buttons and boxes on it are
+   filled a step further from it, or in light they would be the same grey. */
+@utility floating {
+  --muted: var(--on-floating);
+  --secondary: var(--on-floating);
+  background: var(--panel-light), color-mix(in oklab, var(--floating) var(--panel-fill), transparent);
+  box-shadow: inset 0 0 0 1px var(--floating-line);
+  backdrop-filter: var(--panel-filter);
+}
+
+/* A box to type a message in, which the page scrolls behind. It is filled and
+   edged as the header is, which also tells it from the learner's own messages.
+   On a panel it is a step further from it, as buttons are. */
+@utility message-box {
+  border: 1px solid var(--floating-line);
+  background-color: color-mix(in oklab, var(--message-box, var(--floating)) var(--panel-fill), transparent);
+  backdrop-filter: var(--panel-filter);
+}
+
+/* Under a message box, where the messages passing behind it leave the page:
+   clear beside the box, and gone by the edge. */
+@utility composer-fade {
+  background: linear-gradient(
+    to top,
+    var(--background) 50%,
+    color-mix(in oklab, var(--background) 90%, transparent) 75%,
+    transparent
+  );
+  backdrop-filter: blur(3px);
+  mask: linear-gradient(to top, #000 75%, transparent);
+}
+
+/* A scrolling part of a page that starts at the top of the window, behind the
+   floating header above it. Its contents still begin below the header, and
+   anything scrolled to stops there. Use it with `nav-sidebar:`, as every other
+   header has its own row. */
+@utility under-header {
+  margin-top: calc(-1 * var(--floating-header));
+  padding-top: var(--floating-header);
+  scroll-padding-top: var(--floating-header);
+}
+
+/* The same, for a panel whose contents scroll and fade into what is behind them:
+   inside it, the page's background is the panel's own. Its edge is drawn over
+   the contents, which would otherwise cover it. */
+@utility floating-panel {
+  --background: var(--floating);
+  --message-box: var(--on-floating);
+  --muted: var(--on-floating);
+  --secondary: var(--on-floating);
+  position: relative;
+  overflow: hidden;
+  border-width: 0;
+  border-radius: 22px;
+  background: var(--panel-light), var(--floating);
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px var(--floating-line);
+    pointer-events: none;
+  }
+}
+
+/* With the sidebar, a header's progress is the bottom edge of its shape. The
+   segments stand the full height of the header, and a mask leaves only the
+   edge, so they follow the curve at both ends. */
+@media (width >= 48rem) {
+  html[data-navigation="sidebar"] .header-progress {
+    --edge: 2.5px;
+    position: absolute;
+    inset: 0;
+    height: auto;
+    padding: var(--edge);
+    border-radius: inherit;
+    pointer-events: none;
+    mask:
+      linear-gradient(transparent 42%, #000 86%) intersect,
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
+
+    & > span {
+      height: calc(100% + 2 * var(--edge));
+      margin-top: calc(-1 * var(--edge));
+      background-color: color-mix(in oklab, var(--foreground) 20%, var(--background));
+    }
+    & > span:first-child {
+      margin-left: calc(-1 * var(--edge));
+    }
+    & > span:last-child {
+      margin-right: calc(-1 * var(--edge));
+    }
+  }
+}
+
+/* A window without a title bar that is zoomed in far enough has a phone's page,
+   which has no place for the window's buttons. They get a strip of their own
+   above it, which also moves the window. A page as tall as the screen takes
+   `--window-strip` off its height. */
+@media (width < 48rem) {
+  html[data-window-buttons] {
+    --window-strip: 28px;
+    --window-top: var(--window-strip);
+
+    &::before {
+      content: "";
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 45;
+      height: var(--window-strip);
+      background: var(--background);
+      -webkit-app-region: drag;
+    }
+    & body {
+      padding-top: var(--window-strip);
+    }
+    /* Where the window scrolls. In a page as tall as the screen it is under the strip already. */
+    & [data-page-header]:not(.overflow-hidden *) {
+      top: var(--window-strip);
+    }
+  }
+}
+
+/* Above the sidebar they are always there. The logo menu hides them while it is closed. */
+@media (width >= 48rem) {
+  html[data-window-buttons][data-navigation="sidebar"] {
+    --window-top: 52px;
+  }
+}
+
+/* Without a title bar, the window is moved by the parts of the page along its
+   top. What can be pressed there still can, and so can anything open over them.
+   macOS goes by the order on the page and not by what is drawn on top: a part
+   that moves the window takes the presses of everything before it. Children are
+   such parts too, so a header's progress, which is as tall as the header, isn't
+   one. Its segments can be pressed along the edge. */
+html[data-window-buttons] {
+  & :is([data-page-header], [data-window-drag]) {
+    -webkit-app-region: drag;
+  }
+  & .header-progress {
+    -webkit-app-region: none;
+  }
+  & .header-progress > span::after,
+  & [data-window-press],
+  & :is([data-page-header], [data-window-drag]) :is(a, button, input, select, textarea, [role="button"]),
+  & :is([role="dialog"], dialog:modal, [role="separator"], [data-radix-popper-content-wrapper]),
+  & [role="dialog"] [data-window-drag] {
+    -webkit-app-region: no-drag;
+  }
+}

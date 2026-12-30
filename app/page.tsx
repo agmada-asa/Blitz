@@ -26,7 +26,7 @@ export default function Page() {
   const firstTime = projects?.length === 0
 
   return (
-    <PageContainer width={firstTime ? "narrow" : "wide"}>
+    <PageContainer topmost width={firstTime ? "narrow" : "wide"}>
       {firstTime ? (
         <GetStarted onCreateProject={() => newProject.setOpen(true)} />
       ) : (

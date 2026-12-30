@@ -13,6 +13,7 @@ import type { SavedChatMessage } from "@/components/chat/chat-context"
 import type { useFollowLatest } from "@/components/chat/use-follow-latest"
 import { useKeptWhileSame } from "@/hooks/use-kept-while-same"
 import { messageBeingRead, messageMarkers } from "@/lib/client/message-markers"
+import { viewTop } from "@/lib/client/view-top"
 
 /** Narrowest chat, in pixels, with space for ticks beside its 696px column of messages. */
 const ROOM_FOR_TICKS = 816
@@ -104,11 +105,11 @@ export function useMessageMarkers(
       rows.some((row) => row.dataset.sentMessage === landed.id)
     )
       return landed.id
-    const { top } = scroller.getBoundingClientRect()
+    const top = viewTop(scroller)
     return rows[
       messageBeingRead(
         rows.map((row) => row.getBoundingClientRect().top - top),
-        scroller.clientHeight,
+        scroller.getBoundingClientRect().bottom - top,
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 2
       )
     ]?.dataset.sentMessage
@@ -124,7 +125,7 @@ export function useMessageMarkers(
       const scroller = scrollerRef.current
       const row = scroller && sentRows(scroller).find((item) => item.dataset.sentMessage === id)
       if (!row) return
-      const below = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+      const below = row.getBoundingClientRect().top - viewTop(scroller)
       landedRef.current = { id, top: jumpTo(scroller.scrollTop + below - SPACE_ABOVE) }
       light(row)
       if (focus) focusRow(row)

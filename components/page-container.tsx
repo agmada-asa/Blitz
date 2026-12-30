@@ -20,24 +20,49 @@ type PageWidth = "wide" | "narrow"
  * sections.
  * @param step The page's place among tabs that share one address. Give each a
  *   `key` too, so the change between them is a new page.
+ * @param topmost Set on a page with no `PageHeader`, which starts at the top of the window.
  */
 export function PageContainer({
   className,
   width = "wide",
   step,
+  topmost = false,
   ...props
-}: ComponentProps<"main"> & { width?: PageWidth; step?: number }) {
+}: ComponentProps<"main"> & { width?: PageWidth; step?: number; topmost?: boolean }) {
   return (
-    <PageTransition step={step}>
-      <main
-        className={cn(
-          "mx-auto w-full px-5 pt-7 pb-12 text-foreground md:px-8 md:pt-13 md:pb-22",
-          width === "narrow" ? "max-w-[784px]" : "max-w-[960px]",
-          className
-        )}
-        {...props}
+    <>
+      {topmost ? <WindowTop /> : null}
+      <PageTransition step={step}>
+        <main
+          className={cn(
+            "mx-auto w-full px-5 pt-7 pb-12 text-foreground md:px-8 md:pt-13 md:pb-22",
+            // Clear of the logo's menu, which has the corner to itself.
+            topmost && "nav-menu:pt-21",
+            width === "narrow" ? "max-w-[784px]" : "max-w-[960px]",
+            className
+          )}
+          {...props}
+        />
+      </PageTransition>
+    </>
+  )
+}
+
+/**
+ * Looks after the top of the window on a page without a header. The Mac app's
+ * window is moved by the empty space above the page. Under the logo's menu the
+ * page fades out as it scrolls by, where the window is too narrow for the page
+ * to pass beside it.
+ */
+function WindowTop() {
+  return (
+    <>
+      <div data-window-drag="" className="absolute inset-x-0 top-0 hidden h-12 md:block" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 top-0 z-30 hidden h-16 bg-linear-to-b from-background from-60% to-transparent nav-menu:max-[72.5rem]:block"
       />
-    </PageTransition>
+    </>
   )
 }
 

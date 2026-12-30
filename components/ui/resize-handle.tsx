@@ -1,9 +1,10 @@
 "use client"
 
 /**
- * A drag handle for the left edge of a right-hand side pane. Dragging it, or
- * using the arrow keys while it has focus, changes the pane's width; a double
- * click or Enter returns the pane to its default width.
+ * Resizes a right-hand side pane from its left edge, the way a window is
+ * resized from its own. Dragging it, or using the arrow keys while it has
+ * focus, changes the pane's width; a double click or Enter returns the pane to
+ * its default width.
  *
  * The handle measures the pane it sits in, so it must be a direct child of
  * that pane, and the pane must be positioned (`relative`). The caller owns the
@@ -53,27 +54,39 @@ export function ResizeHandle({
     startWidth: number
     width: number
   } | null>(null)
-  const [paneWidth, setPaneWidth] = React.useState<number | null>(null)
-  const [dragging, setDragging] = React.useState(false)
-
-  // Follow the pane's rendered width so screen readers hear the current value.
-  React.useEffect(() => {
-    const pane = ref.current?.parentElement
-    if (!pane) return
-    const observer = new ResizeObserver(() =>
-      setPaneWidth(Math.round(pane.getBoundingClientRect().width))
-    )
-    observer.observe(pane)
-    return () => observer.disconnect()
-  }, [])
+  /** The pane's drawn width and the widest it could be, once measured. */
+  const [measured, setMeasured] = React.useState<{ width: number; widest: number } | null>(null)
 
   /** Reads the current upper bound, never letting it fall below `min`. */
   const upperBound = (): number =>
     Math.max(min, typeof max === "function" ? max() : max)
 
+  /** Notes both widths again. */
+  const remeasure = React.useEffectEvent((pane: HTMLElement): void => {
+    const width = Math.round(pane.getBoundingClientRect().width)
+    const widest = Math.round(upperBound())
+    setMeasured((previous) =>
+      previous?.width === width && previous.widest === widest ? previous : { width, widest }
+    )
+  })
+
+  // Follow the pane, and what it is in, so screen readers hear the current
+  // width and the cursor knows when the edge has gone as far as it can.
+  React.useEffect(() => {
+    const pane = ref.current?.parentElement
+    if (!pane) return
+    const observer = new ResizeObserver(() => remeasure(pane))
+    observer.observe(pane)
+    if (pane.parentElement) observer.observe(pane.parentElement)
+    return () => observer.disconnect()
+  }, [])
+
   /** Keeps a width between `min` and the current upper bound. */
   const clamp = (width: number): number =>
     Math.round(Math.min(Math.max(width, min), upperBound()))
+
+  const canWiden = !measured || measured.width < measured.widest
+  const canNarrow = !measured || measured.width > min
 
   /** Measures the pane as it is drawn now, whatever set its width. */
   const measure = (): number =>
@@ -84,7 +97,6 @@ export function ResizeHandle({
     const current = drag.current
     if (!current) return
     drag.current = null
-    setDragging(false)
     document.body.style.removeProperty("user-select")
     onResizeEnd(current.width)
   }
@@ -96,19 +108,24 @@ export function ResizeHandle({
       aria-orientation="vertical"
       aria-label={label}
       aria-valuemin={min}
-      // The width is only measured in the browser, so the bounds are read there too.
-      aria-valuemax={
-        paneWidth === null ? undefined : Math.max(paneWidth, upperBound())
-      }
-      aria-valuenow={paneWidth ?? undefined}
+      aria-valuemax={measured ? Math.max(measured.width, measured.widest) : undefined}
+      aria-valuenow={measured?.width}
       tabIndex={0}
-      data-dragging={dragging || undefined}
       className={cn(
-        // A 12px hit area centred on the pane's border, with a thin line that
-        // shows on hover, focus and while dragging.
-        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 cursor-col-resize touch-none outline-none select-none",
-        "after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 after:bg-transparent after:transition-colors motion-reduce:after:transition-none",
-        "hover:after:bg-ring/60 focus-visible:after:bg-ring data-[dragging]:after:bg-ring",
+        // A 12px hit area centred on the pane's edge. Like a window's, the edge
+        // draws nothing for the mouse: the cursor is enough, and points only the
+        // way the edge can still go. macOS draws these as its own window cursors,
+        // where `col-resize` would be the one for a line between two columns.
+        "absolute inset-y-0 left-0 z-20 w-3 -translate-x-1/2 touch-none outline-none select-none",
+        canWiden && canNarrow
+          ? "cursor-ew-resize"
+          : canWiden
+            ? "cursor-w-resize"
+            : canNarrow
+              ? "cursor-e-resize"
+              : "cursor-default",
+        // The keyboard has no cursor, so focus from it shows where the edge is.
+        "after:absolute after:inset-y-8 after:left-1/2 after:w-1 after:-translate-x-1/2 after:rounded-full focus-visible:after:bg-ring",
         className
       )}
       onPointerDown={(event) => {
@@ -123,7 +140,6 @@ export function ResizeHandle({
           startWidth,
           width: Math.round(startWidth),
         }
-        setDragging(true)
         document.body.style.userSelect = "none"
       }}
       onPointerMove={(event) => {
