@@ -1,0 +1,7 @@
+export: {"token":"d45bcbbe4ea5819917d154d9361b1d3e","filename":"Sample module Computer Networks.blitz","size":4028}
+iphone: accept="" wrongFileRefused=true real=Add “Sample module: Computer Networks”? errors=0
+ipad: accept="" wrongFileRefused=true real=Add “Sample module: Computer Networks”? errors=0
+mac-safari: accept=".blitz" wrongFileRefused=true real=Add “Sample module: Computer Networks”? errors=0
+android: accept="" wrongFileRefused=true real=Add “Sample module: Computer Networks”? errors=0
+mac-firefox: accept=".blitz" wrongFileRefused=true real=Add “Sample module: Computer Networks”? errors=0
+mac-chrome: accept=".blitz" wrongFileRefused=true real=Add “Sample module: Computer Networks”? -> added at /projects/kx… errors=0
