@@ -2,7 +2,7 @@
 
 /** Hosts source citations, card chats, and passage chats in one responsive side panel. */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useEffect, useRef, useSyncExternalStore } from "react"
 
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
@@ -22,7 +22,6 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs"
 import type { Id } from "@/convex/_generated/dataModel"
-import { cn } from "@/lib/utils"
 
 /** Identifies which learning tool is visible in the side panel. */
 export type LearningSidePaneTab = "source" | "chat"
@@ -126,10 +125,7 @@ export function LearningSidePane({
   // One of them alone has nothing to switch to, so its own header carries the close button.
   const chatOnly = chatOpen && !sourceSelection
   const tabbed = chatOpen && Boolean(sourceSelection)
-  const onChat = activeTab === "chat"
-  /** Where the chat puts its buttons, in the row with the tabs. */
-  const [chatActions, setChatActions] = useState<HTMLElement | null>(null)
-  const closeLabel = `Close ${onChat ? "Ask Blitz" : "source"}`
+  const closeLabel = `Close ${activeTab === "source" ? "source" : "Ask Blitz"}`
   const paneRef = useRef<HTMLDivElement>(null)
   /** Whether one of two tabs is being closed, which takes whatever had the keyboard with it. */
   const closingTab = useRef(false)
@@ -157,35 +153,25 @@ export function LearningSidePane({
       className="flex min-h-0 flex-1 gap-0"
     >
       {tabbed ? (
-        <header
-          // Moves the window, so it stops short of the pane's edge, which resizes it.
-          data-window-drag=""
-          // The narrowest phones have room for all of it only with the buttons closer together.
-          className="group/tabs ml-2 flex h-14 shrink-0 items-center justify-between gap-1 pr-2 pl-1 max-[24rem]:gap-0 max-[24rem]:[&_[data-size=icon-pill]]:w-9"
-        >
-          {/* The chat's find bar needs the whole row while it is open. */}
-          <TabsList className={cn("shrink-0", onChat && "group-has-[[role=search]]/tabs:hidden")}>
-            <TabsTrigger value="source" className="max-[22.5rem]:px-2">Source</TabsTrigger>
-            <TabsTrigger value="chat" className="max-[22.5rem]:px-2">Ask Blitz</TabsTrigger>
-          </TabsList>
-          <div
-            ref={setChatActions}
-            className={cn("flex min-w-0 flex-1 items-center justify-end gap-1 max-[24rem]:gap-0", !onChat && "hidden")}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-pill"
-            className={cn(
-              "text-muted-foreground hover:text-foreground",
-              onChat && "group-has-[[role=search]]/tabs:hidden"
-            )}
-            aria-label={closeLabel}
-            title={closeLabel}
-            onClick={closeTab}
-          >
-            <CancelIcon aria-hidden="true" />
-          </Button>
+        <header className="shrink-0 border-b">
+          {/* Moves the window, so it stops short of the pane's edge, which resizes it. */}
+          <div data-window-drag="" className="ml-2 flex h-12 items-center justify-between gap-2 pr-2 pl-1">
+            <TabsList>
+              <TabsTrigger value="source">Source</TabsTrigger>
+              <TabsTrigger value="chat">Ask Blitz</TabsTrigger>
+            </TabsList>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-pill"
+              className="text-muted-foreground hover:text-foreground"
+              aria-label={closeLabel}
+              title={closeLabel}
+              onClick={closeTab}
+            >
+              <CancelIcon aria-hidden="true" />
+            </Button>
+          </div>
         </header>
       ) : null}
       {sourceSelection ? (
@@ -226,8 +212,7 @@ export function LearningSidePane({
             onChatDeleted={subject?.onChatDeleted}
             onDraftEdited={subject?.onDraftEdited}
             embedded
-            showing={chatOnly || onChat}
-            actionsSlot={tabbed ? chatActions : undefined}
+            showing={chatOnly || activeTab === "chat"}
             onOpenSource={onOpenSource}
             onClose={chatOnly ? onCloseTab : undefined}
           />

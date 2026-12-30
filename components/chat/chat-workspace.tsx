@@ -126,8 +126,6 @@ type ChatWorkspaceProps = {
   onDraftEdited?: (text: string) => void
   /** Puts a close button on the title row, when the owning panel has no header of its own. */
   onClose?: () => void
-  /** Where the owning panel has a row of tabs, the element in it that takes the chat's buttons. Null until it is drawn. */
-  actionsSlot?: HTMLElement | null
 }
 
 /** Finds the cards and other projects a chat holds, once each, to name under its title. */
@@ -203,7 +201,6 @@ export function ChatWorkspace({
   onChatDeleted,
   onDraftEdited,
   onClose,
-  actionsSlot,
 }: ChatWorkspaceProps) {
   const projects = useQuery(api.projects.listProjects)
   const chats = useQuery(api.workspaceChats.list, { archived: false }) as
@@ -440,7 +437,6 @@ export function ChatWorkspace({
   const find = useFind({
     place: "chat",
     rootRef: conversationRef,
-    bar: actionsSlot,
     main: !embedded,
     enabled: messages.length > 0 && showing,
     scrollTo: goTo,
@@ -575,7 +571,6 @@ export function ChatWorkspace({
           onExport={() => setExportDialogOpen(true)}
           find={messages.length ? find : undefined}
           onClose={onClose}
-          actionsSlot={actionsSlot}
           project={projects?.find((project) => project._id === chat?.projectId)}
         />
 

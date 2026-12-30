@@ -230,7 +230,7 @@ const CLOSE_ROOM = "pr-[calc(3.5rem+var(--close-end,0px))]"
 
 /**
  * Loads the source by citation identity and scrolls directly to the highlighted saved passage.
- * @param underTabs Whether a row of tabs with the close button is right above it, so its header leaves no room for either.
+ * @param underTabs Whether a row of tabs above it has the close button, so its header leaves no room for one.
  */
 export function SourceReader({
   selection,
@@ -301,7 +301,7 @@ export function SourceReader({
       <header className={cn("border-b", underTabs ? "pr-5" : CLOSE_ROOM)}>
         {/* Moves the window, so it stops short of the close button and of the
             pane's edge, which come before it (`app/navigation.css`). */}
-        <div data-window-drag="" className={cn("ml-2 space-y-2 pb-4 pl-3", underTabs ? "pt-1.5" : "pt-4")}>
+        <div data-window-drag="" className="ml-2 space-y-2 py-4 pl-3">
           <h2 className="font-medium break-words">{citation.filename}</h2>
           <p className="text-sm text-muted-foreground">{citation.label}</p>
           <div className="flex flex-wrap gap-3">
