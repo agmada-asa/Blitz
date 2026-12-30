@@ -11,9 +11,9 @@
  * the sidebar at any width the pane is dragged to. With the logo menu the header
  * runs across the window and the pane joins it underneath.
  *
- * On Windows and Linux the window's buttons are in the top right corner. The
- * header stops short of them, and a floating pane, which has that corner while
- * it is open, starts under them.
+ * On Windows and Linux the window's buttons are in the top right corner, which
+ * a full-height pane would leave empty beside them. So the header runs up to
+ * them whether or not a pane is open, and a floating pane starts under it.
  */
 
 import {
@@ -54,8 +54,8 @@ const PaneLayoutContext = createContext<PaneLayoutValue | null>(null)
 
 /**
  * Moves the header's far edge along with the pane as it opens and closes. The
- * header has its new width at once, so this starts from the old one. Its width
- * is without the space it keeps at its end, which differs beside a pane.
+ * header has its new width at once, so this starts from the old one. One that
+ * runs over the pane keeps its width, and stays still.
  * @param open Whether the pane is open. Only a change in it moves the header.
  */
 function useHeaderSlide(ref: RefObject<HTMLElement | null>, open: boolean): void {
@@ -64,11 +64,10 @@ function useHeaderSlide(ref: RefObject<HTMLElement | null>, open: boolean): void
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
-    const header = element.querySelector("[data-page-header]")
-    const width = element.clientWidth - (header ? parseFloat(getComputedStyle(header).paddingRight) : 0)
+    const width = element.clientWidth
     const before = last.current
     last.current = { open, width }
-    if (!before || before.open === open || before.width <= 0 || width <= 0 || before.width === width) return
+    if (!before || before.open === open || !before.width || !width || before.width === width) return
     play(element, [{ marginRight: `${width - before.width}px` }, { marginRight: "0px" }], open ? SLIDE.in : SLIDE.out)
   })
 }
@@ -123,10 +122,7 @@ export function PaneLayout({
       {header ? (
         <div
           ref={headerRef}
-          className={cn(
-            "contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1",
-            open && "nav-sidebar:lg:[--header-end:0px]"
-          )}
+          className="contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1 window-controls:lg:-col-end-1"
         >
           {header}
         </div>

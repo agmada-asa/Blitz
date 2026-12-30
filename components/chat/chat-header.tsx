@@ -186,7 +186,11 @@ export function ChatHeader({
         newChatPage ? "md:hidden" : "border-b border-border",
         // With the sidebar navigation the row floats over the chat, as every page's header does.
         !embedded &&
-          "nav-sidebar:pointer-events-none nav-sidebar:relative nav-sidebar:z-30 nav-sidebar:border-0 nav-sidebar:pl-(--page-gap) nav-sidebar:pr-[max(var(--page-gap),calc(var(--header-end)+12px))] nav-sidebar:pt-3 nav-sidebar:pb-1.5 nav-sidebar:*:pointer-events-auto"
+          "nav-sidebar:pointer-events-none nav-sidebar:relative nav-sidebar:z-30 nav-sidebar:border-0 nav-sidebar:pl-(--page-gap) nav-sidebar:pr-[max(var(--page-gap),calc(var(--header-end)+12px))] nav-sidebar:pt-3 nav-sidebar:pb-1.5 nav-sidebar:*:pointer-events-auto",
+        // Beside a source, it runs over that up to the window's buttons on Windows and Linux.
+        !embedded &&
+          !listShown &&
+          "window-controls:nav-sidebar:lg:absolute window-controls:nav-sidebar:lg:inset-x-0 window-controls:nav-sidebar:lg:top-0"
       )}
     >
       <div

@@ -58,9 +58,10 @@
   /* The size of the buttons in the top right corner on Windows and Linux. */
   --controls-width: 0px;
   --controls-height: 0px;
-  /* What a header at the top right keeps clear for them. A pane open beside it has the corner instead. */
+  /* What a header at the top right keeps clear for them. With the logo menu, a source open beside a
+     chat's header has the corner instead. */
   --header-end: var(--controls-width);
-  /* Where a floating pane in that corner starts, under them. */
+  /* Where a floating pane at the right starts there: under the header, which runs over it to them. */
   --pane-top: 0px;
 }
 
@@ -69,7 +70,8 @@
 html[data-window-controls] {
   --controls-width: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
   --controls-height: env(titlebar-area-height, 0px);
-  --pane-top: calc(var(--controls-height) + 4px);
+  /* Level with the sidebar, or lower where the page is zoomed out so far that the buttons reach it. */
+  --pane-top: max(80px, var(--controls-height));
 }
 
 .dark {
