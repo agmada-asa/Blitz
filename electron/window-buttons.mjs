@@ -86,11 +86,20 @@ export function buttonsPlace(at, zoom = 1) {
 }
 
 /**
- * Moves a window's buttons, or hides them.
+ * Where each window's page last asked for its buttons, for when it leaves full screen.
+ * @type {WeakMap<import("electron").BrowserWindow, {x: number, y: number} | null>}
+ */
+const places = new WeakMap()
+
+/**
+ * Moves a window's buttons, or hides them. In full screen they are in the title
+ * bar that macOS brings down at the top of the screen, so they wait until after it.
  * @param {import("electron").BrowserWindow} window
  * @param {{x: number, y: number} | null} place
  */
 export function placeButtons(window, place) {
+  places.set(window, place)
+  if (window.isFullScreen()) return
   window.setWindowButtonVisibility(place !== null)
   // Showing them puts them back in the window's corner, so they are moved after it.
   if (place) window.setWindowButtonPosition(place)
@@ -121,6 +130,13 @@ export function followWindow(window) {
   window.webContents.on("did-navigate", () => placeButtons(window, DEFAULT_PLACE))
   // This only fails when the page has already gone, or the window with it.
   window.webContents.on("dom-ready", () => void makeRoom(window).catch(() => undefined))
-  window.on("enter-full-screen", () => window.webContents.send("desktop:full-screen", true))
-  window.on("leave-full-screen", () => window.webContents.send("desktop:full-screen", false))
+  window.on("enter-full-screen", () => {
+    // The page may have hidden them, and they are the way out.
+    window.setWindowButtonVisibility(true)
+    window.webContents.send("desktop:full-screen", true)
+  })
+  window.on("leave-full-screen", () => {
+    placeButtons(window, places.has(window) ? places.get(window) : DEFAULT_PLACE)
+    window.webContents.send("desktop:full-screen", false)
+  })
 }

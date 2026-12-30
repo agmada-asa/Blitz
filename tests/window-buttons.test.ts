@@ -6,9 +6,10 @@ import test from "node:test"
 import { buttonsPlace, placeButtons, titleBarOptions } from "../electron/window-buttons.mjs"
 
 /** Places a pretend window's buttons and returns the calls it got, in order. */
-function callsFor(place: { x: number; y: number } | null): unknown[] {
+function callsFor(place: { x: number; y: number } | null, fullScreen = false): unknown[] {
   const calls: unknown[] = []
   const window = {
+    isFullScreen: () => fullScreen,
     setWindowButtonVisibility: (visible: boolean) => calls.push(["visible", visible]),
     setWindowButtonPosition: (at: unknown) => calls.push(["position", at]),
   }
@@ -44,4 +45,9 @@ test("the buttons are moved after they are shown, as macOS shows them in the cor
     ["position", { x: 22, y: 25 }],
   ])
   assert.deepEqual(callsFor(null), [["visible", false]])
+})
+
+test("a page can't hide or move the buttons in full screen, where they are the way out", () => {
+  assert.deepEqual(callsFor(null, true), [])
+  assert.deepEqual(callsFor({ x: 22, y: 25 }, true), [])
 })

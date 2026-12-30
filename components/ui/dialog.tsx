@@ -157,8 +157,8 @@ function DialogContent({
           "fixed z-50 grid w-full gap-5 overflow-y-auto bg-popover p-5 text-[15px] text-popover-foreground ring-1 ring-foreground/10 ease-out outline-none data-closed:fill-mode-forwards data-open:animate-in data-open:duration-350 data-open:fade-in-0 data-closed:animate-out data-closed:duration-180 data-closed:fade-out-0",
           // A sheet from the bottom on a phone, within reach of a thumb.
           "max-sm:inset-x-0 max-sm:bottom-0 max-sm:max-h-[88dvh] max-sm:rounded-t-3xl max-sm:pb-[calc(1.25rem+env(safe-area-inset-bottom))] max-sm:data-open:slide-in-from-bottom max-sm:data-closed:slide-out-to-bottom",
-          // Centred on a computer.
-          "sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2rem)] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:origin-(--dialog-origin,center) sm:rounded-2xl sm:p-6 sm:data-open:zoom-in-95 sm:data-closed:zoom-out-95",
+          // Centred on a computer, and clear of the window's buttons.
+          "sm:top-1/2 sm:left-1/2 sm:max-h-[calc(100dvh-2*max(1rem,var(--window-top)))] sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:origin-(--dialog-origin,center) sm:rounded-2xl sm:p-6 sm:data-open:zoom-in-95 sm:data-closed:zoom-out-95",
           container && "absolute",
           className
         )}
