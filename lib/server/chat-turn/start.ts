@@ -238,6 +238,33 @@ export type TurnLesson = {
   precheck: TeachPrecheck | undefined
 }
 
+/**
+ * Loads what the tutor is given for one message in a lesson.
+ *
+ * @param resumedSectionId - The section the reply has already opened, if it has.
+ */
+export async function loadLessonContext(
+  client: ConvexHttpClient,
+  chatId: Id<"workspaceChats">,
+  message: string,
+  resumedSectionId?: string
+): Promise<Pick<TurnLesson, "teach" | "planning" | "precheck">> {
+  const teach = await client.query(api.units.teachContext, {
+    chatId,
+    message,
+    ...(resumedSectionId ? { resumedSectionId } : {}),
+  })
+  // `Plan my lesson` carries the learner's pre-check answers, read from
+  // the saved answers rather than trusted from the browser. A plan with
+  // skimmed sections keeps them, so a rebuilt session knows what to cover.
+  const planning = message.trim() === TEACH_QUICK_REPLIES.precheckDone
+  const precheck =
+    teach && (planning || teach.plan?.some((entry) => entry.mode === "skim"))
+      ? await client.query(api.teach.precheckResults, { chatId })
+      : undefined
+  return { teach, planning, precheck }
+}
+
 /** Loads the lesson a turn belongs to. A Teach session is a chat with its unit's material and protocol. */
 export async function loadLesson(
   client: ConvexHttpClient,
@@ -255,20 +282,13 @@ export async function loadLesson(
     : turn.redo?.sectionId
       ? { kind: "section" as const, id: turn.redo.sectionId }
       : undefined
-  const teach = input.chatId
-    ? await client.query(api.units.teachContext, {
-        chatId: turn.chatId,
-        message: learnerMessage,
-        ...(resumed?.kind === "section" ? { resumedSectionId: resumed.id } : {}),
-      })
-    : null
-  // `Plan my lesson` carries the learner's pre-check answers, read from
-  // the saved answers rather than trusted from the browser. A plan with
-  // skimmed sections keeps them, so a rebuilt session knows what to cover.
-  const planning = learnerMessage.trim() === TEACH_QUICK_REPLIES.precheckDone
-  const precheck =
-    teach && (planning || teach.plan?.some((entry) => entry.mode === "skim"))
-      ? await client.query(api.teach.precheckResults, { chatId: turn.chatId })
-      : undefined
-  return { teach, learnerMessage, planning, precheck }
+  const context = input.chatId
+    ? await loadLessonContext(
+        client,
+        turn.chatId,
+        learnerMessage,
+        resumed?.kind === "section" ? resumed.id : undefined
+      )
+    : { teach: null, planning: false, precheck: undefined }
+  return { ...context, learnerMessage }
 }

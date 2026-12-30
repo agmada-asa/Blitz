@@ -36,6 +36,14 @@ export function takeHeldPassages(threadId: string): ReadonlySet<string> {
 }
 
 /**
+ * Reads the record of a conversation and leaves it in place, for a turn that
+ * runs on a copy of it.
+ */
+export function readHeldPassages(threadId: string): ReadonlySet<string> {
+  return conversations().get(threadId) ?? new Set()
+}
+
+/**
  * Records what a conversation holds once a turn has finished.
  *
  * @param threadId - The conversation's runtime thread.

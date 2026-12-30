@@ -106,6 +106,8 @@ export type AttemptState = {
   threadId?: string
   /** Reply text the current attempt has streamed. */
   text: string
+  /** Whether the current attempt began before its message was sent, on a copy of the session (`ahead.ts`). */
+  writtenAhead: boolean
   /** Whether Blitz's compaction ran before the current attempt. */
   requestedCompacted: boolean
   /** Whether the runtime compacted by itself during the reply. */
@@ -143,6 +145,7 @@ export function createTurnEvents(options: {
   const state: AttemptState = {
     accepted: false,
     text: "",
+    writtenAhead: false,
     requestedCompacted: false,
     runtimeCompacted: false,
     compactionOrigin: "auto",
@@ -300,6 +303,7 @@ export function createTurnEvents(options: {
           providerSessionId: event.threadId,
           providerTurnId: event.turnId,
           ...(event.copiedTurns ? { copiedTurns: [...event.copiedTurns] } : {}),
+          ...(state.writtenAhead ? { replacesSession: true } : {}),
           ...(providerId === "codex"
             ? { codexThreadId: event.threadId, codexTurnId: event.turnId }
             : {}),
@@ -330,10 +334,11 @@ export function createTurnEvents(options: {
     onEvent,
     notify,
     /** Resets the per-attempt state before the provider is asked again. */
-    startAttempt(): void {
+    startAttempt({ writtenAhead = false }: { writtenAhead?: boolean } = {}): void {
       state.accepted = false
       state.text = ""
       state.requestedCompacted = false
+      state.writtenAhead = writtenAhead
     },
     /**
      * Checks the finished reply, carried across retries, for the section a

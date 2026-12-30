@@ -6,8 +6,9 @@
  * reply in place by rewinding its turn, compacts a long Teach session before
  * it overflows (and restates the unit material, outline, and plan after), and
  * finishes a reply cut off by a full context once compaction frees room. A
- * nearly full chat is compacted once its reply has finished. Refusals, denied
- * tools, and safety checks are saved beside the reply. A lab the agent made or
+ * nearly full chat is compacted once its reply has finished. A lesson then
+ * writes its next section ahead, which Next shows at once (`ahead`). Refusals,
+ * denied tools, and safety checks are saved beside the reply. A lab the agent made or
  * changed is opened before the reply finishes.
  *
  * This file owns the request: its stream, stopping it, saving a failure and
@@ -43,6 +44,13 @@ import {
   parseWorkspaceChatRequest,
   type WorkspaceChatRequest,
 } from "@/lib/server/workspace-chat"
+import {
+  claimAhead,
+  preparedReply,
+  writeAhead,
+  type ClaimedSection,
+  type PreparedSession,
+} from "@/lib/server/chat-turn/ahead"
 import { fitTurnImages } from "@/lib/server/chat-turn/attachments"
 import { citedProjects, turnCitations } from "@/lib/server/chat-turn/citations"
 import { prepareCourseFiles } from "@/lib/server/chat-turn/course-files"
@@ -65,7 +73,7 @@ import { createFoundCitations } from "@/lib/server/chat-turn/found-citations"
 import { openTurnLabs } from "@/lib/server/chat-turn/labs"
 import { withMentions } from "@/lib/server/chat-turn/mentions"
 import { receivedReply } from "@/lib/server/chat-turn/received"
-import { createAttemptRunner, runReply } from "@/lib/server/chat-turn/run"
+import { createAttemptRunner, firstPrompt, runReply } from "@/lib/server/chat-turn/run"
 import {
   createTurnPrompts,
   planSession,
@@ -134,6 +142,8 @@ type OpenTurn = {
   agentSession?: ReturnType<typeof createChatAgentSession>
   /** Naming a new chat, which can outlast its first reply. */
   title?: Promise<void>
+  /** The lesson section already being written, when the turn asks for it. */
+  ahead?: ClaimedSection
 }
 
 /** What a turn is given by its request. */
@@ -159,10 +169,16 @@ async function runChatTurn(
   open: OpenTurn
 ): Promise<void> {
   const client = convexClient()
-  const received = await receivedReply(client, submitted)
-  if (received) {
-    send({ type: "started", ...received })
-    send({ type: "complete", chatId: received.chatId })
+  const ahead = (open.ahead = await claimAhead(submitted))
+  const received = ahead ? null : await receivedReply(client, submitted)
+  const prepared = ahead || received ? null : await preparedReply(client, submitted)
+  const shown = received ?? prepared
+  if (shown) {
+    const { chatId, messageId } = shown
+    send({ type: "started", chatId, messageId })
+    send({ type: "complete", chatId })
+    if (prepared)
+      countAfterReply(afterSection(client, chatId, prepared.session, submitted.spoken === true))
     return
   }
   const input = await withMentions(client, submitted)
@@ -312,20 +328,32 @@ async function runChatTurn(
     signal,
     timeoutMs,
   })
+  // A copy, as an edited message makes, may be cut before they were restated.
+  const rules =
+    providerId === "codex" &&
+    !teach &&
+    !plan.seed &&
+    (plan.fork || (plan.threadId && workspace.rulesChanged))
+      ? restatedChatRules(input.spoken === true)
+      : undefined
+  // Only while it is word for word what this turn would ask for.
+  const followed = await ahead?.follow(
+    {
+      sessionId: turn.providerSessionId,
+      selection,
+      prompt: firstPrompt({ plan, citations, rules }),
+    },
+    events,
+    signal
+  )
   const { result: replied, carriedText } = await runReply({
     run,
     turn,
     plan,
     prompts,
     citations,
-    // A copy, as an edited message makes, may be cut before they were restated.
-    rules:
-      providerId === "codex" &&
-      !teach &&
-      !plan.seed &&
-      (plan.fork || (plan.threadId && workspace.rulesChanged))
-        ? restatedChatRules(input.spoken === true)
-        : undefined,
+    rules,
+    ...(followed ? { ahead: followed } : {}),
     native,
     attempt: events.state,
     teach: Boolean(teach),
@@ -381,7 +409,8 @@ async function runChatTurn(
   const { threadId } = result
   // A compaction on the way may have summarised the passages, so then they are all sent again.
   if (!runtimeCompacted && compactionOrigin !== "overflow") {
-    const startedOver = requestedCompacted || threadId !== plan.threadId
+    // A section written ahead is on a copy of the session, which holds what it held.
+    const startedOver = requestedCompacted || (threadId !== plan.threadId && !followed)
     holdPassages(threadId, [
       ...(startedOver ? [] : held),
       ...(startedOver || plan.restated ? citations.material : []),
@@ -394,19 +423,45 @@ async function runChatTurn(
     threadId: result.threadId,
     durationMs: result.durationMs,
   })
-  // In the background, while the learner reads the reply. In a call the next
-  // words come straight away and would only wait for it.
-  if (input.spoken) return
-  if (!teach)
+  // In the background, while the learner reads the reply. The lesson goes on to
+  // its first section by itself once it is planned.
+  if (teach) {
+    if (!lesson.planning)
+      countAfterReply(
+        afterSection(
+          client,
+          chatId,
+          {
+            usage: result.contextUsage,
+            canCompact: features.compact,
+            restatedLastTurn: restated,
+          },
+          input.spoken === true
+        )
+      )
+  }
+  // In a call the next words come straight away and would only wait for it.
+  else if (!input.spoken)
     countAfterReply(compactAfterReply(workspace.chatFolderId, forgetHeldPassages))
-  // The lesson goes on to its first section by itself once it is planned.
-  else if (!lesson.planning)
-    countAfterReply(
-      compactFullLesson(client, chatId, result.contextUsage, {
-        canCompact: features.compact,
-        restatedLastTurn: restated,
-      })
-    )
+}
+
+/**
+ * Gets a lesson ready for Next once a reply is in it: compacts a session that
+ * is nearly full, then writes the next section.
+ *
+ * @param session - How full the reply left the lesson's session.
+ * @param spoken - Whether this is a voice lesson, where compacting would only
+ *   keep the learner's next words waiting.
+ * @returns Once both are done. Never throws.
+ */
+async function afterSection(
+  client: ConvexHttpClient,
+  chatId: Id<"workspaceChats">,
+  { usage, ...options }: PreparedSession,
+  spoken: boolean
+): Promise<void> {
+  if (!spoken) await compactFullLesson(client, chatId, usage, options)
+  await writeAhead(client, chatId, spoken)
 }
 
 /** Saves what a failed turn had written, then its failure, and tells the browser. */
@@ -442,6 +497,7 @@ async function saveTurnFailure(
 /** Closes everything a turn opened, waiting briefly for a new chat's title. */
 async function closeTurn(open: OpenTurn): Promise<void> {
   open.unregisterRun?.()
+  open.ahead?.release()
   await open.labs?.finish()
   await open.agentSession?.close()
   if (open.title)

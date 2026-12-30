@@ -70,6 +70,8 @@ export type ChatRouteHarness = {
     canCompact: boolean
     restatedLastTurn: boolean
   }>
+  /** Copied threads deleted because nothing used them. */
+  deletedThreads: string[]
 }
 
 /** The live harness; replaced by `resetChatRouteHarness`. */
@@ -93,6 +95,7 @@ function emptyHarness(projectsDirectory: string): ChatRouteHarness {
     compactedAfterReply: [],
     compactsThread: undefined,
     lessonsOffered: [],
+    deletedThreads: [],
   }
 }
 
@@ -145,6 +148,16 @@ export async function runProviderTextTurn(
   harness.requests.push(request)
   if (!script) throw new Error("No provider attempt was scripted")
   return script(request, options)
+}
+
+/** Records a copied thread the route deleted because nothing used it. */
+export async function deleteProviderThread({ threadId }: { threadId: string }): Promise<void> {
+  harness.deletedThreads.push(threadId)
+}
+
+/** The thread settings a lesson's Codex turns share, which reach nothing here. */
+export function chatCodexThread() {
+  return {}
 }
 
 /** Records which chat the route asked to compact after its reply. */

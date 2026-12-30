@@ -17,7 +17,9 @@ import sharp from "sharp"
 import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
 import { citationKey } from "../lib/citable-text.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
+import { activeChatRunCount, pauseAndAwaitChatRun } from "../lib/server/chat-run-registry.ts"
 import { workspaceChatInstructions, workspaceChatPromptParts } from "../lib/server/workspace-chat.ts"
+import { TEACH_MOVED_ON } from "../lib/teach-focus.ts"
 import { TEACH_QUICK_REPLIES } from "../lib/teach.ts"
 import {
   resetChatRouteHarness,
@@ -211,6 +213,7 @@ beforeEach(() => {
     "chatAgents:configure": () => ({ resetContext: false, allowedCommands: ["npm test"] }),
     "chatCitations:projectPassages": () => ({ results: [] }),
     "chatCitations:prepare": () => [],
+    "chatCitations:sectionPassages": () => [],
   }
 })
 
@@ -1712,4 +1715,242 @@ test("a drafted message that names no topic is searched by its card's question",
     calls("chatCitations:projectPassages").map((call) => call.question),
     [hint, `${CARD.title} ${CARD.question}`]
   )
+})
+
+/** What `preparedSections:due` returns once section 1 is in the lesson. */
+const DUE = {
+  projectId: "project-1",
+  sectionId: "s2",
+  after: REPLY,
+  basis: { sessionId: "lesson-1" },
+  throughTurnId: "turn-1",
+  restate: false,
+  providerId: "codex",
+  providerModel: null,
+  providerEffort: null,
+}
+
+/** A section as its tutor writes it. */
+const SECTION = "```section\ns2\n```\n\nA cache keeps hot data close."
+
+/** Sets up a lesson with a section due, and answers `Next section` in its session. */
+function lessonWithNextDue(): void {
+  harness.handlers["units:teachContext"] = () => teachContext({ turnInstruction: "Teach section s2." })
+  harness.handlers["workspaceChats:startTurn"] = () => startedTurn({ providerSessionId: "lesson-1" })
+  harness.handlers["preparedSections:due"] = () => DUE
+  harness.handlers["preparedSections:save"] = () => true
+}
+
+/** The learner pressing Next under the reply that came last. */
+const pressNext = (overrides: Record<string, unknown> = {}) =>
+  post(message({ message: TEACH_QUICK_REPLIES.next, clientMessageId: "client-2", after: REPLY, ...overrides }))
+
+/** A provider attempt on a copy of the lesson that writes a first part, then waits to be let go on. */
+function writesAhead() {
+  let finish: (error?: Error) => void = () => {}
+  let begin: () => void = () => {}
+  const begun = new Promise<void>((resolve) => (begin = resolve))
+  let stopped = false
+  const script: ProviderScript = (request, options) =>
+    new Promise((resolve, reject) => {
+      emit(options, { type: "turn-started", threadId: "copy-1", turnId: "turn-2" })
+      emit(options, { type: "text-delta", delta: SECTION.slice(0, 40) })
+      request.signal?.addEventListener("abort", () => {
+        stopped = true
+        reject(new CardChatError("aborted", "Provider turn was interrupted"))
+      })
+      finish = (error) => {
+        if (error) return reject(error)
+        emit(options, { type: "text-delta", delta: SECTION.slice(40) })
+        resolve({ threadId: "copy-1", turnId: "turn-2", text: SECTION, durationMs: 5 })
+      }
+      begin()
+    })
+  return { script, begun, finish: (error?: Error) => finish(error), stopped: () => stopped }
+}
+
+/** Waits for a turn to take over the section being written ahead. */
+async function caughtUp(): Promise<void> {
+  const caught = () => calls("workspaceChats:bindTurn").some(({ replacesSession }) => replacesSession)
+  for (let turns = 0; !caught() && turns < 500; turns += 1) await new Promise((resolve) => setTimeout(resolve, 2))
+  assert.ok(caught())
+}
+
+/** Waits for work that carries on after a reply. */
+async function settled(): Promise<void> {
+  for (let turns = 0; activeChatRunCount() && turns < 500; turns += 1)
+    await new Promise((resolve) => setTimeout(resolve, 2))
+  assert.equal(activeChatRunCount(), 0)
+}
+
+test("a lesson's next section is written on a copy of its session once a reply is in", async () => {
+  lessonWithNextDue()
+  harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), replies(SECTION, { threadId: "copy-1", turnId: "turn-2" })]
+  await pressNext()
+  await settled()
+  const [asked, ahead] = harness.requests
+  assert.deepEqual(ahead.fork, { threadId: "lesson-1", throughTurnId: "turn-1" })
+  assert.equal(ahead.threadId, undefined)
+  assert.equal(ahead.prompt, asked.prompt, "It is asked for exactly as Next would")
+  const [saved] = calls("preparedSections:save")
+  assert.equal(saved.content, SECTION)
+  assert.equal(saved.providerSessionId, "copy-1")
+  assert.deepEqual(harness.deletedThreads, [])
+  // Compacting comes first, so the copy is of what the session holds afterwards.
+  assert.equal(harness.lessonsOffered.length, 1)
+})
+
+test("Next shows a section written ahead without a turn, and the one after it is started", async () => {
+  lessonWithNextDue()
+  harness.handlers["preparedSections:take"] = () => ({
+    messageId: "reply-2", sectionId: "s2", unitId: "unit-1", providerId: "codex", contextUsage: null, restated: false,
+  })
+  harness.attempts = [replies(SECTION, { threadId: "copy-1" })]
+  const { events } = await pressNext()
+  assert.deepEqual(events, [
+    { type: "started", chatId: CHAT, messageId: "reply-2" },
+    { type: "complete", chatId: CHAT },
+  ])
+  assert.deepEqual(calls("workspaceChats:startTurn"), [])
+  await settled()
+  assert.equal(harness.requests.length, 1)
+  assert.ok(harness.requests[0].fork)
+})
+
+test("Next pressed early follows the section already being written", async () => {
+  lessonWithNextDue()
+  const ahead = writesAhead()
+  harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), ahead.script]
+  await pressNext({ clientMessageId: "client-1" })
+  await ahead.begun
+  harness.handlers["preparedSections:due"] = () => null
+  const pressed = pressNext()
+  // The turn has caught up with what was written before it.
+  await caughtUp()
+  ahead.finish()
+  const { events } = await pressed
+  await settled()
+  assert.equal(harness.requests.length, 2, "The provider isn't asked again")
+  assert.equal(events.filter(({ type }) => type === "delta").map(({ text }) => text).join(""), SECTION)
+  assert.equal(events.at(-1)?.type, "complete")
+  assert.equal(events.at(-1)?.threadId, "copy-1")
+  assert.equal(calls("workspaceChats:complete").at(-1)?.reply, SECTION)
+  assert.deepEqual(calls("preparedSections:save"), [])
+  assert.deepEqual(harness.deletedThreads, [])
+})
+
+test("pausing a section that was being written ahead stops it", async () => {
+  lessonWithNextDue()
+  const ahead = writesAhead()
+  harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), ahead.script]
+  await pressNext({ clientMessageId: "client-1" })
+  await ahead.begun
+  const pressed = pressNext()
+  await caughtUp()
+  await pauseAndAwaitChatRun(CHAT, REPLY)
+  assert.equal((await pressed).events.at(-1)?.type, "error")
+  await settled()
+  assert.ok(ahead.stopped())
+  assert.equal(calls("workspaceChats:fail").at(-1)?.reason, "aborted")
+  assert.deepEqual(harness.deletedThreads, [], "The lesson is in the copy now, so it resumes there")
+})
+
+test("a section written ahead for another prompt or session is thrown away, and Next asks as usual", async () => {
+  lessonWithNextDue()
+  const ahead = writesAhead()
+  harness.attempts = [
+    replies("Taught.", { threadId: "lesson-1" }),
+    ahead.script,
+    replies(SECTION, { threadId: "lesson-1", turnId: "turn-3" }),
+  ]
+  await pressNext({ clientMessageId: "client-1" })
+  await ahead.begun
+  harness.handlers["preparedSections:due"] = () => null
+  harness.handlers["units:teachContext"] = () =>
+    teachContext({ turnInstruction: "Teach section s2, now with the new file." })
+  const { events } = await pressNext()
+  await settled()
+  assert.ok(ahead.stopped())
+  assert.equal(events.at(-1)?.type, "complete")
+  assert.equal(events.filter(({ type }) => type === "delta").map(({ text }) => text).join(""), SECTION)
+  assert.equal(harness.requests[2].threadId, "lesson-1")
+  assert.deepEqual(harness.deletedThreads, ["copy-1"])
+})
+
+test("anything but Next stops the section being written, and deletes its copy", async () => {
+  for (const asked of [
+    { message: "Teach section 1: Caches" },
+    { message: "", redo: { messageId: REPLY, style: "simpler" } },
+  ]) {
+    lessonWithNextDue()
+    harness.requests.length = 0
+    harness.deletedThreads.length = 0
+    const ahead = writesAhead()
+    harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), ahead.script, replies("Taught.", { threadId: "lesson-1" })]
+    await pressNext({ clientMessageId: "client-1" })
+    await ahead.begun
+    harness.handlers["preparedSections:due"] = () => null
+    await pressNext(asked)
+    await settled()
+    assert.ok(ahead.stopped(), JSON.stringify(asked))
+    assert.deepEqual(harness.deletedThreads, ["copy-1"])
+    assert.deepEqual(calls("preparedSections:save"), [])
+  }
+})
+
+test("a press from a tab the lesson has moved past leaves the section being written alone", async () => {
+  lessonWithNextDue()
+  const ahead = writesAhead()
+  harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), ahead.script]
+  await pressNext({ clientMessageId: "client-1" })
+  await ahead.begun
+  harness.handlers["workspaceChats:startTurn"] = () => {
+    throw new Error(TEACH_MOVED_ON)
+  }
+  await pressNext({ after: "reply-0" })
+  assert.equal(ahead.stopped(), false)
+  ahead.finish()
+  await settled()
+  assert.equal(calls("preparedSections:save").length, 1)
+})
+
+test("a section that can't be written ahead says nothing, and Next asks for it again", async () => {
+  lessonWithNextDue()
+  harness.attempts = [
+    replies("Taught.", { threadId: "lesson-1" }),
+    failsBeforeStart(new CardChatError("usage-limit", "You've hit your limit.")),
+    failsBeforeStart(new CardChatError("usage-limit", "You've hit your limit.")),
+  ]
+  const first = await pressNext({ clientMessageId: "client-1" })
+  await settled()
+  assert.equal(first.events.at(-1)?.type, "complete")
+  assert.deepEqual(calls("workspaceChats:fail"), [])
+  assert.deepEqual(harness.deletedThreads, [])
+  // The turn the learner asked for is the one that says so.
+  const second = await pressNext()
+  assert.equal(second.events.at(-1)?.type, "error")
+  assert.equal(calls("workspaceChats:fail").length, 1)
+})
+
+test("a copy the lesson has no use for by the time it's written is deleted", async () => {
+  lessonWithNextDue()
+  harness.handlers["preparedSections:save"] = () => false
+  harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), replies(SECTION, { threadId: "copy-1" })]
+  await pressNext()
+  await settled()
+  assert.deepEqual(harness.deletedThreads, ["copy-1"])
+})
+
+test("a voice lesson writes ahead to be heard, and only its own Next takes that over", async () => {
+  lessonWithNextDue()
+  const ahead = writesAhead()
+  harness.attempts = [replies("Taught.", { threadId: "lesson-1" }), ahead.script, replies(SECTION, { threadId: "lesson-1" })]
+  await pressNext({ clientMessageId: "client-1", spoken: true })
+  await ahead.begun
+  assert.equal(harness.requests[1].prompt, harness.requests[0].prompt)
+  harness.handlers["preparedSections:due"] = () => null
+  await pressNext()
+  await settled()
+  assert.ok(ahead.stopped())
+  assert.notEqual(harness.requests[2].prompt, harness.requests[1].prompt)
 })

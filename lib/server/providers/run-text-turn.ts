@@ -1156,6 +1156,35 @@ export async function compactProviderThread(
 }
 
 /**
+ * Deletes a saved Codex or Claude Code thread that never became part of a
+ * chat, such as a copy whose reply wasn't used.
+ *
+ * @param options.createEngine - Test seam for the engine.
+ * @returns Once it is gone, or couldn't be deleted. Never throws.
+ */
+export async function deleteProviderThread(
+  {
+    providerId,
+    workspaceDirectory,
+    threadId,
+  }: { providerId: AiProviderId; workspaceDirectory: string; threadId: string },
+  options: Pick<ProviderTextTurnOptions, "createEngine"> = {}
+): Promise<void> {
+  if (providerId !== "codex" && providerId !== "claude-code") return
+  let engine: Engine | undefined
+  try {
+    engine = (options.createEngine ?? defaultEngine)(providerId, { effortSelected: false })
+    await engine.deleteThread(threadId, { cwd: workspaceDirectory })
+  } catch (error) {
+    console.warn("A provider thread nobody uses could not be deleted", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    })
+  } finally {
+    await engine?.close().catch(() => undefined)
+  }
+}
+
+/**
  * Compacts the thread a chat's last reply left open, if its next message might
  * not fit, so that message doesn't wait for it. Call it once the reply is
  * finished, without waiting for it. A chat whose thread isn't open is left to

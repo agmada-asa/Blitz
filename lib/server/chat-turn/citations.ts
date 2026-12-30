@@ -5,7 +5,7 @@ import type { ConvexHttpClient } from "convex/browser"
 import { api } from "../../../convex/_generated/api.js"
 import type { Id } from "../../../convex/_generated/dataModel.js"
 import { citationKey } from "../../citable-text.ts"
-import { citationPrompt, closestPassagesPrompt } from "../../citations.ts"
+import { citationPrompt, closestPassagesPrompt, type ChatCitation } from "../../citations.ts"
 import { budgetSources, TEACH_SOURCE_BUDGET } from "../../teach.ts"
 import type { CourseFiles } from "./course-files.ts"
 import type { TeachContext } from "./teach.ts"
@@ -27,6 +27,8 @@ export type TurnCitations = {
   carriedOn: string
   /** Every passage listed, and the file list when there is one. */
   ids: string[]
+  /** The passages themselves, to save with a section that has no reply yet. */
+  passages: ChatCitation[]
   /** Names the unit's material a lesson opens with, one file each, for remembering that a session holds it. */
   material: string[]
 }
@@ -73,7 +75,8 @@ function lessonMaterial(teach: TeachContext): { id: string; text: string }[] {
 export async function turnCitations(
   client: ConvexHttpClient,
   options: {
-    reply: { chatId: Id<"workspaceChats">; messageId: Id<"workspaceChatMessages"> }
+    /** The reply; a lesson's next section, written ahead, has no message yet. */
+    reply: { chatId: Id<"workspaceChats">; messageId?: Id<"workspaceChatMessages"> }
     teach: TeachContext | null
     projectIds: readonly Id<"projects">[]
     searches: readonly string[]
@@ -92,10 +95,10 @@ export async function turnCitations(
       )
     )
   )
-  const citations = await client.mutation(api.chatCitations.prepare, {
-    ...options.reply,
+  const { chatId, messageId } = options.reply
+  const wanted = {
+    chatId,
     question: teach?.citationFocus || searches.join(" "),
-    ...(opensFiles ? { brief: true } : {}),
     chunkIds: teach
       ? teach.citationChunkIds
       : [
@@ -106,7 +109,14 @@ export async function turnCitations(
             ),
           ]),
         ].slice(0, MAX_CITED_CHUNKS),
-  })
+  }
+  const citations = messageId
+    ? await client.mutation(api.chatCitations.prepare, {
+        ...wanted,
+        messageId,
+        ...(opensFiles ? { brief: true } : {}),
+      })
+    : await client.query(api.chatCitations.sectionPassages, wanted)
   const material = teach ? lessonMaterial(teach) : []
   /** Writes the part for a conversation that holds what `had` names. */
   const write = (had: ReadonlySet<string>): string => {
@@ -133,6 +143,7 @@ export async function turnCitations(
     whole: write(new Set(materialIds)),
     carriedOn: write(held),
     ids: [...(files ? [files.id] : []), ...citations.map(({ id }) => id)],
+    passages: citations,
     material: materialIds,
   }
 }
