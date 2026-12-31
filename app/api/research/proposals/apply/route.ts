@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { serverConvexClient } from "@/lib/server/convex"
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
@@ -47,6 +48,8 @@ function sourceIndexes(value: unknown): number[] {
  * new unit created for this research.
  */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   try {
     const body = await readLearningJson(request)
     if (!body || typeof body !== "object")
