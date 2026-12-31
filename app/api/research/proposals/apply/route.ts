@@ -7,21 +7,15 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { serverConvexClient } from "@/lib/server/convex"
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
+import { requiredResearchId } from "@/lib/server/research-request"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
 
-/** Reads a bounded required string from an apply request. */
-function requiredId(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > 200)
-    throw new LearningApiError(`${label} is invalid`, 400)
-  return value.trim()
-}
-
 /** Reads an optional bounded ID; absent, null, or empty means not chosen. */
 function optionalId(value: unknown, label: string): string | undefined {
   if (value === undefined || value === null || value === "") return undefined
-  return requiredId(value, label)
+  return requiredResearchId(value, label)
 }
 
 /** Reads the selected source indexes and rejects client supplied source data. */
@@ -56,8 +50,8 @@ export async function POST(request: Request): Promise<Response> {
     const result = await serverConvexClient(
       () => new LearningApiError("Research service is unavailable", 503)
     ).mutation(api.research.apply, {
-      projectId: requiredId(input.projectId, "Project ID") as Id<"projects">,
-      requestId: requiredId(input.requestId, "Request ID"),
+      projectId: requiredResearchId(input.projectId, "Project ID") as Id<"projects">,
+      requestId: requiredResearchId(input.requestId, "Request ID"),
       sourceIndexes: sourceIndexes(input.sourceIndexes),
       ...(unitId ? { unitId: unitId as Id<"units"> } : {}),
     })

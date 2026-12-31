@@ -5,16 +5,10 @@ import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
 import { isTrustedBlitzOrigin } from "@/lib/server/request-origin"
+import { requiredResearchId } from "@/lib/server/research-request"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
-
-/** Reads a bounded identifier from a retry request. */
-function requiredId(value: unknown, label: string): string {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > 200)
-    throw new LearningApiError(`${label} is invalid`, 400)
-  return value.trim()
-}
 
 /**
  * Requeues the existing proposal without creating another request. Requests
@@ -34,8 +28,8 @@ export async function POST(request: Request): Promise<Response> {
     const result = await serverConvexClient(
       () => new LearningApiError("Research service is unavailable", 503)
     ).mutation(api.research.retry, {
-      projectId: requiredId(input.projectId, "Project ID") as Id<"projects">,
-      requestId: requiredId(input.requestId, "Request ID"),
+      projectId: requiredResearchId(input.projectId, "Project ID") as Id<"projects">,
+      requestId: requiredResearchId(input.requestId, "Request ID"),
     })
     return Response.json(result, { status: 202 })
   } catch (error) {
