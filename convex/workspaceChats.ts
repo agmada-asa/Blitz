@@ -365,12 +365,24 @@ export const setPinned = mutation({
   },
 })
 
+/** Whether a chat's reply is being written, by a turn that hasn't gone quiet for good. */
+async function isReplying(
+  ctx: Pick<MutationCtx, "db">,
+  chat: Doc<"workspaceChats">
+): Promise<boolean> {
+  if (chat.status !== "running" || !chat.activeMessageId) return false
+  const active = await ctx.db.get(chat.activeMessageId)
+  return active?.status === "running" && !turnIsStale(chat, active, Date.now())
+}
+
 /**
  * Files a general chat under the project the learner chose to work in, or the
  * one its first message is about.
  *
- * Only unassigned chats are filed, so neither can take a chat out of a project
- * it already belongs to; `moveToProject` does that when the learner asks.
+ * A chat keeps the project it already belongs to, which `moveToProject` changes
+ * when the learner asks. The exception is one Blitz picked, which the learner's
+ * own choice replaces. While a reply that cites it is being written, that waits
+ * for the next message (`chatAgents.configure`).
  */
 export const assignProject = mutation({
   args: {
@@ -383,10 +395,15 @@ export const assignProject = mutation({
     const chat = await ctx.db.get(args.chatId)
     if (!chat) throw new Error("Chat not found")
     if (!(await ctx.db.get(args.projectId))) throw new Error("Project not found")
-    if (chat.projectId) return
+    if (
+      chat.projectId &&
+      (!chat.isAutoFiled || args.isAutoFiled || (await isReplying(ctx, chat)))
+    )
+      return
     await ctx.db.patch(chat._id, {
       projectId: args.projectId,
       isAutoFiled: args.isAutoFiled,
+      isTakenOut: undefined,
     })
   },
 })
@@ -413,12 +430,7 @@ export const moveToProject = mutation({
       throw new ConvexError("This project no longer exists.")
     if (chat.projectId === projectId) return
     if (chat.projectId) {
-      const active = chat.activeMessageId ? await ctx.db.get(chat.activeMessageId) : null
-      if (
-        chat.status === "running" &&
-        active?.status === "running" &&
-        !turnIsStale(chat, active, Date.now())
-      )
+      if (await isReplying(ctx, chat))
         throw new ConvexError("Wait for the reply to finish, then move the chat.")
       const attachments = await ctx.db
         .query("workspaceChatAttachments")
@@ -436,7 +448,11 @@ export const moveToProject = mutation({
       }
     }
     // Patching undefined leaves the chat in no project.
-    await ctx.db.patch(chat._id, { projectId, isAutoFiled: undefined })
+    await ctx.db.patch(chat._id, {
+      projectId,
+      isAutoFiled: undefined,
+      isTakenOut: projectId ? undefined : true,
+    })
   },
 })
 
@@ -1111,6 +1127,7 @@ export const branch = mutation({
     const branchId = await ctx.db.insert("workspaceChats", {
       ...(chat.projectId ? { projectId: chat.projectId } : {}),
       ...(chat.isAutoFiled ? { isAutoFiled: true } : {}),
+      ...(chat.isTakenOut ? { isTakenOut: true } : {}),
       ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
       agentAccess,
       agentAutonomy: chatAutonomy(agentAccess),

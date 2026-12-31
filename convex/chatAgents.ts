@@ -310,12 +310,13 @@ export const configure = mutation({
       workingProjectId: args.workingProjectId,
       ...(keepsCommands ? {} : { agentAllowedCommands: undefined }),
       agentRequestToolsVersion: AGENT_REQUEST_TOOLS_VERSION,
-      // A general chat joins the project it starts to work in so history groups it there.
-      // One the learner took out of a project may still work in it, and stays out.
+      // A general chat joins the project it works in so history groups it there, unless the
+      // learner took it out. A project newly chosen to work in also replaces one Blitz picked.
       ...(args.workingProjectId &&
-      args.workingProjectId !== previous.projectId &&
-      !chat.projectId
-        ? { projectId: args.workingProjectId }
+      (chat.projectId
+        ? chat.isAutoFiled && args.workingProjectId !== previous.projectId
+        : !chat.isTakenOut)
+        ? { projectId: args.workingProjectId, isAutoFiled: undefined }
         : {}),
     })
     return {
