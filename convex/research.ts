@@ -19,6 +19,8 @@ import {
 } from "../lib/research-import-checkpoint"
 import { researchUnitTitle } from "../lib/research-unit"
 import { resolveQueuedAiSelection } from "./ai_provider_settings"
+import { boundedText } from "./chatFields"
+import { researchActivityEvent } from "./researchFields"
 import { insertSourceChunks, sourceChunkRow } from "./sourceRetrieval"
 
 /** Maximum request text retained for one proposal. */
@@ -92,31 +94,6 @@ const proposalValidator = v.object({
   sources: v.array(sourceValidator),
   generatedNotes: v.array(generatedNoteValidator),
 })
-
-/** Safe lifecycle event accepted from the local research worker. */
-const activityEventValidator = v.object({
-  stage: v.union(
-    v.literal("queued"),
-    v.literal("running"),
-    v.literal("searching"),
-    v.literal("synthesizing"),
-    v.literal("completed"),
-    v.literal("failed")
-  ),
-  label: v.optional(v.string()),
-  query: v.optional(v.string()),
-  tool: v.optional(v.literal("web_search")),
-  occurredAt: v.number(),
-  elapsedMs: v.number(),
-})
-
-/** Bounds a required text value and returns its trimmed form. */
-function boundedText(value: string, label: string, maximum: number): string {
-  const trimmed = value.trim()
-  if (!trimmed) throw new Error(`${label} is required`)
-  if (trimmed.length > maximum) throw new Error(`${label} is too long`)
-  return trimmed
-}
 
 /** Finds a project-owned research proposal by its client request id. */
 async function findProposal(
@@ -362,7 +339,7 @@ export const recordActivity = mutation({
   args: {
     proposalId: v.id("researchProposals"),
     leaseToken: v.string(),
-    event: activityEventValidator,
+    event: researchActivityEvent,
   },
   handler: async (ctx, args) => {
     const proposal = await ctx.db.get(args.proposalId)

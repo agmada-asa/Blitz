@@ -26,6 +26,7 @@ import { ConvexError, v } from "convex/values"
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { examAnswerFields, examQuestionEditFields, examQuestionFields } from "./examFields"
+import { reviewsByConcept } from "./practice"
 import { sourcesInUnit, unitSourceEntries } from "./sourceUnits"
 import { conceptStrength } from "../lib/drill"
 import {
@@ -419,15 +420,6 @@ export const restartPaper = mutation({
     return { kind: paper.kind, runStartedAt: now }
   },
 })
-
-/** Loads every concept review in a project, keyed by concept. */
-async function reviewsByConcept(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">) {
-  const reviews = await ctx.db
-    .query("conceptReviews")
-    .withIndex("by_project_dueAt", (q) => q.eq("projectId", projectId))
-    .collect()
-  return new Map(reviews.map((review) => [String(review.conceptId), review]))
-}
 
 /**
  * A past paper or solutions source as the server run needs it: its text, and

@@ -18,8 +18,8 @@ import { persistedChatProvider } from "./chatFields"
 /** The single settings scope used by this personal deployment. */
 const GLOBAL_SETTINGS_SCOPE = "global"
 
-/** Converts a saved document into the validated settings shape used by routing. */
-function savedSettingsInput(
+/** Converts a saved document into the settings shape that `validateAiModelSettings` takes. */
+export function savedSettingsInput(
   settings: Doc<"aiModelSettings"> | null
 ): Parameters<typeof validateAiModelSettings>[0] | null {
   if (!settings) return null

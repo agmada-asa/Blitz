@@ -8,6 +8,7 @@ import { examAnswerFields, examQuestionFields, examResultFields } from "./examFi
 import { labAppFields, labAttachedFields } from "./labFields"
 import { mentionFields } from "./mentionFields"
 import { refreshDeckFields } from "./refreshFields"
+import { researchActivityEvent } from "./researchFields"
 import { reviewMemoryFields } from "./reviewFields"
 import {
   contextCompactionFields,
@@ -55,23 +56,6 @@ const writingActivityItem = v.object({
   reference: v.string(),
   answer: v.optional(v.string()),
   revealed: v.boolean(),
-})
-
-/** Bounded, user-visible research lifecycle event with no model internals. */
-const researchActivityEvent = v.object({
-  stage: v.union(
-    v.literal("queued"),
-    v.literal("running"),
-    v.literal("searching"),
-    v.literal("synthesizing"),
-    v.literal("completed"),
-    v.literal("failed")
-  ),
-  label: v.optional(v.string()),
-  query: v.optional(v.string()),
-  tool: v.optional(v.literal("web_search")),
-  occurredAt: v.number(),
-  elapsedMs: v.number(),
 })
 
 /** Convex schema for projects, uploaded sources, generated cards, and attempts. */

@@ -17,6 +17,7 @@ import {
 } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { v } from "convex/values"
+import { boundedText } from "./chatFields"
 import {
   answerOrderMatters,
   evaluateAnswer,
@@ -96,14 +97,6 @@ type ReadContext = Pick<QueryCtx, "db">
 
 /** Write context used by the event and summary upserts. */
 type WriteContext = Pick<MutationCtx, "db">
-
-/** Checks a bounded text field and returns its trimmed form. */
-function boundedText(value: string, label: string, maximum: number): string {
-  const trimmed = value.trim()
-  if (!trimmed) throw new Error(`${label} is required`)
-  if (trimmed.length > maximum) throw new Error(`${label} is too long`)
-  return trimmed
-}
 
 /** Rejects non-finite or negative values used as client event timestamps. */
 function validOccurredAt(value: number, now: number): void {

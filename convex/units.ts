@@ -94,7 +94,7 @@ async function requireUnitInProject(
 }
 
 /** Returns the most recently used Teach session for a unit, if any. */
-async function latestTeachChat(
+export async function latestTeachChat(
   ctx: Pick<QueryCtx, "db">,
   unitId: Id<"units">
 ): Promise<Doc<"workspaceChats"> | null> {

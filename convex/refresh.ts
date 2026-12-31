@@ -16,20 +16,12 @@ import { mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
 import { isPracticeQuestion } from "./practice"
 import { refreshDeckFields } from "./refreshFields"
+import { latestTeachChat } from "./units"
 import { conceptStrength } from "../lib/drill"
 import { MAX_REFRESH_CARDS, refreshConceptKey, refreshLessonKey } from "../lib/refresh"
 
 /** A run older than this is treated as abandoned, matching the provider turn's ten-minute cap. */
 const REFRESH_LEASE_MS = 10 * 60 * 1000
-
-/** Returns the unit's most recently used Teach session, if any. */
-async function latestTeachChat(ctx: Pick<QueryCtx, "db">, unitId: Id<"units">) {
-  return ctx.db
-    .query("workspaceChats")
-    .withIndex("by_unit_updatedAt", (q) => q.eq("unitId", unitId))
-    .order("desc")
-    .first()
-}
 
 /**
  * Whether a Teach session has taught anything a deck could replay: at least one
