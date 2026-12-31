@@ -47,6 +47,7 @@ import {
   useMentionPicker,
   type MentionPicker,
 } from "@/components/chat/mention-picker"
+import { QueuedMessages } from "@/components/chat/queued-messages"
 import { ReplyModelName, ReplyModelPicker } from "@/components/chat/reply-model-picker"
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import { MAX_MESSAGE_LENGTH, type ChatDraft } from "@/components/chat/use-chat-composer"
@@ -71,7 +72,6 @@ import {
   type VoiceSession,
 } from "@/components/voice/voice-conversation"
 import type { Id } from "@/convex/_generated/dataModel"
-import { draftInWords } from "@/lib/markdown-draft"
 import { cn } from "@/lib/utils"
 
 /** Subscribes to platform changes (static across browser runtime). */
@@ -79,16 +79,15 @@ function subscribeToPlatform() {
   return () => {}
 }
 
-/** Reads whether the client platform is macOS or iOS. */
-function getPlatformIsMac(): boolean {
-  return typeof navigator !== "undefined"
-    ? /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform || navigator.userAgent)
-    : true
+/** Names the keys that send a message now, or returns "" on a touchscreen, which has buttons for it. */
+function getSendNowKeys(): string {
+  if (window.matchMedia("(hover: none)").matches) return ""
+  return /Mac/i.test(navigator.platform || navigator.userAgent) ? "⌘Enter" : "Ctrl+Enter"
 }
 
 /** Default snapshot for server rendering (Mac desktop default). */
-function getServerPlatformIsMac(): boolean {
-  return true
+function getServerSendNowKeys(): string {
+  return "⌘Enter"
 }
 
 /** What the composer needs from the chat around it. */
@@ -310,7 +309,7 @@ function SendButtons({
   voice,
   lesson,
 }: Pick<ChatComposerProps, "view" | "composer" | "replies" | "voice" | "lesson">) {
-  const { continuable, running, streaming } = replies
+  const { canSendNow, continuable, running, streaming } = replies
   const text = composer.text.trim()
   const busy = Boolean(view.actionId)
 
@@ -335,29 +334,27 @@ function SendButtons({
       )
     return (
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        {/* A message that mentions something, quotes the lesson or has no text can only go next; see `steer`. */}
-        {composer.mentions.length || lesson?.quote || !text ? null : (
-          <Button
-            type="button"
-            size="pill"
-            variant="ghost"
-            className="px-4 hover:bg-foreground/10 dark:hover:bg-foreground/10"
-            disabled={busy}
-            onClick={() => void replies.steer()}
-            title="Stop this reply and send now"
-          >
-            Send now
-          </Button>
-        )}
+        <Button
+          type="button"
+          size="pill"
+          variant="secondary"
+          className="bg-foreground/10 px-4 hover:bg-foreground/15"
+          disabled={busy}
+          onClick={replies.queueDraft}
+          title="Send after this reply"
+        >
+          Queue
+        </Button>
         <Button
           type="button"
           variant="brand"
           size="icon-pill"
-          disabled={busy}
-          onClick={replies.queueDraft}
-          aria-label="Queue message"
+          disabled={!canSendNow}
+          onClick={() => void replies.sendDraftNow()}
+          aria-label="Send now"
+          title="Stop this reply and send now"
         >
-          <HugeiconsIcon icon={SendIcon} size={16} strokeWidth={2} />
+          <HugeiconsIcon icon={SendIcon} size={18} strokeWidth={2} />
         </Button>
       </div>
     )
@@ -432,7 +429,7 @@ function MessageField({
 
 /**
  * Renders the composer stuck to the bottom of the conversation, with the
- * agent's requests, the queued follow-up and the voice bar over it.
+ * agent's requests, the queued messages and the voice bar over it.
  */
 export function ChatComposer({
   inputRef,
@@ -457,27 +454,25 @@ export function ChatComposer({
   error,
   onError,
 }: ChatComposerProps) {
-  const isMac = useSyncExternalStore(
+  const sendNowKeys = useSyncExternalStore(
     subscribeToPlatform,
-    getPlatformIsMac,
-    getServerPlatformIsMac
+    getSendNowKeys,
+    getServerSendNowKeys
   )
   const { files, dictation } = composer
   const { continuable, running, streaming } = replies
   const { queued } = view
   const voiceOn = voice.phase !== "off"
   const boxRef = useRef<HTMLDivElement>(null)
-  const queuedMentions = (queued?.attachments ?? []).flatMap(({ mention }) => mention ?? [])
   const picker = useMentionPicker({
     inputRef,
     composer,
     chatId: view.chatId,
     projectId: homeProjectId,
-    queued: queuedMentions,
     onError,
   })
 
-  /** Sends on Enter, queues while running, or hot-steers with ⌘Enter / Ctrl+Enter. */
+  /** Sends on Enter. While a reply is being written, Enter queues and ⌘Enter or Ctrl+Enter sends now. */
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Enter that accepts what an input method suggests isn't for the message. Safari only marks it with this key code.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -489,7 +484,7 @@ export function ChatComposer({
     const text = composer.text.trim()
     if (streaming) {
       if (!event.metaKey && !event.ctrlKey) replies.queueDraft()
-      else void replies.steer()
+      else void replies.sendDraftNow()
     } else if (continuable)
       void replies.continueReply(continuable.id, text || undefined)
     else void replies.send()
@@ -514,32 +509,12 @@ export function ChatComposer({
         {live.request ? (
           <AgentRequestPanel key={live.request.request.id} {...live.request} />
         ) : null}
-        {queued ? (
-          <ComposerNote
-            action={
-              <Button
-                type="button"
-                variant="ghost"
-                size="pill-sm"
-                className="px-3 text-muted-foreground hover:text-destructive"
-                onClick={view.dropQueued}
-                aria-label="Delete queued message"
-              >
-                Delete
-              </Button>
-            }
-          >
-            <div className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0 text-muted-foreground">Next:</span>
-              <span className="truncate text-foreground">
-                {draftInWords(queued.message, queuedMentions) ||
-                  (queued.attachments.length
-                    ? `${queued.attachments.length} ${queued.attachments.length === 1 ? "attachment" : "attachments"}`
-                    : "Queued message")}
-              </span>
-            </div>
-          </ComposerNote>
-        ) : null}
+        <QueuedMessages
+          messages={queued?.messages}
+          canSendNow={replies.canSendNow}
+          onSendNow={(id) => void replies.sendQueuedNow(id)}
+          onDelete={view.dropQueued}
+        />
         {continuable ? (
           <ComposerNote
             action={
@@ -609,10 +584,8 @@ export function ChatComposer({
             autoFocus={embedded}
             disabled={files.uploading || savingSettings || Boolean(view.actionId)}
             placeholder={
-              streaming
-                ? isMac
-                  ? "Enter sends next, ⌘Enter sends now"
-                  : "Enter sends next, Ctrl+Enter sends now"
+              streaming && sendNowKeys
+                ? `Enter queues, ${sendNowKeys} sends now`
                 : continuable
                   ? "Add a note, or press play to continue"
                   : lesson?.quote
