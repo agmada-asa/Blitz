@@ -227,6 +227,22 @@ test("a branch copies the runtime session through its reply and shares the folde
   assert.equal((await db.get(branch.chatId))?.forkSource, undefined)
 })
 
+test("a branch remembers who chose its project, and that the learner took the chat out of one", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  for (const [chat, isAutoFiled, isTakenOut] of [
+    [{ projectId: "project_a", isAutoFiled: true }, true, undefined],
+    [{ isTakenOut: true }, undefined, true],
+    [{ projectId: "project_a" }, undefined, undefined],
+  ] as const) {
+    const { chatId, ids } = seedChat(db, chat, [{ request: "One", reply: "First" }])
+    const branch = (await api.branch!({ db }, { chatId, messageId: ids[1] })) as { chatId: string }
+    const branched = await db.get(branch.chatId)
+    assert.equal(branched?.isAutoFiled, isAutoFiled)
+    assert.equal(branched?.isTakenOut, isTakenOut)
+  }
+})
+
 test("a page's progress is saved once, checked, and goes along with a branch that still has the page", async () => {
   const api = await handlers()
   const pages = await handlers("vizStates")
