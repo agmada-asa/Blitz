@@ -41,6 +41,8 @@ export type LearningChatCard = {
    * later, as after another wrong answer, replaces it unless the learner typed something else.
    */
   prompt?: string
+  /** What the learner typed here before and hasn't sent, which takes the prompt's place. */
+  draft?: string
   /** Chat already started about this card, reopened instead of starting another. */
   chatId?: Id<"workspaceChats">
   /** The card's first message is on its way from a pane since closed, so another can't start a second chat. */
@@ -51,7 +53,7 @@ export type LearningChatCard = {
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
   /** The chat on screen was deleted, so the page stops passing it back as `chatId`. */
   onChatDeleted?: (chatId: Id<"workspaceChats">) => void
-  /** The learner changed the unsent message, which the page can pass back as `prompt`; empty once it is sent. */
+  /** The learner changed the unsent message, which the page can pass back as `draft`; empty once it is sent. */
   onDraftEdited?: (text: string) => void
 }
 
@@ -203,6 +205,7 @@ export function LearningSidePane({
             // A saved chat already holds its card or passage, and either always starts a new chat.
             initialCard={subject?.chatId ? undefined : chatCard}
             initialPrompt={subject?.prompt}
+            initialDraft={subject?.draft}
             initialPassage={subject?.chatId ? undefined : chatPassage}
             initialChatId={subject ? subject.chatId : lessonChatId}
             lesson={chatLesson}

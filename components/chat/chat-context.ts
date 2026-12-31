@@ -88,6 +88,8 @@ export type ChatPassage = {
   projectTitle?: string
   /** Unsent message the new chat's composer starts with, for the learner to edit or send. */
   prompt?: string
+  /** What the learner typed here before and hasn't sent, which takes the prompt's place. */
+  draft?: string
   /** Chat already started about this passage, reopened instead of starting another. */
   chatId?: Id<"workspaceChats">
   /** The passage's first message is on its way from a pane since closed, so another can't start a second chat. */
@@ -98,6 +100,6 @@ export type ChatPassage = {
   onChatStarted?: (chatId: Id<"workspaceChats">) => void
   /** The chat on screen was deleted, so the page stops passing it back as `chatId`. */
   onChatDeleted?: (chatId: Id<"workspaceChats">) => void
-  /** The learner changed the unsent message, which the page can pass back as `prompt`. */
+  /** The learner changed the unsent message, which the page can pass back as `draft`. */
   onDraftEdited?: (text: string) => void
 }

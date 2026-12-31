@@ -159,8 +159,16 @@ async function loadHandlers() {
       fail: { _handler: Handler }
       handOff: { _handler: Handler }
       bindTurn: { _handler: Handler }
+      assignProject: { _handler: Handler }
+      moveToProject: { _handler: Handler }
+    }
+    const context = (await import("../convex/chatContext.ts")) as unknown as {
+      filingProjects: { _handler: Handler }
     }
     return {
+      assignProject: loaded.assignProject._handler,
+      moveToProject: loaded.moveToProject._handler,
+      filingProjects: context.filingProjects._handler,
       list: loaded.list._handler,
       get: loaded.get._handler,
       setUnread: loaded.setUnread._handler,
@@ -335,6 +343,88 @@ test("setGeneratedTitle updates title only if not manually renamed", async () =>
   )
   chat = await db.get(chatId)
   assert.equal(chat?.title, "Succinct AI Title")
+})
+
+test("a chat is filed only while it has no project, and moves when the learner asks", async () => {
+  const { assignProject, moveToProject } = await loadHandlers()
+  const db = new MemoryDb()
+  const trees = db.seed("projects", { title: "Trees" })
+  const cells = db.seed("projects", { title: "Cells" })
+  const chatId = db.seed("workspaceChats", { title: "Red-black trees" })
+  const projectOf = async () => (await db.get(chatId))?.projectId
+
+  await assignProject({ db }, { chatId, projectId: trees })
+  assert.equal(await projectOf(), trees)
+  await assignProject({ db }, { chatId, projectId: cells })
+  assert.equal(await projectOf(), trees)
+
+  await moveToProject({ db }, { chatId, projectId: cells })
+  assert.equal(await projectOf(), cells)
+  await moveToProject({ db }, { chatId })
+  assert.equal(await projectOf(), undefined)
+
+  // Blitz's own pick is marked until the learner makes one.
+  await assignProject({ db }, { chatId, projectId: trees, isAutoFiled: true })
+  assert.equal((await db.get(chatId))?.isAutoFiled, true)
+  await moveToProject({ db }, { chatId, projectId: cells })
+  assert.equal((await db.get(chatId))?.isAutoFiled, undefined)
+
+  // The learner's choice of project to work in replaces Blitz's pick, never the other way round.
+  await db.patch(chatId, { projectId: trees, isAutoFiled: true })
+  await assignProject({ db }, { chatId, projectId: cells, isAutoFiled: true })
+  assert.equal(await projectOf(), trees)
+  await assignProject({ db }, { chatId, projectId: cells })
+  assert.equal(await projectOf(), cells)
+  assert.equal((await db.get(chatId))?.isAutoFiled, undefined)
+
+  // The reply being written cites the files of the project it started in.
+  const reply = db.seed("workspaceChatMessages", { chatId, status: "running", updatedAt: Date.now() })
+  await db.patch(chatId, { status: "running", activeMessageId: reply, updatedAt: Date.now() })
+  await assert.rejects(moveToProject({ db }, { chatId }), /Wait for the reply to finish/)
+  await db.patch(reply, { updatedAt: 0 })
+  await db.patch(chatId, { updatedAt: 0 })
+  await moveToProject({ db }, { chatId })
+  assert.equal(await projectOf(), undefined)
+  assert.equal((await db.get(chatId))?.isTakenOut, true)
+  await assignProject({ db }, { chatId, projectId: trees })
+  assert.equal((await db.get(chatId))?.isTakenOut, undefined)
+  await assert.rejects(
+    moveToProject({ db }, { chatId, projectId: "missing" }),
+    /This project no longer exists/
+  )
+})
+
+test("a chat stays where its files are stored, and a lesson in its own project", async () => {
+  const { moveToProject } = await loadHandlers()
+  const db = new MemoryDb()
+  const trees = db.seed("projects", { title: "Trees" })
+  const cells = db.seed("projects", { title: "Cells" })
+  const chatId = db.seed("workspaceChats", { title: "My notes", projectId: trees })
+  // A file sent before the chat had a project is the chat's own, so it goes along.
+  const own = db.seed("chatDocuments", { chatId, filename: "draft.pdf" })
+  db.seed("workspaceChatAttachments", { chatId, documentId: own, createdAt: 1 })
+  await moveToProject({ db }, { chatId, projectId: cells })
+  assert.equal((await db.get(chatId))?.projectId, cells)
+
+  const stored = db.seed("chatDocuments", { projectId: cells, filename: "cells.pdf" })
+  db.seed("workspaceChatAttachments", { chatId, documentId: stored, createdAt: 2 })
+  await assert.rejects(moveToProject({ db }, { chatId, projectId: trees }), /has to stay in Cells/)
+  await assert.rejects(moveToProject({ db }, { chatId }), /has to stay in Cells/)
+  assert.equal((await db.get(chatId))?.projectId, cells)
+
+  const lesson = db.seed("workspaceChats", { purpose: "teach", projectId: trees })
+  await assert.rejects(moveToProject({ db }, { chatId: lesson, projectId: cells }), /A lesson stays/)
+})
+
+test("a new chat is matched against projects that aren't archived, with their units", async () => {
+  const { filingProjects } = await loadHandlers()
+  const db = new MemoryDb()
+  const trees = db.seed("projects", { title: "Trees", createdAt: 1 })
+  db.seed("projects", { title: "Last year", createdAt: 2, archivedAt: 3 })
+  db.seed("units", { projectId: trees, title: "Week 1: Heaps", order: 0 })
+  assert.deepEqual(await filingProjects({ db }, {}), [
+    { id: trees, title: "Trees", units: ["Week 1: Heaps"] },
+  ])
 })
 
 test("list supports chats without an owning project", async () => {

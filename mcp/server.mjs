@@ -60,7 +60,7 @@ import {
   share,
   SHARE_KINDS,
 } from "./make.mjs"
-import { listChats, listMade, readCards, readChat, readLesson, searchMaterial } from "./read.mjs"
+import { listChats, listMade, readCards, readChat, readExam, readLesson, searchMaterial } from "./read.mjs"
 import { DELETE_KINDS, remove, restartLesson } from "./remove.mjs"
 
 /** The MCP Apps extension's name in a client's capabilities. */
@@ -75,7 +75,7 @@ const INSTRUCTIONS =
   "A unit that has already been taught doesn't use new files until its lesson is updated: add_material and read_module say when that's needed, and update_unit does it, keeping progress and past answers. " +
   "Adding a file that's already in the unit is skipped, so it's safe to add a week's files again. " +
   "To help the user decide what to study: today splits what's due by module, read_module lists gaps in a module's weeks, recent_material shows what's new and untaught, and weak_concepts what isn't sticking. " +
-  "read_lesson, read_cards and search_material return the content itself, so use them to answer questions about the course. " +
+  "read_lesson, read_cards and search_material return the content itself, so use them to answer questions about the course, and read_exam to go through an exam the user has sat. " +
   "The make tools and find_sources run in the background on the user's AI plan, so start one only when the user asks; list_made (or exams, for papers) shows how it got on, and retry tries a failed one again. " +
   "organise renames, archives and moves things, but only when the user asks. " +
   "delete and restart_lesson can't be undone: use them only when the user has named exactly what to delete or start over, and prefer organise's archive_module when they only want a module out of the way. " +
@@ -529,7 +529,7 @@ server.registerTool(
   "exams",
   {
     description:
-      "A module's exam prep: how ready Blitz estimates the user is, and its past and mock papers with their best scores. Sitting a paper happens in the app.",
+      "A module's exam prep: how ready Blitz estimates the user is, and its past and mock papers with their best scores. read_exam has the questions of one they've sat. Sitting a paper happens in the app.",
     inputSchema: {
       module: z.string().describe("The module's title or id."),
     },
@@ -621,6 +621,24 @@ server.registerTool(
 )
 
 server.registerTool(
+  "read_exam",
+  {
+    description:
+      "An exam the user has sat: every question of their latest attempt with their answer, its marks and feedback, the right answer and the mark scheme. Use it to go through a mock exam or past paper with them. A paper they haven't sat isn't shown.",
+    inputSchema: {
+      module: z.string().describe("The module's title or id."),
+      paper: z.string().describe("The paper's title (or part of it, if only one matches) or id. exams lists them."),
+      question: z
+        .string()
+        .optional()
+        .describe('Only this question, by its label on the paper, such as "3" or "2b". Optional: every question.'),
+    },
+    annotations: READS,
+  },
+  tool((blitz, args) => readExam(blitz, args))
+)
+
+server.registerTool(
   "list_made",
   {
     description:
@@ -660,7 +678,7 @@ server.registerTool(
   "organise_chat",
   {
     description:
-      "Changes one chat without deleting it: rename, pin, unpin, archive, restore, or file it under a module (only a chat that isn't under one yet).",
+      "Changes one chat without deleting it: rename, pin, unpin, archive, restore, or file it under a module. A chat with files stored in the module it is in can't move.",
     inputSchema: {
       action: z.enum(CHAT_ACTIONS).describe("What to change."),
       chat: z.string().describe("The chat's title or id."),

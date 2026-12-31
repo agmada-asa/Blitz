@@ -768,6 +768,17 @@ export default defineSchema({
   workspaceChats: defineTable({
     /** Optional owning project. Chats can exist independently of projects. */
     projectId: v.optional(v.id("projects")),
+    /**
+     * Set while the chat is in a project Blitz picked and the learner hasn't.
+     * Files added to it stay the chat's own, so they never hold it there.
+     */
+    isAutoFiled: v.optional(v.boolean()),
+    /**
+     * Set once the learner took the chat out of a project, until they choose
+     * one for it. Its agent may still work in that project's folder, which
+     * must not file the chat there again.
+     */
+    isTakenOut: v.optional(v.boolean()),
     /** `teach` marks a unit's Teach session; ordinary chats leave it unset. */
     purpose: v.optional(v.literal("teach")),
     /** Unit taught by a Teach session. */

@@ -45,6 +45,8 @@ export type ChatRouteHarness = {
   agentSessions: Array<Record<string, unknown>>
   titleRequests: Array<Record<string, unknown>>
   title: string | undefined
+  /** The project title generation says a new chat is about. */
+  titleProject?: string
   /** The old provider's session, as a handoff carries it over. */
   handoffSeed?: PortableTranscript
   questionBanks: string[]
@@ -199,12 +201,12 @@ export function createChatAgentSession(options: Record<string, unknown>) {
   }
 }
 
-/** Replaces chat title generation with the harness's title. */
+/** Replaces chat title generation with the harness's title and project. */
 export async function generateChatTitle(
   options: Record<string, unknown>
-): Promise<string | undefined> {
+): Promise<{ title: string | undefined; projectId: string | undefined }> {
   harness.titleRequests.push(options)
-  return harness.title
+  return { title: harness.title, projectId: harness.titleProject }
 }
 
 /** Replaces the Codex model list. */

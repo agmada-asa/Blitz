@@ -27,6 +27,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import type { Doc, Id } from "./_generated/dataModel"
 import { examAnswerFields, examQuestionEditFields, examQuestionFields } from "./examFields"
 import { sourcesInUnit, unitSourceEntries } from "./sourceUnits"
+import { examQuestionContext, satExamContext } from "../lib/ask-blitz"
 import { conceptStrength } from "../lib/drill"
 import {
   answerKeyChanged,
@@ -60,6 +61,9 @@ const RUN_LEASE_MS = 10 * 60 * 1000
 /** Characters of each source's extracted text returned for a prompt; prompts budget further. */
 const MAX_CONTEXT_SOURCE_TEXT = 200_000
 
+/** Most papers read for one module, newest first. */
+const MAX_LISTED_PAPERS = 100
+
 /** Most attempts read for one paper. */
 const MAX_ATTEMPTS_READ = 100
 
@@ -91,6 +95,10 @@ function gradingStatus(attempt: Doc<"examAttempts">, now: number) {
     }
   return { status: attempt.gradingStatus ?? null, error: attempt.gradingError ?? null }
 }
+
+/** Whether an attempt with this grading status has all the marks it will get. */
+const isMarked = (status: Doc<"examAttempts">["gradingStatus"] | null): boolean =>
+  status !== "running" && status !== "failed"
 
 /**
  * Returns why the paper can't be edited or deleted right now (see
@@ -229,7 +237,7 @@ export const listPapers = query({
       .query("examPapers")
       .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
       .order("desc")
-      .take(100)
+      .take(MAX_LISTED_PAPERS)
     const now = Date.now()
     const result = []
     for (const paper of papers) {
@@ -939,6 +947,65 @@ export const paperSession = query({
           ? await reviewShape(ctx, paper, reviewed, now)
           : null,
     }
+  },
+})
+
+/**
+ * Writes out the papers of a module the learner has sat, for an agent to go
+ * through with them: every question of the latest attempt with their answer,
+ * its marking and the right answer. A paper that hasn't been submitted is left
+ * out, so an agent can't give its answers away. Chats read this through their
+ * course files (`lib/server/chat-turn/course-files.ts`), and other agents with
+ * the MCP server's `read_exam`.
+ *
+ * @returns Newest paper first; each `text` is Markdown.
+ */
+export const satPapers = query({
+  args: { projectId: v.id("projects") },
+  handler: async (ctx, { projectId }) => {
+    const papers = await ctx.db
+      .query("examPapers")
+      .withIndex("by_project_createdAt", (q) => q.eq("projectId", projectId))
+      .order("desc")
+      .take(MAX_LISTED_PAPERS)
+    const now = Date.now()
+    const result = []
+    for (const paper of papers) {
+      if (paper.deletedAt) continue
+      const [latest, ...earlier] = (await attemptsFor(ctx, paper._id)).filter(
+        (attempt) => attempt.status === "submitted"
+      )
+      if (!latest) continue
+      const review = await reviewShape(ctx, paper, latest, now)
+      const { awarded, available } = review.totals
+      result.push({
+        id: paper._id,
+        title: paper.title,
+        submittedAt: review.submittedAt,
+        awarded,
+        available,
+        /** False while marks are missing: its written answers are being marked, or that failed. */
+        marked: isMarked(review.gradingStatus),
+        about: satExamContext({
+          title: paper.title,
+          kind: paper.kind,
+          awarded,
+          available,
+          gradingStatus: review.gradingStatus,
+          earlier: earlier.reverse().map((attempt) => ({
+            awarded: attempt.awardedMarks ?? 0,
+            available: attempt.availableMarks ?? paper.totalMarks ?? 0,
+            marked: isMarked(gradingStatus(attempt, now).status),
+          })),
+          topics: review.breakdown,
+        }),
+        questions: review.items.map((item) => ({
+          number: item.number,
+          text: examQuestionContext(item),
+        })),
+      })
+    }
+    return result
   },
 })
 
