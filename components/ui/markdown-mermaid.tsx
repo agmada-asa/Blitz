@@ -229,13 +229,18 @@ const NARROW_ROOM = 600
 /** Matches the source of a flowchart drawn from the top down. */
 const TOP_DOWN = /^\s*(?:flowchart|graph)\s+(?:TD|TB)\b/m
 
-/** Shows loading, a diagram or a recoverable error; stale work cannot replace newer streamed content. */
+/**
+ * Shows loading, a diagram or a recoverable error; stale work cannot replace newer streamed content.
+ *
+ * @param source - The Mermaid source.
+ * @param children - The source as shown to a reader. Left out, there is none to open.
+ */
 export function MarkdownMermaid({
   source,
   children,
 }: {
   source: string
-  children: ReactNode
+  children?: ReactNode
 }) {
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const palette = useSyncExternalStore(
@@ -320,11 +325,13 @@ export function MarkdownMermaid({
       ) : (
         <p className="text-sm text-muted-foreground" role="status">
           {current?.failed
-            ? "This diagram could not be rendered. View its source below."
+            ? children
+              ? "This diagram could not be rendered. View its source below."
+              : "This diagram could not be drawn."
             : "Rendering diagram…"}
         </p>
       )}
-      {current?.failed ? (
+      {current?.failed || !children ? (
         children
       ) : (
         <SourceDetails label="View diagram source">{children}</SourceDetails>

@@ -25,10 +25,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
-import { plainMarkdownRenderer } from "@/components/ui/markdown"
+import { examMarkdownRenderer } from "@/components/ui/markdown"
 import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { hasFigure } from "@/lib/exam-figures"
 import { MAX_WRITTEN_ANSWER_CHARS, type ExamAnswer } from "@/lib/exam-scoring"
 import { splitQuestion } from "@/lib/study-question"
 import { cn } from "@/lib/utils"
@@ -97,12 +98,15 @@ function hasAnswer(question: PaperQuestion, value: AnswerValue | undefined): boo
 export function ExamPaper({
   title,
   practiceHref,
+  redrawn,
   questions,
   attempt,
   onSubmitted,
 }: {
   title: string
   practiceHref: string
+  /** Whether its figures were redrawn from a past paper. */
+  redrawn: boolean
   questions: PaperQuestion[]
   attempt: ActiveAttempt
   onSubmitted: (attemptId: Id<"examAttempts">) => void
@@ -251,6 +255,7 @@ export function ExamPaper({
             <li key={question.id} className="py-9 first:pt-0 last:pb-0 md:py-11">
               <PaperQuestionField
                 question={question}
+                redrawn={redrawn}
                 value={answers[question.id]}
                 locked={locked}
                 onChange={(value) => change(question.id, value)}
@@ -287,12 +292,15 @@ export function ExamPaper({
  * The number, marks and text of a question on a paper, which its editor page
  * shows the same way.
  * @param id Set on the heading and, with `-text`, on the question.
+ * @param redrawn Whether its figures were redrawn from a past paper.
  */
 export function PaperQuestionHeading({
   id,
   question,
+  redrawn,
 }: {
   id: string
+  redrawn: boolean
   question: Pick<PaperQuestion, "number" | "marks" | "prompt">
 }) {
   const { setup, ask, after } = splitQuestion(question.prompt)
@@ -303,26 +311,39 @@ export function PaperQuestionHeading({
         <span>{plural(question.marks, "mark")}</span>
       </h2>
       <div id={`${id}-text`} className="mt-1 min-w-0 text-[17px] break-words">
-        {setup ? <div className={cn(ask && "mb-4")}>{plainMarkdownRenderer(setup)}</div> : null}
+        {setup ? <div className={cn(ask && "mb-4")}>{examMarkdownRenderer(setup)}</div> : null}
         {ask ? (
           <p className="text-lg leading-snug font-semibold tracking-[-0.01em] text-pretty md:text-xl md:leading-snug">
-            {plainMarkdownRenderer(ask, { inline: true })}
+            {examMarkdownRenderer(ask, { inline: true })}
           </p>
         ) : null}
-        {after ? <div className="mt-3">{plainMarkdownRenderer(after)}</div> : null}
+        {after ? <div className="mt-3">{examMarkdownRenderer(after)}</div> : null}
       </div>
+      {redrawn ? <RedrawnNote prompt={question.prompt} /> : null}
     </>
+  )
+}
+
+/** Says that a past paper question's figure is a copy, which can have a mistake in it. */
+export function RedrawnNote({ prompt }: { prompt: string }) {
+  if (!hasFigure(prompt)) return null
+  return (
+    <p className="mt-3 text-[15px] text-muted-foreground">
+      Redrawn from the paper. Check it against the original.
+    </p>
   )
 }
 
 /** One question with the answer rows or box that fit its type. */
 function PaperQuestionField({
   question,
+  redrawn,
   value,
   locked,
   onChange,
 }: {
   question: PaperQuestion
+  redrawn: boolean
   value: AnswerValue | undefined
   locked: boolean
   onChange: (value: Partial<AnswerValue>) => void
@@ -347,7 +368,7 @@ function PaperQuestionField({
 
   return (
     <section aria-labelledby={`${id} ${id}-text`}>
-      <PaperQuestionHeading id={id} question={question} />
+      <PaperQuestionHeading id={id} question={question} redrawn={redrawn} />
       {question.type === "written" ? (
         <>
           <Textarea
@@ -378,7 +399,7 @@ function PaperQuestionField({
               locked={locked}
               label={`Answer to question ${question.number}`}
               size="large"
-              renderMarkdown={plainMarkdownRenderer}
+              renderMarkdown={examMarkdownRenderer}
               onPick={pick}
             />
           </div>

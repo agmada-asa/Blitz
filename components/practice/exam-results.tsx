@@ -21,7 +21,8 @@ import { QuestionResult, type ResultTone } from "@/components/study/question-res
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
-import { plainMarkdownRenderer } from "@/components/ui/markdown"
+import { RedrawnNote } from "@/components/practice/exam-paper"
+import { examMarkdownRenderer } from "@/components/ui/markdown"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
@@ -76,6 +77,7 @@ function questionMark(item: ReviewItem): { mark: string; tone: ResultTone } {
 export function ExamResults({
   projectId,
   title,
+  redrawn,
   review,
   practiceHref,
   onRetake,
@@ -84,6 +86,8 @@ export function ExamResults({
 }: {
   projectId: Id<"projects">
   title: string
+  /** Whether its figures were redrawn from a past paper. */
+  redrawn: boolean
   review: Review
   practiceHref: string
   onRetake: () => void
@@ -323,7 +327,7 @@ export function ExamResults({
                   lostMarks(item) ? (trigger) => askAboutQuestion(item, trigger) : undefined
                 }
               >
-                <ReviewedQuestion item={item} />
+                <ReviewedQuestion item={item} redrawn={redrawn} />
               </QuestionResult>
             ))}
           </ol>
@@ -380,10 +384,11 @@ function ReviewPart({
 }
 
 /** One question with the learner's answer, the correct or model answer, and feedback. */
-function ReviewedQuestion({ item }: { item: ReviewItem }) {
+function ReviewedQuestion({ item, redrawn }: { item: ReviewItem; redrawn: boolean }) {
   return (
     <>
-      <div className="min-w-0 text-[17px]">{plainMarkdownRenderer(item.prompt)}</div>
+      <div className="min-w-0 text-[17px]">{examMarkdownRenderer(item.prompt)}</div>
+      {redrawn ? <RedrawnNote prompt={item.prompt} /> : null}
       {item.type === "written" ? (
         <>
           <ReviewPart title="Your answer" tone="answer">
@@ -400,7 +405,7 @@ function ReviewedQuestion({ item }: { item: ReviewItem }) {
           ) : null}
           {item.modelAnswer ? (
             <ReviewPart title="Model answer" tone="model">
-              {plainMarkdownRenderer(item.modelAnswer)}
+              {examMarkdownRenderer(item.modelAnswer)}
             </ReviewPart>
           ) : null}
           {item.markScheme.length ? (
@@ -420,12 +425,12 @@ function ReviewedQuestion({ item }: { item: ReviewItem }) {
               locked
               showLabels
               label={`Answers to question ${item.number}`}
-              renderMarkdown={plainMarkdownRenderer}
+              renderMarkdown={examMarkdownRenderer}
             />
           </div>
           {item.explanation ? (
             <ReviewPart title="Explanation" tone="feedback">
-              {plainMarkdownRenderer(item.explanation)}
+              {examMarkdownRenderer(item.explanation)}
             </ReviewPart>
           ) : null}
         </>

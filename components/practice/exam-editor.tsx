@@ -32,7 +32,7 @@ import {
 import { CancelIcon, CheckIcon, PlusIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { plainMarkdownRenderer } from "@/components/ui/markdown"
+import { examMarkdownRenderer } from "@/components/ui/markdown"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -252,6 +252,7 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
               <li key={question.id} className="py-8 first:pt-0 last:pb-0 md:py-9">
                 <QuestionSummary
                   question={question}
+                  redrawn={paper.kind === "past"}
                   disabled={Boolean(lock)}
                   onEdit={() => {
                     setNotice("")
@@ -328,14 +329,17 @@ export function ExamEditor({ projectId, paperId }: { projectId: string; paperId:
 
 /**
  * Shows one question with its answer and the button to edit it.
+ * @param redrawn Whether its figures were redrawn from a past paper.
  * @param disabled Set while the paper is locked against changes.
  */
 function QuestionSummary({
   question,
+  redrawn,
   disabled,
   onEdit,
 }: {
   question: EditorQuestion
+  redrawn: boolean
   disabled: boolean
   onEdit: () => void
 }) {
@@ -343,7 +347,7 @@ function QuestionSummary({
   return (
     // The number's line is as tall as the button, so the question starts below both.
     <article aria-labelledby={headingId} className="relative [&>h2]:min-h-10 [&>h2]:pr-20">
-      <PaperQuestionHeading id={headingId} question={question} />
+      <PaperQuestionHeading id={headingId} question={question} redrawn={redrawn} />
       <Button
         variant="secondary"
         size="pill-sm"
@@ -357,7 +361,7 @@ function QuestionSummary({
 
       {question.type === "written" ? (
         <>
-          <AnswerPart title="Model answer">{plainMarkdownRenderer(question.modelAnswer)}</AnswerPart>
+          <AnswerPart title="Model answer">{examMarkdownRenderer(question.modelAnswer)}</AnswerPart>
           {question.markScheme.length ? (
             <AnswerPart title="Mark scheme">
               <MarkScheme points={question.markScheme} />
@@ -378,7 +382,7 @@ function QuestionSummary({
                     {correct ? <CheckIcon aria-hidden="true" className="size-4.5" /> : null}
                   </span>
                   <span className="min-w-0 flex-1 break-words">
-                    {plainMarkdownRenderer(option.text, { inline: true })}
+                    {examMarkdownRenderer(option.text, { inline: true })}
                     {correct ? <span className="sr-only"> (correct)</span> : null}
                   </span>
                 </li>
@@ -386,7 +390,7 @@ function QuestionSummary({
             })}
           </ul>
           {question.explanation ? (
-            <div className="mt-4 min-w-0 text-base">{plainMarkdownRenderer(question.explanation)}</div>
+            <div className="mt-4 min-w-0 text-base">{examMarkdownRenderer(question.explanation)}</div>
           ) : null}
         </>
       )}

@@ -184,6 +184,7 @@ Exams are on a project's Practice tab.
 - The box works like the one in chat: you can speak instead of typing, and the model's name chooses which model writes questions. **+** attaches files, and so does dropping them on it. They're added to the project's sources when you send it (to the unit you chose, or to no unit for the whole project), and the exam draws on them.
 - **Add past paper** adds a real paper, with its mark scheme if you have one, so you can sit it here. New mock exams then match the style of your two newest past papers.
 - **Edit questions** lets you correct a question, its answer or its marks before you sit it.
+- Questions can have diagrams and graphs. Blitz redraws the ones in a past paper, so check them against the original. A figure it can't redraw is described in words, or you're told to look at the paper.
 - The timer counts down, answers save as you go, and the paper is submitted when time runs out.
 - Results show your score, each topic with the weakest first, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
 - **Ask Blitz** on a question opens a chat about it beside your results, with your answer and how it was marked attached.

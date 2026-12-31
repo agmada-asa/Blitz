@@ -141,6 +141,7 @@ export function ExamSession({
         // The paper's own project, which chats about it search, whatever the address says.
         projectId={paper.projectId}
         title={paper.title}
+        redrawn={paper.kind === "past"}
         review={session.review}
         practiceHref={practiceHref}
         onRetake={() => void start()}
@@ -155,6 +156,7 @@ export function ExamSession({
         key={session.active.id}
         title={paper.title}
         practiceHref={practiceHref}
+        redrawn={paper.kind === "past"}
         questions={session.questions}
         attempt={session.active}
         onSubmitted={showResults}

@@ -149,6 +149,7 @@ type ReadoutRow = { label: string; value: string; colour: string }
  * @param evaluate Evaluates function `index` at an x value with the current slider values.
  * @param yRange Fixed y range for this graph.
  * @param height SVG height in pixels.
+ * @param still Whether to leave out the values under the pointer.
  * @returns The plot, sized to its container's width.
  */
 function GraphPlot({
@@ -157,12 +158,14 @@ function GraphPlot({
   evaluate,
   yRange,
   height,
+  still,
 }: {
   block: GraphBlock
   curves: PlotPoint[][][]
   evaluate: (index: number, x: number) => number
   yRange: PlotRange
   height: number
+  still: boolean
 }) {
   const clipId = `graph-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`
   const { ref, width } = useWidth<HTMLDivElement>()
@@ -178,7 +181,7 @@ function GraphPlot({
 
   /** Follows the pointer across the plot area, clearing the readout outside it. */
   function trackPointer(event: PointerEvent<SVGSVGElement>) {
-    if (!scale) return
+    if (!scale || still) return
     const bounds = event.currentTarget.getBoundingClientRect()
     const pixel = event.clientX - bounds.left
     if (pixel < MARGIN.left || pixel > MARGIN.left + scale.width)
@@ -486,15 +489,18 @@ function GraphControls({
 /**
  * Renders a validated graph block with its title, an "Open larger" view, legend, sliders, and source.
  * @param block Validated graph.
- * @param children Source view, normally the highlighted JSON code block.
+ * @param still Draws it as a printed exam would: no sliders and no values under the pointer, which could give an answer away.
+ * @param children Source view, normally the highlighted JSON code block. Left out, there is none to open.
  * @returns The graph figure.
  */
 export function GraphBlockView({
   block,
+  still = false,
   children,
 }: {
   block: GraphBlock
-  children: ReactNode
+  still?: boolean
+  children?: ReactNode
 }) {
   const startValues = useMemo(
     () =>
@@ -542,9 +548,10 @@ export function GraphBlockView({
         evaluate={evaluate}
         yRange={yRange}
         height={height}
+        still={still}
       />
       <GraphLegend block={block} />
-      <GraphControls block={block} values={values} onChange={setValue} />
+      {still ? null : <GraphControls block={block} values={values} onChange={setValue} />}
     </div>
   )
 
@@ -559,7 +566,7 @@ export function GraphBlockView({
         <ExpandFigureButton title={title}>{body(EXPANDED_HEIGHT)}</ExpandFigureButton>
       </div>
       {body(INLINE_HEIGHT)}
-      <SourceDetails label="View source">{children}</SourceDetails>
+      {children ? <SourceDetails label="View source">{children}</SourceDetails> : null}
     </figure>
   )
 }
