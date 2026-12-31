@@ -227,6 +227,8 @@ export interface RunProviderTextTurnRequest {
   readonly rewindBeforeTurnId?: string
   /** Reports Codex or Claude Code context usage on the result. OpenCode ignores it. */
   readonly readContextUsage?: boolean
+  /** Keeps the agent's notes between tools out of the reply, in its thought instead. */
+  readonly separateNotes?: boolean
   /**
    * Conversation from another provider's session, carried into a new session.
    * Ignored when resuming or forking, since the session already holds its history.
@@ -912,6 +914,7 @@ async function runEngineProviderTurn(
         ? { rewindBeforeTurnId: request.rewindBeforeTurnId }
         : {}),
       ...(request.readContextUsage ? { readContextUsage: true } : {}),
+      ...(request.separateNotes ? { separateNotes: true } : {}),
       input: turnInput(
         // ACP has no instruction channel, so the prompt carries them.
         isAcpProvider(providerId)

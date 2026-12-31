@@ -106,6 +106,8 @@ export type AttemptState = {
   threadId?: string
   /** Reply text the current attempt has streamed. */
   text: string
+  /** Whether the current attempt has used a tool, so there is work not to repeat. */
+  usedTools: boolean
   /** Whether the current attempt began before its message was sent, on a copy of the session (`ahead.ts`). */
   writtenAhead: boolean
   /** Whether Blitz's compaction ran before the current attempt. */
@@ -145,6 +147,7 @@ export function createTurnEvents(options: {
   const state: AttemptState = {
     accepted: false,
     text: "",
+    usedTools: false,
     writtenAhead: false,
     requestedCompacted: false,
     runtimeCompacted: false,
@@ -264,7 +267,10 @@ export function createTurnEvents(options: {
     )
       finishCompacting()
     const recorded = normalizeProviderActivity(event, activity.events)
-    if (recorded) activity.append(recorded)
+    if (recorded) {
+      state.usedTools = true
+      activity.append(recorded)
+    }
     if (event.type === "notice") {
       notify(event.notice)
       return
@@ -337,6 +343,7 @@ export function createTurnEvents(options: {
     startAttempt({ writtenAhead = false }: { writtenAhead?: boolean } = {}): void {
       state.accepted = false
       state.text = ""
+      state.usedTools = false
       state.requestedCompacted = false
       state.writtenAhead = writtenAhead
     },

@@ -178,6 +178,9 @@ export function createAttemptRunner(options: {
           ? { rewindBeforeTurnId: attempt.rewindBeforeTurnId }
           : {}),
         ...(teach && features.contextUsage ? { readContextUsage: true } : {}),
+        // A call reads its reply aloud as it is written, notes included: holding
+        // the start back would keep the learner waiting in silence.
+        separateNotes: input.spoken !== true,
       },
       {
         ...(providerId === "codex" ? { codex: agentSession.codex } : {}),
@@ -302,7 +305,7 @@ export async function runReply(
     console.warn("Workspace chat ran out of context; compacting to finish the reply")
     const carriedText = attempt.text
     attempt.compactionOrigin = "overflow"
-    const continuation = overflowContinuationMessage(prompts.message, carriedText)
+    const continuation = overflowContinuationMessage(prompts.message, carriedText, attempt.usedTools)
     const result = await options.run(continuation, {
       threadId,
       images: [],

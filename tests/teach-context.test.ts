@@ -239,6 +239,13 @@ test("a reply cut off by a full context is continued from its last words", () =>
   assert.ok(message.length < 2_500)
 })
 
+test("a reply cut off before it was begun doesn't repeat the work already done", () => {
+  assert.match(
+    overflowContinuationMessage("Make three mocks", "", true),
+    /^Make three mocks\n\n.*do not do it again\.$/
+  )
+})
+
 test("a context that could not be freed says so instead of a generic failure", () => {
   const failure = workspaceChatFailure(
     new CardChatError("context-window", "This conversation ran out of room for the reply."),
