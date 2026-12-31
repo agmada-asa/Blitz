@@ -22,11 +22,10 @@ import { parseChatTitleOutput } from "../lib/server/chat-title.ts"
 import { mentionExcerpt } from "../lib/server/chat-turn/mentions.ts"
 import { handoffPrompt } from "../lib/server/provider-handoff.ts"
 import { workspaceChatFailureDetail } from "../lib/server/workspace-chat-failure.ts"
+import { chatSearches, overflowContinuationMessage } from "../lib/server/workspace-chat-prompt.ts"
 import {
-  chatSearches,
   combineWorkspaceChatContinuation,
   mergeWorkspaceChatReplay,
-  overflowContinuationMessage,
   parseWorkspaceChatRequest,
 } from "../lib/server/workspace-chat.ts"
 import { assembleRetrievedContext } from "../lib/source-retrieval.ts"

@@ -14,10 +14,8 @@ import { citationKey } from "../lib/citable-text.ts"
 import { textCopy } from "../lib/server/chat-turn/course-files.ts"
 import { mentionExcerpt, withMentions } from "../lib/server/chat-turn/mentions.ts"
 import { readLabText } from "../lib/server/labs/app-text.ts"
-import {
-  buildWorkspaceChatPrompt,
-  parseWorkspaceChatRequest,
-} from "../lib/server/workspace-chat.ts"
+import { buildWorkspaceChatPrompt } from "../lib/server/workspace-chat-prompt.ts"
+import { parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
 
 /** Answers queries by name from fixed replies, and fails on any other. */
 function client(replies: Record<string, (args: Record<string, string>) => unknown>): ConvexHttpClient {

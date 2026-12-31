@@ -28,7 +28,7 @@ podcast scripts use `SOURCE:` lines and `<source>` tags, and narration
 | Practice questions and recaps | `buildQuestionBankPrompt` in `lib/practice.ts` | JSON `{recaps, questions}` checked by `parseQuestionBank` with the lesson quiz rules |
 | Refresher decks | `buildRefreshPrompt` in `lib/refresh.ts` | JSON `{intro, sections, cards}` checked against the taught lesson by `parseRefreshDeck`; see [cards](cards.md) |
 | Labs | `labRequestMessage`, `labChangeMessage`, `labFixMessage` in `lib/labs/app.ts`, sent as chat messages; `labInstructions` and `labGuide` in `lib/server/labs/app-guide.ts` | An app in the project's `Labs/` folder with a `lab.json` read by `parseLabManifest`; see [Labs](labs.md) |
-| Chat | `buildWorkspaceChatPrompt` in `lib/server/workspace-chat.ts` | Markdown with citations and interactive blocks |
+| Chat | `buildWorkspaceChatPrompt` in `lib/server/workspace-chat-prompt.ts` | Markdown with citations and interactive blocks |
 | Chat titles | `buildChatTitlePrompt` in `lib/server/chat-title.ts` | One short title, bounded and cleaned |
 | Research proposals | `buildResearchProposalPrompt` in `lib/server/research-proposal.ts` | JSON proposal validated before review |
 | Podcasts | `createPodcastScript` in `lib/server/podcast-script.ts` | JSON dialogue turns, word-count and note checks |
@@ -38,13 +38,13 @@ podcast scripts use `SOURCE:` lines and `<source>` tags, and narration
 
 | Instructions | Where |
 | --- | --- |
-| How chats answer, with the interactive block formats | `workspaceChatInstructions` in `lib/server/workspace-chat.ts` |
+| How chats answer, with the interactive block formats | `workspaceChatInstructions` in `lib/server/workspace-chat-prompt.ts` |
 | Project folder rules for chat agents and Teach workspaces | `projectAgentInstructions` in `lib/server/project-agent.ts` |
 | Provider execution and sandbox notes | `providerExecutionInstructions` in `lib/provider-execution.ts` |
 | Approval and question requests shown in the composer | `lib/server/agent-request.ts` |
 | Codex runtime notes | `codexRuntimeInstructions` in `lib/server/providers/codex-runtime.ts` |
 | ACP turn wrapper (OpenCode, Antigravity) | `acpPrompt` in `lib/server/providers/acp-providers.ts` |
-| Continuing a stopped reply | `workspaceChatContinuationPrompt` in `lib/server/workspace-chat.ts` |
+| Continuing a stopped reply | `workspaceChatContinuationPrompt` in `lib/server/workspace-chat-prompt.ts` |
 | Rebuilding a chat in a new session | `replayedChatPrompt` in `lib/server/chat-turn/replay.ts` |
 | Moving a chat to another provider | `handoffPrompt` in `lib/server/provider-handoff.ts` |
 | Spoken replies in voice mode | `spokenPrompt` in `lib/server/chat-turn/settings.ts` |

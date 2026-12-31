@@ -18,7 +18,10 @@ import { DEFAULT_AI_MODEL_SETTINGS } from "../lib/ai-model-settings.ts"
 import { citationKey } from "../lib/citable-text.ts"
 import { CardChatError } from "../lib/server/card-chat.ts"
 import { activeChatRunCount, pauseAndAwaitChatRun } from "../lib/server/chat-run-registry.ts"
-import { workspaceChatInstructions, workspaceChatPromptParts } from "../lib/server/workspace-chat.ts"
+import {
+  workspaceChatInstructions,
+  workspaceChatPromptParts,
+} from "../lib/server/workspace-chat-prompt.ts"
 import { TEACH_MOVED_ON } from "../lib/teach-focus.ts"
 import { TEACH_QUICK_REPLIES } from "../lib/teach.ts"
 import {

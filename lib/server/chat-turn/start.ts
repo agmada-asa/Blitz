@@ -18,11 +18,11 @@ import { TEACH_MOVED_ON } from "../../teach-focus.ts"
 import { loadSavedAiModelSettings } from "../ai-model-settings.ts"
 import { CardChatError } from "../card-chat.ts"
 import { chatReplySelection, savedChatReplySelection } from "../teach-turn-settings.ts"
-import {
-  chatSearches,
-  type WorkspaceChatCardContext,
-  type WorkspaceChatProjectContext,
-  type WorkspaceChatRequest,
+import { chatSearches } from "../workspace-chat-prompt.ts"
+import type {
+  WorkspaceChatCardContext,
+  WorkspaceChatProjectContext,
+  WorkspaceChatRequest,
 } from "../workspace-chat.ts"
 import { resolveSubmittedAttachments, type NativeImages } from "./attachments.ts"
 import {

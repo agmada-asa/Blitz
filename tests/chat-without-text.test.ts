@@ -8,11 +8,8 @@ import test from "node:test"
 
 import { sendsWithoutText } from "../components/chat/chat-turn-request.ts"
 import { ATTACHMENTS_ONLY_TEXT, requestText } from "../lib/chat-request-text.ts"
-import {
-  buildWorkspaceChatPrompt,
-  parseWorkspaceChatRequest,
-  standaloneRequest,
-} from "../lib/server/workspace-chat.ts"
+import { buildWorkspaceChatPrompt, standaloneRequest } from "../lib/server/workspace-chat-prompt.ts"
+import { parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
 
 /** A request with no text, holding what a test attaches. */
 const request = (fields: Record<string, unknown>) =>

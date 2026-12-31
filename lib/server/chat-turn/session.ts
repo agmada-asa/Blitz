@@ -12,12 +12,8 @@ import { providerLabel } from "../../provider-handoff.ts"
 import type { ProviderThreadFeatures } from "../../provider-thread-features.ts"
 import { teachRedoMessage } from "../../teach.ts"
 import { handoffPrompt, readHandoffTranscript } from "../provider-handoff.ts"
-import {
-  buildWorkspaceChatPrompt,
-  standaloneRequest,
-  type WorkspaceChatCardContext,
-  type WorkspaceChatProjectContext,
-} from "../workspace-chat.ts"
+import { buildWorkspaceChatPrompt, standaloneRequest } from "../workspace-chat-prompt.ts"
+import type { WorkspaceChatCardContext, WorkspaceChatProjectContext } from "../workspace-chat.ts"
 import { appendReplayImages, type NativeImages } from "./attachments.ts"
 import { getProjectContext, type StartedTurn } from "./functions.ts"
 import { replayedChatPrompt } from "./replay.ts"

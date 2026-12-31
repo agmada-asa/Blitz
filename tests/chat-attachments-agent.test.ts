@@ -11,8 +11,8 @@ import {
   projectAgentInstructions,
   scanProjectArtifacts,
 } from "../lib/server/project-agent.ts"
+import { buildWorkspaceChatPrompt } from "../lib/server/workspace-chat-prompt.ts"
 import {
-  buildWorkspaceChatPrompt,
   mergeWorkspaceChatReplay,
   parseWorkspaceChatRequest,
   type WorkspaceChatInlineAttachment,

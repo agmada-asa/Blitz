@@ -6,8 +6,8 @@
 
 import type { ConvexHttpClient } from "convex/browser"
 
+import { buildWorkspaceChatPrompt } from "../workspace-chat-prompt.ts"
 import {
-  buildWorkspaceChatPrompt,
   mergeWorkspaceChatReplay,
   type WorkspaceChatCardContext,
   type WorkspaceChatProjectContext,
