@@ -10,7 +10,8 @@ In `lib/server/providers/`:
 
 | File | Owns |
 | --- | --- |
-| `run-text-turn.ts` | `runProviderTextTurn`, the entry point. Turns Blitz's access settings into each provider's thread options, checks the model, and drops options a provider lacks (`supportedTurnRequest`) |
+| `run-text-turn.ts` | `runProviderTextTurn`, the entry point. Checks the model, and drops options a provider lacks (`supportedTurnRequest`) |
+| `thread-settings.ts` | Turns Blitz's access settings into Codex's and Claude Code's thread options |
 | `engine-turn.ts` | One turn on an engine: deadline, cancellation, output limits, which text is the reply and which is thought, failure copy and cleanup |
 | `registry.ts` | The list of providers, and each one's install and sign-in check |
 | `availability-checks.ts` | [Sharing a running check](#shared-setup-checks) between `/api/providers` requests |

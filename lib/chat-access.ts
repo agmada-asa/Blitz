@@ -4,7 +4,7 @@
  * One set of names covers every provider, so a level means the same thing
  * whichever agent answers. The server turns a level into each provider's own
  * permission settings (`lib/server/chat-turn/settings.ts` and
- * `lib/server/providers/run-text-turn.ts`); the chat's model options, Settings
+ * `lib/server/providers/thread-settings.ts`); the chat's model options, Settings
  * and Convex use this module for the names, the defaults, and what chats saved
  * before there were levels are given. Lessons and background work don't use
  * levels: they never change files.
