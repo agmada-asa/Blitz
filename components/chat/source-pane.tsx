@@ -11,7 +11,7 @@
  * Beside a chat on desktop, the reader's left edge drags to resize it, and the
  * width is remembered in this browser.
  */
-import { useEffect, useRef, useState, useSyncExternalStore, type Ref } from "react"
+import { useEffect, useRef, useState, type Ref } from "react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -24,6 +24,7 @@ import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
 import { PdfReader } from "@/components/ui/pdf-reader"
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { usePaneWidth } from "@/hooks/use-pane-width"
+import { useSidePaneRoom } from "@/hooks/use-side-pane-room"
 import { citationOriginalUrl } from "@/lib/citations"
 import {
   clearQuoteHighlight,
@@ -90,21 +91,6 @@ const SOURCE_PANE_MIN_WIDTH = 384
 /** Room the chat keeps beside the reader, matching its `max-w-[calc(100%-30rem)]` class. */
 const CHAT_MIN_WIDTH = 480
 
-/** Subscribes to the breakpoint without mismatching the server render. */
-function subscribeWidth(callback: () => void) {
-  const media = window.matchMedia("(min-width: 1024px)")
-  media.addEventListener("change", callback)
-  return () => media.removeEventListener("change", callback)
-}
-/** Reads whether the viewport has space for simultaneous chat and source reading. */
-function desktopWidth() {
-  return window.matchMedia("(min-width: 1024px)").matches
-}
-/** Uses the mobile dialog until the browser can supply viewport dimensions. */
-function serverWidth() {
-  return false
-}
-
 /** Displays an independently scrollable source reader and restores focus when dismissed. */
 export function SourcePane({
   selection,
@@ -113,11 +99,7 @@ export function SourcePane({
   selection: SourceSelection | LearningSourceSelection
   onClose: () => void
 }) {
-  const desktop = useSyncExternalStore(
-    subscribeWidth,
-    desktopWidth,
-    serverWidth
-  )
+  const desktop = useSidePaneRoom()
   const closeRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const previous =

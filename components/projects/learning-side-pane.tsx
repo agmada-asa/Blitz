@@ -2,7 +2,7 @@
 
 /** Hosts source citations, card chats, and passage chats in one responsive side panel. */
 
-import { useEffect, useRef, useSyncExternalStore } from "react"
+import { useEffect, useRef } from "react"
 
 import type { ChatLessonContext, ChatPassage } from "@/components/chat/chat-context"
 import { ChatWorkspace } from "@/components/chat/chat-workspace"
@@ -22,6 +22,7 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs"
 import type { Id } from "@/convex/_generated/dataModel"
+import { useSidePaneRoom } from "@/hooks/use-side-pane-room"
 
 /** Identifies which learning tool is visible in the side panel. */
 export type LearningSidePaneTab = "source" | "chat"
@@ -86,23 +87,6 @@ type LearningSidePaneProps = {
   onOpenSource: (selection: SourceSelection) => void
 }
 
-/** Subscribes to the desktop breakpoint used by the learning workspace. */
-function subscribeDesktop(callback: () => void): () => void {
-  const media = window.matchMedia("(min-width: 1024px)")
-  media.addEventListener("change", callback)
-  return () => media.removeEventListener("change", callback)
-}
-
-/** Reads whether the viewport can display a persistent side panel. */
-function getDesktopSnapshot(): boolean {
-  return window.matchMedia("(min-width: 1024px)").matches
-}
-
-/** Keeps the initial render in the mobile-safe layout until the client loads. */
-function getServerSnapshot(): boolean {
-  return false
-}
-
 /** Displays source citations and card or passage chats in desktop tabs or a full-screen mobile panel. */
 export function LearningSidePane({
   sourceSelection,
@@ -117,11 +101,7 @@ export function LearningSidePane({
   onClose,
   onOpenSource,
 }: LearningSidePaneProps) {
-  const desktop = useSyncExternalStore(
-    subscribeDesktop,
-    getDesktopSnapshot,
-    getServerSnapshot
-  )
+  const desktop = useSidePaneRoom()
   // One of them alone has nothing to switch to, so its own header carries the close button.
   const chatOnly = chatOpen && !sourceSelection
   const tabbed = chatOpen && Boolean(sourceSelection)
