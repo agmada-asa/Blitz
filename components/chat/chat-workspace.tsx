@@ -106,6 +106,8 @@ type ChatWorkspaceProps = {
   initialPassage?: ChatPassage
   /** Unsent prompt about the card. A new one, while this is open, replaces it unless the learner typed something else. */
   initialPrompt?: string
+  /** What the learner typed about it before and hasn't sent, which takes the prompt's place. */
+  initialDraft?: string
   initialProject?: ChatAgentProject
   /** The message to open the chat at, when search found it. */
   initialMessage?: FoundMessage
@@ -193,6 +195,7 @@ export function ChatWorkspace({
   initialCard,
   initialPassage,
   initialPrompt,
+  initialDraft,
   initialProject,
   initialMessage,
   asked,
@@ -272,7 +275,7 @@ export function ChatWorkspace({
     inputRef,
     subject: { card: initialCard, passage: initialPassage, project: initialProject },
     initialPrompt: asked && !asked.send && !asked.typed ? asked.text : initialPrompt,
-    initialText: asked?.typed ? asked.text : undefined,
+    initialDraft: asked?.typed ? asked.text : initialDraft,
     initialMentions: asked?.mentions,
     initialChatId,
     chatId,
