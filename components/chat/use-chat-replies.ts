@@ -180,6 +180,9 @@ async function stopReply(
   return true
 }
 
+/** How long a stopped reply's saved message has to show that it ended. */
+const SAVED_END_MS = 3_000
+
 /**
  * Sends messages for the chat on screen and follows their replies.
  *
@@ -255,6 +258,8 @@ export function useChatReplies({
     async () => false
   )
   const savingSettingsRef = useRef(false)
+  /** The saved chat on screen, for what waits on it past the render that started waiting. */
+  const chatRef = useRef(chat)
 
   const latest = chat?.messages.at(-1)
   /** The paused or failed reply the next message carries on, unless the learner chose to ask something else. */
@@ -335,19 +340,25 @@ export function useChatReplies({
     }, 50)
   }
 
-  /** Sends a follow-up already taken out of the queue as a message of its own. */
+  /**
+   * Sends a follow-up already taken out of the queue as a message of its own,
+   * with the target chat's own access and instructions.
+   */
   const sendFollowUp = (
     target: Id<"workspaceChats">,
     followUp: QueuedFollowUp
-  ): Promise<boolean> =>
-    // The latest one, since the reply may have changed the chat's access, as making a lab does.
-    sendRef.current({
+  ): Promise<boolean> => {
+    // The latest `send`, since the reply may have changed the chat's access, as making a lab does. It
+    // knows only the chat on screen, so once the learner has opened another, this render's one goes.
+    const sendTo = view.chatIdRef.current === target ? sendRef.current : send
+    return sendTo({
       chatId: target,
       message: followUp.message,
       attachments: followUp.attachments,
       annotations: followUp.annotations,
       fromQueue: followUp,
     })
+  }
 
   /** Takes a chat's next follow-up out of the queue and sends it. */
   const sendQueued = (target: Id<"workspaceChats">): void => {
@@ -392,7 +403,9 @@ export function useChatReplies({
         !options.continuationOf &&
         !options.buildIn &&
         !options.edit &&
-        (options.chatId ?? chatId) === chatId,
+        (options.chatId ?? chatId) === chatId &&
+        // A follow-up can go after the learner has opened another chat, whose pages these now are.
+        (!options.fromQueue || view.chatIdRef.current === chatId),
     }
   }
 
@@ -458,8 +471,11 @@ export function useChatReplies({
       : gathered.attachments
     if (fromComposer && message) onSending(message)
     emptyComposer(options, fromComposer, startsCardChat)
-    onError("")
-    live.clearEvents()
+    // What another chat is showing stays, when a follow-up goes after the learner has opened that one.
+    if (!options.fromQueue || view.chatIdRef.current === targetChatId) {
+      onError("")
+      live.clearEvents()
+    }
     const controller = new AbortController()
     const reply: InFlightReply = {
       ...(targetChatId ? { chatId: targetChatId } : {}),
@@ -617,6 +633,7 @@ export function useChatReplies({
   useEffect(() => {
     sendRef.current = send
     savingSettingsRef.current = savingSettings
+    chatRef.current = chat
   })
 
   /** Takes the message being written out of the composer, or returns nothing when there isn't one. */
@@ -655,6 +672,21 @@ export function useChatReplies({
       (message) => message.role === "assistant" && message.status === "running"
     )
 
+  /**
+   * Waits for the saved chat to show that a stopped reply has ended.
+   *
+   * @returns How it ended, "running" if it still hasn't after `SAVED_END_MS`, or
+   *   nothing when its chat is no longer on screen.
+   */
+  const savedEnd = async (messageId: Id<"workspaceChatMessages">) => {
+    const giveUpAt = Date.now() + SAVED_END_MS
+    for (;;) {
+      const status = chatRef.current?.messages.find(({ id }) => id === messageId)?.status
+      if (status !== "running" || Date.now() >= giveUpAt) return status
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }
+
   /** Requests exact server cancellation, then stops local delivery even after a reload. */
   const pause = (): void => {
     const message = runningMessage()
@@ -667,11 +699,20 @@ export function useChatReplies({
       reply.pausedByUser = true
       reply.controller.abort()
     }
-    void stopReply(
-      chatId,
-      message.id,
-      "This reply could not be paused. Its provider session may have ended; reload the chat to check its status."
-    ).catch((cause: unknown) =>
+    const stop = () =>
+      stopReply(
+        chatId,
+        message.id,
+        "This reply could not be paused. Its provider session may have ended; reload the chat to check its status."
+      )
+    /** Pauses it, and says so when there is nothing left to pause although the chat still shows it running. */
+    const pauseSaved = async (): Promise<void> => {
+      if (await stop()) return
+      // It usually ended by itself just before. One that had only just begun can be paused by now.
+      if ((await savedEnd(message.id)) !== "running" || (await stop())) return
+      throw new Error("This reply was cut off, so it can't be paused. Send a message now to carry on.")
+    }
+    void pauseSaved().catch((cause: unknown) =>
       onError(messageForError(cause, "The reply could not be paused. Try again."))
     )
   }
@@ -721,21 +762,24 @@ export function useChatReplies({
     const reply = replyForView(inFlightRef.current, chatId, view.number)
     if (reply) reply.pausedByUser = true
     setActionId(message.id)
-    try {
-      reply?.controller.abort()
-      const stopped = await stopReply(
+    const stop = () =>
+      stopReply(
         chatId,
         message.id,
         "This reply could not be stopped, so your message is waiting. Its provider session may have ended; reload the chat to check its status."
       )
+    try {
+      reply?.controller.abort()
+      const stopped = await stop()
       // The stopped request must finish before the next one starts.
       await reply?.promise?.catch(() => {})
-      if (!stopped) {
-        // It ended by itself first, so the message goes once the saved chat shows that.
-        queuedMessages.putBack(chatId, followUp, { watched: true })
-        return
-      }
-      if (canSteer(followUp))
+      const ended = await savedEnd(message.id)
+      // Nothing was writing it, yet it is saved as running. Either it had only just begun, and is stopped
+      // now, or Blitz restarted while it was being written, and the message takes over from it.
+      if (!stopped && ended === "running") await stop()
+      // A reply that finished before it could be stopped has nothing to carry on with.
+      const unfinished = ended ? ended !== "completed" : stopped
+      if (unfinished && canSteer(followUp))
         await send({
           chatId,
           continuationOf: message.id,
