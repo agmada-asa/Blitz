@@ -77,8 +77,8 @@ export const RELEASE_TOURS: readonly ReleaseTour[] = [
         image: { name: "queued-messages", alt: "Two messages waiting above the message box, each with buttons to send it now or delete it" },
       },
       {
-        title: "Find chats under the right project",
-        body: "A new chat goes under the project it’s about, and you can move it to another at any time.",
+        title: "Let Blitz file your chats",
+        body: "New chats are automatically filed under the right project, and you can now move chats from one project to another.",
         try: {
           label: "Open Chat",
           action: { type: "chat" },
