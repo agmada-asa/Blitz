@@ -18,6 +18,8 @@ export type TourAction =
   | { type: "project"; tab: "units" | "practice" | "cards"; light?: string }
   /** Opens Icon and colour for that project, and comes back to the tour when it closes. */
   | { type: "project-look" }
+  /** Opens a new chat. With a `draft`, it is in that project, with the draft in the message box for the learner to send. */
+  | { type: "chat"; draft?: string }
   /** Opens Settings at one setting, by its ID in `lib/settings-list.ts`. */
   | { type: "setting"; id: string }
 
@@ -47,6 +49,44 @@ export type ReleaseTour = {
 
 /** Every version's tour, newest first. */
 export const RELEASE_TOURS: readonly ReleaseTour[] = [
+  {
+    version: "1.7.0",
+    steps: [
+      {
+        title: "Sit exams with diagrams and graphs",
+        body: "Mock exams and past papers can now show them, and your written answers can have lists, bold and code.",
+        image: { name: "exam-figure", alt: "An exam question with a diagram of a network, and a written answer below it" },
+        try: {
+          label: "Make a mock exam",
+          action: { type: "project", tab: "practice", light: "mock-exam" },
+          hint: "Describe the exam you want, and Blitz writes it.",
+        },
+      },
+      {
+        title: "Go through an exam with Blitz",
+        body: "In a project’s chats, Blitz can now read the exams you’ve sat, with your answers and how they were marked.",
+        try: {
+          label: "Ask about an exam",
+          action: { type: "chat", draft: "Walk me through my last exam, one question at a time." },
+          hint: "Send this to go through an exam you’ve submitted.",
+        },
+      },
+      {
+        title: "Line up your next messages",
+        body: "Keep typing while Blitz replies: each message waits its turn, and you can send it now or delete it.",
+        image: { name: "queued-messages", alt: "Two messages waiting above the message box, each with buttons to send it now or delete it" },
+      },
+      {
+        title: "Let Blitz file your chats",
+        body: "New chats are automatically filed under the right project, and you can now move chats from one project to another.",
+        try: {
+          label: "Open Chat",
+          action: { type: "chat" },
+          hint: "To move a chat, open its ⋯ menu and choose Move to project.",
+        },
+      },
+    ],
+  },
   {
     version: "1.6.0",
     steps: [

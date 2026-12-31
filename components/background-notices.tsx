@@ -136,8 +136,10 @@ export function BackgroundNotices({ children }: { children: ReactNode }) {
         aria-live="polite"
         className={cn(
           "pointer-events-none fixed inset-x-4 bottom-24 z-[45] flex flex-col items-end gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[min(24rem,calc(100vw-3rem))]",
-          // Chat and Cards keep their message box or buttons at the bottom of a phone, so notices sit above those.
-          fillsPhone(pathname) && "max-sm:bottom-44"
+          // Cards keeps its buttons at the bottom of a phone, so notices sit above those.
+          fillsPhone(pathname) && "max-sm:bottom-44",
+          // Chat has its message box there at every size, with room for a short message and what's attached.
+          pathname === "/chat" && "max-sm:bottom-72 sm:bottom-52"
         )}
       >
         {notices.map((notice) => (
