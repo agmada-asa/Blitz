@@ -11,6 +11,7 @@ const fence = (language: string, body: string) => `\`\`\`${language}\n${body}\n\
 const DIAGRAM = fence("mermaid", 'flowchart LR\nA["f(x)"] ---|4| B')
 const STATES = fence("mermaid", 'stateDiagram-v2\n[*] --> S0\nS0 --> S1: 1')
 const CLASSES = fence("mermaid", "classDiagram\nAnimal <|-- Dog")
+const COMMITS = fence("mermaid", "gitGraph\ncommit\nbranch dev\ncommit\ncheckout main\nmerge dev")
 const BROKEN_DIAGRAM = fence("mermaid", "flowchart LR\nA[f(x)] --> B")
 const GRAPH = fence("graph", '{"x":{"min":0,"max":4},"functions":["x^2"]}')
 const BROKEN_GRAPH = fence("graph", '{"x":{"min":0,"max":4},"functions":["2x"]}')
@@ -32,7 +33,7 @@ function question(prompt: string, extra: Partial<ExamQuestion> = {}): ExamQuesti
 
 describe("Figures in exam questions", () => {
   it("keeps every question whose figures can be drawn, unchanged", async () => {
-    const questions = [DIAGRAM, STATES, CLASSES, GRAPH, fence("python", "print(1)"), "No figure"].map((figure) =>
+    const questions = [DIAGRAM, STATES, CLASSES, COMMITS, GRAPH, fence("python", "print(1)"), "No figure"].map((figure) =>
       question(`In the figure below, what is the answer?\n\n${figure}`)
     )
     for (const kind of ["mock", "past"] as const)
@@ -48,11 +49,12 @@ describe("Figures in exam questions", () => {
       // Mermaid words these unlike its other errors.
       fence("mermaid", "sequenceDiagram\nA->>B: hi\ndeactivate B"),
       fence("mermaid", 'pie\n"a" : x'),
+      fence("mermaid", "gitGraph\ncommit\nmerge missing"),
       fence("mermaid", "nonsense"),
     ].map((figure) => question(`What is the cost?\n\n${figure}`))
     assert.deepEqual(await checkExamFigures([bad[0]!, good, ...bad.slice(1)], "mock"), {
       questions: [good],
-      dropped: 6,
+      dropped: 7,
     })
   })
 

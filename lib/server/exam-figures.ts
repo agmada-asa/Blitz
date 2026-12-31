@@ -22,11 +22,11 @@ const MISSING_ANSWER_FIGURE = "> A diagram here could not be drawn."
  * what is wrong with a diagram itself as other errors, in many wordings.
  */
 async function canReadDiagram(source: string): Promise<boolean> {
-  // Mermaid cleans labels as it reads them, which needs a page to do it in. Here nothing is drawn,
-  // so every label can come out empty.
+  // Mermaid cleans labels as it reads them, which needs a page to do it in. Here nothing is drawn, so
+  // each is left as it is: some kinds check their names, as a Git graph does its branches.
   if (!DOMPurify.isSupported) {
     DOMPurify.addHook ??= () => {}
-    DOMPurify.sanitize ??= (() => "") as unknown as typeof DOMPurify.sanitize
+    DOMPurify.sanitize ??= ((text: string) => text) as unknown as typeof DOMPurify.sanitize
   }
   const { default: mermaid } = await import("mermaid")
   try {

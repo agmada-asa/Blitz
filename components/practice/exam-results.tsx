@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
 import { RedrawnNote } from "@/components/practice/exam-paper"
-import { examMarkdownRenderer } from "@/components/ui/markdown"
+import { examMarkdownRenderer, plainMarkdownRenderer } from "@/components/ui/markdown"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
@@ -420,8 +420,9 @@ function ReviewedQuestion({ item, redrawn }: { item: ReviewItem; redrawn: boolea
         <>
           <ReviewPart title="Your answer" tone="answer">
             {item.text.trim() ? (
-              // Keeps the spaces typed, since code is often written without a fence.
-              <div className="[&_p]:whitespace-pre-wrap">{examMarkdownRenderer(item.text)}</div>
+              // Keeps the spaces typed, since code is often written without a fence. A figure's source
+              // shows too, as it is what the learner wrote.
+              <div className="[&_p]:whitespace-pre-wrap">{plainMarkdownRenderer(item.text)}</div>
             ) : (
               <p>Not answered</p>
             )}
