@@ -366,11 +366,11 @@ export const setPinned = mutation({
 })
 
 /**
- * Files a general chat under the project the learner chose to work in.
+ * Files a general chat under the project the learner chose to work in, or the
+ * one its first message is about.
  *
- * Only unassigned chats are moved. A chat that already belongs to a project
- * keeps it, because its uploaded files are owned by that project's storage.
- * Choosing the same project again is a no-op.
+ * Only unassigned chats are filed, so neither can take a chat out of a project
+ * it already belongs to; `moveToProject` does that when the learner asks.
  */
 export const assignProject = mutation({
   args: { chatId: v.id("workspaceChats"), projectId: v.id("projects") },
@@ -380,6 +380,46 @@ export const assignProject = mutation({
     if (!(await ctx.db.get(args.projectId))) throw new Error("Project not found")
     if (chat.projectId) return
     await ctx.db.patch(chat._id, { projectId: args.projectId })
+  },
+})
+
+/**
+ * Moves a chat to the project the learner picked, or out of any without one.
+ * The folder its agent works in stays as it was.
+ *
+ * @throws ConvexError when the chat was sent files that its present project
+ *   stores: they are deleted with that project, and only its chats may cite them.
+ */
+export const moveToProject = mutation({
+  args: {
+    chatId: v.id("workspaceChats"),
+    projectId: v.optional(v.id("projects")),
+  },
+  handler: async (ctx, { chatId, projectId }) => {
+    const chat = await ctx.db.get(chatId)
+    if (!chat) throw new ConvexError("This chat no longer exists.")
+    if (chat.purpose === "teach")
+      throw new ConvexError("A lesson stays in its own project.")
+    if (projectId && !(await ctx.db.get(projectId)))
+      throw new ConvexError("This project no longer exists.")
+    if (chat.projectId === projectId) return
+    if (chat.projectId) {
+      const attachments = await ctx.db
+        .query("workspaceChatAttachments")
+        .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
+        .order("asc")
+        .collect()
+      for (const { documentId } of attachments) {
+        const document = documentId ? await ctx.db.get(documentId) : null
+        if (document?.projectId !== chat.projectId) continue
+        const project = await ctx.db.get(chat.projectId)
+        throw new ConvexError(
+          `This chat has to stay in ${project?.title ?? "its project"}, because files you added to it are saved there.`
+        )
+      }
+    }
+    // Patching undefined leaves the chat in no project.
+    await ctx.db.patch(chat._id, { projectId })
   },
 })
 

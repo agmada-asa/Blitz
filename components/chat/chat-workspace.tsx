@@ -521,6 +521,7 @@ export function ChatWorkspace({
       onNew={openNewChat}
       onNewInProject={startChat}
       onRename={management.openRename}
+      onMove={management.openMove}
       onToggleUnread={management.toggleUnread}
       onTogglePin={management.togglePinned}
       onToggleArchive={management.toggleArchived}
@@ -758,7 +759,7 @@ export function ChatWorkspace({
         </DialogContent>
       </Dialog>
 
-      <ChatManagementDialogs management={management} />
+      <ChatManagementDialogs management={management} projects={projects} />
 
       <ExportChatDialog
         open={exportDialogOpen}

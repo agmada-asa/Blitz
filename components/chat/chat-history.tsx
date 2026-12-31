@@ -6,7 +6,7 @@
  * under the day they were last used or under their project, each group one
  * soft block so where it starts and ends reads as a shape. Each chat shows its
  * project's icon unless icons in chats are turned off in Settings, and each
- * row's menu renames, pins, archives or deletes it.
+ * row's menu renames, moves, pins, archives or deletes it.
  */
 
 import {
@@ -46,6 +46,7 @@ import {
   ArchiveIcon,
   DeleteIcon,
   EditIcon,
+  FolderIcon,
   MoreIcon,
   UnarchiveIcon,
 } from "@/components/ui/icon"
@@ -81,9 +82,13 @@ export type ChatHistoryItem = {
   updatedAt: number
 }
 
+/** A chat to move to another project, with the one it is in. */
+export type MovableChat = Pick<ChatHistoryItem, "id" | "projectId">
+
 /** What a chat's menu can do to it. */
 type ChatActions = {
   onRename: (chatId: Id<"workspaceChats">) => void
+  onMove: (chat: MovableChat) => void
   onToggleUnread: (chatId: Id<"workspaceChats">, unread: boolean) => void
   onTogglePin: (chatId: Id<"workspaceChats">, pinned: boolean) => void
   onToggleArchive: (chatId: Id<"workspaceChats">, archived: boolean) => void
@@ -180,6 +185,7 @@ function ChatMenuItems({
           pinned={chat.isPinned}
           archived={Boolean(chat.isArchived)}
           onRename={() => actions.onRename(chat.id)}
+          onMove={() => actions.onMove(chat)}
           onToggleUnread={() => actions.onToggleUnread(chat.id, !chat.isUnread)}
           onTogglePin={() => actions.onTogglePin(chat.id, !chat.isPinned)}
           onToggleArchive={() => actions.onToggleArchive(chat.id, !chat.isArchived)}
@@ -205,6 +211,7 @@ export function ChatFilingItems({
   pinned,
   archived,
   onRename,
+  onMove,
   onToggleUnread,
   onTogglePin,
   onToggleArchive,
@@ -214,6 +221,7 @@ export function ChatFilingItems({
   pinned: boolean
   archived: boolean
   onRename: () => void
+  onMove: () => void
   onToggleUnread: () => void
   onTogglePin: () => void
   onToggleArchive: () => void
@@ -223,6 +231,10 @@ export function ChatFilingItems({
       <Item onSelect={onRename}>
         <EditIcon aria-hidden="true" />
         Rename
+      </Item>
+      <Item onSelect={onMove}>
+        <FolderIcon aria-hidden="true" />
+        Move to project
       </Item>
       <Item onSelect={onTogglePin}>
         <HugeiconsIcon icon={pinned ? PinOffIcon : Pin02Icon} aria-hidden="true" />
@@ -244,7 +256,7 @@ export function ChatFilingItems({
  * The mark for a chat or group in no project: a chat bubble on a quiet tile, the size of a
  * project's icon, so titles still line up.
  */
-function NoProjectIcon({ size }: { size: "sm" | "md" }) {
+export function NoProjectIcon({ size }: { size: "sm" | "md" }) {
   return (
     <span
       aria-hidden="true"

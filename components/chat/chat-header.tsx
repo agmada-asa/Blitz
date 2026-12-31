@@ -88,6 +88,7 @@ function ChatActionsMenu({
             pinned={Boolean(listed?.isPinned)}
             archived={Boolean(chat.isArchived)}
             onRename={() => management.openRename(chat.id)}
+            onMove={() => management.openMove(chat)}
             onToggleUnread={() => management.toggleUnread(chat.id, !unread)}
             onTogglePin={() => management.togglePinned(chat.id, !listed?.isPinned)}
             onToggleArchive={() => management.toggleArchived(chat.id, !chat.isArchived)}

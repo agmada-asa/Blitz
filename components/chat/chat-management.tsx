@@ -1,16 +1,18 @@
 "use client"
 
 /**
- * Renaming, pinning, archiving, marking unread and deleting saved chats, from
- * the chat history or the open chat's menu. `useChatManagement` owns the state
- * and the Convex calls; `ChatManagementDialogs` draws the rename and delete
- * dialogs that go with it. Used by the chat workspace.
+ * Renaming, moving, pinning, archiving, marking unread and deleting saved
+ * chats, from the chat history or the open chat's menu. `useChatManagement`
+ * owns the state and the Convex calls; `ChatManagementDialogs` draws the
+ * dialogs that go with it, of which the one for moving saves its own change.
+ * Used by the chat workspace.
  */
 import { useMutation } from "convex/react"
 import { ConvexError } from "convex/values"
 import { useState, type RefObject } from "react"
 
-import type { ChatHistoryItem } from "@/components/chat/chat-history"
+import type { ChatHistoryItem, MovableChat } from "@/components/chat/chat-history"
+import { MoveChatDialog, type MoveTarget } from "@/components/chat/move-chat-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -49,8 +51,8 @@ type ChatManagementOptions = {
 export type ChatManagement = ReturnType<typeof useChatManagement>
 
 /**
- * Manages saved chats: opening the rename and delete dialogs, and changing a
- * chat's unread, pinned and archived state.
+ * Manages saved chats: opening the rename, move and delete dialogs, and
+ * changing a chat's unread, pinned and archived state.
  *
  * @returns Actions for menus, plus the state {@link ChatManagementDialogs} needs.
  */
@@ -74,6 +76,9 @@ export function useChatManagement({
   const [deleteError, setDeleteError] = useState("")
   const [renamePending, setRenamePending] = useState(false)
   const [renameError, setRenameError] = useState("")
+  /** The chat last chosen to move, kept while its dialog closes so the list doesn't change on the way out. */
+  const [movedChat, setMovedChat] = useState<MovableChat>()
+  const [moveOpen, setMoveOpen] = useState(false)
 
   /** Finds a chat in history or the archive by id. */
   const findChat = (chatId: Id<"workspaceChats"> | undefined) =>
@@ -114,6 +119,12 @@ export function useChatManagement({
     } finally {
       setRenamePending(false)
     }
+  }
+
+  /** Opens the list of projects to move a chat to. */
+  const openMove = ({ id, projectId }: MovableChat): void => {
+    setMovedChat({ id, projectId })
+    setMoveOpen(true)
   }
 
   /** Changes a chat's unread marker from its context menu. */
@@ -187,6 +198,7 @@ export function useChatManagement({
 
   return {
     openRename,
+    openMove,
     toggleUnread,
     togglePinned,
     toggleArchived,
@@ -201,6 +213,11 @@ export function useChatManagement({
       close: closeRename,
       save: saveName,
     },
+    move: {
+      open: moveOpen,
+      chat: movedChat,
+      close: () => setMoveOpen(false),
+    },
     deletion: {
       open: deleteChatId !== undefined,
       title: findChat(deleteChatId)?.title,
@@ -213,17 +230,27 @@ export function useChatManagement({
 }
 
 /**
- * Draws the rename and delete dialogs for {@link useChatManagement}.
+ * Draws the rename, move and delete dialogs for {@link useChatManagement}.
  *
  * @param management - The state and actions from the hook.
+ * @param projects - Every project a chat can be moved to, or undefined while they load.
  */
 export function ChatManagementDialogs({
-  management: { rename, deletion },
+  management: { rename, move, deletion },
+  projects,
 }: {
   management: ChatManagement
+  projects: readonly MoveTarget[] | undefined
 }) {
   return (
     <>
+      <MoveChatDialog
+        open={move.open}
+        chat={move.chat}
+        projects={projects}
+        onClose={move.close}
+      />
+
       <Dialog
         open={rename.open}
         onOpenChange={(open) => {
