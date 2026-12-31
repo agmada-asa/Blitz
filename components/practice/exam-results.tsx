@@ -420,7 +420,8 @@ function ReviewedQuestion({ item, redrawn }: { item: ReviewItem; redrawn: boolea
         <>
           <ReviewPart title="Your answer" tone="answer">
             {item.text.trim() ? (
-              examMarkdownRenderer(item.text)
+              // Keeps the spaces typed, since code is often written without a fence.
+              <div className="[&_p]:whitespace-pre-wrap">{examMarkdownRenderer(item.text)}</div>
             ) : (
               <p>Not answered</p>
             )}

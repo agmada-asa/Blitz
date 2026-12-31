@@ -41,12 +41,18 @@ describe("Figures in exam questions", () => {
 
   it("drops a mock question whose figure can't be drawn", async () => {
     const good = question(`What is the cost?\n\n${DIAGRAM}`)
-    const bad = [BROKEN_DIAGRAM, BROKEN_GRAPH, fence("viz Page", "<p>hi</p>")].map((figure) =>
-      question(`What is the cost?\n\n${figure}`)
-    )
+    const bad = [
+      BROKEN_DIAGRAM,
+      BROKEN_GRAPH,
+      fence("viz Page", "<p>hi</p>"),
+      // Mermaid words these unlike its other errors.
+      fence("mermaid", "sequenceDiagram\nA->>B: hi\ndeactivate B"),
+      fence("mermaid", 'pie\n"a" : x'),
+      fence("mermaid", "nonsense"),
+    ].map((figure) => question(`What is the cost?\n\n${figure}`))
     assert.deepEqual(await checkExamFigures([bad[0]!, good, ...bad.slice(1)], "mock"), {
       questions: [good],
-      dropped: 3,
+      dropped: 6,
     })
   })
 
@@ -59,6 +65,17 @@ describe("Figures in exam questions", () => {
     assert.equal(
       questions[0]!.prompt,
       `State the cost of the path.\n\n> A figure here could not be redrawn. Look at it in the original paper.\n\n${GRAPH}`
+    )
+  })
+
+  it("keeps the question's words out of the note when they touch the figure", async () => {
+    const { questions } = await checkExamFigures(
+      [question(`Look at this:\n${BROKEN_DIAGRAM}\nState the cost of the path.\n\n    indented`)],
+      "past"
+    )
+    assert.equal(
+      questions[0]!.prompt,
+      "Look at this:\n\n> A figure here could not be redrawn. Look at it in the original paper.\n\nState the cost of the path.\n\n    indented"
     )
   })
 

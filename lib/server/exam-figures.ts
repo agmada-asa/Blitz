@@ -15,12 +15,11 @@ const MISSING_FIGURE =
 /** Stands in for one in an answer, which the model drew itself. */
 const MISSING_ANSWER_FIGURE = "> A diagram here could not be drawn."
 
-/** What Mermaid's own errors about a diagram start with. Anything else it throws is about where it is running. */
-const SYNTAX_ERROR = /^(?:Parse|Lexical|Syntax) error|^No diagram type detected|^Diagrams beginning with/
-
 /**
  * Whether Mermaid can read a diagram. Some kinds need a browser to be read in
- * full, so one it can't tell about counts as fine.
+ * full. Without one they stop at a `TypeError` for the part that is missing,
+ * which says nothing about the diagram, so it counts as fine. Mermaid reports
+ * what is wrong with a diagram itself as other errors, in many wordings.
  */
 async function canReadDiagram(source: string): Promise<boolean> {
   // Mermaid cleans labels as it reads them, which needs a page to do it in. Here nothing is drawn,
@@ -34,7 +33,7 @@ async function canReadDiagram(source: string): Promise<boolean> {
     await mermaid.parse(source)
     return true
   } catch (error) {
-    return !SYNTAX_ERROR.test(error instanceof Error ? error.message : String(error))
+    return error instanceof TypeError || error instanceof ReferenceError
   }
 }
 
@@ -56,6 +55,21 @@ async function brokenFigures(markdown: string): Promise<string[]> {
   for (const token of codeTokens(parseMarkdown(markdown, { math: true })))
     if (!(await canShow(token.lang ?? "", token.text))) broken.push(token.raw.trimEnd())
   return broken
+}
+
+/**
+ * Puts a note where a figure was, as a paragraph of its own. Without the blank
+ * lines, the text straight after it would become part of the quotation.
+ *
+ * One inside a list is indented there, so it isn't found as it was read, and
+ * stays. The page says that it can't be drawn.
+ */
+function noteInstead(markdown: string, figure: string, note: string): string {
+  const at = markdown.indexOf(figure)
+  if (at < 0) return markdown
+  const before = markdown.slice(0, at).trimEnd()
+  const after = markdown.slice(at + figure.length).replace(/^(?:[ \t]*\n)+/, "").trimEnd()
+  return [before, note, after].filter(Boolean).join("\n\n")
 }
 
 /**
@@ -83,9 +97,7 @@ export async function checkExamFigures(
       if (!figures.length) continue
       if (field === "prompt" && kind === "mock") answerable = false
       const note = field === "prompt" ? MISSING_FIGURE : MISSING_ANSWER_FIGURE
-      // One inside a list is indented there, so it isn't found as it was read and stays. The page
-      // says that it can't be drawn.
-      const noted = figures.reduce((shown, figure) => shown.replace(figure, () => note), text)
+      const noted = figures.reduce((shown, figure) => noteInstead(shown, figure, note), text)
       if (noted.length <= EXAM_LIMITS.promptChars) checked[field] = noted
     }
     if (answerable) kept.push(checked)

@@ -729,6 +729,12 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
           const parsed = parseInteractiveBlock(token.lang ?? "", token.text)
           if (parsed.ok && parsed.block.kind === "graph")
             return <GraphBlockView key={key} block={parsed.block} still />
+          // As for a diagram: its source would only confuse, or give the answer away.
+          return (
+            <p key={key} className="text-sm text-muted-foreground">
+              This graph could not be drawn.
+            </p>
+          )
         }
         if (isMathFence(language))
           return <MarkdownMath key={key} text={token.text} display />
