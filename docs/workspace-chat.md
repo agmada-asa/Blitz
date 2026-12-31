@@ -107,7 +107,20 @@ When a chat with a working project finishes, Blitz refreshes the project's artif
 
 ## The sidebar and chat menu
 
-The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, moved to another project, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+
+### Filing a chat under a project
+
+A chat started in a project belongs to it. Any other new chat is filed while its first reply is written (`nameChat` in `lib/server/chat-turn/title.ts`):
+
+1. If everything attached or mentioned comes from one project, the chat goes there. If it comes from several, the chat stays in none.
+2. Otherwise the turn that writes the title also picks a project (`buildChatTitlePrompt`), from the names of the learner's projects and their units (`chatContext.filingProjects`, without archived ones). It answers with a name, not a number, because small models mixed the numbers up with ones in a name such as "Part 3". They also shorten names, so part of one counts when only one project has it.
+
+An unclear message, a name that fits no project or more than one, or a failed turn leaves the chat in no project. Later messages don't file it. Blitz never changes the project of a chat that has one, so this can't undo a choice the learner has made meanwhile. Filing doesn't change the [working project](#working-project-and-access), and a chat that starts with one is filed there instead.
+
+Files added to a chat Blitz filed itself (`isAutoFiled`) stay the chat's own, so a wrong guess can still be put right after a file is sent. Choosing a working project also replaces the guess. Like every chat in a project, it is deleted with it.
+
+**Move to project** (`components/chat/move-chat-dialog.tsx`, `workspaceChats.moveToProject`) moves a chat, or takes it out of its project. It is refused once the chat has files stored in its project, because they are deleted with that project and only its chats may cite them. Files attached but not sent yet hold it there too, until they are sent or removed. A chat can't leave its project while a reply is being written, because the reply cites that project's files. A chat taken out of a project (`isTakenOut`) may still work in it, and stays out until the learner chooses a project for it.
 
 ### Jumping between messages
 

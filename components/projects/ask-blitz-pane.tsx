@@ -45,6 +45,7 @@ export type AskSubject = { key: string } & (
 /** The parts of a card or passage the pane fills in itself. */
 type PaneProps =
   | "chatId"
+  | "draft"
   | "starting"
   | "onChatStarting"
   | "onChatStarted"
@@ -335,7 +336,8 @@ export function AskBlitzLayout({
         chatId: started?.id,
         starting: ask.starting[open.subject.key],
         // A message the chat was already sent under isn't offered again.
-        prompt: open.draft ?? (drafted === started?.asked ? undefined : drafted),
+        prompt: open.draft !== undefined || drafted === started?.asked ? undefined : drafted,
+        draft: open.draft,
         onChatStarting: (starting: boolean) => ask.rememberStarting(open, starting),
         onChatStarted: (chatId: Id<"workspaceChats">) => ask.rememberChat(open, chatId),
         onChatDeleted: ask.forgetDeletedChat,

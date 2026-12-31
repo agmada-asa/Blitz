@@ -101,7 +101,7 @@ export function useChatAgentSettings({
    * Files the chat under a newly chosen working project so history groups it there.
    *
    * A saved general chat moves immediately; a chat that already belongs to a
-   * project keeps it. A draft chat follows the working project unless a card or
+   * project keeps it, unless Blitz picked that project. A draft chat follows the working project unless a card or
    * project link already chose its project, or a file was uploaded into the
    * project it follows (that file must stay with its owning project).
    */
@@ -121,7 +121,7 @@ export function useChatAgentSettings({
       setNewChatProjectId(projectId)
       return
     }
-    if (!projectId || chat?.projectId) return
+    if (!projectId || (chat?.projectId && !chat.isAutoFiled)) return
     void assignChatProject({ chatId, projectId }).catch((cause) => {
       onError(
         messageForError(cause, "This chat could not be moved to that project.")

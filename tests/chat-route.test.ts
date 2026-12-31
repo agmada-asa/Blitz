@@ -421,7 +421,57 @@ test("streams a new chat's reply, saves it, and names the chat", async () => {
   assert.deepEqual(calls("workspaceChats:setGeneratedTitle"), [
     { chatId: CHAT, title: "Caches", expectedCurrentTitle: "What is a cache?" },
   ])
+  assert.deepEqual(calls("workspaceChats:assignProject"), [])
   assert.deepEqual(calls("workspaceChats:fail"), [])
+})
+
+test("files a new chat under the project it is about, unless it was started in one", async () => {
+  const projects = [{ id: "project-1", title: "Computer Architecture", units: ["Week 3: Caches"] }]
+  /** Starts a new chat, with title generation set to name the first project. */
+  const start = async (overrides: Record<string, unknown> = {}) => {
+    Object.assign(harness, { calls: [], requests: [], titleRequests: [] })
+    harness.handlers["workspaceChats:startTurn"] = () =>
+      startedTurn({ initialTitle: "What is a cache?" })
+    harness.handlers["chatContext:filingProjects"] = () => projects
+    harness.handlers["chatContext:getProjects"] = ({ projectIds }) =>
+      (projectIds as string[]).map((id) => ({ id, title: id }))
+    harness.handlers["courseFiles:list"] = () => ({ title: "Module", files: [], cursor: null })
+    harness.attempts = [
+      async () => ({ threadId: "thread-1", turnId: "turn-1", text: "A store.", durationMs: 1 }),
+    ]
+    const { status } = await post(message({ chatId: undefined, ...overrides }))
+    assert.equal(status, 200)
+    assert.deepEqual(calls("workspaceChats:fail"), [])
+  }
+
+  harness.titleProject = "project-1"
+  await start()
+  assert.deepEqual(harness.titleRequests[0].projects, projects)
+  assert.deepEqual(calls("workspaceChats:assignProject"), [
+    { chatId: CHAT, projectId: "project-1", isAutoFiled: true },
+  ])
+
+  // One attached project settles it, so the model isn't asked.
+  harness.titleProject = undefined
+  await start({ projectIds: ["project-2"] })
+  assert.deepEqual(harness.titleRequests[0].projects, [])
+  assert.deepEqual(calls("workspaceChats:assignProject"), [
+    { chatId: CHAT, projectId: "project-2", isAutoFiled: true },
+  ])
+
+  // Two say that the chat isn't about one of them.
+  await start({ projectIds: ["project-1", "project-2"] })
+  assert.deepEqual(harness.titleRequests[0].projects, [])
+  assert.deepEqual(calls("workspaceChats:assignProject"), [])
+
+  await start({ projectId: "project-2" })
+  assert.deepEqual(harness.titleRequests[0].projects, [])
+  assert.deepEqual(calls("workspaceChats:assignProject"), [])
+
+  // The project the learner chose to work in files the chat, whatever the message mentions.
+  await start({ projectIds: ["project-1"], workingProjectId: "project-2" })
+  assert.deepEqual(harness.titleRequests[0].projects, [])
+  assert.deepEqual(calls("workspaceChats:assignProject"), [])
 })
 
 test("resumes the saved session, and replays the transcript when the session is gone", async () => {
@@ -667,6 +717,7 @@ test("a typed chat is told once which files it can open, and what it cites from 
   harness.handlers["chatContext:getProjects"] = () => [{ id: "project-1", title: "Computer Architecture" }]
   harness.handlers["courseFiles:list"] = () => ({ title: "Computer Architecture", files: [file], cursor: null })
   harness.handlers["courseFiles:text"] = () => ({ key, text, sections: [], cursor: null })
+  harness.handlers["exam:satPapers"] = () => []
   harness.handlers["chatCitations:addCited"] = ({ cited }) => (cited as { id: string }[]).map(({ id }) => id)
   const threadId = "opens-files-1"
   /** Sends one message about the module and returns its prompt. */

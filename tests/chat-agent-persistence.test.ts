@@ -111,6 +111,38 @@ const approval = (expiresAt = Date.now() + 60_000) => ({
   expiresAt,
 })
 
+test("a chat joins the project it works in, unless taken out or already in one the learner chose", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const trees = db.seed("projects", { title: "Trees" })
+  const cells = db.seed("projects", { title: "Cells" })
+  const chatId = db.seed("workspaceChats", { title: "My notes", status: "idle" })
+  const send = (workingProjectId: string) =>
+    handlers.configure({ db }, { chatId, access: "ask", additionalInstructions: "", workingProjectId })
+
+  const projectOf = async () => (await db.get(chatId))?.projectId
+
+  await send(trees)
+  assert.equal(await projectOf(), trees)
+  await send(cells)
+  assert.equal(await projectOf(), trees)
+
+  // Taken out before or after its working project was saved, it stays out.
+  await db.patch(chatId, { projectId: undefined, isTakenOut: true })
+  await send(cells)
+  await send(trees)
+  assert.equal(await projectOf(), undefined)
+
+  // Blitz's own pick gives way to a project newly chosen to work in, and only then.
+  await db.patch(chatId, { projectId: cells, isAutoFiled: true, isTakenOut: undefined })
+  await send(trees)
+  assert.equal(await projectOf(), cells)
+  await db.patch(chatId, { workingProjectId: undefined })
+  await send(trees)
+  assert.equal(await projectOf(), trees)
+  assert.equal((await db.get(chatId))?.isAutoFiled, undefined)
+})
+
 test("configure reports context resets and rejects unknown projects", async () => {
   const handlers = await loadHandlers()
   const db = new MemoryDb()

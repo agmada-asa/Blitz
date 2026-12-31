@@ -82,9 +82,11 @@ function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttac
  * @param options.inputRef - The text field.
  * @param options.subject - What the chat was opened about.
  * @param options.initialPrompt - Unsent text the owning panel offers, which can change while open.
- * @param options.initialMentions - What the names in that text point at, when it comes from search.
+ * @param options.initialDraft - What the learner had typed before the chat opened here, in place of a prompt.
+ * @param options.initialMentions - What the names in either text point at.
  * @param options.initialChatId - The chat the owning panel's text belongs to.
  * @param options.uploadProjectId - Project that uploads are saved into, when the chat has one.
+ * @param options.keepsUploads - Whether uploads stay the chat's own, whichever project it is in.
  * @param options.lessonQuote - Passage quoted from a lesson, which is ready to be asked about.
  * @param options.lessonDraft - The start of a question asked from search over a lesson.
  * @param options.onDraftEdited - Tells the owning panel what was typed.
@@ -93,11 +95,13 @@ export function useChatComposer({
   inputRef,
   subject,
   initialPrompt,
+  initialDraft,
   initialMentions,
   initialChatId,
   chatId,
   chatIdRef,
   uploadProjectId,
+  keepsUploads,
   lessonQuote,
   lessonDraft,
   onDraftEdited,
@@ -106,18 +110,20 @@ export function useChatComposer({
   inputRef: RefObject<HTMLTextAreaElement | null>
   subject: ChatSubject
   initialPrompt: string | undefined
+  initialDraft?: string
   initialMentions?: readonly DraftMention[]
   initialChatId: Id<"workspaceChats"> | undefined
   chatId: Id<"workspaceChats"> | undefined
   chatIdRef: RefObject<Id<"workspaceChats"> | undefined>
   uploadProjectId: Id<"projects"> | undefined
+  keepsUploads: boolean
   lessonQuote: ChatLessonContext["quote"]
   lessonDraft: ChatLessonContext["draft"]
   onDraftEdited: ((text: string) => void) | undefined
   onError: (message: string) => void
 }) {
   const [text, setText] = useState(
-    () => cutText(initialPrompt ?? "", MAX_MESSAGE_LENGTH)
+    () => cutText(initialDraft ?? initialPrompt ?? "", MAX_MESSAGE_LENGTH)
   )
   // A new prompt about the card, after another wrong answer, takes the place of the last one. It never
   // replaces what the learner typed or lands in a different chat opened here.
@@ -143,8 +149,10 @@ export function useChatComposer({
   const files = useComposerAttachments({
     initial: () => subjectAttachments(subject),
     uploadProject: (attached) =>
-      uploadProjectId ??
-      attached.find((attachment) => attachment.kind === "project")?.projectId,
+      keepsUploads
+        ? undefined
+        : (uploadProjectId ??
+          attached.find((attachment) => attachment.kind === "project")?.projectId),
     onError,
   })
   const annotations = useDraftAnnotations()
