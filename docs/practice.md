@@ -254,7 +254,9 @@ reads that summary in two queries and joins them (`hooks/use-today.ts`,
 `summarizeToday`): `progress.todayHistory` covers the days before today and only
 runs again when the day changes or an older answer arrives late, and
 `progress.todayLive` covers today, the lesson to continue and the due concepts,
-counted up to one review session. `progress.today` returns the whole summary,
+counted up to one review session. The last two answers are saved in the browser
+(`lib/client/last-today.ts`), so the Library's Today panel opens on them, brought
+up to the current day, until the live ones arrive. `progress.today` returns the whole summary,
 with the exact due total, for the MCP server, reminders and older tabs. A unit
 header's XP comes from `progress.unitXp`, which reads the unit's own answers and
 the few before each sitting that can affect its combo bonus.

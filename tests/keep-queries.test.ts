@@ -125,6 +125,8 @@ test("only page views are kept: nothing that fills a form, shows settings or cou
     "exam:listPapers",
     "practice:overview",
     "progress:readiness",
+    "progress:todayHistory",
+    "progress:todayLive",
     "projectAgents:listArtifacts",
     "projects:getProject",
     "projects:listProjects",
