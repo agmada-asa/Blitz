@@ -15,7 +15,7 @@ import { ProjectIcon } from "@/components/projects/project-icon"
 import { ArrowRightIcon, CheckIcon, SnowflakeIcon, ZapIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useToday } from "@/hooks/use-today"
+import { useTodayAtOnce } from "@/hooks/use-today"
 import { streakMessage } from "@/lib/progress"
 import { cn } from "@/lib/utils"
 
@@ -48,10 +48,11 @@ function reviewDetail(due: boolean, count: number, minutes: number): string {
 
 /**
  * Renders the Today panel above the projects. Renders nothing for a learner
- * who has not studied yet, so the page opens on their projects.
+ * who has not studied yet, so the page opens on their projects. It opens on the
+ * figures it last had; its placeholder shows only when there are none.
  */
 export function TodayPanel() {
-  const summary = useToday()
+  const summary = useTodayAtOnce()
   // Decided once per mount. The glow class then stays on while the goal is met, so it plays once and never restarts.
   const [glowArmed] = useState(() => !goalMetSeen)
   const goalMet = summary?.streak.todayMet ?? false

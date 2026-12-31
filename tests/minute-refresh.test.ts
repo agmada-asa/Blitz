@@ -38,7 +38,7 @@ const element = {
 Object.assign(globalThis, {
   world,
   document: element.ownerDocument,
-  window: Object.assign(globalThis, { HTMLIFrameElement: class {} }),
+  window: Object.assign(globalThis, { HTMLIFrameElement: class {}, addEventListener() {} }),
 })
 
 /** What stands in for the clock and for Convex. */
@@ -55,9 +55,10 @@ const bundle = await build({
       import { createElement } from "react"
       import { flushSync } from "react-dom"
       import { createRoot } from "react-dom/client"
-      import { useToday } from "@/hooks/use-today"
-      export function mount(container, seen) {
-        const Screen = () => (seen.today = useToday(), null)
+      import { useToday, useTodayAtOnce } from "@/hooks/use-today"
+      export function mount(container, seen, atOnce) {
+        const useSummary = atOnce ? useTodayAtOnce : useToday
+        const Screen = () => (seen.today = useSummary(), null)
         const root = createRoot(container)
         return {
           draw: () => flushSync(() => root.render(createElement(Screen))),
@@ -92,7 +93,8 @@ new Function("require", "module", "exports", bundle.outputFiles[0]!.text)(
 type Seen = { today?: { todayXp: number; today: string } }
 const mount = loaded.exports.mount as (
   container: object,
-  seen: Seen
+  seen: Seen,
+  atOnce?: boolean
 ) => { draw: () => void; unmount: () => void }
 
 /** Today's activity with one right answer worth `xp`, given at `occurredAt`. */
@@ -160,6 +162,35 @@ test("at midnight the old day stays whole until both halves of the new one are i
   view.draw()
   assert.notEqual(seen.today?.today, before.today)
   view.unmount()
+})
+
+test("the Library opens on the figures it last had, and Review waits for live ones", () => {
+  world.now = Date.UTC(2026, 11, 29, 12)
+  answers({ todayHistory: history, todayLive: live(10, world.now) })
+  const earlier: Seen = {}
+  const before = mount(element, earlier, true)
+  before.draw()
+  before.unmount()
+  assert.ok(earlier.today?.todayXp)
+
+  // Opened again an hour later, before the database has answered.
+  world.now += 60 * MINUTE
+  answers({})
+  const library: Seen = {}
+  const again = mount(element, library, true)
+  again.draw()
+  assert.equal(library.today?.todayXp, earlier.today.todayXp)
+  const review: Seen = {}
+  const round = mount(element, review)
+  round.draw()
+  assert.equal(review.today, undefined, "a round is sized from its first figures")
+  round.unmount()
+
+  // The live answer takes over, even when there is less in it.
+  answers({ todayHistory: history, todayLive: { ...live(0, world.now), answers: [] } })
+  again.draw()
+  assert.equal(library.today?.todayXp, 0)
+  again.unmount()
 })
 
 test("the Library's progress and the unread count are kept the same way", async () => {
