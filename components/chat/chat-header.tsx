@@ -5,6 +5,7 @@
 import { LeftToRightListBulletIcon, Menu01Icon, PlusIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
 import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-context"
 import { ChatFilingItems, type ChatHistoryItem } from "@/components/chat/chat-history"
@@ -23,7 +24,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ArrowLeftIcon, CancelIcon, DeleteIcon, DownloadIcon, MoreIcon } from "@/components/ui/icon"
+import { ArrowLeftIcon, ArrowUpRightIcon, CancelIcon, DeleteIcon, DownloadIcon, MoreIcon } from "@/components/ui/icon"
 import type { Id } from "@/convex/_generated/dataModel"
 import { cn } from "@/lib/utils"
 
@@ -104,6 +105,41 @@ function ChatActionsMenu({
   )
 }
 
+/** Where a side pane's chat is on the Chat page. */
+type ChatPage = {
+  address: string
+  /** Keeps the message being written for that page. Returns its name, or nothing when there is none. */
+  holdDraft: () => string | undefined
+}
+
+/** Opens a side pane's chat on the Chat page, along with the message being written in it. */
+function ChatPageLink({ page: { address, holdDraft }, className }: { page: ChatPage; className?: string }) {
+  const router = useRouter()
+  return (
+    <Button
+      asChild
+      variant="ghost"
+      size="icon-pill"
+      className={cn("text-muted-foreground hover:text-foreground", className)}
+    >
+      <Link
+        href={address}
+        aria-label="Open in Chat"
+        title="Open in Chat"
+        // Not called for a new tab, which can't be given the message.
+        onNavigate={(event) => {
+          const draft = holdDraft()
+          if (!draft) return
+          event.preventDefault()
+          router.push(`${address}&ask=${draft}`)
+        }}
+      >
+        <ArrowUpRightIcon aria-hidden="true" />
+      </Link>
+    </Button>
+  )
+}
+
 /**
  * Titles the conversation on screen.
  *
@@ -115,6 +151,7 @@ function ChatActionsMenu({
  * @param props.find - Finds words in the chat, when it has any. Its bar goes in the row, and takes all of it where that is narrow.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
  * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
+ * @param props.page - Adds a link that opens the chat on the Chat page, for a saved chat in a side pane.
  */
 export function ChatHeader({
   chat,
@@ -132,6 +169,7 @@ export function ChatHeader({
   onExport,
   find,
   onClose,
+  page,
   project,
 }: {
   chat: SavedChat | null | undefined
@@ -149,6 +187,7 @@ export function ChatHeader({
   onExport: () => void
   find: Find | undefined
   onClose?: () => void
+  page?: ChatPage
   project?: ProjectLook
 }) {
   const showIcon = useIconsShown("chats")
@@ -238,6 +277,7 @@ export function ChatHeader({
             />
           </div>
         ) : null}
+        {page ? <ChatPageLink page={page} className={cn(besideFind)} /> : null}
         {onClose ? (
           <Button
             type="button"
