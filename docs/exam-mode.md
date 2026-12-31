@@ -189,6 +189,8 @@ All prompts and parsers live in `lib/exam.ts` and are covered by
   are kept. `examMarkdownRenderer` draws figures without their source, sliders
   or the values under the pointer, which could give an answer away, and past
   paper figures say that they were redrawn.
+- **Written answers** are typed in the chat composer's Markdown field and shown
+  as Markdown in the results. The marker gets the text as it was typed.
 - **Grading** (`buildExamGradingPrompt`, `parseExamGrading`): each written
   answer is sent with its question, mark scheme, and model answer; answers
   share a 60,000 character budget and are marked as untrusted. Grades for

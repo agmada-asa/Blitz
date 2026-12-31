@@ -12,6 +12,8 @@ import { useMutation } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { useEffect, useRef, useState } from "react"
 
+import { COMPOSER_BOX, COMPOSER_TEXT } from "@/components/chat/composer-attachments"
+import { MarkdownField } from "@/components/chat/markdown-field"
 import { PageContainer } from "@/components/page-container"
 import { PageHeader } from "@/components/page-header"
 import { Countdown, useCountdown } from "@/components/study/countdown"
@@ -26,7 +28,6 @@ import {
 } from "@/components/ui/dialog"
 import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
 import { examMarkdownRenderer } from "@/components/ui/markdown"
-import { Textarea } from "@/components/ui/textarea"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { hasFigure } from "@/lib/exam-figures"
@@ -371,15 +372,23 @@ function PaperQuestionField({
       <PaperQuestionHeading id={id} question={question} redrawn={redrawn} />
       {question.type === "written" ? (
         <>
-          <Textarea
-            aria-labelledby={`${id} ${id}-text`}
-            value={value?.text ?? ""}
-            maxLength={MAX_WRITTEN_ANSWER_CHARS}
-            readOnly={locked}
-            onChange={(event) => onChange({ text: event.target.value })}
-            placeholder="Write your answer"
-            className="mt-5 min-h-40 rounded-2xl border-transparent bg-muted px-4 py-3.5 text-[17px] leading-relaxed md:px-5 md:py-4 md:text-[17px] dark:bg-muted"
-          />
+          {/* The same box as a chat's, so formatting shows as it is typed and Enter carries a list on. */}
+          <div
+            className={cn(
+              COMPOSER_BOX,
+              "mt-5 transition-shadow focus-within:ring-3 focus-within:ring-ring/50"
+            )}
+          >
+            <MarkdownField
+              aria-labelledby={`${id} ${id}-text`}
+              value={value?.text ?? ""}
+              maxLength={MAX_WRITTEN_ANSWER_CHARS}
+              readOnly={locked}
+              onChange={(event) => onChange({ text: event.target.value })}
+              placeholder="Write your answer"
+              className={cn(COMPOSER_TEXT, "min-h-36 text-[17px] leading-relaxed md:text-[17px]")}
+            />
+          </div>
           {typed > MAX_WRITTEN_ANSWER_CHARS * 0.8 ? (
             <p className="mt-2 text-[15px] text-muted-foreground tabular-nums">
               {typed} of {MAX_WRITTEN_ANSWER_CHARS} characters

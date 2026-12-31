@@ -393,7 +393,7 @@ function ReviewedQuestion({ item, redrawn }: { item: ReviewItem; redrawn: boolea
         <>
           <ReviewPart title="Your answer" tone="answer">
             {item.text.trim() ? (
-              <p className="break-words whitespace-pre-wrap">{item.text}</p>
+              examMarkdownRenderer(item.text)
             ) : (
               <p>Not answered</p>
             )}
