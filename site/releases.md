@@ -15,7 +15,7 @@ What's new in each version. The Mac app updates itself, or you can [download the
 - **Formatting in written answers.** Lists, **bold** and `code` show as you type, as they do in chat.
 - **Go through an exam with Blitz.** Ask in any typed chat in the project, such as "walk me through Mock exam 3 one question at a time". Blitz can read every question, your answer and how it was marked, once you've submitted the exam.
 - **Line up your next messages.** While Blitz replies, press **Enter** to queue a message, or **⌘Enter** (**Ctrl+Enter** on Windows and Linux) to send it now. Queued messages go one at a time, and you can send or delete each one.
-- **Chats go under the right project.** Blitz files a new chat under the project it's about, and leaves it in no project when it can't tell. To change it, choose **Move to project** in the chat's **⋯** menu.
+- **Blitz files your chats.** New chats are automatically filed under the right project, or left in no project when Blitz can't tell. You can now move chats from one project to another too: choose **Move to project** in a chat's **⋯** menu.
 - **Jump to an exam question.** Press a piece of the line along the header to go to its question, while you sit the exam or in its results.
 - **Open a side pane's chat in Chat.** It's in the pane's **⋯** menu, and a message you've started typing goes with it.
 - **A tour of what's new.** Open it again from **Settings › Guide**.
