@@ -24,7 +24,7 @@ import {
   setGoal,
   share,
 } from "../mcp/make.mjs"
-import { lessonSections, searchMaterial } from "../mcp/read.mjs"
+import { lessonSections, readExam, searchMaterial } from "../mcp/read.mjs"
 import { remove, restartLesson } from "../mcp/remove.mjs"
 
 /** A source as `units.listForProject` returns it, with only the fields the tools read. */
@@ -394,6 +394,22 @@ test("a passage names its page, but not its file twice", async (t) => {
   const text = await searchMaterial(blitz, { module: "Databases", query: "tree" })
   assert.match(text, /› Slides\.pdf, Page 4\n/)
   assert.match(text, /› Notes\.md\n/)
+})
+
+test("an exam is read whole or a question at a time, and only once it has been sat", async (t) => {
+  const { blitz } = fakeBlitz(t)
+  const sat = { id: "e1", about: "Result: 2 of 6 marks", questions: [{ number: "1", text: "First" }, { number: "2b", text: "Second" }] }
+  QUERIES["exam:satPapers"] = [sat]
+  t.after(() => delete QUERIES["exam:satPapers"])
+  const paper = { module: "Databases", paper: "2025" }
+  const whole = await readExam(blitz, paper)
+  assert.match(whole, /practice\/exam\/e1[\s\S]*Result: 2 of 6 marks[\s\S]*First[\s\S]*Second/)
+  const one = await readExam(blitz, { ...paper, question: "2B" })
+  assert.match(one, /Second/)
+  assert.doesNotMatch(one, /First/)
+  await assert.rejects(readExam(blitz, { ...paper, question: "9" }), refusal(/no question 9\. It has: 1, 2b\./))
+  QUERIES["exam:satPapers"] = []
+  assert.match(await readExam(blitz, paper), /hasn't been sat yet/)
 })
 
 test("a lesson reads as its sections, with one taught again in its first version's place", () => {

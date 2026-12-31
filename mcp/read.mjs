@@ -1,6 +1,6 @@
 /**
  * What the MCP tools read beyond the Library's progress: a unit's lesson and
- * cards, passages of the user's own material, everything Blitz has made for a
+ * cards, exams the user has sat, passages of their own material, everything Blitz has made for a
  * module (`list_made`, which the tools in `make.mjs` and `remove.mjs` take
  * their names from) and the user's chats. Nothing here changes Blitz.
  */
@@ -213,6 +213,41 @@ export async function readCards(blitz, input) {
     if (card.watchOut) lines.push(`Watch out: ${card.watchOut}`)
   }
   return plainCitations(lines.join("\n"))
+}
+
+/**
+ * An exam the user has sat: each question of their latest attempt with their
+ * answer, its marking and the right answer. One they haven't submitted stays
+ * unread, so its answers aren't given away.
+ *
+ * @param input.module The module's title or id.
+ * @param input.paper The paper's title or id.
+ * @param input.question Only this question, by the label printed on it, such as "2b". Optional: all of them.
+ * @returns The results as Markdown, or why there are none.
+ * @throws BlitzError when the question isn't on the paper.
+ */
+export async function readExam(blitz, input) {
+  const found = await findModule(blitz, input.module)
+  const paper = pick(
+    await blitz.convex.query(anyApi.exam.listPapers, { projectId: found.id }),
+    input.paper,
+    { what: "paper" }
+  )
+  const link = `${blitz.links}/projects/${found.id}/practice/exam/${paper.id}`
+  const sat = (await blitz.convex.query(anyApi.exam.satPapers, { projectId: found.id })).find(
+    ({ id }) => id === paper.id
+  )
+  if (!sat) return `${paper.title} hasn't been sat yet, so its questions stay unseen. Sit it in Blitz: ${link}`
+  const label = String(input.question ?? "").trim().toLowerCase()
+  const chosen = sat.questions.filter(({ number }) => !label || number.toLowerCase() === label)
+  if (!chosen.length)
+    throw new BlitzError(
+      `${paper.title} has no question ${input.question}. It has: ${sat.questions.map(({ number }) => number).join(", ")}.`
+    )
+  return bounded(
+    [`${found.title} › ${paper.title} · ${link}`, sat.about, ...chosen.map(({ text }) => text)].join("\n\n---\n\n"),
+    "Ask for one question at a time with `question`."
+  )
 }
 
 /** A cards run as `madeState` reads it, counting one that outlived its lease as failed. */

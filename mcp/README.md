@@ -31,6 +31,7 @@ Each tool describes its own parameters to the agent, from `mcp/server.mjs`.
 | --- | --- |
 | `read_lesson` | A unit's lesson, or one section of it |
 | `read_cards` | A unit's cards |
+| `read_exam` | An exam you've sat: each question with your answer, its marking and the right answer. One you haven't sat isn't shown |
 | `search_material` | Passages from your own files, with the page, slide or time |
 | `list_chats`, `read_chat` | Your chats in Blitz, and what one says |
 | `how_blitz_works` | The learner's guide, [BLITZ.md](../BLITZ.md). Works without Blitz running |
