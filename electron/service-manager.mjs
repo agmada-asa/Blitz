@@ -571,7 +571,7 @@ export class ServiceManager {
     this.writePidFile()
   }
 
-  /** Returns each service's current status for diagnostics and the preload bridge. */
+  /** Returns each service's current status, for tests to follow what the supervisor did. */
   snapshot() {
     return Object.fromEntries(
       [...this.status].map(([name, value]) => [name, { ...value }])
