@@ -28,16 +28,19 @@ export type MoveTarget = ProjectLook & { _id: Id<"projects">; archivedAt?: numbe
  *
  * @param props.chat - The chat to move, with the project it is in.
  * @param props.projects - Every project, or undefined while they load. Archived ones are left out, except the chat's own.
+ * @param props.hasUnsentFiles - Whether the chat has files still to be sent that its project stores, which no other project's chat could send.
  */
 export function MoveChatDialog({
   open,
   chat,
   projects,
+  hasUnsentFiles,
   onClose,
 }: {
   open: boolean
   chat: MovableChat | undefined
   projects: readonly MoveTarget[] | undefined
+  hasUnsentFiles: (chatId: Id<"workspaceChats">) => boolean
   onClose: () => void
 }) {
   const moveChat = useMutation(api.workspaceChats.moveToProject)
@@ -55,6 +58,10 @@ export function MoveChatDialog({
   const moveTo = async (projectId: Id<"projects"> | undefined): Promise<void> => {
     if (!chat || moving) return
     if (projectId === chat.projectId) return close()
+    if (chat.projectId && hasUnsentFiles(chat.id))
+      return setError(
+        "Send or remove the files you attached first. They are saved in the project this chat is in."
+      )
     setMoving(true)
     setError("")
     try {

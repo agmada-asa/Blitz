@@ -43,6 +43,8 @@ type ChatManagementOptions = {
   manuallyMarkedUnreadRef: RefObject<Id<"workspaceChats"> | undefined>
   /** Shows an error in the workspace when a change fails. */
   onError: (message: string) => void
+  /** Whether a chat has files that are still to be sent and already saved in its project. */
+  hasUnsentProjectFiles: (chatId: Id<"workspaceChats">) => boolean
   /** Called after the chat on screen was deleted. */
   onActiveChatDeleted: () => void
 }
@@ -62,6 +64,7 @@ export function useChatManagement({
   activeChatId,
   manuallyMarkedUnreadRef,
   onError,
+  hasUnsentProjectFiles,
   onActiveChatDeleted,
 }: ChatManagementOptions) {
   const renameChat = useMutation(api.workspaceChats.rename)
@@ -76,7 +79,7 @@ export function useChatManagement({
   const [deleteError, setDeleteError] = useState("")
   const [renamePending, setRenamePending] = useState(false)
   const [renameError, setRenameError] = useState("")
-  /** The chat last chosen to move, kept while its dialog closes so the list doesn't change on the way out. */
+  /** The chat last chosen to move, as it was then. */
   const [movedChat, setMovedChat] = useState<MovableChat>()
   const [moveOpen, setMoveOpen] = useState(false)
 
@@ -215,7 +218,9 @@ export function useChatManagement({
     },
     move: {
       open: moveOpen,
-      chat: movedChat,
+      // From the list first, because a new chat can be filed while the dialog is open.
+      chat: findChat(movedChat?.id) ?? movedChat,
+      hasUnsentFiles: hasUnsentProjectFiles,
       close: () => setMoveOpen(false),
     },
     deletion: {
@@ -248,6 +253,7 @@ export function ChatManagementDialogs({
         open={move.open}
         chat={move.chat}
         projects={projects}
+        hasUnsentFiles={move.hasUnsentFiles}
         onClose={move.close}
       />
 

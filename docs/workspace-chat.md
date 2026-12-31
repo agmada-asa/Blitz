@@ -118,7 +118,7 @@ A chat started in a project belongs to it. Any other new chat is filed while its
 
 An unclear message, a name that fits no project or more than one, or a failed turn leaves the chat in no project. Later messages don't file it. `workspaceChats.assignProject` never changes a chat that has a project, so this can't undo a choice the learner has made meanwhile. Filing doesn't change the [working project](#working-project-and-access).
 
-**Move to project** (`components/chat/move-chat-dialog.tsx`, `workspaceChats.moveToProject`) moves a chat, or takes it out of its project. It is refused once the chat has files stored in its project, because they are deleted with that project and only its chats may cite them.
+**Move to project** (`components/chat/move-chat-dialog.tsx`, `workspaceChats.moveToProject`) moves a chat, or takes it out of its project. It is refused once the chat has files stored in its project, because they are deleted with that project and only its chats may cite them. Files attached but not sent yet hold it there too, until they are sent or removed.
 
 ### Jumping between messages
 

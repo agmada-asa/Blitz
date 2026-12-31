@@ -456,12 +456,24 @@ export function ChatWorkspace({
     scrollTo: goTo,
   })
 
+  /**
+   * Whether a chat's unsent message, or one waiting behind a reply, has files its project stores.
+   * Those have no owner token, so they can only be sent from that project's chats.
+   */
+  const hasUnsentProjectFiles = (id: Id<"workspaceChats">): boolean =>
+    (id === chatId && composer.files.uploading) ||
+    [
+      ...(id === chatId ? composer.files.attachments : []),
+      ...(queuedMessages.get(id)?.messages.flatMap(({ attachments }) => attachments ?? []) ?? []),
+    ].some((attachment) => attachment.documentId && !attachment.ownerToken)
+
   const management = useChatManagement({
     chats,
     archivedChats,
     activeChatId: chatId,
     manuallyMarkedUnreadRef: unreadRef,
     onError: setError,
+    hasUnsentProjectFiles,
     onActiveChatDeleted: () => {
       view.show(undefined)
       // Unsent files were saved for this chat's project, so they can't be sent from another chat.
