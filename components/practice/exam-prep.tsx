@@ -22,14 +22,10 @@ import { AddIcon, LoadingIcon } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { plural } from "@/lib/utils"
 
 /** One paper in the Exams list. */
 type PaperSummary = FunctionReturnType<typeof api.exam.listPapers>[number]
-
-/** Joins a count and a noun, adding "s" for anything but one. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
-}
 
 /** Renders the exams of one project. */
 export function ExamPrep({ projectId }: { projectId: string }) {

@@ -41,7 +41,7 @@ import type { SearchCard, SearchQuestion } from "@/lib/search"
 import type { SearchAsk } from "@/lib/search-ask"
 import { previewMarkdown } from "@/lib/search-text"
 import { settingById } from "@/lib/settings-list"
-import { cn } from "@/lib/utils"
+import { cn, plural } from "@/lib/utils"
 
 /** Most messages of a chat shown. The rest are a press away. */
 const MAX_MESSAGES = 14
@@ -66,11 +66,6 @@ export function PreviewNote({ children }: { children: ReactNode }) {
 /** A small heading inside a preview. */
 function PreviewHeading({ children }: { children: ReactNode }) {
   return <h3 className="mt-7 mb-1.5 text-lg font-semibold">{children}</h3>
-}
-
-/** Writes a count with its noun. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
 /**

@@ -80,6 +80,7 @@ import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { openShare } from "@/lib/client/share"
 import { startTeachUpdate } from "@/lib/client/teach-update"
 import { isTeachUpdateRunning } from "@/lib/teach-updates"
+import { plural } from "@/lib/utils"
 
 /**
  * Whether at least one section of a unit has been taught, so it has cards to
@@ -124,11 +125,6 @@ function nextUnit(units: ProjectUnit[]): ProjectUnit | undefined {
   return (
     inProgress[0] ?? units.find((unit) => !unit.teach?.completed && (unit.sources.length || lessonWaiting(unit)))
   )
-}
-
-/** Joins a count and a noun, adding "s" for anything but one. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
 }
 
 /** Renders a project's Units tab. */
