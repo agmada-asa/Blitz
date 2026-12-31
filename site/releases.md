@@ -28,7 +28,7 @@ Fixed:
 - Notices no longer cover the message box in Chat.
 - Blitz now refuses requests from other websites everywhere they could change something. Some places didn't check before.
 
-Once you've used 1.7.0, older versions of Blitz can't open your data.
+Once 1.7.0 has filed a chat under a project for you, older versions of Blitz can't open your data.
 
 ## 1.6.0 {#v1-6-0}
 
