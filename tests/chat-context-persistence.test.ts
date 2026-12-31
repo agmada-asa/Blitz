@@ -481,6 +481,69 @@ test("branches replay instead where a copy would not resume", async () => {
   assert.equal((await db.get(fromOpenCode.chatId))?.forkSource, undefined)
 })
 
+test("a branch replays through a reply that stopped early, which can't be copied", async () => {
+  const api = await handlers()
+  const db = new MemoryDb()
+  const { chatId, ids } = seedChat(db, { providerId: "codex", providerSessionId: "t" }, [
+    { request: "One", reply: "Cut o", turnId: "turn_1" },
+  ])
+  await db.patch(ids[1]!, { status: "failed" })
+  const branch = (await api.branch!({ db }, { chatId, messageId: ids[1] })) as { chatId: string }
+  assert.equal((await db.get(branch.chatId))?.forkSource, undefined)
+})
+
+test("a turn saves what it ran on when it starts and when it ends, on the chat's own provider", async () => {
+  const api = await handlers()
+  for (const save of ["bindTurn", "complete"]) {
+    const db = new MemoryDb()
+    const { chatId } = seedChat(db, { providerId: "codex", providerSessionId: "thread_a" }, [])
+    const { assistantMessageId: messageId } = (await api.startTurn!(
+      { db },
+      { chatId, clientMessageId: "next", message: "One", attachments: [] }
+    )) as { assistantMessageId: string }
+    /** Saves the turn with some of its identifiers changed. */
+    const saved = (changes: Record<string, unknown> = {}) =>
+      api[save]!(
+        { db },
+        {
+          chatId,
+          messageId,
+          providerId: "codex",
+          providerInstanceId: "instance_1",
+          codexThreadId: "thread_b",
+          codexTurnId: "turn_b",
+          ...(save === "complete" ? { reply: "First" } : {}),
+          ...changes,
+        }
+      )
+    await assert.rejects(saved({ providerId: "claude-code" }), /cannot change its provider/, save)
+    await assert.rejects(saved({ codexThreadId: undefined }), /Provider session ID is required/, save)
+    await assert.rejects(saved({ codexTurnId: undefined }), /Provider turn ID is required/, save)
+    await assert.rejects(saved({ providerInstanceId: "x".repeat(201) }), /Provider instance is too long/, save)
+    assert.equal((await db.get(chatId))?.providerSessionId, "thread_a", save)
+
+    await saved()
+    const chat = await db.get(chatId)
+    // The older Codex names are saved beside the shared ones.
+    assert.deepEqual(
+      [chat?.providerId, chat?.providerInstanceId, chat?.providerSessionId, chat?.codexThreadId],
+      ["codex", "instance_1", "thread_b", "thread_b"],
+      save
+    )
+    const reply = await db.get(messageId)
+    assert.deepEqual([reply?.providerTurnId, reply?.codexTurnId], ["turn_b", "turn_b"], save)
+
+    // A provider's own identifiers win, and the Codex ones aren't made up from them.
+    await db.patch(chatId, { status: "running", activeMessageId: messageId, codexThreadId: undefined })
+    await db.patch(messageId, { status: "running", codexTurnId: undefined })
+    await saved({ providerSessionId: "s", providerTurnId: "t", codexThreadId: undefined, codexTurnId: undefined })
+    const later = await db.get(chatId)
+    assert.deepEqual([later?.providerSessionId, later?.codexThreadId], ["s", undefined], save)
+    const again = await db.get(messageId)
+    assert.deepEqual([again?.providerTurnId, again?.codexTurnId], ["t", undefined], save)
+  }
+})
+
 /** Sends an edited version of one of a chat's messages. */
 async function sendEdit(
   api: Record<string, Handler>,
