@@ -34,7 +34,6 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { prefersStill } from "@/lib/client/motion"
 import { hasFigure } from "@/lib/exam-figures"
 import { MAX_WRITTEN_ANSWER_CHARS, type ExamAnswer } from "@/lib/exam-scoring"
-import { splitQuestion } from "@/lib/study-question"
 import { cn } from "@/lib/utils"
 
 /** The exam page's data for one paper. */
@@ -324,7 +323,6 @@ export function PaperQuestionHeading({
   redrawn: boolean
   question: Pick<PaperQuestion, "number" | "marks" | "prompt">
 }) {
-  const { setup, ask, after } = splitQuestion(question.prompt)
   return (
     <>
       <h2 id={id} className="flex min-h-6.5 flex-wrap items-center gap-x-3 text-[15px] text-muted-foreground">
@@ -332,13 +330,7 @@ export function PaperQuestionHeading({
         <span>{plural(question.marks, "mark")}</span>
       </h2>
       <div id={`${id}-text`} className="mt-1 min-w-0 text-[17px] break-words">
-        {setup ? <div className={cn(ask && "mb-4")}>{examMarkdownRenderer(setup)}</div> : null}
-        {ask ? (
-          <p className="text-lg leading-snug font-semibold tracking-[-0.01em] text-pretty md:text-xl md:leading-snug">
-            {examMarkdownRenderer(ask, { inline: true })}
-          </p>
-        ) : null}
-        {after ? <div className="mt-3">{examMarkdownRenderer(after)}</div> : null}
+        {examMarkdownRenderer(question.prompt)}
       </div>
       {redrawn ? <RedrawnNote prompt={question.prompt} /> : null}
     </>

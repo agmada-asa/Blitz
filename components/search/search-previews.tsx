@@ -41,7 +41,6 @@ import type { SearchCard, SearchQuestion } from "@/lib/search"
 import type { SearchAsk } from "@/lib/search-ask"
 import { previewMarkdown } from "@/lib/search-text"
 import { settingById } from "@/lib/settings-list"
-import { splitQuestion } from "@/lib/study-question"
 import { cn } from "@/lib/utils"
 
 /** Most messages of a chat shown. The rest are a press away. */
@@ -265,16 +264,11 @@ export function CardPreview({ card }: { card: SearchCard }) {
 
 /** A question with its options. The answer isn't shown, so finding one can't spoil it. */
 export function QuestionPreview({ question: { type, question, options, prompts } }: { question: SearchQuestion }) {
-  const { setup, ask, after } = splitQuestion(type === "cloze" ? clozeDisplayText(question) : question)
   return (
     <>
-      {setup ? <div className={cn("text-[17px]", ask && "mb-5")}>{plainMarkdownRenderer(setup)}</div> : null}
-      {ask ? (
-        <p className="text-lg leading-snug font-semibold tracking-[-0.01em] break-words md:text-xl md:leading-snug">
-          {plainMarkdownRenderer(ask, { inline: true })}
-        </p>
-      ) : null}
-      {after ? <div className="mt-3 text-[17px]">{plainMarkdownRenderer(after)}</div> : null}
+      <div className="text-[17px] break-words">
+        {plainMarkdownRenderer(type === "cloze" ? clozeDisplayText(question) : question)}
+      </div>
       {type === "multiple-answer" ? (
         <p className="mt-1 text-[15px] text-muted-foreground">Choose all that apply.</p>
       ) : null}

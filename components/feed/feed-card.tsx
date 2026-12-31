@@ -11,7 +11,7 @@ import { useEffect, useRef } from "react"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { QuestionStep } from "@/components/study/question-step"
-import { QuestionHeading } from "@/components/study/question-view"
+import { RecapHeading } from "@/components/study/question-view"
 import { lessonHref } from "@/components/study/study-results"
 import { StudyButton, StudyScreen } from "@/components/study/study-screen"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
@@ -105,7 +105,7 @@ function RecapCard({
         </>
       }
     >
-      <QuestionHeading position={position} source={source} text={card.title} />
+      <RecapHeading position={position} source={source} text={card.title} />
       <div className="mt-5 text-[17px] md:mt-6.5 md:text-lg">{plainMarkdownRenderer(card.body)}</div>
     </StudyScreen>
   )

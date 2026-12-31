@@ -19,7 +19,7 @@ import { useEffect, useRef, useState } from "react"
 import { BlitzLogo } from "@/components/blitz-logo"
 import { Fold } from "@/components/motion/fold"
 import { NextStep } from "@/components/motion/next-step"
-import { QuestionHeading, QuestionView } from "@/components/study/question-view"
+import { QuestionText, QuestionView } from "@/components/study/question-view"
 import { StudyButton, StudyLink, StudyScreen } from "@/components/study/study-screen"
 import { vibrateForAnswer } from "@/components/ui/interactive-blocks/answer-feedback"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
@@ -240,7 +240,7 @@ export function QuestionStep({
       >
         <NextStep>
           <div>
-            <QuestionHeading position={position} source={source} text={question.question} />
+            <QuestionText position={position} source={source} text={question.question} />
           </div>
           <div aria-live="polite">
             {shown ? (
