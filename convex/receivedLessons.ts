@@ -12,8 +12,8 @@ import { v } from "convex/values"
 
 import { api } from "./_generated/api"
 import { mutation } from "./_generated/server"
+import { queueRuntimeThreadDeletion } from "./runtimeThreads"
 import { planFromReplies } from "./units"
-import { queueRuntimeThreadDeletion } from "./workspaceChats"
 import { isTeachUpdateRunning, receivedTeachTarget } from "../lib/teach-updates"
 
 /** How long a Compact now request holds a session, matching `workspaceChats.startTurn`. */

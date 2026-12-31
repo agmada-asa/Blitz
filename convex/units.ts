@@ -41,7 +41,7 @@ import {
   unitIdsForSource,
   unitSources,
 } from "./sourceUnits"
-import { dropPreparedSection } from "./workspaceChats"
+import { dropPreparedSection } from "./runtimeThreads"
 
 /** Reference-book passages added to one Teach turn. */
 const MAX_REFERENCE_EXCERPTS = 6
