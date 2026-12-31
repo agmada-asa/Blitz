@@ -17,49 +17,61 @@ import {
 } from "@/components/ui/interactive-blocks/structured-answer"
 import { plainMarkdownRenderer } from "@/components/ui/markdown"
 import { clozeDisplayText, isChoiceQuiz } from "@/lib/interactive-blocks"
-import { splitQuestion, type CheckedAnswer, type StudyQuestion } from "@/lib/study-question"
+import type { CheckedAnswer, StudyQuestion } from "@/lib/study-question"
 import { cn } from "@/lib/utils"
 
-/**
- * The page's heading for a question, a recap or a written prompt, with its
- * number and unit above. What the question sets up, such as a list or code, comes
- * before the heading as normal text. Longer text steps down in size so it stays readable.
- * @param position Such as "1 of 7".
- * @param source Where it comes from, such as the unit's title.
- */
-export function QuestionHeading({
-  position,
-  source,
-  text,
-}: {
+/** What the text at the top of a question or a recap is given. */
+type QuestionTextProps = {
+  /** Such as "1 of 7". */
   position?: string
+  /** Where it comes from, such as the unit's title. */
   source?: ReactNode
   text: string
-}) {
-  const { setup, ask, after } = splitQuestion(text)
+}
+
+/** The quiet line above a question or a recap, with its number and unit. */
+function QuestionPlace({ position, source }: Pick<QuestionTextProps, "position" | "source">) {
+  if (!position && !source) return null
+  return (
+    <p className="mb-1.5 flex min-h-6.5 min-w-0 items-center gap-3 text-[15px] text-muted-foreground md:mb-3">
+      {position ? <span className="shrink-0 tabular-nums">{position}</span> : null}
+      {source ? <span className="min-w-0 truncate">{source}</span> : null}
+    </p>
+  )
+}
+
+/** A recap's title as the page's heading. Longer ones step down in size so they stay readable. */
+export function RecapHeading({ position, source, text }: QuestionTextProps) {
   return (
     <>
-      {position || source ? (
-        <p className="mb-1.5 flex min-h-6.5 min-w-0 items-center gap-3 text-[15px] text-muted-foreground md:mb-3">
-          {position ? <span className="shrink-0 tabular-nums">{position}</span> : null}
-          {source ? <span className="min-w-0 truncate">{source}</span> : null}
-        </p>
-      ) : null}
-      {setup ? <div className="mb-5 text-[17px] md:mb-6 md:text-lg">{plainMarkdownRenderer(setup)}</div> : null}
+      <QuestionPlace position={position} source={source} />
       <h1
         className={cn(
           "font-heading font-semibold break-words text-balance",
-          !ask && "sr-only",
-          ask.length <= 110
+          text.length <= 110
             ? "text-[26px] leading-[1.2] tracking-[-0.024em] md:text-4xl md:leading-[1.2]"
-            : ask.length <= 220
+            : text.length <= 220
               ? "text-[22px] leading-[1.28] tracking-[-0.016em] md:text-[28px] md:leading-[1.28]"
               : "text-lg leading-snug tracking-[-0.01em] text-wrap md:text-[22px]"
         )}
       >
-        {ask ? plainMarkdownRenderer(ask, { inline: true }) : "Question"}
+        {plainMarkdownRenderer(text, { inline: true })}
       </h1>
-      {after ? <div className="mt-4 text-[17px] md:text-lg">{plainMarkdownRenderer(after)}</div> : null}
+    </>
+  )
+}
+
+/**
+ * A question's text. Only its own Markdown sets anything in bold: a question
+ * can have several parts, and picking one out makes the others look less
+ * important.
+ */
+export function QuestionText({ position, source, text }: QuestionTextProps) {
+  return (
+    <>
+      <h1 className="sr-only">Question</h1>
+      <QuestionPlace position={position} source={source} />
+      <div className="text-lg break-words md:text-xl">{plainMarkdownRenderer(text)}</div>
     </>
   )
 }
@@ -105,7 +117,7 @@ export function QuestionView({
   const hint = questionHint(question.type)
   return (
     <>
-      <QuestionHeading
+      <QuestionText
         position={position}
         source={source}
         text={question.type === "cloze" ? clozeDisplayText(question.question) : question.question}

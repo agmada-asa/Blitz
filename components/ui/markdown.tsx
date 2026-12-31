@@ -31,6 +31,7 @@ import {
 import { RollingLabel } from "@/components/motion/rolling-label"
 import { Button } from "@/components/ui/button"
 import {
+  GraphBlockView,
   InteractiveBlockPlaceholder,
   InteractiveBlockView,
   useInteractiveBlocks,
@@ -95,6 +96,8 @@ type RenderOptions = CitationOptions & {
   streaming: boolean
   /** False inside interactive blocks, so nested interactive fences render as plain code. */
   interactive: boolean
+  /** Whether diagrams and graphs are drawn as a printed page would have them, with no source to open; see `examMarkdownRenderer`. */
+  stillFigures?: boolean
   /** Whether each word fades in as it is first drawn, for the part of a reply being written. */
   fading?: boolean
   /** Whether it is drawn inside a button, a label or a heading, which can't hold blocks or stops for the keyboard. */
@@ -609,6 +612,17 @@ export const plainMarkdownRenderer: MarkdownRenderer = nestedMarkdownRenderer({
 })
 
 /**
+ * Renderer for exam questions and their answers. As `plainMarkdownRenderer`,
+ * but it also draws graphs. A figure shows only what a printed paper would, as
+ * its source or exact values could give the answer away.
+ */
+export const examMarkdownRenderer: MarkdownRenderer = nestedMarkdownRenderer({
+  streaming: false,
+  interactive: false,
+  stillFigures: true,
+})
+
+/**
  * Holds one interactive block, and marks it for lesson questions, which quote it whole.
  * @param arriving Whether the reply is being written, when the block settles in where its placeholder was.
  */
@@ -711,12 +725,23 @@ function blocks(tokens: Token[], options: RenderOptions): ReactNode {
           )
           if (rendered !== undefined) return rendered
         }
+        if (options.stillFigures && language === "graph") {
+          const parsed = parseInteractiveBlock(token.lang ?? "", token.text)
+          if (parsed.ok && parsed.block.kind === "graph")
+            return <GraphBlockView key={key} block={parsed.block} still />
+          // As for a diagram: its source would only confuse, or give the answer away.
+          return (
+            <p key={key} className="text-sm text-muted-foreground">
+              This graph could not be drawn.
+            </p>
+          )
+        }
         if (isMathFence(language))
           return <MarkdownMath key={key} text={token.text} display />
         if (language === "mermaid")
           return (
             <MarkdownMermaid key={key} source={token.text}>
-              <CodeBlock code={token.text} language="mermaid" />
+              {options.stillFigures ? null : <CodeBlock code={token.text} language="mermaid" />}
             </MarkdownMermaid>
           )
         // The raw info string, so an unknown language keeps the case it was written in.

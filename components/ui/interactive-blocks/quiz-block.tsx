@@ -1,8 +1,8 @@
 "use client"
 
 /**
- * Renders an inline quiz from a ```quiz Markdown block. What a question sets up, such as a list, code or
- * a formula, is drawn above it as in a lesson, and what is asked is in bold just above the hint.
+ * Renders an inline quiz from a ```quiz Markdown block. The question is drawn as the Markdown it is written
+ * in, like the lesson around it, just above the hint.
  *
  * Single-choice and true-false questions submit as soon as an option is chosen; multiple-answer
  * questions collect a selection and use a `Check answer` button. Cloze, ordering, matching, and code-output
@@ -13,7 +13,7 @@
  * option and Enter checks it, for the quiz that owns the keyboard (see `hooks/use-quiz-shortcuts.ts`).
  * Recorded answers from the provider restore the answered state after a reload.
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import {
   clozeDisplayText,
   gradeQuizAnswer,
@@ -22,7 +22,6 @@ import {
   structuredAnswerReady,
   type QuizBlock,
 } from "@/lib/interactive-blocks"
-import { splitQuestion } from "@/lib/study-question"
 import { cn } from "@/lib/utils"
 import { Fold } from "@/components/motion/fold"
 import { Button } from "@/components/ui/button"
@@ -81,13 +80,7 @@ export function QuizBlockView({
     useInteractiveBlocks()
   const baseId = useId()
   const questionId = `${baseId}-question`
-  const setupId = `${baseId}-setup`
-  const afterId = `${baseId}-after`
   const hintId = `${baseId}-hint`
-  const { setup, ask, after } = useMemo(
-    () => splitQuestion(block.type === "cloze" ? clozeDisplayText(block.question) : block.question),
-    [block.type, block.question]
-  )
   const sectionRef = useRef<HTMLElement>(null)
   const optionsRef = useRef<HTMLDivElement>(null)
   const feedbackRef = useRef<HTMLDivElement>(null)
@@ -205,29 +198,12 @@ export function QuizBlockView({
       data-quiz-id={block.id}
       data-quiz-scope=""
     >
-      {setup ? (
-        <div id={setupId} className="mb-5 text-[17px]">
-          {renderMarkdown(setup)}
-        </div>
-      ) : null}
-      <fieldset
-        className="min-w-0"
-        aria-describedby={[setup && setupId, after && afterId, hintId].filter(Boolean).join(" ")}
-      >
-        <legend className={ask ? "w-full" : "sr-only"}>
-          <span
-            id={questionId}
-            className="block text-lg leading-snug font-semibold tracking-[-0.01em] break-words md:text-xl md:leading-snug"
-          >
-            {ask ? renderMarkdown(ask, { inline: true }) : "Question"}
-          </span>
-        </legend>
-        {after ? (
-          <div id={afterId} className="mt-3 mb-3 text-[17px]">
-            {renderMarkdown(after)}
-          </div>
-        ) : null}
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+      {/* Outside the fieldset, as a legend can't hold a question's lists, code or tables. */}
+      <div id={questionId} className="mb-3 text-[17px] break-words">
+        {renderMarkdown(block.type === "cloze" ? clozeDisplayText(block.question) : block.question)}
+      </div>
+      <fieldset className="min-w-0" aria-labelledby={questionId} aria-describedby={hintId}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p id={hintId} className="text-[15px] text-muted-foreground">
             {quizHints[block.type]}
           </p>

@@ -38,6 +38,7 @@ import type { ModelReply } from "../practice.ts"
 import { loadSavedAiModelSettings } from "./ai-model-settings.ts"
 import { CardChatError } from "./card-chat.ts"
 import { serverConvexClient } from "./convex.ts"
+import { checkExamFigures } from "./exam-figures.ts"
 import { resolveProjectFile } from "./project-files.ts"
 import { runProviderTextTurn } from "./providers/run-text-turn.ts"
 
@@ -323,7 +324,8 @@ export async function runPaperPreparation(
       unitKeys: [...unitIds.keys()],
       hasSolutions,
     })
-    if (!parsed.questions.length)
+    const { questions, dropped } = await checkExamFigures(parsed.questions, context.kind)
+    if (!questions.length)
       throw new ExamRunError(
         context.kind === "past"
           ? "No questions could be read from this paper. Try again."
@@ -335,8 +337,8 @@ export async function runPaperPreparation(
       ...(parsed.title ? { title: parsed.title } : {}),
       ...(parsed.durationMinutes ? { durationMinutes: parsed.durationMinutes } : {}),
       ...(parsed.statedTotalMarks ? { statedTotalMarks: parsed.statedTotalMarks } : {}),
-      questions: parsed.questions.map((question) => storedQuestion(question, unitIds)),
-      rejectedCount: parsed.rejected,
+      questions: questions.map((question) => storedQuestion(question, unitIds)),
+      rejectedCount: parsed.rejected + dropped,
       ...(readFromScan ? { readFromScan: true } : {}),
     })
   } catch (error) {

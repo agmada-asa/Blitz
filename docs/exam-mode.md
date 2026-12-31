@@ -46,8 +46,10 @@ The tab's **Mock exam** panel asks for a mock, and **Add past paper** beside
    and earlier attempts.
    `exam.startAttempt` creates an `examAttempts` row with a deadline, or
    returns the open one. The paper shows every question in order with a
-   countdown. Answers autosave through `exam.saveAnswers` shortly after each
-   change, so a reload or a second tab resumes the same attempt.
+   countdown. Pressing a question's piece of the header's line goes to it, and
+   in the results opens it too. Answers autosave through `exam.saveAnswers`
+   shortly after each change, so a reload or a second tab resumes the same
+   attempt.
 5. **Submit.** `POST /api/practice/exam/submit` calls `exam.submitAttempt`,
    which saves the final answers and marks choice questions in the same Convex
    mutation (`scoreAttempt` in `lib/exam-scoring.ts`). When the countdown
@@ -132,7 +134,8 @@ instead of the action.
 - Each question has an id (`q1`, `q2`, … in paper order, with gaps once a
   question is deleted), the printed number,
   marks (half marks allowed), type (`single-choice`, `multiple-answer`,
-  `true-false`, or `written`), a Markdown prompt (code and LaTeX allowed), a
+  `true-false`, or `written`), a Markdown prompt (code, LaTeX and figures
+  allowed), a
   concept name, and the matched unit when there is one. Choice questions carry
   options, correct option IDs, an explanation, and their learning item. Written
   questions carry a model answer and a mark scheme of key points with marks.
@@ -178,6 +181,18 @@ All prompts and parsers live in `lib/exam.ts` and are covered by
   claim to come from solutions when solutions were uploaded, and duplicate
   prompts are removed. Invalid questions are dropped and counted; at most 60
   questions are kept.
+- **Figures** (`lib/exam-figures.ts`): a prompt, model answer or explanation
+  can hold a ```` ```mermaid ```` or ```` ```graph ```` block. A mock is told to use one
+  where a real paper would; a past paper's own figures are copied only when
+  every part can be seen. `checkExamFigures` (`lib/server/exam-figures.ts`)
+  checks that each can be drawn before the paper is saved: a mock question
+  with a broken one is dropped, and a past paper's keeps a note to look at the
+  original. Class diagrams can't be fully checked outside a browser, so those
+  are kept. `examMarkdownRenderer` draws figures without their source, sliders
+  or the values under the pointer, which could give an answer away, and past
+  paper figures say that they were redrawn.
+- **Written answers** are typed in the chat composer's Markdown field and shown
+  as Markdown in the results. The marker gets the text as it was typed.
 - **Grading** (`buildExamGradingPrompt`, `parseExamGrading`): each written
   answer is sent with its question, mark scheme, and model answer; answers
   share a 60,000 character budget and are marked as untrusted. Grades for
@@ -189,7 +204,9 @@ All prompts and parsers live in `lib/exam.ts` and are covered by
 
 - Scanned papers without selectable text cannot be read; the paper fails with
   a message saying so. There is no OCR yet.
-- Figures are described in words by the model or the question is left out.
+- A figure can be a Mermaid diagram or a graph. Others in a past paper, such as
+  photographs and circuits, are described in words or the question is left out.
+- Answers are typed; there is nowhere to draw one.
 - Multiple-answer choice questions are marked all or nothing, as in drills.
 - Choice-question answers from a past paper without solutions are the model's
   best answer and are labelled as worked out without solutions.

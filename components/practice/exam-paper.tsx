@@ -3,15 +3,18 @@
 /**
  * A timed exam paper being sat: every question on one page, the clock and
  * Submit in the header, and a segment per question that fills once it is
- * answered. Answers save as they change, so a reload resumes where the learner
- * left off, and the paper is submitted when time runs out. Marking happens on
- * the server; this page never sees the answers.
+ * answered and goes to it when pressed. Answers save as they change, so a
+ * reload resumes where the learner left off, and the paper is submitted when
+ * time runs out. Marking happens on the server; this page never sees the
+ * answers.
  */
 
 import { useMutation } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { useEffect, useRef, useState } from "react"
 
+import { COMPOSER_BOX, COMPOSER_TEXT } from "@/components/chat/composer-attachments"
+import { MarkdownField } from "@/components/chat/markdown-field"
 import { PageContainer } from "@/components/page-container"
 import { PageHeader } from "@/components/page-header"
 import { Countdown, useCountdown } from "@/components/study/countdown"
@@ -25,12 +28,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
-import { plainMarkdownRenderer } from "@/components/ui/markdown"
-import { Textarea } from "@/components/ui/textarea"
+import { examMarkdownRenderer } from "@/components/ui/markdown"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { prefersStill } from "@/lib/client/motion"
+import { hasFigure } from "@/lib/exam-figures"
 import { MAX_WRITTEN_ANSWER_CHARS, type ExamAnswer } from "@/lib/exam-scoring"
-import { splitQuestion } from "@/lib/study-question"
 import { cn } from "@/lib/utils"
 
 /** The exam page's data for one paper. */
@@ -50,6 +53,9 @@ type AnswerState = Record<string, AnswerValue>
 
 /** Delay after the last change before answers are saved. */
 const AUTOSAVE_DELAY_MS = 800
+
+/** Room left between the header and a question jumped to, in pixels. */
+const QUESTION_GAP = 24
 
 /**
  * A notice under the header: the header's own width and rounded while the
@@ -97,12 +103,15 @@ function hasAnswer(question: PaperQuestion, value: AnswerValue | undefined): boo
 export function ExamPaper({
   title,
   practiceHref,
+  redrawn,
   questions,
   attempt,
   onSubmitted,
 }: {
   title: string
   practiceHref: string
+  /** Whether its figures were redrawn from a past paper. */
+  redrawn: boolean
   questions: PaperQuestion[]
   attempt: ActiveAttempt
   onSubmitted: (attemptId: Id<"examAttempts">) => void
@@ -117,6 +126,8 @@ export function ExamPaper({
   const [submitError, setSubmitError] = useState("")
   /** Stops the clock and the button from both submitting the paper. */
   const sending = useRef(false)
+  /** The header and any notice under it, which cover the top of the page. */
+  const headerRef = useRef<HTMLDivElement>(null)
   const remaining = useCountdown(attempt.deadlineAt, () => void submit(true))
   const timeUp = remaining === 0
   const locked = submitting || timeUp
@@ -197,9 +208,20 @@ export function ExamPaper({
     setRevision((count) => count + 1)
   }
 
+  /** Brings a question to just below the header, and below any notice under it. */
+  function goToQuestion(questionId: string): void {
+    const heading = document.getElementById(`question-${questionId}`)
+    if (!heading || !headerRef.current) return
+    const below = headerRef.current.getBoundingClientRect().bottom + QUESTION_GAP
+    window.scrollBy({
+      top: heading.getBoundingClientRect().top - below,
+      behavior: prefersStill() ? "auto" : "smooth",
+    })
+  }
+
   return (
     <>
-      <div className="sticky top-(--window-strip) z-30">
+      <div ref={headerRef} className="sticky top-(--window-strip) z-30">
         <PageHeader
           back={{ href: practiceHref, label: "Practice" }}
           title={title}
@@ -222,7 +244,9 @@ export function ExamPaper({
             // Follows the answers and not the scrolling, so a gap stands out before submitting.
             fill: hasAnswer(question, answers[question.id]) ? 1 : 0,
             there: 1,
+            title: `Question ${question.number}`,
           }))}
+          onSegment={goToQuestion}
         />
         {submitError ? (
           <div
@@ -251,6 +275,7 @@ export function ExamPaper({
             <li key={question.id} className="py-9 first:pt-0 last:pb-0 md:py-11">
               <PaperQuestionField
                 question={question}
+                redrawn={redrawn}
                 value={answers[question.id]}
                 locked={locked}
                 onChange={(value) => change(question.id, value)}
@@ -287,15 +312,17 @@ export function ExamPaper({
  * The number, marks and text of a question on a paper, which its editor page
  * shows the same way.
  * @param id Set on the heading and, with `-text`, on the question.
+ * @param redrawn Whether its figures were redrawn from a past paper.
  */
 export function PaperQuestionHeading({
   id,
   question,
+  redrawn,
 }: {
   id: string
+  redrawn: boolean
   question: Pick<PaperQuestion, "number" | "marks" | "prompt">
 }) {
-  const { setup, ask, after } = splitQuestion(question.prompt)
   return (
     <>
       <h2 id={id} className="flex min-h-6.5 flex-wrap items-center gap-x-3 text-[15px] text-muted-foreground">
@@ -303,26 +330,33 @@ export function PaperQuestionHeading({
         <span>{plural(question.marks, "mark")}</span>
       </h2>
       <div id={`${id}-text`} className="mt-1 min-w-0 text-[17px] break-words">
-        {setup ? <div className={cn(ask && "mb-4")}>{plainMarkdownRenderer(setup)}</div> : null}
-        {ask ? (
-          <p className="text-lg leading-snug font-semibold tracking-[-0.01em] text-pretty md:text-xl md:leading-snug">
-            {plainMarkdownRenderer(ask, { inline: true })}
-          </p>
-        ) : null}
-        {after ? <div className="mt-3">{plainMarkdownRenderer(after)}</div> : null}
+        {examMarkdownRenderer(question.prompt)}
       </div>
+      {redrawn ? <RedrawnNote prompt={question.prompt} /> : null}
     </>
+  )
+}
+
+/** Says that a past paper question's figure is a copy, which can have a mistake in it. */
+export function RedrawnNote({ prompt }: { prompt: string }) {
+  if (!hasFigure(prompt)) return null
+  return (
+    <p className="mt-3 text-[15px] text-muted-foreground">
+      Redrawn from the paper. Check it against the original.
+    </p>
   )
 }
 
 /** One question with the answer rows or box that fit its type. */
 function PaperQuestionField({
   question,
+  redrawn,
   value,
   locked,
   onChange,
 }: {
   question: PaperQuestion
+  redrawn: boolean
   value: AnswerValue | undefined
   locked: boolean
   onChange: (value: Partial<AnswerValue>) => void
@@ -347,18 +381,26 @@ function PaperQuestionField({
 
   return (
     <section aria-labelledby={`${id} ${id}-text`}>
-      <PaperQuestionHeading id={id} question={question} />
+      <PaperQuestionHeading id={id} question={question} redrawn={redrawn} />
       {question.type === "written" ? (
         <>
-          <Textarea
-            aria-labelledby={`${id} ${id}-text`}
-            value={value?.text ?? ""}
-            maxLength={MAX_WRITTEN_ANSWER_CHARS}
-            readOnly={locked}
-            onChange={(event) => onChange({ text: event.target.value })}
-            placeholder="Write your answer"
-            className="mt-5 min-h-40 rounded-2xl border-transparent bg-muted px-4 py-3.5 text-[17px] leading-relaxed md:px-5 md:py-4 md:text-[17px] dark:bg-muted"
-          />
+          {/* The same box as a chat's, so formatting shows as it is typed and Enter carries a list on. */}
+          <div
+            className={cn(
+              COMPOSER_BOX,
+              "mt-5 transition-shadow focus-within:ring-3 focus-within:ring-ring/50"
+            )}
+          >
+            <MarkdownField
+              aria-labelledby={`${id} ${id}-text`}
+              value={value?.text ?? ""}
+              maxLength={MAX_WRITTEN_ANSWER_CHARS}
+              readOnly={locked}
+              onChange={(event) => onChange({ text: event.target.value })}
+              placeholder="Write your answer"
+              className={cn(COMPOSER_TEXT, "min-h-36 text-[17px] leading-relaxed md:text-[17px]")}
+            />
+          </div>
           {typed > MAX_WRITTEN_ANSWER_CHARS * 0.8 ? (
             <p className="mt-2 text-[15px] text-muted-foreground tabular-nums">
               {typed} of {MAX_WRITTEN_ANSWER_CHARS} characters
@@ -378,7 +420,7 @@ function PaperQuestionField({
               locked={locked}
               label={`Answer to question ${question.number}`}
               size="large"
-              renderMarkdown={plainMarkdownRenderer}
+              renderMarkdown={examMarkdownRenderer}
               onPick={pick}
             />
           </div>

@@ -23,6 +23,7 @@ import { QuizBlockView } from "@/components/ui/interactive-blocks/quiz-block"
 import { StepsBlockView } from "@/components/ui/interactive-blocks/steps-block"
 import { VizBlockView } from "@/components/ui/interactive-blocks/viz-block"
 
+export { GraphBlockView } from "@/components/ui/interactive-blocks/graph-block"
 export {
   InteractiveBlocksProvider,
   useInteractiveBlocks,

@@ -11,6 +11,7 @@
 import Link from "next/link"
 import type { FunctionReturnType } from "convex/server"
 import { useRef, useState, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { PageContainer, PageList, PageRow, PageTitle, SectionHeading } from "@/components/page-container"
@@ -21,7 +22,8 @@ import { QuestionResult, type ResultTone } from "@/components/study/question-res
 import { Button } from "@/components/ui/button"
 import { LoadingIcon } from "@/components/ui/icon"
 import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options"
-import { plainMarkdownRenderer } from "@/components/ui/markdown"
+import { RedrawnNote } from "@/components/practice/exam-paper"
+import { examMarkdownRenderer, plainMarkdownRenderer } from "@/components/ui/markdown"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import {
@@ -32,6 +34,7 @@ import {
   topicContext,
   topicPrompt,
 } from "@/lib/ask-blitz"
+import { prefersStill } from "@/lib/client/motion"
 import { sameConcept } from "@/lib/exam-scoring"
 import { cn } from "@/lib/utils"
 
@@ -76,6 +79,7 @@ function questionMark(item: ReviewItem): { mark: string; tone: ResultTone } {
 export function ExamResults({
   projectId,
   title,
+  redrawn,
   review,
   practiceHref,
   onRetake,
@@ -84,6 +88,8 @@ export function ExamResults({
 }: {
   projectId: Id<"projects">
   title: string
+  /** Whether its figures were redrawn from a past paper. */
+  redrawn: boolean
   review: Review
   practiceHref: string
   onRetake: () => void
@@ -93,6 +99,8 @@ export function ExamResults({
   const ask = useAskBlitz()
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
+  /** The questions whose rows are open. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const { totals } = review
   const questionsRef = useRef<HTMLOListElement>(null)
   const reading = useReadingProgress(
@@ -100,6 +108,25 @@ export function ExamResults({
     review.items.map(({ id }) => id),
     QUESTION_ID
   )
+
+  /** Opens or closes one question's row. */
+  function setOpen(questionId: string, open: boolean): void {
+    setOpened((current) => {
+      const next = new Set(current)
+      if (open) next.add(questionId)
+      else next.delete(questionId)
+      return next
+    })
+  }
+
+  /** Opens a question and brings it to the top of the page. */
+  function goToQuestion(questionId: string): void {
+    // Opened first, so the page is already long enough to scroll that far.
+    flushSync(() => setOpen(questionId, true))
+    document
+      .getElementById(QUESTION_ID + questionId)
+      ?.scrollIntoView({ block: "start", behavior: prefersStill() ? "auto" : "smooth" })
+  }
 
   /** Asks the server to mark the written answers again. */
   async function retryMarking() {
@@ -215,8 +242,10 @@ export function ExamResults({
             // There is nothing to read about an answer until it has been marked.
             there: item.outcome === "pending" ? 0 : 1,
             ...(lostMarks(item) ? { tone: "bg-warning" } : {}),
+            title: `Question ${item.number}`,
           }))}
           reading={reading}
+          onSegment={goToQuestion}
         />
       }
     >
@@ -319,11 +348,13 @@ export function ExamResults({
                 number={item.number}
                 topic={item.concept}
                 {...questionMark(item)}
+                open={opened.has(item.id)}
+                onOpenChange={(open) => setOpen(item.id, open)}
                 onAsk={
                   lostMarks(item) ? (trigger) => askAboutQuestion(item, trigger) : undefined
                 }
               >
-                <ReviewedQuestion item={item} />
+                <ReviewedQuestion item={item} redrawn={redrawn} />
               </QuestionResult>
             ))}
           </ol>
@@ -380,15 +411,18 @@ function ReviewPart({
 }
 
 /** One question with the learner's answer, the correct or model answer, and feedback. */
-function ReviewedQuestion({ item }: { item: ReviewItem }) {
+function ReviewedQuestion({ item, redrawn }: { item: ReviewItem; redrawn: boolean }) {
   return (
     <>
-      <div className="min-w-0 text-[17px]">{plainMarkdownRenderer(item.prompt)}</div>
+      <div className="min-w-0 text-[17px]">{examMarkdownRenderer(item.prompt)}</div>
+      {redrawn ? <RedrawnNote prompt={item.prompt} /> : null}
       {item.type === "written" ? (
         <>
           <ReviewPart title="Your answer" tone="answer">
             {item.text.trim() ? (
-              <p className="break-words whitespace-pre-wrap">{item.text}</p>
+              // Keeps the spaces typed, since code is often written without a fence. A figure's source
+              // shows too, as it is what the learner wrote.
+              <div className="[&_p]:whitespace-pre-wrap">{plainMarkdownRenderer(item.text)}</div>
             ) : (
               <p>Not answered</p>
             )}
@@ -400,7 +434,7 @@ function ReviewedQuestion({ item }: { item: ReviewItem }) {
           ) : null}
           {item.modelAnswer ? (
             <ReviewPart title="Model answer" tone="model">
-              {plainMarkdownRenderer(item.modelAnswer)}
+              {examMarkdownRenderer(item.modelAnswer)}
             </ReviewPart>
           ) : null}
           {item.markScheme.length ? (
@@ -420,12 +454,12 @@ function ReviewedQuestion({ item }: { item: ReviewItem }) {
               locked
               showLabels
               label={`Answers to question ${item.number}`}
-              renderMarkdown={plainMarkdownRenderer}
+              renderMarkdown={examMarkdownRenderer}
             />
           </div>
           {item.explanation ? (
             <ReviewPart title="Explanation" tone="feedback">
-              {plainMarkdownRenderer(item.explanation)}
+              {examMarkdownRenderer(item.explanation)}
             </ReviewPart>
           ) : null}
         </>

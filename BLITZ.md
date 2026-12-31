@@ -55,8 +55,8 @@ The sidebar has Search first, then four places. On a phone it's the bar at the b
 Study pages have a thin line along the bottom of the header, which shows how far through you are. The full colour is what you've been through, a paler form of it is what's there and waiting for you, and grey is what doesn't exist yet.
 
 - **In a lesson**, each piece is a section and fills as you scroll through it. Grey is a section that isn't written yet, or one you skipped because you know it. Press a piece to go to its section.
-- **In exam results**, each piece is a question and fills as you scroll past it. Amber means you lost marks, and grey is an answer still being marked.
-- **In practice, Review and exams**, a piece fills when you answer its question. In practice and Review it turns amber if the answer was wrong.
+- **In exam results**, each piece is a question and fills as you scroll past it. Amber means you lost marks, and grey is an answer still being marked. Press a piece to open its question.
+- **In practice, Review and exams**, a piece fills when you answer its question. In practice and Review it turns amber if the answer was wrong. In an exam, press a piece to go to its question.
 - **In cards**, it fills up to the card you're on, half when you flip it and the rest when you move on.
 - **In a recording**, it's how much you've played, and grey is the part still being made.
 - **On a project**, each piece is a unit and fills as you're taught it. Grey is a unit with no material.
@@ -184,6 +184,8 @@ Exams are on a project's Practice tab.
 - The box works like the one in chat: you can speak instead of typing, and the model's name chooses which model writes questions. **+** attaches files, and so does dropping them on it. They're added to the project's sources when you send it (to the unit you chose, or to no unit for the whole project), and the exam draws on them.
 - **Add past paper** adds a real paper, with its mark scheme if you have one, so you can sit it here. New mock exams then match the style of your two newest past papers.
 - **Edit questions** lets you correct a question, its answer or its marks before you sit it.
+- Questions can have diagrams and graphs. Blitz redraws the ones in a past paper, so check them against the original. A figure it can't redraw is described in words, or you're told to look at the paper.
+- Written answers take the same formatting as chat, such as lists, **bold** and `code`, and show it as you type.
 - The timer counts down, answers save as you go, and the paper is submitted when time runs out.
 - Results show your score, each topic with the weakest first, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
 - **Ask Blitz** on a question opens a chat about it beside your results, with your answer and how it was marked attached.

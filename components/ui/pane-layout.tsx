@@ -109,7 +109,9 @@ export function PaneLayout({
       data-page=""
       hidden={hidden}
       className={cn(
-        "relative flex min-w-0 flex-col lg:grid lg:h-svh lg:grid-rows-[auto_auto_minmax(0,1fr)] lg:overflow-hidden",
+        // Clipped and not hidden: a hidden overflow can still be scrolled by a script,
+        // so going to something in the page would push the header off the top.
+        "relative flex min-w-0 flex-col lg:grid lg:h-svh lg:grid-rows-[auto_auto_minmax(0,1fr)] lg:overflow-clip",
         // It follows a dragged width, but never leaves the page less than 30rem,
         // even after the window shrinks.
         "[--pane:min(max(384px,var(--side-pane-width,min(36vw,480px))),calc(100%-30rem))]",
