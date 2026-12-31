@@ -14,6 +14,8 @@ export type PendingAsk = SearchAsk & {
   id: string
   /** The saved chat it was being written in. Without one it is for a new chat. */
   chatId?: Id<"workspaceChats">
+  /** Whether the learner typed it, so it comes along to other chats as their own words do. */
+  typed?: boolean
   /** The project the chat belongs to, when search was narrowed to one. */
   project?: { _id: Id<"projects">; title: string }
 }

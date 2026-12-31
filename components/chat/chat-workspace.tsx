@@ -271,7 +271,8 @@ export function ChatWorkspace({
   const composer = useChatComposer({
     inputRef,
     subject: { card: initialCard, passage: initialPassage, project: initialProject },
-    initialPrompt: asked && !asked.send ? asked.text : initialPrompt,
+    initialPrompt: asked && !asked.send && !asked.typed ? asked.text : initialPrompt,
+    initialText: asked?.typed ? asked.text : undefined,
     initialMentions: asked?.mentions,
     initialChatId,
     chatId,
@@ -509,7 +510,7 @@ export function ChatWorkspace({
   /** Names the message being written, for the Chat page to carry on with when this chat is opened there. */
   const holdDraft = (): string | undefined =>
     composer.text.trim()
-      ? holdAsk({ text: composer.text, mentions: composer.mentions, send: false, chatId })
+      ? holdAsk({ text: composer.text, mentions: composer.mentions, send: false, chatId, typed: !composer.untouched })
       : undefined
 
   /** Lists the learner's messages in this chat, to jump to one. */
