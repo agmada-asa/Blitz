@@ -284,9 +284,12 @@ function listPage(client: ConvexHttpClient, projectId: Id<"projects">, cursor: s
   return client.query(api.courseFiles.list, { projectId, cursor })
 }
 
-/** Reads the exams the learner has sat in a module. */
+/** Reads the exams the learner has sat in a module, or none if that fails: the module's files don't depend on them. */
 function satPapers(client: ConvexHttpClient, projectId: Id<"projects">) {
-  return client.query(api.exam.satPapers, { projectId })
+  return client.query(api.exam.satPapers, { projectId }).catch((error: unknown) => {
+    console.warn("The exams sat in a module could not be read for a chat", error)
+    return []
+  })
 }
 
 /** Writes one file's copy from its text in the database. */

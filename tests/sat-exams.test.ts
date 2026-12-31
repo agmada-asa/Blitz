@@ -85,7 +85,8 @@ test("agents read the latest submitted attempt of each exam, and never one still
     examAttempts: [
       { _id: "now", paperId: "sat", status: "in_progress", answers: [{ questionId: "q1", selectedOptionIds: ["a"] }] },
       submitted("second", "sat", "b"),
-      submitted("first", "sat", "a", { awardedMarks: 5, availableMarks: 6 }),
+      submitted("first", "sat", "a", { awardedMarks: 5, availableMarks: 6, gradingStatus: "completed" }),
+      submitted("zeroth", "sat", "a", { awardedMarks: 2, availableMarks: 6, gradingStatus: "failed" }),
       { _id: "open", paperId: "half done", status: "in_progress", answers: [] },
       submitted("old", "gone", "a"),
       submitted("other", "elsewhere", "a"),
@@ -95,8 +96,8 @@ test("agents read the latest submitted attempt of each exam, and never one still
   assert.deepEqual(papers.map(({ id }) => id), ["sat"])
   const [{ about, marked, questions: read }] = papers
   assert.equal(marked, false)
-  assert.match(about, /Result: 0 of 6 marks on attempt 2/)
-  assert.match(about, /Earlier attempts: 5 of 6 marks/)
+  assert.match(about, /Result: 0 of 6 marks on attempt 3/)
+  assert.match(about, /Earlier attempts: 2 of 6 marks \(not all marked\); 5 of 6 marks\n/)
   assert.match(about, /still being marked/)
   assert.match(read[0].text, /^Question 1 \(0 of 2 marks, on Trees\)[\s\S]*Learner's answer: Root[\s\S]*Correct answer: Leaf/)
   assert.match(read[1].text, /^Question 2 \(not marked yet, out of 4, on Heaps\)[\s\S]*Learner's answer: My words/)

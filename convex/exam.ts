@@ -96,6 +96,10 @@ function gradingStatus(attempt: Doc<"examAttempts">, now: number) {
   return { status: attempt.gradingStatus ?? null, error: attempt.gradingError ?? null }
 }
 
+/** Whether an attempt with this grading status has all the marks it will get. */
+const isMarked = (status: Doc<"examAttempts">["gradingStatus"] | null): boolean =>
+  status !== "running" && status !== "failed"
+
 /**
  * Returns why the paper can't be edited or deleted right now (see
  * `ExamChangeLock`). Runs past their lease no longer block.
@@ -981,7 +985,7 @@ export const satPapers = query({
         awarded,
         available,
         /** False while marks are missing: its written answers are being marked, or that failed. */
-        marked: review.gradingStatus !== "running" && review.gradingStatus !== "failed",
+        marked: isMarked(review.gradingStatus),
         about: satExamContext({
           title: paper.title,
           kind: paper.kind,
@@ -991,6 +995,7 @@ export const satPapers = query({
           earlier: earlier.reverse().map((attempt) => ({
             awarded: attempt.awardedMarks ?? 0,
             available: attempt.availableMarks ?? paper.totalMarks ?? 0,
+            marked: isMarked(gradingStatus(attempt, now).status),
           })),
           topics: review.breakdown,
         }),

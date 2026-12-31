@@ -51,11 +51,14 @@ type Exam = {
 }
 
 /** A database holding one module, which counts how many texts were read. */
-function database(module: { title: string; sources: Source[]; exams?: Exam[] }) {
+function database(module: { title: string; sources: Source[]; exams?: Exam[] | Error }) {
   const reads: string[] = []
   const client = {
     query: async (reference: Parameters<typeof getFunctionName>[0], args: Record<string, string>) => {
-      if (getFunctionName(reference) === "exam:satPapers") return module.exams ?? []
+      if (getFunctionName(reference) === "exam:satPapers") {
+        if (module.exams instanceof Error) throw module.exams
+        return module.exams ?? []
+      }
       if (getFunctionName(reference) === "courseFiles:list")
         return args.projectId === "gone"
           ? null
@@ -210,6 +213,24 @@ test("an exam the learner sat is a file to open, listed with its marks and writt
   assert.match(marked.listing, /\(5 of 8 marks, sat/)
   assert.match(await readFile(path, "utf8"), /Marked now/)
   assert.deepEqual((await readdir(folder)).sort(), ["Mock 1-2- Trees results.txt", "a.md.txt"])
+})
+
+test("a module's files are still there when its exams can't be read", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {})
+  const { client } = database({
+    title: "Heavy",
+    sources: [{ id: "h1", filename: "a.md", text: "Notes." }],
+    exams: new Error("Too many bytes read"),
+  })
+  const chat = join(root, "heavy")
+  await mkdir(chat)
+  const files = await prepareCourseFiles(client, {
+    projectIds: ["project-heavy" as Id<"projects">],
+    workspaceDirectory: chat,
+    workingProjectId: undefined,
+  })
+  assert.match(files!.listing, /- a\.md\.txt$/)
+  assert.equal(warn.mock.callCount(), 1)
 })
 
 test("two chats that start together share the work", async () => {

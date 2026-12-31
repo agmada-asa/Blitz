@@ -197,7 +197,7 @@ export type SatExam = {
   /** How marking its written answers stands; null when nothing needed marking. */
   gradingStatus: "running" | "completed" | "failed" | "not_needed" | null
   /** Marks for each attempt before the latest, oldest first. */
-  earlier: ReadonlyArray<{ awarded: number; available: number }>
+  earlier: ReadonlyArray<{ awarded: number; available: number; /** False while marks are missing. */ marked: boolean }>
   /** The latest attempt's topics, weakest first. */
   topics: ReadonlyArray<{ concept: string; awarded: number; available: number }>
 }
@@ -209,7 +209,7 @@ export function satExamContext(exam: SatExam): string {
     `Exam: ${oneLine(exam.title)} (${exam.kind === "mock" ? "mock exam" : "past paper"})`,
     `Result: ${marksText(exam.awarded, exam.available)}${attempts > 1 ? ` on attempt ${attempts}, the latest, which the questions below are from` : ""}`,
     exam.earlier.length
-      ? `Earlier attempts: ${exam.earlier.map(({ awarded, available }) => marksText(awarded, available)).join("; ")}`
+      ? `Earlier attempts: ${exam.earlier.map(({ awarded, available, marked }) => `${marksText(awarded, available)}${marked ? "" : " (not all marked)"}`).join("; ")}`
       : "",
     exam.gradingStatus === "running" ? "Its written answers are still being marked, so the result will change." : "",
     exam.gradingStatus === "failed" ? "Marking its written answers failed, so the result leaves them out." : "",
