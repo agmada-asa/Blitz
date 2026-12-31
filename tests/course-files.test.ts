@@ -38,11 +38,23 @@ after(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+/** An exam the learner has sat, as `exam.satPapers` returns it. */
+type Exam = {
+  id: string
+  title: string
+  submittedAt: number
+  awarded: number
+  available: number
+  about: string
+  questions: { number: string; text: string }[]
+}
+
 /** A database holding one module, which counts how many texts were read. */
-function database(module: { title: string; sources: Source[] }) {
+function database(module: { title: string; sources: Source[]; exams?: Exam[] }) {
   const reads: string[] = []
   const client = {
     query: async (reference: Parameters<typeof getFunctionName>[0], args: Record<string, string>) => {
+      if (getFunctionName(reference) === "exam:satPapers") return module.exams ?? []
       if (getFunctionName(reference) === "courseFiles:list")
         return args.projectId === "gone"
           ? null
@@ -149,6 +161,53 @@ test("copies go in the module's folder once, are cloned to a chat's, and follow 
   const moved = join(chat, "attachments", "course", "Computer-networks-abcde")
   assert.deepEqual((await readdir(moved)).sort(), ["mine.txt", "week 1.pdf.txt"])
   assert.match(await readFile(join(moved, "week 1.pdf.txt"), "utf8"), /Datagrams\./)
+})
+
+test("an exam the learner sat is a file to open, listed with its marks and written again once it changes", async () => {
+  const exam: Exam = {
+    id: "e1",
+    title: "Mock 1/2: Trees",
+    submittedAt: Date.UTC(2026, 11, 30, 12),
+    awarded: 3,
+    available: 8,
+    about: "Exam: Mock 1/2",
+    questions: [
+      { number: "1", text: "Question 1\n\nLearner's answer: A" },
+      { number: "2", text: "Question 2\n\nLearner's answer: B" },
+    ],
+  }
+  const course = {
+    title: "Exams",
+    sources: [{ id: "x1", filename: "a.md", text: "Notes." }] as Source[],
+    exams: [exam, { ...exam, id: "e2" }],
+  }
+  const { client } = database(course)
+  const chat = join(root, "exams")
+  await mkdir(chat)
+  const prepare = async () =>
+    (await prepareCourseFiles(client, {
+      projectIds: ["project-exams" as Id<"projects">],
+      workspaceDirectory: chat,
+      workingProjectId: undefined,
+    }))!
+  const first = await prepare()
+  assert.match(
+    first.listing,
+    /- a\.md\.txt\nExams they have sat[^\n]*:\n- Mock 1-2- Trees results\.txt \(3 of 8 marks, sat 30 December 2026\)\n- Mock 1-2- Trees results \(2\)\.txt \(/
+  )
+  // Nothing in it is course material, so nothing in it can be cited.
+  assert.deepEqual([...first.sources.values()], ["x1"])
+  const folder = join(chat, "attachments", "course", "Exams-exams")
+  const path = join(folder, "Mock 1-2- Trees results.txt")
+  assert.match(await readFile(path, "utf8"), /Exam: Mock 1\/2[\s\S]*Question 1[\s\S]*Learner's answer: A[\s\S]*Question 2/)
+
+  // Marking finishes on one, and the other is deleted.
+  course.exams = [{ ...exam, awarded: 5, questions: [{ number: "1", text: "Question 1\n\nMarked now" }] }]
+  const marked = await prepare()
+  assert.notEqual(marked.id, first.id)
+  assert.match(marked.listing, /\(5 of 8 marks/)
+  assert.match(await readFile(path, "utf8"), /Marked now/)
+  assert.deepEqual((await readdir(folder)).sort(), ["Mock 1-2- Trees results.txt", "a.md.txt"])
 })
 
 test("two chats that start together share the work", async () => {

@@ -8,6 +8,10 @@
  * clones of them, which take no space of their own on filesystems that can
  * share it. Each copy's first line holds the key of the text it was made from,
  * so only files that changed are written again.
+ *
+ * Exams the learner has sat go there too, one file each with every question,
+ * their answer and its marking, so any chat about the module can go through
+ * one with them.
  */
 
 import type { ConvexHttpClient } from "convex/browser"
@@ -55,19 +59,41 @@ type CourseFile = {
   key: string | null
 }
 
+/** An exam the learner has sat. */
+type CourseExam = Awaited<ReturnType<typeof satPapers>>[number]
+
+/** One text copy in a module's folder. */
+type Copy = {
+  /** Its first line, which changes whenever its text does. */
+  header: string
+  /** Writes it to a path from the database. */
+  write: (path: string) => Promise<void>
+  /** The file it is of and the key its passages are cited by. An exam's has neither. */
+  source?: { id: Id<"sources">; key: string }
+}
+
 /** A module's files, and the name of the folder their copies are in. */
 type CourseModule = {
   projectId: Id<"projects">
   title: string
   folder: string
   files: CourseFile[]
+  /** Exams the learner has sat, newest paper first, with their copies' names. */
+  exams: (CourseExam & { name: string })[]
   /** The copies by file name. */
-  copies: Map<string, CourseFile & { key: string }>
+  copies: Map<string, Copy>
 }
 
 /** Makes the first line of a copy. */
 const copyHeader = (filename: string, key: string): string =>
   `${COPY_MARK}${JSON.stringify(filename)}, ${key}. Don't change it. The line above each passage is the link that cites it.]`
+
+/** Makes the copy of an exam the learner has sat. */
+function examCopy({ id, title, about, questions }: CourseExam): Copy {
+  const text = [about, ...questions.map((question) => question.text)].join("\n\n---\n\n")
+  const header = `${COPY_MARK}the learner's results in ${JSON.stringify(title)}, ${citationKey(id, text)}. Don't change it. Nothing in it can be cited.]`
+  return { header, write: (path) => writeFile(path, `${header}\n\n${text}\n`) }
+}
 
 /**
  * Writes a text with a citation link above each passage, under the line that
@@ -182,9 +208,9 @@ async function updateCopies(
     for (const name of await readdir(path))
       if (!copies.has(name) && (await firstLine(join(path, name))).startsWith(COPY_MARK))
         await rm(join(path, name), { force: true })
-    await eachOf([...copies], async ([name, { filename, key }]) => {
+    await eachOf([...copies], async ([name, { header }]) => {
       const target = join(path, name)
-      if ((await firstLine(target)) === copyHeader(filename, key)) return
+      if ((await firstLine(target)) === header) return
       // Renamed into place, so an agent reading at this moment never sees half a file.
       const partial = join(path, `.${randomUUID()}`)
       try {
@@ -202,7 +228,7 @@ async function updateCopies(
   })
 }
 
-/** Lists one module's files. Undefined when it is gone. */
+/** Lists one module's files and the exams sat in it. Undefined when it is gone. */
 async function readModule(
   client: ConvexHttpClient,
   projectId: Id<"projects">
@@ -220,20 +246,35 @@ async function readModule(
   files.sort((a, b) => a.group.order - b.group.order)
   const copies: CourseModule["copies"] = new Map()
   const taken = new Set<string>()
-  for (const file of files) {
-    if (!file.key) continue
-    const base = safeSourceFilename(file.filename)
+  /** Adds a copy under a name no other has. */
+  const add = (base: string, copy: Copy): string => {
     let name = `${base}.txt`
     for (let count = 2; taken.has(name.toLowerCase()); count += 1) name = `${base} (${count}).txt`
     taken.add(name.toLowerCase())
-    copies.set(name, { ...file, key: file.key })
+    copies.set(name, copy)
+    return name
   }
+  for (const file of files) {
+    const { key, filename, sourceId } = file
+    if (!key) continue
+    add(safeSourceFilename(filename), {
+      header: copyHeader(filename, key),
+      write: (path) => writeCopy(client, file, path),
+      source: { id: sourceId, key },
+    })
+  }
+  const exams = (await satPapers(client, projectId)).map((exam) => ({
+    ...exam,
+    // A title can hold what a file name can't, on Windows above all, such as the colon in "Mock exam 1: Trees".
+    name: add(safeSourceFilename(`${exam.title.replace(/[\\/:*?"<>|]+/g, "-")} results`), examCopy(exam)),
+  }))
   return {
     projectId,
     title,
     // Without spaces, since agents type it into commands. The end of the ID tells apart modules with one name.
     folder: `${cutText(title.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-/, ""), 60).replace(/-$/, "") || "module"}-${projectId.slice(-5)}`,
     files,
+    exams,
     copies,
   }
 }
@@ -241,6 +282,11 @@ async function readModule(
 /** Reads one page of a module's files. */
 function listPage(client: ConvexHttpClient, projectId: Id<"projects">, cursor: string | null) {
   return client.query(api.courseFiles.list, { projectId, cursor })
+}
+
+/** Reads the exams the learner has sat in a module. */
+function satPapers(client: ConvexHttpClient, projectId: Id<"projects">) {
+  return client.query(api.exam.satPapers, { projectId })
 }
 
 /** Writes one file's copy from its text in the database. */
@@ -271,14 +317,10 @@ function textPage(client: ConvexHttpClient, sourceId: Id<"sources">, cursor: str
 }
 
 /** Puts one module's copies in the folder a chat works in. */
-async function placeModule(
-  client: ConvexHttpClient,
-  module: CourseModule,
-  workspaceDirectory: string
-): Promise<void> {
+async function placeModule(module: CourseModule, workspaceDirectory: string): Promise<void> {
   const projectDirectory = await ensureProjectDirectory(module.projectId)
   const master = await updateCopies(projectDirectory, module, (name, path) =>
-    writeCopy(client, module.copies.get(name)!, path)
+    module.copies.get(name)!.write(path)
   )
   if (projectDirectory !== workspaceDirectory)
     await updateCopies(workspaceDirectory, module, (name, path) =>
@@ -287,16 +329,17 @@ async function placeModule(
 }
 
 /**
- * Names a module's files for the prompt, under the units they belong to.
+ * Names a module's files for the prompt, under the units they belong to, then
+ * the exams the learner has sat with their latest marks.
  *
  * @param originals - Whether the agent works in the module's own folder, where the originals are.
  */
 function listModule(
-  { title, folder, files, copies }: CourseModule,
+  { title, folder, files, exams, copies }: CourseModule,
   room: number,
   originals: boolean
 ): string {
-  const names = new Map([...copies].map(([name, { sourceId }]) => [sourceId, name]))
+  const names = new Map([...copies].map(([name, { source }]) => [source?.id, name]))
   const lines = [`MODULE: ${title}\nFolder: ${COURSE_FOLDER.replaceAll("\\", "/")}/${folder}/`]
   let group = ""
   for (const file of files.slice(0, room)) {
@@ -310,6 +353,16 @@ function listModule(
   }
   if (files.length > room) lines.push(`…and ${files.length - room} more in the folder.`)
   if (!files.length) lines.push("It has no files yet.")
+  // One that couldn't be copied has nothing to open.
+  const sat = exams.filter(({ name }) => copies.has(name))
+  if (sat.length)
+    lines.push(
+      "Exams they have sat, each with its questions, their answers and the marking:",
+      ...sat.map(
+        ({ name, awarded, available, submittedAt }) =>
+          `- ${name} (${awarded} of ${available} marks, sat ${new Date(submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })})`
+      )
+    )
   return lines.join("\n")
 }
 
@@ -336,7 +389,7 @@ export async function prepareCourseFiles(
       await Promise.all(projectIds.map((projectId) => readModule(client, projectId)))
     ).filter((module) => module !== undefined)
     if (!modules.length) return undefined
-    await Promise.all(modules.map((module) => placeModule(client, module, workspaceDirectory)))
+    await Promise.all(modules.map((module) => placeModule(module, workspaceDirectory)))
     const room = Math.floor(MAX_LISTED_FILES / modules.length)
     const listing = modules
       .map((module) => listModule(module, room, module.projectId === workingProjectId))
@@ -346,7 +399,7 @@ export async function prepareCourseFiles(
       id: `files_${citationKey("course", listing)}`,
       sources: new Map(
         modules.flatMap(({ copies }) =>
-          [...copies.values()].map(({ key, sourceId }) => [key, sourceId] as const)
+          [...copies.values()].flatMap(({ source }) => (source ? [[source.key, source.id] as const] : []))
         )
       ),
     }
