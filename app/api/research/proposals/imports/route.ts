@@ -4,16 +4,10 @@ import { serverConvexClient } from "@/lib/server/convex"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { LearningApiError } from "@/lib/server/learning-api"
+import { requiredResearchId } from "@/lib/server/research-request"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
-
-/** Reads one bounded query identifier. */
-function requiredId(value: string | null, label: string): string {
-  if (!value?.trim() || value.trim().length > 200)
-    throw new LearningApiError(`${label} is invalid`, 400)
-  return value.trim()
-}
 
 /** Returns progress for selected sources without exposing their downloaded text. */
 export async function GET(request: Request): Promise<Response> {
@@ -22,11 +16,11 @@ export async function GET(request: Request): Promise<Response> {
     const result = await serverConvexClient(
       () => new LearningApiError("Research service is unavailable", 503)
     ).query(api.research.listImports, {
-      projectId: requiredId(
+      projectId: requiredResearchId(
         url.searchParams.get("projectId"),
         "Project ID"
       ) as Id<"projects">,
-      requestId: requiredId(url.searchParams.get("requestId"), "Request ID"),
+      requestId: requiredResearchId(url.searchParams.get("requestId"), "Request ID"),
     })
     return Response.json({ imports: result })
   } catch (error) {

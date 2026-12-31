@@ -24,7 +24,7 @@ import {
   createAcpProviderEngine,
   isAcpProvider,
 } from "./providers/acp-providers.ts"
-import { workspaceChatPromptParts } from "./workspace-chat.ts"
+import { workspaceChatPromptParts } from "./workspace-chat-prompt.ts"
 
 /** Most transcript text carried into a new session, in characters. */
 export const MAX_HANDOFF_CHARACTERS = 120_000

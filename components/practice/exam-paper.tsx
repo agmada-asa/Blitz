@@ -34,7 +34,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { prefersStill } from "@/lib/client/motion"
 import { hasFigure } from "@/lib/exam-figures"
 import { MAX_WRITTEN_ANSWER_CHARS, type ExamAnswer } from "@/lib/exam-scoring"
-import { cn } from "@/lib/utils"
+import { cn, plural } from "@/lib/utils"
 
 /** The exam page's data for one paper. */
 type Session = NonNullable<FunctionReturnType<typeof api.exam.paperSession>>
@@ -62,11 +62,6 @@ const QUESTION_GAP = 24
  * header floats, else a full-width strip.
  */
 const NOTICE = "bg-muted px-5 text-[15px] nav-sidebar:mx-(--page-gap) nav-sidebar:rounded-2xl"
-
-/** Joins a count and a noun, adding "s" for anything but one. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
-}
 
 /** Restores saved answers into editable state. */
 function initialAnswers(attempt: ActiveAttempt): AnswerState {

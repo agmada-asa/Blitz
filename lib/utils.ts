@@ -8,6 +8,11 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+/** Joins a count and a noun, adding "s" for anything but one. */
+export function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`
+}
+
 /**
  * Returns a caught error's message for display, or `fallback` when it has
  * none, without exposing an arbitrary thrown value.

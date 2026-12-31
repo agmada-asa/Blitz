@@ -9,13 +9,15 @@ test("spoken requests reject nonboolean flags", () => {
 
 import {
   buildWorkspaceChatPrompt,
+  WORKSPACE_CHAT_CONTINUATION_PROMPT,
+  workspaceChatInstructions,
+  workspaceChatPromptParts,
+} from "../lib/server/workspace-chat-prompt.ts"
+import {
   combineWorkspaceChatContinuation,
   mergeWorkspaceChatReplay,
   parseWorkspaceChatRequest,
   type WorkspaceChatCardContext,
-  WORKSPACE_CHAT_CONTINUATION_PROMPT,
-  workspaceChatInstructions,
-  workspaceChatPromptParts,
 } from "../lib/server/workspace-chat.ts"
 import { newChatFolderId } from "../lib/chat-folder.ts"
 import {

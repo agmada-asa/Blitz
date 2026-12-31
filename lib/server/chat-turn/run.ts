@@ -13,10 +13,8 @@ import type { createChatAgentSession } from "../chat-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
 import { runProviderTextTurn } from "../providers/run-text-turn.ts"
 import { teachTurnSettings, type savedChatReplySelection } from "../teach-turn-settings.ts"
-import {
-  overflowContinuationMessage,
-  type WorkspaceChatRequest,
-} from "../workspace-chat.ts"
+import { overflowContinuationMessage } from "../workspace-chat-prompt.ts"
+import type { WorkspaceChatRequest } from "../workspace-chat.ts"
 import type { NativeImages, TurnImage } from "./attachments.ts"
 import type { TurnCitations } from "./citations.ts"
 import type { createTurnEvents } from "./events.ts"

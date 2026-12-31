@@ -3,10 +3,10 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
-  parseWorkspaceChatRequest,
   workspaceChatContinuationPrompt,
   WORKSPACE_CHAT_CONTINUATION_PROMPT,
-} from "../lib/server/workspace-chat.ts"
+} from "../lib/server/workspace-chat-prompt.ts"
+import { parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
 import {
   hasChatRun,
   pauseAndAwaitChatRun,

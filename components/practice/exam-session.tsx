@@ -37,6 +37,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 import { dayAndTime } from "@/lib/day-groups"
 import { DEFAULT_EXAM_MINUTES } from "@/lib/exam-scoring"
+import { plural } from "@/lib/utils"
 
 /** Lengths offered when a past paper does not state its time. */
 const UNSTATED_LENGTHS = [30, 60, 90, 120] as const
@@ -46,11 +47,6 @@ type Session = NonNullable<FunctionReturnType<typeof api.exam.paperSession>>
 
 /** One submitted attempt in the list of earlier ones. */
 type Attempt = Session["attempts"][number]
-
-/** Joins a count and a noun, adding "s" for anything but one. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
-}
 
 /** The exam pages' header, for every page without a clock or Ask Blitz. */
 function ExamHeader({ practiceHref, actions }: { practiceHref: string; actions?: ReactNode }) {

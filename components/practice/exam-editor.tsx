@@ -45,7 +45,7 @@ import {
   EXAM_MARK_RANGE,
   type ExamQuestionType,
 } from "@/lib/exam-scoring"
-import { cn } from "@/lib/utils"
+import { cn, plural } from "@/lib/utils"
 
 /** The editor's data for one paper. */
 type EditorData = NonNullable<FunctionReturnType<typeof api.exam.editorSession>>
@@ -80,11 +80,6 @@ const FIELD = "h-11 rounded-xl px-3.5 text-base md:text-base"
 
 /** The same for longer text. */
 const TEXT_FIELD = "rounded-xl px-3.5 py-2.5 text-base md:text-base"
-
-/** Joins a count and a noun, adding "s" for anything but one. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
-}
 
 /** Returns the letter printed beside an option: A, B, C, … */
 function letter(index: number): string {

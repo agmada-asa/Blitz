@@ -267,7 +267,6 @@ export async function runResearchProposalStep(
     const handleTurnEvent = (event: CardChatEvent): void => {
       const tool =
         event.type === "activity" &&
-        "notification" in event &&
         event.notification.method === "tool/completed"
           ? researchTool(event.notification.params)
           : undefined

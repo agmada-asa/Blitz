@@ -25,10 +25,8 @@ import {
   compactProviderThread,
   runProviderTextTurn,
 } from "../lib/server/providers/run-text-turn.ts"
-import {
-  overflowContinuationMessage,
-  parseWorkspaceChatRequest,
-} from "../lib/server/workspace-chat.ts"
+import { overflowContinuationMessage } from "../lib/server/workspace-chat-prompt.ts"
+import { parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
 import { workspaceChatFailure } from "../lib/server/workspace-chat-failure.ts"
 import {
   buildTeachPrompt,

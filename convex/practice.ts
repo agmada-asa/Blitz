@@ -101,7 +101,7 @@ export function isPracticeQuestion(item: Doc<"learningItems">): boolean {
 }
 
 /** Loads every concept review in a project, keyed by concept. */
-async function reviewsByConcept(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">) {
+export async function reviewsByConcept(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">) {
   const reviews = await ctx.db
     .query("conceptReviews")
     .withIndex("by_project_dueAt", (q) => q.eq("projectId", projectId))

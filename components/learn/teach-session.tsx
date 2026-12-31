@@ -68,7 +68,9 @@ import { TeachDock, type TeachDockState } from "@/components/learn/teach-dock"
 import { TeachLesson } from "@/components/learn/teach-lesson"
 import { TeachUpdateNotice } from "@/components/learn/teach-update-notice"
 import { sectionSegments, TeachOutlineList } from "@/components/learn/teach-outline"
+import { useLessonCompaction } from "@/components/learn/use-lesson-compaction"
 import { useLessonProgress, type LoadedUnit } from "@/components/learn/use-lesson-progress"
+import { useLessonUpdate } from "@/components/learn/use-lesson-update"
 import { useLessonVoice } from "@/components/learn/use-lesson-voice"
 import { UnitCards } from "@/components/learn/unit-cards"
 import { UnitComplete } from "@/components/learn/unit-complete"
@@ -115,13 +117,7 @@ import { glideToTop } from "@/lib/client/section-reveal"
 import { openShare } from "@/lib/client/share"
 import { sittingStart } from "@/lib/client/teach-sitting"
 import { inlineMathToText } from "@/lib/math-text"
-import {
-  compactTeachSession,
-  createClientMessageId,
-  prewarmTeachSession,
-  sendTeachTurn,
-} from "@/lib/client/teach-turn"
-import { startTeachUpdate } from "@/lib/client/teach-update"
+import { answerTeachQuiz, prewarmTeachSession, sendTeachTurn } from "@/lib/client/teach-turn"
 import { providerThreadFeatures } from "@/lib/provider-thread-features"
 import { linkedWordsMatcher } from "@/lib/search"
 import { receivedLessonIntro } from "@/lib/share/words"
@@ -133,10 +129,7 @@ import {
   teachJumpMessage,
   type TeachRedoStyle,
 } from "@/lib/teach"
-import { arrangeTeachReplacements, isTeachUpdateRunning } from "@/lib/teach-updates"
-
-/** How long a Compact now request holds a session, matching the server's lease. */
-const COMPACTION_LEASE_MS = 5 * 60 * 1_000
+import { arrangeTeachReplacements } from "@/lib/teach-updates"
 
 /** How long after something is sent the button says the tutor is on it, in milliseconds. */
 const WAITING_AFTER_MS = 350
@@ -269,8 +262,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const foundTimer = useRef<number | undefined>(undefined)
   const abortRef = useRef<AbortController | undefined>(undefined)
   const prewarmedRef = useRef<string | undefined>(undefined)
-  const [compactRequested, setCompactRequested] = useState(false)
-  const [compactError, setCompactError] = useState("")
 
   // Opens the unit's session, creating it on first visit or after a restart.
   const sessionChatId = unit.teach?.chatId
@@ -297,44 +288,17 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
   const running = chat?.status === "running" || (sending && waiting)
   const lastAssistantId = messages.findLast((message) => message.role === "assistant")?.id
   const features = providerThreadFeatures(chat?.providerId)
-  const compacting =
-    compactRequested ||
-    Boolean(chat?.compactingSince && chat.compactingSince > now - COMPACTION_LEASE_MS)
+  const { compacting, compactError, compactNow } = useLessonCompaction(activeChatId, chat, now)
   const hasReadableMaterial = unit.sources.some((source) => source.hasText)
-  const lessonUpdate = unit.teach?.update ?? null
-  const updating = isTeachUpdateRunning(lessonUpdate?.run, now)
-  const [startingUpdate, setStartingUpdate] = useState(false)
-  const [updateStartError, setUpdateStartError] = useState<string | null>(null)
-
-  /** Starts updating the lesson from its new files; progress arrives from Convex. */
-  const updateLesson = useCallback(async () => {
-    setStartingUpdate(true)
-    setUpdateStartError(null)
-    setUpdateStartError(await startTeachUpdate(String(unit.id)))
-    setStartingUpdate(false)
-  }, [unit.id])
-
-  const dismissTeachUpdate = useMutation(api.teachUpdates.dismissFailure)
-  const [dismissingUpdate, setDismissingUpdate] = useState(false)
-
-  /**
-   * Clears the update error: one that only this page saw (the update could
-   * not start) and any failed update saved on the lesson. If clearing the
-   * saved one fails, its error stays and says so.
-   */
-  const dismissUpdateError = useCallback(async () => {
-    setUpdateStartError(null)
-    const run = lessonUpdate?.run
-    if (run?.status !== "failed") return
-    setDismissingUpdate(true)
-    try {
-      await dismissTeachUpdate({ unitId: unit.id, startedAt: run.startedAt })
-    } catch {
-      setUpdateStartError("This message could not be dismissed. Try again.")
-    } finally {
-      setDismissingUpdate(false)
-    }
-  }, [dismissTeachUpdate, lessonUpdate?.run, unit.id])
+  const {
+    lessonUpdate,
+    updating,
+    startingUpdate,
+    updateStartError,
+    updateLesson,
+    dismissingUpdate,
+    dismissUpdateError,
+  } = useLessonUpdate(unit, now)
 
   // Starts the reply provider while the session opens, so the first reply
   // comes sooner. The server prewarms only a session with no thread yet.
@@ -577,16 +541,6 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     if (!response?.ok) setError("The reply could not be paused. Try again.")
   }, [activeChatId, messages])
 
-  /** Compacts the session's context now, from the context sheet. */
-  const compactNow = useCallback(async () => {
-    if (!activeChatId || compacting) return
-    setCompactRequested(true)
-    setCompactError("")
-    const failure = await compactTeachSession(activeChatId)
-    setCompactRequested(false)
-    if (failure) setCompactError(failure)
-  }, [activeChatId, compacting])
-
   /** Scores a lesson quiz on the server and records it as study evidence. */
   const answerQuiz = useCallback(
     async (
@@ -596,29 +550,13 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
       confidence?: "guess"
     ) => {
       if (!activeChatId) return null
-      const response = await fetch("/api/teach/answer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chatId: activeChatId,
-          messageId,
-          quizId: block.id,
-          selectedOptionIds,
-          clientEventId: createClientMessageId(),
-          ...(confidence ? { confidence } : {}),
-        }),
+      return answerTeachQuiz({
+        chatId: activeChatId,
+        messageId,
+        quizId: block.id,
+        selectedOptionIds,
+        confidence,
       })
-      const payload = (await response.json().catch(() => null)) as {
-        correct?: unknown
-        error?: unknown
-      } | null
-      if (!response.ok || typeof payload?.correct !== "boolean")
-        throw new Error(
-          typeof payload?.error === "string"
-            ? payload.error
-            : "Your answer could not be saved."
-        )
-      return { correct: payload.correct }
     },
     [activeChatId]
   )

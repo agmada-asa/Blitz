@@ -20,8 +20,8 @@ import { readTaughtLesson, withoutCitationLabels } from "../../refresh.ts"
 import { CardChatError } from "../card-chat.ts"
 import { labFolderPath, readLabManifest } from "../labs/app-folders.ts"
 import { readLabText } from "../labs/app-text.ts"
+import { chatSearches } from "../workspace-chat-prompt.ts"
 import {
-  chatSearches,
   MAX_WORKSPACE_CHAT_ATTACHMENT_CHARACTERS,
   type WorkspaceChatInlineAttachment,
   type WorkspaceChatRequest,

@@ -3,9 +3,9 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import {
   buildWorkspaceChatPrompt,
-  parseWorkspaceChatRequest,
   workspaceChatInstructions,
-} from "../lib/server/workspace-chat.ts"
+} from "../lib/server/workspace-chat-prompt.ts"
+import { parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
 import { closestPassagesPrompt } from "../lib/citations.ts"
 import type { Id } from "../convex/_generated/dataModel.js"
 

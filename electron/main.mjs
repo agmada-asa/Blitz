@@ -279,10 +279,6 @@ function assertTrustedSender(event) {
 
 /** Registers the bounded, project-scoped native IPC handlers. */
 function registerIpc() {
-  ipcMain.handle("desktop:service-status", (event) => {
-    assertTrustedSender(event)
-    return services?.snapshot() ?? {}
-  })
   ipcMain.handle("desktop:open-file", async (event, { projectId, path }) => {
     assertTrustedSender(event)
     const file = await assertProjectPath(projectId, path)

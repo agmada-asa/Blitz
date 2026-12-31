@@ -6,7 +6,6 @@ declare global {
   interface Window {
     /** Present only inside the sandboxed local Electron renderer. */
     blitzDesktop?: {
-      getServiceStatus: () => Promise<Record<string, string>>
       openFile: (projectId: string, path: string) => Promise<string>
       revealFile: (projectId: string, path: string) => Promise<string>
       /** Opens the Mac's share menu for a `.blitz` file that was just made. Absent on other systems and in older apps. */

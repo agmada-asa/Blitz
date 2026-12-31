@@ -131,7 +131,6 @@ export function QuestionView({
           locked={locked}
           pending={pending}
           cue={cue}
-          size="large"
           onPick={onPick}
           onChange={onChange}
         />
@@ -140,33 +139,25 @@ export function QuestionView({
   )
 }
 
-/** Does nothing; stands in for changes to an answer that is only being shown. */
-function ignore(): void {}
-
 /** The options, blanks or rows a question is answered with, in the form its type needs. */
 function AnswerControls({
   question,
   answer,
   checked,
-  locked = false,
-  pending = false,
+  locked,
+  pending,
   cue,
-  size,
-  showLabels = false,
-  onPick = ignore,
-  onChange = ignore,
+  onPick,
+  onChange,
 }: {
   question: StudyQuestion
   answer: string[]
   checked?: CheckedAnswer
-  locked?: boolean
-  pending?: boolean
+  locked: boolean
+  pending: boolean
   cue?: AnswerCue
-  size: "default" | "large"
-  /** Writes whose answer each marked option is, for past questions. */
-  showLabels?: boolean
-  onPick?: (optionId: string) => void
-  onChange?: (answer: string[]) => void
+  onPick: (optionId: string) => void
+  onChange: (answer: string[]) => void
 }) {
   const idBase = useId()
   if (
@@ -183,9 +174,8 @@ function AnswerControls({
         locked={locked || Boolean(checked)}
         pending={pending}
         cue={cue}
-        showLabels={showLabels}
         label={questionHint(question.type) ?? "Answer options"}
-        size={size}
+        size="large"
         renderMarkdown={plainMarkdownRenderer}
         onPick={onPick}
       />
@@ -203,43 +193,6 @@ function AnswerControls({
         renderMarkdown={plainMarkdownRenderer}
         idBase={idBase}
       />
-    </div>
-  )
-}
-
-/**
- * A question that has been marked, as shown inside a list of results: its
- * text, the learner's answer beside the right one, and the explanation.
- */
-export function PastQuestion({
-  question,
-  answer,
-  checked,
-}: {
-  question: StudyQuestion
-  answer: string[]
-  checked: CheckedAnswer
-}) {
-  return (
-    <>
-      <PastQuestionText question={question} />
-      <div className="mt-3">
-        <AnswerControls question={question} answer={answer} checked={checked} size="default" showLabels />
-      </div>
-      {checked.explanation ? (
-        <div className="mt-4 text-base">{plainMarkdownRenderer(checked.explanation)}</div>
-      ) : null}
-    </>
-  )
-}
-
-/** A past question's text at reading size. */
-export function PastQuestionText({ question }: { question: StudyQuestion }) {
-  return (
-    <div className="text-[17px]">
-      {plainMarkdownRenderer(
-        question.type === "cloze" ? clozeDisplayText(question.question) : question.question
-      )}
     </div>
   )
 }

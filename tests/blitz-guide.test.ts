@@ -5,7 +5,7 @@ import { existsSync } from "node:fs"
 import test from "node:test"
 
 import { BLITZ_GUIDE_PATH, BLITZ_GUIDE_PROMPT, readBlitzGuide } from "../lib/server/blitz-guide.ts"
-import { workspaceChatInstructions } from "../lib/server/workspace-chat.ts"
+import { workspaceChatInstructions } from "../lib/server/workspace-chat-prompt.ts"
 
 test("the guide exists where the prompt says it is", async () => {
   assert.ok(existsSync(BLITZ_GUIDE_PATH), `missing ${BLITZ_GUIDE_PATH}`)

@@ -11,9 +11,9 @@ import test from "node:test"
 
 import {
   buildWorkspaceChatPrompt,
-  parseWorkspaceChatRequest,
   workspaceChatInstructions,
-} from "../lib/server/workspace-chat.ts"
+} from "../lib/server/workspace-chat-prompt.ts"
+import { parseWorkspaceChatRequest } from "../lib/server/workspace-chat.ts"
 
 test("parseWorkspaceChatRequest accepts valid annotations", () => {
   const result = parseWorkspaceChatRequest({

@@ -1,4 +1,9 @@
-/** Persists general Blitz chats, messages, attachments, and streaming progress. */
+/**
+ * Persists general Blitz chats, messages, attachments, and streaming progress.
+ * Every function the app calls on a chat is registered here; branching and
+ * editing (`chatBranches.ts`), deletion (`chatDeletion.ts`) and the runtime
+ * threads behind chats (`runtimeThreads.ts`) do their work in files of their own.
+ */
 
 import { internal } from "./_generated/api"
 import {
@@ -8,10 +13,9 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server"
-import type { Doc, Id, TableNames } from "./_generated/dataModel"
-import { ConvexError, v } from "convex/values"
+import type { Doc, Id } from "./_generated/dataModel"
+import { ConvexError, v, type ObjectType } from "convex/values"
 import { AUTO_AI_MODEL } from "../lib/ai-model-settings"
-import { chatAutonomy } from "../lib/chat-access"
 import { cutText } from "../lib/cut-text"
 import {
   MAX_PROVIDER_ACTIVITY_DETAIL,
@@ -21,7 +25,7 @@ import {
 import { isHandoffReason } from "../lib/provider-handoff"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { addTurnNotice } from "../lib/turn-notices"
-import { branchedVizVersions, vizAttachmentError, vizAttachmentPage, vizPages } from "../lib/viz-pages"
+import { vizAttachmentError } from "../lib/viz-pages"
 import {
   boundedText,
   CHAT_HEARTBEAT_MS,
@@ -33,133 +37,30 @@ import {
   titleForMessage,
   turnIsStale,
 } from "./chatFields"
-import { chatAccessFor, newChatAccess } from "./ai_provider_settings"
+import { chatAccessFor } from "./ai_provider_settings"
+import { branchChat, takeBackForEdit } from "./chatBranches"
+import { deletionPlan, planChat, runDeletion } from "./chatDeletion"
 import { startChatTurn } from "./chatTurns"
+import {
+  adoptThread,
+  dropPreparedSection,
+  queueRuntimeThreadRename,
+  releaseThread,
+  renameCopiedTurns,
+} from "./runtimeThreads"
 import {
   contextUsageFields,
   providerEventFields,
   turnNoticeFields,
 } from "./teachFields"
-import { chatVizStates } from "./vizStates"
 
 /** Maximum assistant reply retained for one persisted message. */
 export const MAX_REPLY_LENGTH = 250_000
-/** Maximum messages copied into a user-created chat branch. */
-const MAX_BRANCH_MESSAGES = 200
-/** Maximum attachments copied into a user-created chat branch. */
-const MAX_BRANCH_ATTACHMENTS = 100
 /** Compactions kept on one chat; older records are dropped. */
 const MAX_CONTEXT_COMPACTIONS = 20
 
-/** Runtimes whose threads can be renamed and deleted from here. OpenCode cannot. */
-const TIDY_PROVIDERS = new Set(["codex", "claude-code"])
-
-/** Longest title given to a runtime thread. */
-const RUNTIME_TITLE_CHARS = 120
-
 /** Failed attempts after which a runtime thread job is dropped. */
 const MAX_RUNTIME_JOB_ATTEMPTS = 3
-
-/** Returns the Codex or Claude Code thread a chat runs on, if it has one. */
-function runtimeThreadOf(
-  chat: Partial<Doc<"workspaceChats">>
-): { providerId: string; threadId: string } | undefined {
-  const providerId = persistedChatProvider(chat)
-  const threadId = chat.providerSessionId || chat.codexThreadId
-  return providerId && threadId && TIDY_PROVIDERS.has(providerId)
-    ? { providerId, threadId }
-    : undefined
-}
-
-/** Removes every queued job for one runtime thread. */
-async function clearRuntimeThreadJobs(
-  ctx: MutationCtx,
-  threadId: string,
-  kind?: "rename" | "delete"
-): Promise<void> {
-  const jobs = await ctx.db
-    .query("runtimeThreadJobs")
-    .withIndex("by_thread", (index) => index.eq("threadId", threadId))
-    .take(50)
-  for (const job of jobs)
-    if (!kind || job.kind === kind) await ctx.db.delete(job._id)
-}
-
-/**
- * Queues giving a chat's runtime thread the chat's title, so the Codex and
- * Claude apps show it instead of the first prompt. A newer title replaces a
- * queued one. Does nothing for a chat without a Codex or Claude Code thread.
- */
-async function queueRuntimeThreadRename(
-  ctx: MutationCtx,
-  chat: Doc<"workspaceChats">
-): Promise<void> {
-  const thread = runtimeThreadOf(chat)
-  if (!thread || !chat.title.trim()) return
-  await clearRuntimeThreadJobs(ctx, thread.threadId, "rename")
-  // A Teach session and a project agent run in the project's folder, and a
-  // branch in the folder of the chat it was branched from.
-  const projectId =
-    chat.purpose === "teach" ? chat.projectId : chat.workingProjectId
-  await ctx.db.insert("runtimeThreadJobs", {
-    kind: "rename",
-    ...thread,
-    chatId: chat.workspaceFolderId ?? chat._id,
-    ...(projectId ? { projectId } : {}),
-    title: chat.title.trim().slice(0, RUNTIME_TITLE_CHARS),
-    attempts: 0,
-    createdAt: Date.now(),
-  })
-}
-
-/**
- * Queues deleting a removed chat's runtime threads, so its sessions do not
- * stay behind in the Codex or Claude app: the chat's own thread, the one a
- * usage-limit handoff left waiting to be carried over, and the one an edited
- * message left behind. Pending renames are dropped. Shared with project
- * deletion in `convex/projects.ts`.
- */
-export async function queueRuntimeThreadDeletion(
-  ctx: MutationCtx,
-  chat: Partial<Doc<"workspaceChats">>
-): Promise<void> {
-  const handoff = chat.providerHandoff
-  const threads = [
-    runtimeThreadOf(chat),
-    handoff?.fromSessionId && TIDY_PROVIDERS.has(handoff.fromProviderId)
-      ? { providerId: handoff.fromProviderId, threadId: handoff.fromSessionId }
-      : undefined,
-    chat.replacedThread,
-  ]
-  for (const thread of threads) {
-    if (!thread) continue
-    await clearRuntimeThreadJobs(ctx, thread.threadId)
-    await ctx.db.insert("runtimeThreadJobs", {
-      kind: "delete",
-      ...thread,
-      attempts: 0,
-      createdAt: Date.now(),
-    })
-  }
-}
-
-/**
- * Throws away the section written ahead for a lesson, with the session it was
- * written in. Does nothing for a chat without one.
- */
-export async function dropPreparedSection(
-  ctx: MutationCtx,
-  chatId: Id<"workspaceChats">
-): Promise<void> {
-  const sections = await ctx.db
-    .query("preparedSections")
-    .withIndex("by_chat", (index) => index.eq("chatId", chatId))
-    .take(10)
-  for (const { _id, providerId, providerSessionId } of sections) {
-    await queueRuntimeThreadDeletion(ctx, { providerId, providerSessionId })
-    await ctx.db.delete(_id)
-  }
-}
 
 /** Lists the oldest runtime thread jobs for the background worker. */
 export const runtimeThreadJobs = query({
@@ -206,12 +107,6 @@ const FAILURE_REASON_PATTERN = /^[a-z][a-z0-9-]{0,63}$/
 
 /** Bounds the stored diagnostic so a verbose provider error stays small. */
 const MAX_FAILURE_DETAIL_LENGTH = 500
-
-/** Adds a compact branch marker without exceeding the chat title bound. */
-function titleForBranch(title: string): string {
-  const suffix = " · branch"
-  return `${cutText(title, 64 - suffix.length).trimEnd()}${suffix}`
-}
 
 /** Returns chat summaries in most-recently-active order for the history sidebar. */
 export const list = query({
@@ -471,164 +366,6 @@ export const setArchived = mutation({
     })
   },
 })
-
-/** Most rows a deletion reads from one index; a larger group refuses the whole deletion. */
-const DELETE_GROUP_LIMIT = 2_000
-/** Most rows one deletion removes, kept well inside Convex's per-transaction limits. */
-const DELETE_TOTAL_LIMIT = 8_000
-
-/**
- * Rows one atomic deletion will remove, gathered before anything is written so
- * an oversized chat or project is refused whole instead of deleted in part.
- * Shared with project deletion in `convex/projects.ts`.
- */
-export type DeletionPlan = {
-  /** Learner-facing reason given when the deletion is over a limit. */
-  refusal: string
-  /** Learner-facing reason given when a planned chat's reply is still starting. */
-  starting: string
-  /** Every planned row; a set, so a row reached twice is deleted once. */
-  rows: Set<Id<TableNames>>
-  /** Planned chats, whose runtime threads are queued for deletion. */
-  chats: Doc<"workspaceChats">[]
-}
-
-/**
- * Starts an empty deletion plan that refuses with `refusal` when it grows too
- * large, and with `starting` when a chat it plans is still opening its
- * runtime thread (see `awaitingThreadBind`).
- */
-export function deletionPlan(
-  refusal: string,
-  starting = "This chat's reply is still starting. Try again in a few seconds."
-): DeletionPlan {
-  return { refusal, starting, rows: new Set(), chats: [] }
-}
-
-/**
- * Whether a chat's live turn may have opened a Codex or Claude Code thread
- * whose ID `bindTurn` has not saved yet. Deletion can only clean up the
- * threads a chat records, and a bind that arrives after the chat is gone is
- * rejected, so deleting now would leave that thread behind in the runtime's
- * app. Provider IDs from the turn handler are never trusted for cleanup on
- * their own, so the deletion waits for the bind instead.
- *
- * A turn counts as unbound until its reply records a provider turn ID, and
- * while the chat has no saved thread or still waits on a branch's fork or a
- * handoff, which `bindTurn` clears. A turn that `turnIsStale` is
- * treated as dead, so a chat stranded before its bind can still be deleted.
- */
-async function awaitingThreadBind(
-  ctx: Pick<MutationCtx, "db">,
-  chat: Doc<"workspaceChats">,
-  now: number
-): Promise<boolean> {
-  if (
-    chat.status !== "running" ||
-    !chat.activeMessageId ||
-    // Other runtimes' threads are never tidied, so there is nothing to wait for.
-    (chat.providerId !== undefined && !TIDY_PROVIDERS.has(chat.providerId))
-  )
-    return false
-  const active = await ctx.db.get(chat.activeMessageId)
-  if (!active || active.status !== "running" || turnIsStale(chat, active, now))
-    return false
-  const turnBound =
-    active.providerTurnId !== undefined || active.codexTurnId !== undefined
-  const threadSaved = Boolean(chat.providerSessionId || chat.codexThreadId)
-  return (
-    !turnBound ||
-    !threadSaved ||
-    chat.forkSource !== undefined ||
-    chat.providerHandoff !== undefined
-  )
-}
-
-/**
- * Reads one indexed group and plans all of it.
- *
- * @returns The planned rows, so callers can follow what they own.
- * @throws ConvexError with the plan's refusal when the group or the plan is
- *   over its limit. Nothing has been written yet, so the mutation rolls back.
- */
-export async function planRows<Row extends { _id: Id<TableNames> }>(
-  plan: DeletionPlan,
-  query: { take(count: number): Promise<Row[]> }
-): Promise<Row[]> {
-  const group = await query.take(DELETE_GROUP_LIMIT + 1)
-  const added = group.filter((row) => !plan.rows.has(row._id)).length
-  if (
-    group.length > DELETE_GROUP_LIMIT ||
-    plan.rows.size + added > DELETE_TOTAL_LIMIT
-  )
-    throw new ConvexError(plan.refusal)
-  for (const row of group) plan.rows.add(row._id)
-  return group
-}
-
-/**
- * Plans a chat with its messages, context attachments and page states. Its uploads are
- * purged once the deletion commits (`purgeChatUploads`).
- *
- * @throws ConvexError with the plan's `starting` reason while the chat's reply
- *   is still opening a runtime thread, so the whole deletion is refused.
- */
-export async function planChat(
-  ctx: MutationCtx,
-  plan: DeletionPlan,
-  chat: Doc<"workspaceChats">
-): Promise<void> {
-  if (await awaitingThreadBind(ctx, chat, Date.now()))
-    throw new ConvexError(plan.starting)
-  const chatId = chat._id
-  // The chat row counts toward the limit like its children.
-  await planRows(plan, { take: async () => [chat] })
-  plan.chats.push(chat)
-  await planRows(
-    plan,
-    ctx.db
-      .query("workspaceChatMessages")
-      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-  )
-  await planRows(
-    plan,
-    ctx.db
-      .query("workspaceChatAttachments")
-      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-  )
-  await planRows(
-    plan,
-    ctx.db
-      .query("receivedLessonParts")
-      .withIndex("by_chat_section", (index) => index.eq("chatId", chatId))
-  )
-  await planRows(
-    plan,
-    ctx.db
-      .query("vizStates")
-      .withIndex("by_chat_key", (index) => index.eq("chatId", chatId))
-  )
-}
-
-/**
- * Queues runtime thread cleanup and the upload purge for the planned chats,
- * then deletes every planned row.
- */
-export async function runDeletion(
-  ctx: MutationCtx,
-  plan: DeletionPlan
-): Promise<void> {
-  for (const chat of plan.chats) {
-    await queueRuntimeThreadDeletion(ctx, chat)
-    await dropPreparedSection(ctx, chat._id)
-  }
-  for (const id of plan.rows) await ctx.db.delete(id)
-  if (plan.chats.length)
-    await ctx.scheduler.runAfter(0, internal.workspaceChats.purgeChatUploads, {
-      chatIds: plan.chats.map((chat) => chat._id),
-      cursor: null,
-    })
-}
 
 /** Upload records read per purge step; each can hold up to 500 KB of text. */
 const CHAT_UPLOAD_PURGE_BATCH = 16
@@ -935,429 +672,60 @@ export const startTurn = mutation({
   },
 })
 
-/**
- * Finds the runtime session to copy so that a conversation carries on from one
- * of its replies, instead of replaying the transcript.
- *
- * @param sessionId - The session that reply was written in.
- * @param reply - The last reply to keep; one that stopped early can't be copied through.
- * @returns The copy to make, or undefined when the transcript has to be replayed.
- */
-function forkThrough(
-  chat: Doc<"workspaceChats">,
-  sessionId: string | undefined,
-  reply: Doc<"workspaceChatMessages"> | undefined
-): Doc<"workspaceChats">["forkSource"] {
-  const provider = persistedChatProvider(chat)
-  const throughTurnId = reply?.providerTurnId ?? reply?.codexTurnId
-  return provider &&
-    sessionId &&
-    throughTurnId &&
-    reply?.status === "completed" &&
-    providerThreadFeatures(provider).fork
-    ? { sessionId, throughTurnId }
-    : undefined
-}
-
-/**
- * Takes a chat back to just before one of the learner's messages, which an
- * edited version is about to replace. The message and everything after it go,
- * with what was attached to them and what later replies did to interactive
- * pages. Files, links, cards and projects sent with the message stay with its
- * edited version. The browser sends its mentions again, and its pages if it
- * still knows of any use of them; a page it doesn't send stays as it was. Quiz
- * answers, saved questions and labs from the replies that go are kept.
- *
- * The next turn copies the chat's runtime session from before the message, or
- * replays what is left of the transcript, so the model doesn't remember what
- * was removed.
- *
- * @param edited - The edited message: its ID, which the kept attachments move to, and what it brings.
- * @returns Whether the message was the first, and the chat still had its words for a title.
- * @throws When there is no such message, it isn't the learner's, or it is in a lesson.
- */
-async function takeBackForEdit(
-  ctx: MutationCtx,
-  chatId: Id<"workspaceChats">,
-  messageId: Id<"workspaceChatMessages">,
-  edited: { clientMessageId: string; attachments: readonly { text?: string }[] }
-): Promise<{ titled: boolean }> {
-  const chat = await ctx.db.get(chatId)
-  const messages = await ctx.db
-    .query("workspaceChatMessages")
-    .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-    .order("asc")
-    .collect()
-  const targetIndex = messages.findIndex((message) => message._id === messageId)
-  const target = messages[targetIndex]
-  if (!chat || !target) throw new Error("That message is no longer in this chat")
-  if (target.role !== "user") throw new Error("Only your own messages can be edited")
-  if (chat.purpose === "teach") throw new Error("Messages in a lesson can't be edited")
-  const kept = messages.slice(0, targetIndex)
-  const removed = messages.slice(targetIndex)
-
-  const removedIds = new Set(removed.map((message) => message.clientMessageId))
-  const attachments = await ctx.db
-    .query("workspaceChatAttachments")
-    .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-    .collect()
-  const sentWithIt = attachments.filter(
-    (attachment) => attachment.clientMessageId === target.clientMessageId
-  )
-  const titled = targetIndex === 0 && chat.title === titleForMessage(target.content, sentWithIt)
-  /** Whether the edited message brings anything that only a replayed transcript sends. */
-  let bringsContext = false
-  const sentAgain = new Set(edited.attachments.map(({ text }) => vizAttachmentPage(text)))
-  for (const attachment of attachments) {
-    if (!removedIds.has(attachment.clientMessageId)) continue
-    const page = vizAttachmentPage(attachment.text)
-    if (
-      attachment.clientMessageId === target.clientMessageId &&
-      !attachment.mention &&
-      !(page !== undefined && sentAgain.has(page))
-    ) {
-      await ctx.db.patch(attachment._id, {
-        clientMessageId: edited.clientMessageId,
-        createdAt: Date.now(),
-      })
-      // An attached project is searched again on every turn.
-      if (attachment.kind !== "project") bringsContext = true
-    } else await ctx.db.delete(attachment._id)
-  }
-
-  // Pages go back to how the replies that are left made them, keeping the learner's place.
-  const states = await chatVizStates(ctx, chatId)
-  if (states.length) {
-    const versions = branchedVizVersions(pagesOf(messages), pagesOf(kept))
-    for (const { _id, key, version: saved } of states) {
-      const version = versions(key, saved)
-      if (version === undefined) await ctx.db.delete(_id)
-      else if (version !== saved) await ctx.db.patch(_id, { version })
-    }
-  }
-  for (const message of removed) await ctx.db.delete(message._id)
-
-  const provider = persistedChatProvider(chat)
-  // An edit whose turn never reached the runtime leaves the thread from before it, which still fits.
-  const thread = runtimeThreadOf(chat) ?? chat.replacedThread
-  const forkSource =
-    bringsContext || thread?.providerId !== provider
-      ? undefined
-      : forkThrough(
-          chat,
-          thread?.threadId,
-          kept.findLast((message) => message.role === "assistant")
-        )
-  // A provider handoff that hasn't run yet would carry over what was just removed.
-  if (chat.providerHandoff)
-    await queueRuntimeThreadDeletion(ctx, { providerHandoff: chat.providerHandoff })
-  await ctx.db.patch(chat._id, {
-    // An older Codex chat is only known as one by the thread it is about to lose.
-    ...(provider ? { providerId: provider } : {}),
-    providerSessionId: undefined,
-    codexThreadId: undefined,
-    codexContextReady: false,
-    providerHandoff: undefined,
-    forkSource,
-    replacedThread: thread,
-  })
-  return { titled }
-}
-
 /** Copies a stable transcript prefix into a new chat without altering the source chat. */
 export const branch = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     messageId: v.id("workspaceChatMessages"),
   },
-  handler: async (ctx, args) => {
-    const chat = await ctx.db.get(args.chatId)
-    const target = await ctx.db.get(args.messageId)
-    if (!chat || !target || target.chatId !== chat._id)
-      throw new Error("Chat message was not found")
-    if (chat.status === "running")
-      throw new Error("Pause the active reply before branching")
-    if (target.role !== "assistant")
-      throw new Error("A response branch must end with an assistant message")
-    if (target.status === "running")
-      throw new Error("Wait for the message to finish")
-
-    const sourceMessages = await ctx.db
-      .query("workspaceChatMessages")
-      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
-      .order("asc")
-      .take(MAX_BRANCH_MESSAGES + 1)
-    if (sourceMessages.length > MAX_BRANCH_MESSAGES)
-      throw new Error("This chat is too long to branch")
-    const targetIndex = sourceMessages.findIndex(
-      (message) => message._id === target._id
-    )
-    if (targetIndex < 0) throw new Error("Chat message was not found")
-    const selectedMessages = sourceMessages.slice(0, targetIndex + 1)
-    const sourceAttachments = await ctx.db
-      .query("workspaceChatAttachments")
-      .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
-      .order("asc")
-      // A message can also carry the state of a page, which is small and isn't counted, and what it
-      // mentions, which only the limit on everything together holds back.
-      .take(MAX_BRANCH_ATTACHMENTS + MAX_BRANCH_MESSAGES)
-    if (
-      sourceAttachments.filter(({ text, mention }) => !mention && !vizAttachmentPage(text)).length >
-        MAX_BRANCH_ATTACHMENTS ||
-      sourceAttachments.length === MAX_BRANCH_ATTACHMENTS + MAX_BRANCH_MESSAGES
-    )
-      throw new Error("This chat has too much context to branch")
-
-    // The branch copies the source's runtime session through the last kept
-    // reply when it can, instead of replaying the transcript. Claude Code keeps
-    // sessions per folder, so it forks only where the branch shares the
-    // source's folder; Codex resumes a copied thread from any folder.
-    const sharesFolder = !chat.workingProjectId && chat.purpose !== "teach"
-    const forkSource =
-      chat.codexContextReady === true &&
-      (persistedChatProvider(chat) === "codex" || sharesFolder)
-        ? forkThrough(chat, chat.providerSessionId ?? chat.codexThreadId, target)
-        : undefined
-    const now = Date.now()
-    // A branch of a lesson is an ordinary chat, which starts as a new one does.
-    const agentAccess =
-      chat.purpose === "teach"
-        ? await newChatAccess(ctx)
-        : await chatAccessFor(ctx, chat)
-    const branchId = await ctx.db.insert("workspaceChats", {
-      ...(chat.projectId ? { projectId: chat.projectId } : {}),
-      ...(chat.isAutoFiled ? { isAutoFiled: true } : {}),
-      ...(chat.isTakenOut ? { isTakenOut: true } : {}),
-      ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
-      agentAccess,
-      agentAutonomy: chatAutonomy(agentAccess),
-      // Its session is a copy of this chat's, so it was told the same.
-      agentSessionFull: chat.agentSessionFull ?? chat.agentAutonomy === "full",
-      title: titleForBranch(chat.title),
-      isUnread: false,
-      isPinned: false,
-      branchedFromChatId: chat._id,
-      branchedFromMessageId: target._id,
-      ...(chat.providerId ? { providerId: chat.providerId } : {}),
-      ...(chat.providerInstanceId
-        ? { providerInstanceId: chat.providerInstanceId }
-        : {}),
-      ...(chat.providerModel ? { providerModel: chat.providerModel } : {}),
-      ...(chat.providerEffort ? { providerEffort: chat.providerEffort } : {}),
-      codexContextReady: false,
-      workspaceFolderId: chat.workspaceFolderId ?? chat._id,
-      ...(forkSource ? { forkSource } : {}),
-      status: "idle",
-      createdAt: now,
-      updatedAt: now,
-    })
-    const clientMessageIds = new Map<string, string>()
-    for (const [index, message] of selectedMessages.entries()) {
-      const branchClientMessageId =
-        clientMessageIds.get(message.clientMessageId) ??
-        `branch:${branchId}:${clientMessageIds.size}`
-      clientMessageIds.set(message.clientMessageId, branchClientMessageId)
-      await ctx.db.insert("workspaceChatMessages", {
-        chatId: branchId,
-        clientMessageId: branchClientMessageId,
-        role: message.role,
-        content: message.content,
-        ...(message.thought ? { thought: message.thought } : {}),
-        ...(message.providerEvents
-          ? { providerEvents: message.providerEvents }
-          : {}),
-        ...(message.agentRequests
-          ? { agentRequests: message.agentRequests.filter((request) => request.status !== "pending") }
-          : {}),
-        ...(message.durationMs !== undefined
-          ? { durationMs: message.durationMs }
-          : {}),
-        ...(message.citations ? { citations: message.citations } : {}),
-        ...(message.annotations ? { annotations: message.annotations } : {}),
-        ...(message.steeringNotes ? { steeringNotes: message.steeringNotes } : {}),
-        status: message.status === "running" ? "failed" : message.status,
-        createdAt: now + index,
-        updatedAt: now,
-      })
-    }
-    const branchDocuments = new Map<Id<"chatDocuments">, Id<"chatDocuments">>()
-    for (const attachment of sourceAttachments) {
-      const branchClientMessageId = clientMessageIds.get(
-        attachment.clientMessageId
-      )
-      if (!branchClientMessageId) continue
-      let documentId = attachment.documentId
-      if (documentId) {
-        const sourceDocumentId = documentId
-        const existing = branchDocuments.get(sourceDocumentId)
-        if (existing) documentId = existing
-        else {
-          const document = await ctx.db.get(documentId)
-          if (!document) continue
-          documentId = await ctx.db.insert("chatDocuments", {
-            ...(document.projectId ? { projectId: document.projectId } : {}),
-            ...(document.ownerToken ? { ownerToken: document.ownerToken } : {}),
-            chatId: branchId,
-            filename: document.filename,
-            relativeKey: document.relativeKey,
-            ...(document.textKey ? { textKey: document.textKey } : {}),
-            mimeType: document.mimeType,
-            text: document.text,
-            sizeBytes: document.sizeBytes,
-            createdAt: now,
-          })
-          branchDocuments.set(sourceDocumentId, documentId)
-        }
-      }
-      await ctx.db.insert("workspaceChatAttachments", {
-        ...(documentId ? { documentId } : {}),
-        chatId: branchId,
-        clientMessageId: branchClientMessageId,
-        kind: attachment.kind,
-        label: attachment.label,
-        ...(attachment.mimeType ? { mimeType: attachment.mimeType } : {}),
-        ...(attachment.projectId ? { projectId: attachment.projectId } : {}),
-        ...(attachment.itemId ? { itemId: attachment.itemId } : {}),
-        ...(attachment.text ? { text: attachment.text } : {}),
-        ...(attachment.url ? { url: attachment.url } : {}),
-        ...(attachment.mention ? { mention: attachment.mention } : {}),
-        createdAt: now,
-      })
-    }
-    // Pages open in the branch as the learner left them here.
-    const versions = branchedVizVersions(
-      pagesOf(sourceMessages),
-      pagesOf(selectedMessages)
-    )
-    const lastAskedAt =
-      selectedMessages.findLast(({ role }) => role === "user")?.createdAt ?? 0
-    for (const { key, version: saved, state, note, updatedAt } of await chatVizStates(ctx, chat._id)) {
-      const version = versions(key, saved)
-      if (version)
-        await ctx.db.insert("vizStates", {
-          chatId: branchId,
-          key,
-          version,
-          state,
-          ...(note ? { note } : {}),
-          // Before or after the copied messages, as it was, so what the tutor hasn't been told about
-          // still goes with the next message.
-          updatedAt: updatedAt > lastAskedAt ? now + selectedMessages.length : now - 1,
-        })
-    }
-    return { chatId: branchId }
-  },
+  handler: branchChat,
 })
 
-/** Finds the interactive pages in saved messages. */
-function pagesOf(messages: readonly Doc<"workspaceChatMessages">[]) {
-  return vizPages(messages.map(({ _id, role, content, status }) => ({ id: _id, role, content, status })))
+/** What the server says a turn ran on: the provider, its session and its turn. */
+const turnIdentityFields = {
+  providerId: v.optional(v.string()),
+  providerInstanceId: v.optional(v.string()),
+  providerSessionId: v.optional(v.string()),
+  providerTurnId: v.optional(v.string()),
+  codexThreadId: v.optional(v.string()),
+  codexTurnId: v.optional(v.string()),
 }
 
 /**
- * Queues deleting a thread a chat has left behind. A branch that hasn't run yet
- * may still have to copy it; it is then handed to that branch, which does the
- * same once it has run.
+ * Checks the identifiers a turn was run with and shapes them for saving.
+ *
+ * @returns The provider and session, with the fields to save on the reply and on the chat.
+ * @throws When the provider isn't the chat's own, or an identifier is missing or too long.
  */
-async function releaseThread(
-  ctx: MutationCtx,
-  chatId: Id<"workspaceChats">,
-  thread: NonNullable<Doc<"workspaceChats">["replacedThread"]>
-): Promise<void> {
-  const waiting = await ctx.db
-    .query("workspaceChats")
-    .withIndex("by_fork_session", (index) => index.eq("forkSource.sessionId", thread.threadId))
-    .collect()
-  const branch = waiting.find(({ _id }) => _id !== chatId)
-  if (branch) await ctx.db.patch(branch._id, { replacedThread: thread })
-  else await queueRuntimeThreadDeletion(ctx, { replacedThread: thread })
-}
-
-/**
- * Gives the replies a copied session came with their new turn IDs. Claude Code
- * renames a copy's turns, so the saved ones would find nothing in it.
- */
-export async function renameCopiedTurns(
-  ctx: MutationCtx,
-  chatId: Id<"workspaceChats">,
-  copiedTurns: readonly { from: string; to: string }[]
-): Promise<void> {
-  const copies = new Map(copiedTurns.map(({ from, to }) => [from, to]))
-  const earlier = await ctx.db
-    .query("workspaceChatMessages")
-    .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chatId))
-    .collect()
-  for (const { _id, providerTurnId: saved, codexTurnId } of earlier) {
-    const copy = copies.get(saved ?? codexTurnId ?? "")
-    if (copy)
-      await ctx.db.patch(_id, { providerTurnId: boundedText(copy, "Provider turn ID", 200) })
-  }
-}
-
-/**
- * Moves a lesson into the copy of its session that its next section was written
- * in: the session it leaves is deleted, and the copy takes the chat's title.
- * The caller saves the new session's ID.
- */
-export async function adoptThread(
-  ctx: MutationCtx,
+function turnIdentity(
   chat: Doc<"workspaceChats">,
-  providerId: string,
-  providerSessionId: string
-): Promise<void> {
-  const left = runtimeThreadOf(chat)
-  if (left && left.threadId !== providerSessionId) await releaseThread(ctx, chat._id, left)
-  await queueRuntimeThreadRename(ctx, { ...chat, providerId, providerSessionId })
-}
-
-/** Persists accepted provider identifiers before streaming or completion can fail. */
-export const bindTurn = mutation({
-  args: {
-    chatId: v.id("workspaceChats"),
-    messageId: v.id("workspaceChatMessages"),
-    providerId: v.optional(v.string()),
-    providerInstanceId: v.optional(v.string()),
-    providerSessionId: v.optional(v.string()),
-    providerTurnId: v.optional(v.string()),
-    codexThreadId: v.optional(v.string()),
-    codexTurnId: v.optional(v.string()),
-    /** New IDs of the turns a copied session came with, for the replies they wrote. */
-    copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
-    /** The session is a copy of the chat's own, which it takes the place of. */
-    replacesSession: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    const chat = await ctx.db.get(args.chatId)
-    const message = await ctx.db.get(args.messageId)
-    if (!chat || !message || chat.activeMessageId !== message._id)
-      throw new Error("Chat turn is no longer active")
-    const storedProvider = persistedChatProvider(chat)
-    const providerId =
-      providerSelection(args.providerId) ?? storedProvider ?? "codex"
-    if (storedProvider && providerId !== storedProvider)
-      throw new Error("A chat turn cannot change its provider")
-    const providerSessionId = boundedText(
-      args.providerSessionId ?? args.codexThreadId ?? "",
-      "Provider session ID",
-      200
-    )
-    const providerTurnId = boundedText(
-      args.providerTurnId ?? args.codexTurnId ?? "",
-      "Provider turn ID",
-      200
-    )
-    const now = Date.now()
-    // Any copy has been made by now, and this chat doesn't go back to the thread from before an edit.
-    if (chat.replacedThread) await releaseThread(ctx, chat._id, chat.replacedThread)
-    if (args.copiedTurns?.length) await renameCopiedTurns(ctx, chat._id, args.copiedTurns)
-    await ctx.db.patch(message._id, {
+  args: ObjectType<typeof turnIdentityFields>
+) {
+  const storedProvider = persistedChatProvider(chat)
+  const providerId =
+    providerSelection(args.providerId) ?? storedProvider ?? "codex"
+  if (storedProvider && providerId !== storedProvider)
+    throw new Error("A chat turn cannot change its provider")
+  const providerSessionId = boundedText(
+    args.providerSessionId ?? args.codexThreadId ?? "",
+    "Provider session ID",
+    200
+  )
+  const providerTurnId = boundedText(
+    args.providerTurnId ?? args.codexTurnId ?? "",
+    "Provider turn ID",
+    200
+  )
+  return {
+    providerId,
+    providerSessionId,
+    onMessage: {
       providerTurnId,
       ...(args.codexTurnId
         ? { codexTurnId: boundedText(args.codexTurnId, "Codex turn ID", 200) }
         : {}),
-      updatedAt: now,
-    })
-    await ctx.db.patch(chat._id, {
+    },
+    onChat: {
       providerId,
       ...(args.providerInstanceId
         ? {
@@ -1378,6 +746,34 @@ export const bindTurn = mutation({
             ),
           }
         : {}),
+    },
+  }
+}
+
+/** Persists accepted provider identifiers before streaming or completion can fail. */
+export const bindTurn = mutation({
+  args: {
+    chatId: v.id("workspaceChats"),
+    messageId: v.id("workspaceChatMessages"),
+    ...turnIdentityFields,
+    /** New IDs of the turns a copied session came with, for the replies they wrote. */
+    copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
+    /** The session is a copy of the chat's own, which it takes the place of. */
+    replacesSession: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const chat = await ctx.db.get(args.chatId)
+    const message = await ctx.db.get(args.messageId)
+    if (!chat || !message || chat.activeMessageId !== message._id)
+      throw new Error("Chat turn is no longer active")
+    const { providerId, providerSessionId, onMessage, onChat } = turnIdentity(chat, args)
+    const now = Date.now()
+    // Any copy has been made by now, and this chat doesn't go back to the thread from before an edit.
+    if (chat.replacedThread) await releaseThread(ctx, chat._id, chat.replacedThread)
+    if (args.copiedTurns?.length) await renameCopiedTurns(ctx, chat._id, args.copiedTurns)
+    await ctx.db.patch(message._id, { ...onMessage, updatedAt: now })
+    await ctx.db.patch(chat._id, {
+      ...onChat,
       codexContextReady: true,
       // The copied session is now this chat's own.
       forkSource: undefined,
@@ -1480,12 +876,7 @@ export const complete = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     messageId: v.id("workspaceChatMessages"),
-    providerId: v.optional(v.string()),
-    providerInstanceId: v.optional(v.string()),
-    providerSessionId: v.optional(v.string()),
-    providerTurnId: v.optional(v.string()),
-    codexThreadId: v.optional(v.string()),
-    codexTurnId: v.optional(v.string()),
+    ...turnIdentityFields,
     /** Which of Blitz's rules the turn ran with; absent for a lesson. */
     rulesVersion: v.optional(v.string()),
     reply: v.string(),
@@ -1506,54 +897,18 @@ export const complete = mutation({
     const message = await ctx.db.get(args.messageId)
     if (!chat || !message || chat.activeMessageId !== message._id)
       throw new Error("Chat turn is no longer active")
-    const storedProvider = persistedChatProvider(chat)
-    const providerId =
-      providerSelection(args.providerId) ?? storedProvider ?? "codex"
-    if (storedProvider && providerId !== storedProvider)
-      throw new Error("A chat turn cannot change its provider")
-    const providerSessionId = boundedText(
-      args.providerSessionId ?? args.codexThreadId ?? "",
-      "Provider session ID",
-      200
-    )
-    const providerTurnId = boundedText(
-      args.providerTurnId ?? args.codexTurnId ?? "",
-      "Provider turn ID",
-      200
-    )
+    const { onMessage, onChat } = turnIdentity(chat, args)
     const now = Date.now()
     await ctx.db.patch(message._id, {
       content: reply,
       ...(thought !== undefined ? { thought } : {}),
       ...(durationMs !== undefined ? { durationMs } : {}),
       status: "completed",
-      providerTurnId,
-      ...(args.codexTurnId
-        ? { codexTurnId: boundedText(args.codexTurnId, "Codex turn ID", 200) }
-        : {}),
+      ...onMessage,
       updatedAt: now,
     })
     await ctx.db.patch(chat._id, {
-      providerId,
-      ...(args.providerInstanceId
-        ? {
-            providerInstanceId: boundedText(
-              args.providerInstanceId,
-              "Provider instance",
-              200
-            ),
-          }
-        : {}),
-      providerSessionId,
-      ...(args.codexThreadId
-        ? {
-            codexThreadId: boundedText(
-              args.codexThreadId,
-              "Codex thread ID",
-              200
-            ),
-          }
-        : {}),
+      ...onChat,
       ...(args.rulesVersion ? { agentRulesVersion: args.rulesVersion } : {}),
       codexContextReady: true,
       providerHandoff: undefined,

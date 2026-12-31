@@ -8,9 +8,9 @@ import { mutation, query } from "./_generated/server"
 import { v } from "convex/values"
 
 import { chatAccessField } from "./accessFields"
+import { savedSettingsInput } from "./ai_provider_settings"
 import {
   DEFAULT_AI_MODEL_SETTINGS,
-  DEFAULT_AI_REASONING_EFFORTS,
   validateAiModelSettings,
   validateAiTaskProviders,
   type AiModelSettings,
@@ -34,27 +34,8 @@ export const get = query({
         index.eq("scope", GLOBAL_SETTINGS_SCOPE)
       )
       .unique()
-    if (!settings) return null
-    return validateAiModelSettings({
-      providerApprovalPolicies: settings.providerApprovalPolicies,
-      chatAccess: settings.chatAccess,
-      researchProvider: settings.researchProvider,
-      replyProvider: settings.replyProvider,
-      cardGenerationProvider: settings.cardGenerationProvider,
-      researchModel: settings.researchModel,
-      replyModel: settings.replyModel,
-      cardGenerationModel: settings.cardGenerationModel,
-      researchEffort:
-        settings.researchEffort ?? DEFAULT_AI_REASONING_EFFORTS.researchEffort,
-      replyEffort:
-        settings.replyEffort ?? DEFAULT_AI_REASONING_EFFORTS.replyEffort,
-      cardGenerationEffort:
-        settings.cardGenerationEffort ??
-        DEFAULT_AI_REASONING_EFFORTS.cardGenerationEffort,
-      labProvider: settings.labProvider,
-      labModel: settings.labModel,
-      labEffort: settings.labEffort,
-    })
+    const input = savedSettingsInput(settings)
+    return input && validateAiModelSettings(input)
   },
 })
 

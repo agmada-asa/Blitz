@@ -31,7 +31,7 @@ import {
   STRENGTHS,
   type QuizLength,
 } from "@/lib/practice-quiz"
-import { cn } from "@/lib/utils"
+import { cn, plural } from "@/lib/utils"
 
 /** Practice summary for one unit. */
 type UnitPractice = FunctionReturnType<typeof api.practice.overview>["units"][number]
@@ -44,11 +44,6 @@ type StrengthCount = { topics: number; questions: number }
 
 /** The card's main button: full width on a phone, at the end of the row otherwise. */
 const ACTION = "h-12 rounded-full border-0 px-7 text-base"
-
-/** Joins a count and a noun, adding "s" for anything but one. */
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? "" : "s"}`
-}
 
 /** Counts topics and their questions by strength. */
 function countStrengths(units: readonly UnitPractice[]): Record<ConceptStrength, StrengthCount> {

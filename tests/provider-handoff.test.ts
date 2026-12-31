@@ -23,7 +23,7 @@ import { acpPrompt } from "../lib/server/providers/acp-providers.ts"
 import {
   buildWorkspaceChatPrompt,
   workspaceChatInstructions,
-} from "../lib/server/workspace-chat.ts"
+} from "../lib/server/workspace-chat-prompt.ts"
 
 /** Builds one exported turn with a question, reasoning, a tool call and an answer. */
 function turn(id: string, question: string, answer = "Answer"): HistoryTurn {

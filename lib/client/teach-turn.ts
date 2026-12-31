@@ -3,7 +3,8 @@
  *
  * The Teach screen renders replies from Convex, which the route updates
  * several times a second, so this helper only drives the request and reports
- * whether the turn finished or why it failed.
+ * whether the turn finished or why it failed. The session's smaller requests
+ * are here too: scoring a quiz, warming the tutor up and compacting.
  */
 
 import { readChatStream } from "../chat-stream.ts"
@@ -99,6 +100,49 @@ export async function sendTeachTurn(input: {
   return failure === TEACH_MOVED_ON
     ? { ok: false, error: failure, movedOn: true }
     : { ok: false, error: failure }
+}
+
+/**
+ * Scores a lesson quiz on the server and records it as study evidence.
+ *
+ * @param input.chatId The unit's Teach session.
+ * @param input.messageId The reply the quiz is in.
+ * @param input.quizId The quiz within that reply.
+ * @param input.selectedOptionIds What the learner picked.
+ * @param input.confidence Set when the learner said it was a guess.
+ * @returns Whether the answer was right.
+ * @throws With words to show when the answer could not be saved.
+ */
+export async function answerTeachQuiz(input: {
+  chatId: string
+  messageId: string
+  quizId: string
+  selectedOptionIds: string[]
+  confidence?: "guess"
+}): Promise<{ correct: boolean }> {
+  const response = await fetch("/api/teach/answer", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      chatId: input.chatId,
+      messageId: input.messageId,
+      quizId: input.quizId,
+      selectedOptionIds: input.selectedOptionIds,
+      clientEventId: createClientMessageId(),
+      ...(input.confidence ? { confidence: input.confidence } : {}),
+    }),
+  })
+  const payload = (await response.json().catch(() => null)) as {
+    correct?: unknown
+    error?: unknown
+  } | null
+  if (!response.ok || typeof payload?.correct !== "boolean")
+    throw new Error(
+      typeof payload?.error === "string"
+        ? payload.error
+        : "Your answer could not be saved."
+    )
+  return { correct: payload.correct }
 }
 
 /**

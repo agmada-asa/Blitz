@@ -9,12 +9,7 @@ import {
   isProjectIcon,
   leastUsedColour,
 } from "../lib/project-look"
-import {
-  deletionPlan,
-  planChat,
-  planRows,
-  runDeletion,
-} from "./workspaceChats"
+import { deletionPlan, planChat, planRows, runDeletion } from "./chatDeletion"
 
 /** Lists project metadata newest first without scanning related collections. */
 export const listProjects = query({

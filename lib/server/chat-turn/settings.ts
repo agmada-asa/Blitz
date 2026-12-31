@@ -15,10 +15,8 @@ import {
 } from "../project-agent.ts"
 import { getCodexModelCatalog } from "../providers/codex-models.ts"
 import type { RunProviderTextTurnRequest } from "../providers/run-text-turn.ts"
-import {
-  workspaceChatInstructions,
-  type WorkspaceChatRequest,
-} from "../workspace-chat.ts"
+import { workspaceChatInstructions } from "../workspace-chat-prompt.ts"
+import type { WorkspaceChatRequest } from "../workspace-chat.ts"
 
 /** Agent settings saved on a chat. */
 export type SavedAgentSettings = {

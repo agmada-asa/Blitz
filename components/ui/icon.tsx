@@ -90,9 +90,7 @@ export const LoadingIcon = makeIcon(Loading03Icon)
 /** Context attachment and plus glyph. */
 export const PlusIcon = makeIcon(PlusGlyph)
 /** Card flip and circular refresh glyph. */
-export const Refresh04Icon = makeIcon(Refresh04Glyph)
-/** Card flip and circular refresh glyph alias. */
-export const RefreshIcon = Refresh04Icon
+export const RefreshIcon = makeIcon(Refresh04Glyph)
 /** Retry glyph. */
 export const RotateLeftIcon = makeIcon(RotateLeft01Icon)
 /** Snowflake for streak freezes. */

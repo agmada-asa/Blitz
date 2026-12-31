@@ -41,7 +41,7 @@ import {
   unitIdsForSource,
   unitSources,
 } from "./sourceUnits"
-import { dropPreparedSection } from "./workspaceChats"
+import { dropPreparedSection } from "./runtimeThreads"
 
 /** Reference-book passages added to one Teach turn. */
 const MAX_REFERENCE_EXCERPTS = 6
@@ -94,7 +94,7 @@ async function requireUnitInProject(
 }
 
 /** Returns the most recently used Teach session for a unit, if any. */
-async function latestTeachChat(
+export async function latestTeachChat(
   ctx: Pick<QueryCtx, "db">,
   unitId: Id<"units">
 ): Promise<Doc<"workspaceChats"> | null> {

@@ -20,13 +20,9 @@ import type { Doc, Id } from "./_generated/dataModel"
 import { mutation, query, type QueryCtx } from "./_generated/server"
 import { boundedText, COMPACTION_LEASE_MS, persistedChatProvider } from "./chatFields"
 import { citationFields } from "./citationFields"
+import { adoptThread, dropPreparedSection, renameCopiedTurns } from "./runtimeThreads"
 import { contextUsageFields, preparedBasisFields } from "./teachFields"
-import {
-  adoptThread,
-  dropPreparedSection,
-  MAX_REPLY_LENGTH,
-  renameCopiedTurns,
-} from "./workspaceChats"
+import { MAX_REPLY_LENGTH } from "./workspaceChats"
 import { isLessonFull } from "../lib/context-usage"
 import { providerThreadFeatures } from "../lib/provider-thread-features"
 import { parseTeachSectionMarker, TEACH_QUICK_REPLIES } from "../lib/teach"
