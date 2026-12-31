@@ -55,6 +55,7 @@ import { formatUsd } from "../../spending-limits.ts"
 import { shownTurnNotice } from "../../turn-notices.ts"
 import type { AcpProviderId } from "./acp-providers.ts"
 import type { EngineProviderId } from "./engines.ts"
+import { createNoteHold } from "./working-notes.ts"
 
 /** How long cleanup waits for an interrupt or engine shutdown before moving on. */
 const CLEANUP_TIMEOUT_MS = 1_000
@@ -142,6 +143,12 @@ export interface EngineTurnRequest {
   readonly rewindBeforeTurnId?: string
   /** Reads how full the context window is after a completed turn. */
   readonly readContextUsage?: boolean
+  /**
+   * Moves the notes Claude Code and the ACP agents write between tools out of
+   * the reply and into the thought, where Codex's already go. The start of the
+   * reply then streams a moment later, once it can't be a note.
+   */
+  readonly separateNotes?: boolean
   /** Prompt text and native images. */
   readonly input: TurnInput
   /** Per-turn model and effort, when they differ from the thread's. */
@@ -410,8 +417,9 @@ function settles(operation: Promise<unknown>): Promise<boolean> {
  * Runs one turn and returns its reply.
  *
  * Text from Codex progress notes and reasoning becomes thought; the reply is
- * Codex's answer messages, or everything Claude streamed. Subagent text stays
- * out of both; subagent tool activity is still reported.
+ * Codex's answer messages, or everything another agent streamed, less its notes
+ * between tools with `separateNotes`. Subagent text stays out of both; subagent
+ * tool activity is still reported.
  *
  * @throws CardChatError for invalid input, cancellation, the deadline, a
  *   failed or interrupted turn, a reply over the size bound, or an empty reply.
@@ -484,6 +492,13 @@ async function runTurn(
   let thought = ""
   const answers: string[] = []
   const thoughts: string[] = []
+  // Codex says which of its messages are notes, so only the others need telling apart.
+  const hold =
+    request.separateNotes && request.providerId !== "codex"
+      ? createNoteHold()
+      : undefined
+  /** The latest note, which is the reply if the turn ends on a tool with nothing else said. */
+  let lastNote = ""
   // The latest plan proposed in plan mode, and whether it still awaits review.
   let lastPlan: string | undefined
   let pendingPlan: string | undefined
@@ -574,6 +589,19 @@ async function runTurn(
     emit({ type: "text-delta", threadId: thread.id, turnId: id, delta: apart })
   }
 
+  /** Moves the text a tool has just followed into the thought, as a paragraph of its own. */
+  const noteBeforeTool = (): void => {
+    const note = hold?.toolStarted()
+    if (!note) return
+    lastNote = note
+    thoughts.push(note)
+    const gap = thought && !thought.endsWith("\n\n") ? "\n\n" : ""
+    stream(`${gap}${note}\n\n`, true)
+  }
+
+  /** Puts text still held into the reply, once no tool can follow it. */
+  const streamHeld = (): void => stream(hold?.end() ?? "", false)
+
   /** Routes one engine event into Blitz's event shapes. */
   const handle = (event: AgentEvent): void => {
     // Output for the turn shows the resumed session works; housekeeping
@@ -601,7 +629,10 @@ async function runTurn(
       event.type === "file.changed"
     ) {
       // Only a start: one that was running can finish in the middle of a sentence.
-      if (event.type === "tool.started" && !event.agentId) usedTool = true
+      if (event.type === "tool.started" && !event.agentId) {
+        noteBeforeTool()
+        usedTool = true
+      }
       emit({
         type: "activity",
         notification: {
@@ -621,7 +652,8 @@ async function runTurn(
         started(event.turnId)
         return
       case "text.delta":
-        stream(event.delta, event.phase === "commentary")
+        if (event.phase === "commentary") stream(event.delta, true)
+        else stream(hold ? hold.push(event.delta) : event.delta, false)
         return
       case "reasoning.delta":
         stream(event.delta, true)
@@ -733,6 +765,7 @@ async function runTurn(
     })()
     const result: TurnResult = await race(running.result)
     await race(consumed)
+    streamHeld()
     return result
   }
 
@@ -852,6 +885,8 @@ async function runTurn(
             "Provider turn could not complete",
             error
           ))
+    // A stopped reply keeps everything written so far.
+    streamHeld()
     finished = true
     emit({ type: "error", error: failure })
     throw failure
@@ -895,7 +930,7 @@ async function runTurn(
     const reply =
       (request.providerId === "codex"
         ? answers.join("\n") || text || result.text
-        : text || result.text) ||
+        : text || result.text || lastNote) ||
       (result.output === undefined ? "" : JSON.stringify(result.output)) ||
       // A plan that was not approved is the whole reply.
       (lastPlan ?? "")

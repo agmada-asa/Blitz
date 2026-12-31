@@ -591,15 +591,21 @@ const OVERFLOW_TAIL_CHARACTERS = 1_500
  *
  * @param message - The learner message the reply answers.
  * @param partial - What the reply had streamed before it stopped.
+ * @param usedTools - Whether the agent had already used tools, so that one cut
+ *   off before it wrote any of its reply doesn't do that work again.
  */
 export function overflowContinuationMessage(
   message: string,
-  partial: string
+  partial: string,
+  usedTools = false
 ): string {
   const tail = partial
     .slice(characterBoundary(partial, Math.max(0, partial.length - OVERFLOW_TAIL_CHARACTERS)))
     .trim()
-  if (!tail) return message
+  if (!tail)
+    return usedTools
+      ? `${message}\n\nYou had started work on this when the conversation ran out of room, and it was compacted to free space. None of your reply had been written. Carry on from where the work stopped: check what is already done and do not do it again.`
+      : message
   return `${message}\n\nYour reply to this was cut off because the conversation ran out of room, and it was compacted to free space. The reply so far ended with:\nPARTIAL REPLY END BEGIN\n${tail}\nPARTIAL REPLY END END\nContinue from exactly where it stopped. Do not repeat anything already written and do not restart the reply.`
 }
 

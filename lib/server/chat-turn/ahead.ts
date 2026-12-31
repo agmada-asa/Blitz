@@ -186,6 +186,8 @@ async function writeSection(
         },
       },
       readContextUsage: true,
+      // As for the lesson's own turns.
+      separateNotes: !run.spoken,
       signal: run.abort.signal,
       timeoutMs: AHEAD_TIMEOUT_MS,
     },

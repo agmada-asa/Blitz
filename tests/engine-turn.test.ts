@@ -318,6 +318,107 @@ test("Claude's notes between tools are paragraphs of their own", async () => {
   assert.equal((await (await run(engine)).result).text, "Installing packages.\n\nAll done.")
 })
 
+const NOTE = "PMA is COMP22111, and nothing there is called a mock, so I'm checking other names for it."
+const TOOL = { kind: "command", name: "shell", input: { command: "ls" } } as const
+
+/**
+ * Runs a chat turn that keeps notes out of the reply, streaming each string as
+ * text a few characters at a time and starting a tool for each `null`.
+ */
+async function runWithNotes(
+  steps: readonly (string | null)[],
+  {
+    providerId = "claude-code",
+    end = (turn) => turn.finish({ status: "completed" }),
+    ...request
+  }: Partial<Parameters<typeof runEngineTurn>[0]> & { end?: (turn: FakeTurn) => void } = {}
+) {
+  const engine = new FakeEngine("claude", (turn) => {
+    turn.push({ type: "turn.started" })
+    steps.forEach((step, index) => {
+      if (step === null) {
+        turn.push({ type: "tool.started", itemId: `t${index}`, tool: TOOL })
+        turn.push({ type: "tool.completed", itemId: `t${index}`, tool: TOOL, isError: false })
+        return
+      }
+      for (const [delta] of step.matchAll(/[\s\S]{1,7}/g))
+        turn.push({ type: "text.delta", itemId: `m${index}`, delta })
+      turn.push({ type: "text.done", itemId: `m${index}`, text: step })
+    })
+    end(turn)
+  })
+  const { events, result } = await run(engine, { providerId, separateNotes: true, ...request })
+  /** Everything streamed so far as one kind of text. */
+  const streamed = (type: "text-delta" | "thought-delta"): string =>
+    events.flatMap((event) => (event.type === type ? [event.delta] : [])).join("")
+  return { events, result, streamed }
+}
+
+test("notes written before a tool go to the thought, never the streamed or saved reply", async () => {
+  for (const providerId of ["claude-code", "opencode", "antigravity"] as const) {
+    const { result, streamed } = await runWithNotes(
+      [NOTE, null, "Now the quizzes.", null, null, "No, there isn't one."],
+      { providerId }
+    )
+    const value = await result
+    assert.equal(value.text, "No, there isn't one.")
+    assert.equal(value.thought, `${NOTE}\n\nNow the quizzes.`)
+    assert.equal(streamed("text-delta"), "No, there isn't one.")
+    assert.equal(streamed("thought-delta").trim(), value.thought)
+  }
+})
+
+test("an answer an agent writes before it uses a tool stays in the reply", async () => {
+  const long = "A long explanation of the idea. ".repeat(12).trim()
+  for (const answer of [long, "## Stacks\nLast in, first out.", "```section\ns2\n```\nQueues."]) {
+    const { result, streamed } = await runWithNotes([NOTE, null, answer, null, "Saved."])
+    const value = await result
+    assert.equal(value.text, `${answer}\n\nSaved.`)
+    assert.equal(value.thought, NOTE)
+    assert.equal(streamed("text-delta"), value.text)
+  }
+})
+
+test("an answer streams as soon as it can't be a note", async () => {
+  const { events, result } = await runWithNotes(["# Heaps\nA heap is a tree.", null, "Done."])
+  await result
+  const order = events.map((event) => event.type)
+  assert.ok(order.indexOf("text-delta") < order.indexOf("activity"))
+  assert.ok(order.filter((type) => type === "text-delta").length > 2)
+})
+
+test("a turn that ends on a tool replies with what it last said", async () => {
+  assert.equal((await (await runWithNotes([NOTE, null])).result).text, NOTE)
+})
+
+test("a reply stopped or failed part way keeps the text still held", async () => {
+  const { result, streamed } = await runWithNotes([NOTE, null, "It means"], {
+    end: (turn) => turn.finish({ status: "failed", error: { kind: "connection", message: "Gone" } }),
+  })
+  await rejectsWith(result, "transport")
+  assert.equal(streamed("text-delta"), "It means")
+
+  const stopped = new AbortController()
+  const cut = await runWithNotes(["It means"], {
+    signal: stopped.signal,
+    end: () => setTimeout(() => stopped.abort(), 5),
+  })
+  await rejectsWith(cut.result, "aborted")
+  assert.equal(cut.streamed("text-delta"), "It means")
+})
+
+test("a subagent's tools don't turn the reply into a note", async () => {
+  const engine = new FakeEngine("claude", (turn) => {
+    turn.push({ type: "turn.started" })
+    turn.push({ type: "text.delta", itemId: "m1", delta: "The answer " })
+    turn.push({ type: "tool.started", itemId: "t1", tool: TOOL, agentId: "child" })
+    turn.push({ type: "text.delta", itemId: "m1", delta: "is 4." })
+    turn.finish({ status: "completed" })
+  })
+  const { result } = await run(engine, { separateNotes: true })
+  assert.equal((await result).text, "The answer is 4.")
+})
+
 test("tool, tool progress and file events become activity frames, subagents' included", async () => {
   const engine = new FakeEngine("codex", (turn) => {
     turn.push({
