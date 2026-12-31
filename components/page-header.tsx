@@ -216,6 +216,8 @@ function ProgressLine({
               // The line is too thin to press, so its target reaches above and below it.
               onSegment && [
                 "cursor-pointer after:absolute after:inset-x-0 after:-inset-y-1.5",
+                // A finger needs more. It reaches down, away from the header's buttons.
+                "pointer-coarse:after:-bottom-4",
                 "nav-sidebar:after:pointer-events-auto nav-sidebar:after:top-auto nav-sidebar:after:h-3",
               ]
             )}

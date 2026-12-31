@@ -46,8 +46,10 @@ The tab's **Mock exam** panel asks for a mock, and **Add past paper** beside
    and earlier attempts.
    `exam.startAttempt` creates an `examAttempts` row with a deadline, or
    returns the open one. The paper shows every question in order with a
-   countdown. Answers autosave through `exam.saveAnswers` shortly after each
-   change, so a reload or a second tab resumes the same attempt.
+   countdown. Pressing a question's piece of the header's line goes to it, and
+   in the results opens it too. Answers autosave through `exam.saveAnswers`
+   shortly after each change, so a reload or a second tab resumes the same
+   attempt.
 5. **Submit.** `POST /api/practice/exam/submit` calls `exam.submitAttempt`,
    which saves the final answers and marks choice questions in the same Convex
    mutation (`scoreAttempt` in `lib/exam-scoring.ts`). When the countdown

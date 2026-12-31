@@ -3,9 +3,10 @@
 /**
  * A timed exam paper being sat: every question on one page, the clock and
  * Submit in the header, and a segment per question that fills once it is
- * answered. Answers save as they change, so a reload resumes where the learner
- * left off, and the paper is submitted when time runs out. Marking happens on
- * the server; this page never sees the answers.
+ * answered and goes to it when pressed. Answers save as they change, so a
+ * reload resumes where the learner left off, and the paper is submitted when
+ * time runs out. Marking happens on the server; this page never sees the
+ * answers.
  */
 
 import { useMutation } from "convex/react"
@@ -30,6 +31,7 @@ import { AnswerOptions } from "@/components/ui/interactive-blocks/answer-options
 import { examMarkdownRenderer } from "@/components/ui/markdown"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { prefersStill } from "@/lib/client/motion"
 import { hasFigure } from "@/lib/exam-figures"
 import { MAX_WRITTEN_ANSWER_CHARS, type ExamAnswer } from "@/lib/exam-scoring"
 import { splitQuestion } from "@/lib/study-question"
@@ -52,6 +54,9 @@ type AnswerState = Record<string, AnswerValue>
 
 /** Delay after the last change before answers are saved. */
 const AUTOSAVE_DELAY_MS = 800
+
+/** Room left between the header and a question jumped to, in pixels. */
+const QUESTION_GAP = 24
 
 /**
  * A notice under the header: the header's own width and rounded while the
@@ -122,6 +127,8 @@ export function ExamPaper({
   const [submitError, setSubmitError] = useState("")
   /** Stops the clock and the button from both submitting the paper. */
   const sending = useRef(false)
+  /** The header and any notice under it, which cover the top of the page. */
+  const headerRef = useRef<HTMLDivElement>(null)
   const remaining = useCountdown(attempt.deadlineAt, () => void submit(true))
   const timeUp = remaining === 0
   const locked = submitting || timeUp
@@ -202,9 +209,20 @@ export function ExamPaper({
     setRevision((count) => count + 1)
   }
 
+  /** Brings a question to just below the header, and below any notice under it. */
+  function goToQuestion(questionId: string): void {
+    const heading = document.getElementById(`question-${questionId}`)
+    if (!heading || !headerRef.current) return
+    const below = headerRef.current.getBoundingClientRect().bottom + QUESTION_GAP
+    window.scrollBy({
+      top: heading.getBoundingClientRect().top - below,
+      behavior: prefersStill() ? "auto" : "smooth",
+    })
+  }
+
   return (
     <>
-      <div className="sticky top-(--window-strip) z-30">
+      <div ref={headerRef} className="sticky top-(--window-strip) z-30">
         <PageHeader
           back={{ href: practiceHref, label: "Practice" }}
           title={title}
@@ -227,7 +245,9 @@ export function ExamPaper({
             // Follows the answers and not the scrolling, so a gap stands out before submitting.
             fill: hasAnswer(question, answers[question.id]) ? 1 : 0,
             there: 1,
+            title: `Question ${question.number}`,
           }))}
+          onSegment={goToQuestion}
         />
         {submitError ? (
           <div

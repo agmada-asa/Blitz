@@ -11,6 +11,7 @@
 import Link from "next/link"
 import type { FunctionReturnType } from "convex/server"
 import { useRef, useState, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 
 import { BlitzLogo } from "@/components/blitz-logo"
 import { PageContainer, PageList, PageRow, PageTitle, SectionHeading } from "@/components/page-container"
@@ -33,6 +34,7 @@ import {
   topicContext,
   topicPrompt,
 } from "@/lib/ask-blitz"
+import { prefersStill } from "@/lib/client/motion"
 import { sameConcept } from "@/lib/exam-scoring"
 import { cn } from "@/lib/utils"
 
@@ -97,6 +99,8 @@ export function ExamResults({
   const ask = useAskBlitz()
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState("")
+  /** The questions whose rows are open. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const { totals } = review
   const questionsRef = useRef<HTMLOListElement>(null)
   const reading = useReadingProgress(
@@ -104,6 +108,25 @@ export function ExamResults({
     review.items.map(({ id }) => id),
     QUESTION_ID
   )
+
+  /** Opens or closes one question's row. */
+  function setOpen(questionId: string, open: boolean): void {
+    setOpened((current) => {
+      const next = new Set(current)
+      if (open) next.add(questionId)
+      else next.delete(questionId)
+      return next
+    })
+  }
+
+  /** Opens a question and brings it to the top of the page. */
+  function goToQuestion(questionId: string): void {
+    // Opened first, so the page is already long enough to scroll that far.
+    flushSync(() => setOpen(questionId, true))
+    document
+      .getElementById(QUESTION_ID + questionId)
+      ?.scrollIntoView({ block: "start", behavior: prefersStill() ? "auto" : "smooth" })
+  }
 
   /** Asks the server to mark the written answers again. */
   async function retryMarking() {
@@ -219,8 +242,10 @@ export function ExamResults({
             // There is nothing to read about an answer until it has been marked.
             there: item.outcome === "pending" ? 0 : 1,
             ...(lostMarks(item) ? { tone: "bg-warning" } : {}),
+            title: `Question ${item.number}`,
           }))}
           reading={reading}
+          onSegment={goToQuestion}
         />
       }
     >
@@ -323,6 +348,8 @@ export function ExamResults({
                 number={item.number}
                 topic={item.concept}
                 {...questionMark(item)}
+                open={opened.has(item.id)}
+                onOpenChange={(open) => setOpen(item.id, open)}
                 onAsk={
                   lostMarks(item) ? (trigger) => askAboutQuestion(item, trigger) : undefined
                 }

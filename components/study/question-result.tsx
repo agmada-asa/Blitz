@@ -37,6 +37,8 @@ export function QuestionResult({
   topic,
   mark,
   tone,
+  open,
+  onOpenChange,
   onAsk,
   children,
 }: {
@@ -47,12 +49,16 @@ export function QuestionResult({
   topic: string
   mark: string
   tone: ResultTone
+  /** Whether the question and its answers show under the row. */
+  open: boolean
+  onOpenChange: (open: boolean) => void
   onAsk?: (trigger: HTMLElement) => void
   children: ReactNode
 }) {
   return (
-    <li id={id}>
-      <Collapsible>
+    // Jumped to from the header, which covers the top of the page unless the page scrolls beneath it.
+    <li id={id} className="scroll-mt-[calc(var(--window-strip)+5rem)] lg:scroll-mt-4">
+      <Collapsible open={open} onOpenChange={onOpenChange}>
         <CollapsibleTrigger className="group flex min-h-15 w-full items-center gap-3 rounded-lg py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="min-w-6 shrink-0 text-[17px] text-muted-foreground tabular-nums">{number}</span>
           <span className="min-w-0 flex-1 text-[17px] leading-snug font-medium break-words">{topic}</span>
