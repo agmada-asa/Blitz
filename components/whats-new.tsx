@@ -45,6 +45,7 @@ import {
 import { STEP_FOOTER, StepContent } from "@/components/walkthrough"
 import { api } from "@/convex/_generated/api"
 import { lightUp, whenOnPage } from "@/lib/client/light-up"
+import { holdAsk } from "@/lib/client/pending-ask"
 import { isWide } from "@/lib/client/wide-window"
 import { settingById, settingHref } from "@/lib/settings-list"
 import { latestTour, unseenTours, type ReleaseTour, type TourStep } from "@/lib/whats-new"
@@ -211,7 +212,13 @@ export function WhatsNewProvider({ children }: { children: ReactNode }) {
       if (setting) router.push(settingHref(setting))
       return
     }
+    if (action.type === "chat" && action.draft === undefined) return router.push("/chat")
     if (!project) return
+    if (action.type === "chat") {
+      const { _id, title } = project
+      const id = holdAsk({ text: action.draft ?? "", mentions: [], send: false, project: { _id, title } })
+      return router.push(`/chat?ask=${id}`)
+    }
     router.push(projectHref(project._id, action.tab))
     const { light } = action
     if (!light) return
@@ -283,7 +290,11 @@ function WhatsNewDialog({
 }) {
   const step = steps[position]
   const last = position === steps.length - 1
-  const needsProject = step.try?.action.type === "project" || step.try?.action.type === "project-look"
+  const action = step.try?.action
+  const needsProject =
+    action?.type === "project" ||
+    action?.type === "project-look" ||
+    (action?.type === "chat" && action.draft !== undefined)
   const attempt = step.try && (hasProject || !needsProject) ? step.try : undefined
   // The feature's own button is the main one, where there is one.
   const move = attempt ? "secondary" : "brand"

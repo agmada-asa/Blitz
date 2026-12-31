@@ -58,9 +58,11 @@ test("a version of fixes shows nothing new, and Settings keeps the tour before i
 test("every tour is in order, and its pictures, settings and highlighted parts exist", async () => {
   const root = new URL("..", import.meta.url)
   const pages = await Promise.all(
-    ["components/practice/practice-quiz-panel.tsx", "components/page-header.tsx"].map((path) =>
-      readFile(new URL(path, root), "utf8")
-    )
+    [
+      "components/practice/practice-quiz-panel.tsx",
+      "components/practice/mock-exam-panel.tsx",
+      "components/page-header.tsx",
+    ].map((path) => readFile(new URL(path, root), "utf8"))
   )
   RELEASE_TOURS.forEach(({ version, steps }, index) => {
     const older = RELEASE_TOURS[index + 1]
