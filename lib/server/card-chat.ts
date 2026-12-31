@@ -25,16 +25,6 @@ export interface CardChatActivity {
   readonly params?: unknown
 }
 
-/** One native request surfaced for diagnostics (ACP permission prompts). */
-export interface CardChatServerRequest {
-  /** Native request identifier. */
-  readonly id: string | number
-  /** Native request method. */
-  readonly method: string
-  /** Untrusted native request parameters. */
-  readonly params?: unknown
-}
-
 /** Typed text streamed from an agent-message delta notification. */
 export interface CardChatTextDeltaEvent {
   /** Discriminator for text streaming. */
@@ -83,14 +73,6 @@ export interface CardChatActivityEvent {
   readonly type: "activity"
   /** Activity frame, normalized by `lib/provider-activity.ts`. */
   readonly notification: CardChatActivity
-}
-
-/** Typed activity event for server requests such as approval prompts. */
-export interface CardChatServerRequestEvent {
-  /** Discriminator for surfaced server requests. */
-  readonly type: "activity"
-  /** Native server request, kept for diagnostics. */
-  readonly serverRequest: CardChatServerRequest
 }
 
 /** A notice the learner should see: a refusal, a denied tool, or a safety check. */
@@ -184,7 +166,6 @@ export type CardChatEvent =
   | CardChatTextDeltaEvent
   | CardChatThoughtDeltaEvent
   | CardChatActivityEvent
-  | CardChatServerRequestEvent
   | CardChatCompletionEvent
   | CardChatErrorEvent
   | CardChatNoticeEvent
