@@ -11,6 +11,7 @@ import {
 } from "../lib/ai-model-settings.ts"
 import {
   buildChatTitlePrompt,
+  parseChatNaming,
   parseChatTitleOutput,
 } from "../lib/server/chat-title.ts"
 
@@ -152,14 +153,60 @@ test("generateChatTitle gracefully returns fallback title on aborted signal", as
   const abortController = new AbortController()
   abortController.abort()
 
-  const title = await generateChatTitle({
+  const naming = await generateChatTitle({
     message: "Test message",
+    projects: PROJECTS,
     providerId: "codex",
     fallbackTitle: "Fallback Title",
     signal: abortController.signal,
   })
 
-  assert.equal(title, "Fallback Title")
+  assert.deepEqual(naming, { title: "Fallback Title" })
+})
+
+/** Projects a new chat could be filed under. */
+const PROJECTS = [
+  { id: "p1", title: "Programming - Part 2 - C++", units: ["Week 1: Classes", "Week 2:\n- Templates"] },
+  { id: "p2", title: "Biology", units: [] },
+  { id: "p3", title: "Revision", units: [] },
+  { id: "p4", title: "Revision", units: [] },
+]
+
+test("the title prompt lists the projects a chat can be filed under, and only then", () => {
+  const prompt = buildChatTitlePrompt("How does quicksort work?", [], PROJECTS)
+  // A name with a line break can't pass for another project's line.
+  assert.match(prompt, /^- Programming - Part 2 - C\+\+\n {2}Units: Week 1: Classes; Week 2: - Templates$/m)
+  assert.match(prompt, /^- Biology$/m)
+  assert.match(prompt, /"Project: none"/)
+  assert.doesNotMatch(buildChatTitlePrompt("How does quicksort work?"), /Project:/)
+})
+
+test("reads the project a chat is about, and keeps it out of the title", () => {
+  const read = (text: string) => parseChatNaming(text, "Fallback", PROJECTS)
+  assert.deepEqual(read("Shared Pointers\nProject: Programming - Part 2 - C++"), {
+    title: "Shared Pointers",
+    projectId: "p1",
+  })
+  assert.deepEqual(read("Cell Division\n\n**Project:** biology."), {
+    title: "Cell Division",
+    projectId: "p2",
+  })
+  assert.deepEqual(read("Project: Biology\nCell Division"), {
+    title: "Cell Division",
+    projectId: "p2",
+  })
+  assert.deepEqual(read("Project: Biology"), { title: "Fallback", projectId: "p2" })
+  // A shortened name is enough when it fits one project, but "C" isn't "C++".
+  assert.equal(read("Shared Pointers\nProject: C++").projectId, "p1")
+  assert.equal(read("Shared Pointers\nProject: C").projectId, undefined)
+  assert.deepEqual(read("Project: a garden shed\nProject: none"), {
+    title: "Project: a garden shed",
+  })
+  // None, a project that wasn't listed, one of two with the same name, and no answer all leave it in none.
+  for (const answer of ["\nProject: none", "\nProject: 2", "\nProject: Revision", "\nProject:", ""])
+    assert.deepEqual(read(`Weekend Plans${answer}`), { title: "Weekend Plans" })
+  // Without projects to pick from, the line is only a title.
+  assert.deepEqual(parseChatNaming("Project: Biology", "Fallback", []), { title: "Project: Biology" })
 })
 
 /** Chooses only models the live catalog serves, using the catalog's reasoning levels. */

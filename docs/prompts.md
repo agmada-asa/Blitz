@@ -29,7 +29,7 @@ podcast scripts use `SOURCE:` lines and `<source>` tags, and narration
 | Refresher decks | `buildRefreshPrompt` in `lib/refresh.ts` | JSON `{intro, sections, cards}` checked against the taught lesson by `parseRefreshDeck`; see [cards](cards.md) |
 | Labs | `labRequestMessage`, `labChangeMessage`, `labFixMessage` in `lib/labs/app.ts`, sent as chat messages; `labInstructions` and `labGuide` in `lib/server/labs/app-guide.ts` | An app in the project's `Labs/` folder with a `lab.json` read by `parseLabManifest`; see [Labs](labs.md) |
 | Chat | `buildWorkspaceChatPrompt` in `lib/server/workspace-chat.ts` | Markdown with citations and interactive blocks |
-| Chat titles | `buildChatTitlePrompt` in `lib/server/chat-title.ts` | One short title, bounded and cleaned |
+| Chat titles | `buildChatTitlePrompt` in `lib/server/chat-title.ts` | One short title, bounded and cleaned, and for a chat in no project a `Project:` line read by `parseChatNaming`; see [filing a chat](workspace-chat.md#filing-a-chat-under-a-project) |
 | Research proposals | `buildResearchProposalPrompt` in `lib/server/research-proposal.ts` | JSON proposal validated before review |
 | Podcasts | `createPodcastScript` in `lib/server/podcast-script.ts` | JSON dialogue turns, word-count and note checks |
 | Narration | `createAudiobookScript` in `lib/server/audiobook-script.ts` | JSON narration sections |

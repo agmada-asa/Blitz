@@ -107,7 +107,18 @@ When a chat with a working project finishes, Blitz refreshes the project's artif
 
 ## The sidebar and chat menu
 
-The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+The sidebar (`components/chat/chat-history.tsx`) lists the 60 most recently active chats, by day under **Recent** or by module under **By project**, with a stable `chatId` URL for each. On a phone the list is a page of its own. Chats can be renamed, moved to another project, pinned, archived and deleted. **Export chat** copies or downloads the chat as Markdown, with or without the agent's working notes and tool calls. Replies have copy and read-aloud actions.
+
+### Filing a chat under a project
+
+A chat started in a project belongs to it. Any other new chat is filed while its first reply is written (`nameChat` in `lib/server/chat-turn/title.ts`):
+
+1. If everything attached or mentioned comes from one project, the chat goes there. If it comes from several, the chat stays in none.
+2. Otherwise the turn that writes the title also picks a project (`buildChatTitlePrompt`), from the names of the learner's projects and their units (`chatContext.filingProjects`, without archived ones). It answers with a name, not a number, because small models mixed the numbers up with ones in a name such as "Part 3". They also shorten names, so part of one counts when only one project has it.
+
+An unclear message, a name that fits no project or more than one, or a failed turn leaves the chat in no project. Later messages don't file it. `workspaceChats.assignProject` never changes a chat that has a project, so this can't undo a choice the learner has made meanwhile. Filing doesn't change the [working project](#working-project-and-access).
+
+**Move to project** (`components/chat/move-chat-dialog.tsx`, `workspaceChats.moveToProject`) moves a chat, or takes it out of its project. It is refused once the chat has files stored in its project, because they are deleted with that project and only its chats may cite them.
 
 ### Jumping between messages
 
