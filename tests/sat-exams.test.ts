@@ -7,7 +7,7 @@ import { satExamContext } from "../lib/ask-blitz.ts"
 /** One stored row, by its ID. */
 type Row = { _id: string; [key: string]: unknown }
 /** A paper as `exam.satPapers` writes it out. */
-type SatPaper = { id: string; awarded: number; available: number; about: string; questions: { number: string; text: string }[] }
+type SatPaper = { id: string; awarded: number; available: number; marked: boolean; about: string; questions: { number: string; text: string }[] }
 
 /** Loads the real query, resolving Convex's extensionless imports. */
 async function satPapers(): Promise<(ctx: unknown, args: { projectId: string }) => Promise<SatPaper[]>> {
@@ -93,7 +93,8 @@ test("agents read the latest submitted attempt of each exam, and never one still
   })
   const papers = await (await satPapers())({ db }, { projectId: "p" })
   assert.deepEqual(papers.map(({ id }) => id), ["sat"])
-  const [{ about, questions: read }] = papers
+  const [{ about, marked, questions: read }] = papers
+  assert.equal(marked, false)
   assert.match(about, /Result: 0 of 6 marks on attempt 2/)
   assert.match(about, /Earlier attempts: 5 of 6 marks/)
   assert.match(about, /still being marked/)

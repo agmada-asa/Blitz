@@ -45,6 +45,7 @@ type Exam = {
   submittedAt: number
   awarded: number
   available: number
+  marked: boolean
   about: string
   questions: { number: string; text: string }[]
 }
@@ -170,6 +171,7 @@ test("an exam the learner sat is a file to open, listed with its marks and writt
     submittedAt: Date.UTC(2026, 11, 30, 12),
     awarded: 3,
     available: 8,
+    marked: false,
     about: "Exam: Mock 1/2",
     questions: [
       { number: "1", text: "Question 1\n\nLearner's answer: A" },
@@ -193,7 +195,7 @@ test("an exam the learner sat is a file to open, listed with its marks and writt
   const first = await prepare()
   assert.match(
     first.listing,
-    /- a\.md\.txt\nExams they have sat[^\n]*:\n- Mock 1-2- Trees results\.txt \(3 of 8 marks, sat 30 December 2026\)\n- Mock 1-2- Trees results \(2\)\.txt \(/
+    /- a\.md\.txt\nExams they have sat[^\n]*:\n- Mock 1-2- Trees results\.txt \(3 of 8 marks so far, not all marked, sat 30 December 2026\)\n- Mock 1-2- Trees results \(2\)\.txt \(/
   )
   // Nothing in it is course material, so nothing in it can be cited.
   assert.deepEqual([...first.sources.values()], ["x1"])
@@ -202,10 +204,10 @@ test("an exam the learner sat is a file to open, listed with its marks and writt
   assert.match(await readFile(path, "utf8"), /Exam: Mock 1\/2[\s\S]*Question 1[\s\S]*Learner's answer: A[\s\S]*Question 2/)
 
   // Marking finishes on one, and the other is deleted.
-  course.exams = [{ ...exam, awarded: 5, questions: [{ number: "1", text: "Question 1\n\nMarked now" }] }]
+  course.exams = [{ ...exam, awarded: 5, marked: true, questions: [{ number: "1", text: "Question 1\n\nMarked now" }] }]
   const marked = await prepare()
   assert.notEqual(marked.id, first.id)
-  assert.match(marked.listing, /\(5 of 8 marks/)
+  assert.match(marked.listing, /\(5 of 8 marks, sat/)
   assert.match(await readFile(path, "utf8"), /Marked now/)
   assert.deepEqual((await readdir(folder)).sort(), ["Mock 1-2- Trees results.txt", "a.md.txt"])
 })

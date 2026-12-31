@@ -359,8 +359,8 @@ function listModule(
     lines.push(
       "Exams they have sat, each with its questions, their answers and the marking:",
       ...sat.map(
-        ({ name, awarded, available, submittedAt }) =>
-          `- ${name} (${awarded} of ${available} marks, sat ${new Date(submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })})`
+        ({ name, awarded, available, marked, submittedAt }) =>
+          `- ${name} (${awarded} of ${available} marks${marked ? "" : " so far, not all marked"}, sat ${new Date(submittedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })})`
       )
     )
   return lines.join("\n")

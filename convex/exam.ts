@@ -980,6 +980,8 @@ export const satPapers = query({
         submittedAt: review.submittedAt,
         awarded,
         available,
+        /** False while marks are missing: its written answers are being marked, or that failed. */
+        marked: review.gradingStatus !== "running" && review.gradingStatus !== "failed",
         about: satExamContext({
           title: paper.title,
           kind: paper.kind,
