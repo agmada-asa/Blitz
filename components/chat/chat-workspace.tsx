@@ -325,11 +325,19 @@ export function ChatWorkspace({
     void setChatUnread({ chatId: opened, unread: false }).catch(() => {})
   }
 
-  /** Puts another chat on screen, leaving behind everything unsent but the text. */
-  const showChat = (next: Id<"workspaceChats"> | undefined, address: string): void => {
+  /**
+   * Puts another chat on screen, leaving behind everything unsent but the text.
+   *
+   * @param keepContext - Keeps what is attached to the message being written too.
+   */
+  const showChat = (
+    next: Id<"workspaceChats"> | undefined,
+    address: string,
+    keepContext = false
+  ): void => {
     setSourceSelection(undefined)
     view.show(next)
-    composer.clearContext()
+    if (!keepContext) composer.clearContext()
     setError("")
     editing.cancel()
     live.clear()
@@ -340,16 +348,21 @@ export function ChatWorkspace({
   /**
    * Opens one saved chat and mirrors it in the address bar.
    *
-   * @param keepQueue - Whether this is the chat on screen, just saved: its follow-up and its place at the end stay.
+   * @param keepQueue - Whether this is the chat on screen, just saved: its follow-ups and its place at the end stay.
+   * @param keepContext - Whether what was sent came from the queue, so the message being written keeps what is attached to it.
    */
-  const openChat = (next: Id<"workspaceChats">, keepQueue = false): void => {
+  const openChat = (
+    next: Id<"workspaceChats">,
+    keepQueue = false,
+    keepContext = false
+  ): void => {
     markRead(next)
-    // A new chat's follow-up goes with it when it is saved; leaving a chat drops its own.
+    // A new chat's follow-ups go with it when it is saved; leaving a chat drops its own.
     if (!keepQueue) {
       view.dropQueued()
       stopFollowing()
     } else if (!view.chatIdRef.current) queuedMessages.move(view.queueKey(), next)
-    showChat(next, `/chat?chatId=${encodeURIComponent(next)}`)
+    showChat(next, `/chat?chatId=${encodeURIComponent(next)}`, keepContext)
     agent.reset()
   }
 

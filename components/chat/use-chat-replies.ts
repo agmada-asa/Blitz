@@ -2,8 +2,8 @@
 
 /**
  * Sends a chat's messages and follows their replies: continuing, pausing and
- * steering one, editing or branching from a message, and holding a follow-up
- * until the reply before it has ended.
+ * steering one, editing or branching from a message, and holding follow-ups
+ * until the reply before each has ended.
  *
  * Replies are tracked per chat, so the learner can open another chat, or start
  * a new one, while a reply is being written.
@@ -20,7 +20,7 @@ import type { FloatingAnnotation } from "@/components/chat/floating-annotation-c
 import type { ChatAgentSettings } from "@/components/chat/use-chat-agent-settings"
 import type { ChatDraft } from "@/components/chat/use-chat-composer"
 import type { AskingPage, ChatPages } from "@/components/chat/use-chat-pages"
-import { queuedMessages, type ChatView } from "@/components/chat/use-chat-view"
+import { queuedMessages, type ChatView, type QueuedFollowUp } from "@/components/chat/use-chat-view"
 import type { LiveReply } from "@/components/chat/use-live-reply"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
@@ -28,7 +28,7 @@ import { newChatFolderId } from "@/lib/chat-folder"
 import { mentionsIn } from "@/lib/chat-mentions"
 import { openChats } from "@/lib/client/chat-presence"
 import { openChatAgent } from "@/lib/client/open-chat-agent"
-import { canSendWatched, combineQueued } from "@/lib/client/queued-chat-messages"
+import { canSendWatched, canSteer } from "@/lib/client/queued-chat-messages"
 import { readChatEvents } from "@/lib/client/workspace-chat-events"
 import { cutText } from "@/lib/cut-text"
 import {
@@ -49,8 +49,11 @@ export type SendMessageOptions = {
   steeringPrompt?: string
   attachments?: DraftAttachment[]
   annotations?: FloatingAnnotation[]
-  /** Sent from the queue, not the composer, whose text is left alone. */
-  fromQueue?: boolean
+  /**
+   * The follow-up this sends. It isn't in the composer, which is left alone, and
+   * it goes back in the queue if it can't be sent.
+   */
+  fromQueue?: QueuedFollowUp
   /** Project this chat gets full access to from this message on, to build a lab in. */
   buildIn?: Id<"projects">
   /** Interactive page the message comes from, which goes with it even if the learner hasn't used it. */
@@ -160,18 +163,21 @@ function beforeEdit(chat: SavedChat, messageId: string): SavedChat {
  * Stops a running reply on the server, even after a reload.
  *
  * @param failure - What to say when the server can't.
+ * @returns Whether it was still running; false when it had already ended.
  */
 async function stopReply(
   chatId: Id<"workspaceChats">,
   messageId: Id<"workspaceChatMessages">,
   failure: string
-): Promise<void> {
+): Promise<boolean> {
   const response = await fetch("/api/chat/pause", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chatId, messageId }),
   })
+  if (response.status === 404) return false
   if (!response.ok) throw new Error(failure)
+  return true
 }
 
 /**
@@ -183,7 +189,8 @@ async function stopReply(
  * @param options.savingSettings - Whether the chat's model is being saved, when nothing may be sent.
  * @param options.pages - The chat's interactive pages; the ones used since the last message go with the next.
  * @param options.unreadRef - Chat the learner marked unread, which sending anything clears.
- * @param options.onOpenChat - Shows a saved chat; `keepQueue` carries a new chat's follow-up into it.
+ * @param options.onOpenChat - Shows a saved chat; `keepQueue` carries a new chat's follow-ups into it,
+ *   and `keepContext` leaves what is attached to the message being written.
  * @param options.onSending - Called with the words in the composer just before it is emptied to send them.
  * @param options.onSent - Called once a message of the learner's is saved in the chat on screen, however it
  *   was sent. Continuing a reply without a note adds no message, so it isn't called for that.
@@ -221,7 +228,11 @@ export function useChatReplies({
   cardChatStarting: boolean
   savingSettings: boolean
   unreadRef: RefObject<Id<"workspaceChats"> | undefined>
-  onOpenChat: (chatId: Id<"workspaceChats">, keepQueue?: boolean) => void
+  onOpenChat: (
+    chatId: Id<"workspaceChats">,
+    keepQueue?: boolean,
+    keepContext?: boolean
+  ) => void
   onSending: (message: string) => void
   onSent: () => void
   onError: (message: string) => void
@@ -233,7 +244,7 @@ export function useChatReplies({
   /** Replies in flight, read synchronously by stream callbacks. */
   const inFlightRef = useRef<InFlightReply[]>([])
   const [inFlight, setInFlight] = useState<InFlightReply[]>([])
-  /** The last reply the learner paused here, which holds a follow-up queued before it stops. */
+  /** The last reply the learner paused here, which holds follow-ups queued before it stops. */
   const pausedReplyRef = useRef<string | undefined>(undefined)
   /** Folder the next new chat's agent was opened in, until its first message takes it. */
   const agentFolderRef = useRef<string | undefined>(undefined)
@@ -293,7 +304,7 @@ export function useChatReplies({
     setActionId((current) => (current === messageId ? undefined : current))
 
   /**
-   * Sends a chat's follow-up once the reply streamed here has ended. It is
+   * Sends a chat's next follow-up once the reply streamed here has ended. It is
    * handed to the saved chat's watcher instead when only the saved chat can
    * tell that the reply finished, or when this view was closed and an open one
    * can send it with its own settings and somewhere to show a failure.
@@ -308,7 +319,7 @@ export function useChatReplies({
     const waiting = queuedMessages.get(target)
     if (!waiting || waiting.heldAfter) return
     if (!finished || (!view.mountedRef.current && openChats.has(target))) {
-      queuedMessages.put(target, { ...waiting, watched: true })
+      queuedMessages.hold(target, { watched: true })
       return
     }
     // The finished reply leaves the in-flight list first. Until then the follow-up stays queued, so
@@ -317,26 +328,31 @@ export function useChatReplies({
       if (replyForView(inFlightRef.current, target, view.numberRef.current)) return
       // Nothing can be sent while the chat's model is being saved, so the watcher sends it after that.
       if (savingSettingsRef.current) {
-        const later = queuedMessages.get(target)
-        if (later) queuedMessages.put(target, { ...later, watched: true })
+        queuedMessages.hold(target, { watched: true })
         return
       }
       sendQueued(target)
     }, 50)
   }
 
-  /** Takes a chat's follow-up out of the queue and sends it. */
-  const sendQueued = (target: Id<"workspaceChats">): void => {
-    const queued = queuedMessages.take(target)
-    if (!queued) return
+  /** Sends a follow-up already taken out of the queue as a message of its own. */
+  const sendFollowUp = (
+    target: Id<"workspaceChats">,
+    followUp: QueuedFollowUp
+  ): Promise<boolean> =>
     // The latest one, since the reply may have changed the chat's access, as making a lab does.
-    void sendRef.current({
+    sendRef.current({
       chatId: target,
-      message: queued.message,
-      attachments: queued.attachments,
-      annotations: queued.annotations,
-      fromQueue: true,
+      message: followUp.message,
+      attachments: followUp.attachments,
+      annotations: followUp.annotations,
+      fromQueue: followUp,
     })
+
+  /** Takes a chat's next follow-up out of the queue and sends it. */
+  const sendQueued = (target: Id<"workspaceChats">): void => {
+    const next = queuedMessages.take(target)
+    if (next) void sendFollowUp(target, next)
   }
 
   /** Works out what a send carries from the composer, the lesson, the chat's pages and its options. */
@@ -386,19 +402,16 @@ export function useChatReplies({
     fromComposer: boolean,
     startsCardChat: boolean
   ): void => {
-    // Sent from a card or a message in the chat, so what is being written stays as it is.
-    if (options.buildIn || options.page || options.edit) return
+    // Sent from the queue, a card or a message in the chat, so what is being written stays as it is.
+    if (options.fromQueue || options.buildIn || options.page || options.edit) return
     if (options.continuationOf) {
       if (options.steeringPrompt) composer.write("")
       return
     }
-    // Text typed since the follow-up was queued is a message of its own.
-    if (!options.fromQueue) {
-      composer.setText("")
-      composer.clearMentions()
-      // The panel holds on to a first message itself until its chat is saved.
-      if (!startsCardChat) composer.keep("")
-    }
+    composer.setText("")
+    composer.clearMentions()
+    // The panel holds on to a first message itself until its chat is saved.
+    if (!startsCardChat) composer.keep("")
     composer.files.setAttachments([])
     composer.annotations.clear()
     if (fromComposer && lesson?.quote) lesson.onQuoteCleared()
@@ -422,8 +435,12 @@ export function useChatReplies({
       (startingElsewhere && !targetChatId) ||
       (!options.chatId && !options.continuationOf && chat?.status === "running") ||
       (options.continuationOf && !targetChatId)
-    )
+    ) {
+      // Out of the queue already, so it waits there again until it can go.
+      if (options.fromQueue && targetChatId)
+        queuedMessages.putBack(targetChatId, options.fromQueue, { watched: true })
       return false
+    }
     // Sending anything ends dictation, so the reply and what follows aren't written into the box. A
     // follow-up sent when its reply ends may be another chat's, so it leaves the mic alone.
     if (!options.fromQueue) composer.dictation.cancel()
@@ -451,13 +468,10 @@ export function useChatReplies({
       pausedByUser: false,
     }
     track([...inFlightRef.current, reply])
-    // A new turn, or continuing the paused one, releases a follow-up the pause held.
+    // A new turn, or continuing the paused one, releases the follow-ups the pause held.
     pausedReplyRef.current = undefined
-    if (targetChatId) {
-      const held = queuedMessages.get(targetChatId)
-      if (held?.heldAfter)
-        queuedMessages.put(targetChatId, { ...held, heldAfter: undefined })
-    }
+    if (targetChatId && queuedMessages.get(targetChatId)?.heldAfter)
+      queuedMessages.hold(targetChatId, { heldAfter: undefined })
     /** Whether the learner is still looking at the chat this reply belongs to. */
     const isVisible = (): boolean =>
       replyForView([reply], view.chatIdRef.current, view.numberRef.current) === reply
@@ -494,7 +508,7 @@ export function useChatReplies({
       if (options.buildIn) return agent.showBuildAccess(options.buildIn)
       if (options.edit) return options.edit.onSaved()
       if (!targetChatId) createdChatIdRef.current = startedChatId
-      onOpenChat(startedChatId, true)
+      onOpenChat(startedChatId, true, Boolean(options.fromQueue))
     }
 
     /** Puts an unsent message back while the composer still shows its chat. */
@@ -510,13 +524,8 @@ export function useChatReplies({
         attachments.filter(({ id, mention }) => !mention && !id.startsWith(VIZ_ATTACHMENT_PREFIX))
       )
       for (const { mention } of attachments) if (mention) composer.addMention(mention)
-      composer.setText((current) =>
-        options.fromQueue && current.trim() ? `${typed}\n\n${current}` : typed
-      )
-      if (!startsCardChat) {
-        const since = options.fromQueue ? composer.readText().trim() : ""
-        composer.keep(since ? `${typed}\n\n${since}` : typed)
-      }
+      composer.setText(typed)
+      if (!startsCardChat) composer.keep(typed)
       composer.annotations.restore(annotations)
     }
 
@@ -575,6 +584,9 @@ export function useChatReplies({
         // The connection can drop while the server carries on, so the saved chat decides about a follow-up.
         if (started && !paused && savedChatId && isOpen(savedChatId))
           releaseQueued(savedChatId, false)
+        // It waits for the learner, since sending it again by itself would only fail again.
+        if (!started && !paused && options.fromQueue && targetChatId)
+          queuedMessages.putBack(targetChatId, options.fromQueue, { watched: false })
         // A failure in another chat is saved on its message; do not show it here.
         if (isVisible()) {
           if (!paused)
@@ -584,7 +596,7 @@ export function useChatReplies({
                 "Blitz could not finish that reply. Try again."
               )
             )
-          if (!started) restoreComposer()
+          if (!started && !options.fromQueue) restoreComposer()
         }
       } finally {
         track(inFlightRef.current.filter((item) => item !== reply))
@@ -607,30 +619,34 @@ export function useChatReplies({
     savingSettingsRef.current = savingSettings
   })
 
-  /** Queues the draft message and attachments to send automatically once the active response completes. */
-  const queueDraft = (): void => {
+  /** Takes the message being written out of the composer, or returns nothing when there isn't one. */
+  const takeDraft = (): QueuedFollowUp | undefined => {
     const { message, annotations, sendable } = gather({})
-    const attachments = composer.carried
-    if (!sendable) return
+    if (!sendable) return undefined
+    const draft = {
+      id: crypto.randomUUID(),
+      message,
+      attachments: composer.carried,
+      annotations,
+    }
     composer.dictation.cancel()
     if (lesson?.quote) lesson.onQuoteCleared()
-    const key = view.queueKey()
-    queuedMessages.put(
-      key,
-      combineQueued(queuedMessages.get(key), {
-        id: crypto.randomUUID(),
-        message,
-        attachments,
-        annotations,
-        // Nothing here ends when a reply streamed by another view does.
-        watched: !visibleReply(),
-        heldAfter: pausedReplyRef.current,
-      })
-    )
     composer.write("")
     composer.clearMentions()
     composer.files.setAttachments([])
     composer.annotations.clear()
+    return draft
+  }
+
+  /** Queues the message being written, to go by itself once the reply before it finishes. */
+  const queueDraft = (): void => {
+    const draft = takeDraft()
+    if (!draft) return
+    queuedMessages.add(view.queueKey(), draft, {
+      // Nothing here ends when a reply streamed by another view does.
+      watched: !visibleReply(),
+      heldAfter: pausedReplyRef.current,
+    })
   }
 
   /** The reply being written in the visible chat, as it is saved. */
@@ -644,9 +660,8 @@ export function useChatReplies({
     const message = runningMessage()
     if (!chatId || !message) return
     pausedReplyRef.current = message.id
-    // Kept with the follow-up, so it still holds when the pane is reopened.
-    const waiting = queuedMessages.get(chatId)
-    if (waiting) queuedMessages.put(chatId, { ...waiting, heldAfter: message.id })
+    // Kept with the follow-ups, so it still holds them when the pane is reopened.
+    queuedMessages.hold(chatId, { heldAfter: message.id })
     const reply = replyForView(inFlightRef.current, chatId, view.number)
     if (reply) {
       reply.pausedByUser = true
@@ -681,40 +696,73 @@ export function useChatReplies({
   }
 
   /**
-   * Pauses the in-flight reply and continues with the learner's steering notes. Notes that mention
-   * something or quote the lesson wait for the reply instead, since they can't bring anything new to
-   * read into it, and so do files and annotations with no text.
+   * Whether a message can go ahead of the reply being written. For a moment
+   * after sending, the reply isn't saved yet, so it can't be stopped.
    */
-  const steer = async (): Promise<void> => {
-    const notes = composer.text.trim()
-    if (composer.mentions.length || lesson?.quote || !notes) return queueDraft()
+  const canSendNow =
+    Boolean(chatId) &&
+    !actionId &&
+    !savingSettings &&
+    !composer.files.uploading &&
+    (!streaming || Boolean(runningMessage()))
+
+  /**
+   * Stops the reply being written, if there is one, and sends a follow-up
+   * straight away. The reply carries on with it when it can; see `canSteer`.
+   * A follow-up that can't be sent waits at the front of the queue.
+   */
+  const interruptWith = async (followUp: QueuedFollowUp): Promise<void> => {
+    if (!chatId) return
     const message = runningMessage()
-    if (!chatId || !message) return
-    composer.dictation.cancel()
-    composer.write("")
+    if (!message) {
+      await sendFollowUp(chatId, followUp)
+      return
+    }
     const reply = replyForView(inFlightRef.current, chatId, view.number)
     if (reply) reply.pausedByUser = true
     setActionId(message.id)
     try {
       reply?.controller.abort()
-      await stopReply(
+      const stopped = await stopReply(
         chatId,
         message.id,
-        "This reply could not be paused for steering. Its provider session may have ended; reload the chat to check its status."
+        "This reply could not be stopped, so your message is waiting. Its provider session may have ended; reload the chat to check its status."
       )
-      // The paused request must finish before its continuation starts.
+      // The stopped request must finish before the next one starts.
       await reply?.promise?.catch(() => {})
-      await send({
-        chatId,
-        continuationOf: message.id,
-        steeringPrompt: notes,
-      })
+      if (!stopped) {
+        // It ended by itself first, so the message goes once the saved chat shows that.
+        queuedMessages.putBack(chatId, followUp, { watched: true })
+        return
+      }
+      if (canSteer(followUp))
+        await send({
+          chatId,
+          continuationOf: message.id,
+          steeringPrompt: followUp.message,
+          fromQueue: followUp,
+        })
+      else await sendFollowUp(chatId, followUp)
     } catch (cause: unknown) {
-      composer.write(notes)
-      onError(messageForError(cause, "The reply could not be steered. Try again."))
+      queuedMessages.putBack(chatId, followUp, { watched: true })
+      onError(messageForError(cause, "Your message could not be sent now. Try again."))
     } finally {
       endAction(message.id)
     }
+  }
+
+  /** Sends the message being written without waiting for the reply, or queues it while that can't be stopped. */
+  const sendDraftNow = async (): Promise<void> => {
+    if (!canSendNow) return queueDraft()
+    const draft = takeDraft()
+    if (draft) await interruptWith(draft)
+  }
+
+  /** Sends one queued follow-up without waiting for its turn. The others keep theirs. */
+  const sendQueuedNow = async (id: string): Promise<void> => {
+    if (!chatId || !canSendNow) return
+    const followUp = queuedMessages.take(chatId, id)
+    if (followUp) await interruptWith(followUp)
   }
 
   /**
@@ -797,7 +845,9 @@ export function useChatReplies({
     queueDraft,
     pause,
     continueReply,
-    steer,
+    canSendNow,
+    sendDraftNow,
+    sendQueuedNow,
     saveEdit,
     branchFrom,
 
@@ -814,7 +864,7 @@ export function useChatReplies({
       openChatAgent({ ...opening, folderId: agentFolderRef.current })
     },
 
-    /** Sends a follow-up queued behind a reply another view was streaming; see `useWatchedFollowUp`. */
+    /** Sends the next follow-up queued behind a reply another view was streaming; see `useWatchedFollowUp`. */
     sendWatched: (): void => {
       if (!chatId || running) return
       if (!canSendWatched(view.queued, chat)) return

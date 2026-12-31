@@ -12,7 +12,6 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 
-import type { DraftMention } from "@/components/chat/draft-mentions"
 import { MatchedName, MentionIcon } from "@/components/chat/mention-parts"
 import { MAX_MESSAGE_LENGTH, type ChatDraft } from "@/components/chat/use-chat-composer"
 import { useMentionOptions } from "@/components/chat/use-mention-options"
@@ -40,21 +39,18 @@ export type MentionPicker = ReturnType<typeof useMentionPicker>
  *
  * @param options.chatId - The chat on screen, which can't be mentioned in itself.
  * @param options.projectId - The project it belongs to, whose things come first.
- * @param options.queued - What a waiting follow-up mentions. The two may go as one message, so their names must differ.
  */
 export function useMentionPicker({
   inputRef,
   composer,
   chatId,
   projectId,
-  queued,
   onError,
 }: {
   inputRef: RefObject<HTMLTextAreaElement | null>
   composer: ChatDraft
   chatId: string | undefined
   projectId: string | undefined
-  queued: readonly DraftMention[]
   onError: (message: string) => void
 }) {
   const listId = useId()
@@ -127,12 +123,11 @@ export function useMentionPicker({
   const pick = (option: MentionOption): void => {
     const field = inputRef.current
     if (!field || !typed) return
-    const already = [...mentions, ...queued]
-    if (new Set([...already, option].map(mentionKey)).size > MAX_MENTIONS) {
+    if (new Set([...mentions, option].map(mentionKey)).size > MAX_MENTIONS) {
       onError(`A message can mention ${MAX_MENTIONS} things. Send this one first, or take one out.`)
       return close()
     }
-    const mention = distinctMention(option, already)
+    const mention = distinctMention(option, mentions)
     const end = typed.start + 1 + typed.query.length
     // Ready to type on, unless what follows already has its space or is punctuation.
     const space = /^[\s.,;:!?)\]}]/.test(field.value.slice(end)) ? "" : " "

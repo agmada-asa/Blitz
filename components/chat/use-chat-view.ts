@@ -1,6 +1,6 @@
 "use client"
 
-/** Tracks which chat a chat screen is showing, and the follow-up waiting in it. */
+/** Tracks which chat a chat screen is showing, and the follow-ups waiting in it. */
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 
@@ -13,9 +13,11 @@ import {
   type QueuedMessage,
 } from "@/lib/client/queued-chat-messages"
 
+/** A follow-up written in the composer, waiting to be sent. */
+export type QueuedFollowUp = QueuedMessage<DraftAttachment, FloatingAnnotation>
+
 /** Follow-ups waiting in every chat, shared so a reopened pane finds its own. */
-export const queuedMessages =
-  createMessageQueue<QueuedMessage<DraftAttachment, FloatingAnnotation>>()
+export const queuedMessages = createMessageQueue<QueuedFollowUp>()
 
 /** The chat on screen, readable both from a render and from callbacks that outlive one. */
 export type ChatView = ReturnType<typeof useChatView>
@@ -50,7 +52,7 @@ export function useChatView({
   const [dismissedId, setDismissedId] = useState<string>()
   /** Names this view's unsaved chats in the queue, which have no chat ID yet. */
   const composerId = useId()
-  /** The follow-up waiting in the visible chat. */
+  /** The follow-ups waiting in the visible chat, and what holds them. */
   const queued = useSyncExternalStore(
     queuedMessages.subscribe,
     () => queuedMessages.get(chatId ?? `${composerId}:${number}`),
@@ -86,9 +88,10 @@ export function useChatView({
     dismissedId,
     setDismissedId,
     queueKey,
-    /** Deletes the visible chat's follow-up before it is sent. */
-    dropQueued: (): void => {
-      queuedMessages.take(queueKey())
+    /** Deletes one of the visible chat's follow-ups before it is sent, or all of them without an ID. */
+    dropQueued: (id?: string): void => {
+      if (id) queuedMessages.take(queueKey(), id)
+      else queuedMessages.clear(queueKey())
     },
     /**
      * Switches the visible chat; undefined shows a new one. A reply streaming

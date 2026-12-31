@@ -203,6 +203,7 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - For something that needs a real database, files or other programs, ask for a [lab](#labs) instead.
 - Under a reply, **Start practice quiz** practises what it covered, and its **⋯** menu has **Quiz me on this** and **Continue in a new chat**.
 - The day and time a message was sent are under it. On a computer, point at the message to see them.
+- While Blitz is replying you can keep typing. **Queue** (or **Enter**) sends your message after the reply, and the blue button (or **⌘Enter**, **Ctrl+Enter** on Windows and Linux) stops the reply and sends it now. Queued messages wait above the box and go one at a time, in order. Each has a button to send it now and one to delete it.
 - To change a message you've sent, press the pencil under it. The new version replaces it, and the replies and messages after it are removed. To keep them, choose **Continue in a new chat** first and edit the message there.
 - The model's name under the message box opens the reply options: model, reasoning, access, and a project whose folder the agent may work in, for example to write notes.
 - Access is how much the agent can do before it asks you. It belongs to the chat, and you can change it at any time for the next message:
