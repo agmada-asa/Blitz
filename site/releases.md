@@ -7,6 +7,29 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.7.0 {#v1-7-0}
+
+31 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.7.0)
+
+- **Diagrams and graphs in exams.** Mock exam questions can now have them, and Blitz redraws the ones in your past papers. Check a redrawn one against the original.
+- **Formatting in written answers.** Lists, **bold** and `code` show as you type, as they do in chat.
+- **Go through an exam with Blitz.** Ask in any typed chat in the project, such as "walk me through Mock exam 3 one question at a time". Blitz can read every question, your answer and how it was marked, once you've submitted the exam.
+- **Line up your next messages.** While Blitz replies, press **Enter** to queue a message, or **⌘Enter** (**Ctrl+Enter** on Windows and Linux) to send it now. Queued messages go one at a time, and you can send or delete each one.
+- **Blitz files your chats.** New chats are automatically filed under the right project, or left in no project when Blitz can't tell. You can now move chats from one project to another too: choose **Move to project** in a chat's **⋯** menu.
+- **Jump to an exam question.** Press a piece of the line along the header to go to its question, while you sit the exam or in its results.
+- **Open a side pane's chat in Chat.** It's in the pane's **⋯** menu, and a message you've started typing goes with it.
+- **A tour of what's new.** Open it again from **Settings › Guide**.
+
+Fixed:
+
+- An agent's notes to itself while it works no longer show up in its reply.
+- The Library's streak, goal and review panel opens straight away on your last figures, then updates.
+- Questions no longer have one line picked out in bold.
+- Notices no longer cover the message box in Chat.
+- Blitz now refuses requests from other websites everywhere they could change something. Some places didn't check before.
+
+Once 1.7.0 has filed a chat under a project for you, older versions of Blitz can't open your data.
+
 ## 1.6.0 {#v1-6-0}
 
 30 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.6.0)
