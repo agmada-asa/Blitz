@@ -8,8 +8,7 @@
  * read it. A phone has its bar at the bottom either way.
  */
 
-import { useSyncExternalStore } from "react"
-
+import { styleChoice } from "@/lib/client/style-choice"
 import { DEFAULT_NAVIGATION, NAVIGATION_KEY, type NavigationStyle } from "@/lib/navigation-style"
 
 /** The styles offered, in order. */
@@ -18,68 +17,15 @@ export const NAVIGATION_STYLES = [
   { value: "menu", label: "Logo menu" },
 ] as const satisfies readonly { value: NavigationStyle; label: string }[]
 
-/** Told when the choice changes in this tab, which the browser's own storage event doesn't cover. */
-const listeners = new Set<() => void>()
-
-/**
- * A choice that couldn't be saved, which still applies in this tab until the page is closed. A saved
- * one isn't kept here, or this tab could miss a later change made in another.
- */
-let unsaved: NavigationStyle | undefined
-
-/** Reads the choice, falling back to the default when it is missing, unknown or unreadable. */
-function readStyle(): NavigationStyle {
-  if (unsaved) return unsaved
-  try {
-    return window.localStorage.getItem(NAVIGATION_KEY) === "menu" ? "menu" : DEFAULT_NAVIGATION
-  } catch {
-    return DEFAULT_NAVIGATION
-  }
-}
-
-/** Supplies the default for server rendering. */
-function readServerStyle(): NavigationStyle {
-  return DEFAULT_NAVIGATION
-}
-
-/** Marks the choice on the page, for the stylesheet. */
-function applyStyle(): void {
-  document.documentElement.dataset.navigation = readStyle()
-}
-
-/**
- * Follows the choice in this tab and in others.
- * @returns A function that stops following it.
- */
-function subscribe(listener: () => void): () => void {
-  /** Takes a choice made in another tab over the one made here. A null key means storage was cleared. */
-  function onStorage(event: StorageEvent) {
-    if (event.key !== NAVIGATION_KEY && event.key !== null) return
-    unsaved = undefined
-    applyStyle()
-    listener()
-  }
-  listeners.add(listener)
-  window.addEventListener("storage", onStorage)
-  return () => {
-    listeners.delete(listener)
-    window.removeEventListener("storage", onStorage)
-  }
-}
+const choice = styleChoice<NavigationStyle>({
+  key: NAVIGATION_KEY,
+  mark: "navigation",
+  standard: DEFAULT_NAVIGATION,
+  other: "menu",
+})
 
 /** Saves the choice and moves the navigation at once. */
-export function setNavigationStyle(style: NavigationStyle): void {
-  try {
-    window.localStorage.setItem(NAVIGATION_KEY, style)
-    unsaved = undefined
-  } catch {
-    unsaved = style
-  }
-  applyStyle()
-  listeners.forEach((listener) => listener())
-}
+export const setNavigationStyle = choice.set
 
 /** Returns the current choice, and redraws the caller when it changes. */
-export function useNavigationStyle(): NavigationStyle {
-  return useSyncExternalStore(subscribe, readStyle, readServerStyle)
-}
+export const useNavigationStyle = choice.useStyle
