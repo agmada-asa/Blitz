@@ -8,7 +8,7 @@
 import { internal } from "./_generated/api"
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
-import { v } from "convex/values"
+import { v, type ObjectType } from "convex/values"
 import { AUTO_AI_MODEL } from "../lib/ai-model-settings"
 import { cutText } from "../lib/cut-text"
 import {
@@ -600,54 +600,51 @@ export const branch = mutation({
   handler: branchChat,
 })
 
-/** Persists accepted provider identifiers before streaming or completion can fail. */
-export const bindTurn = mutation({
-  args: {
-    chatId: v.id("workspaceChats"),
-    messageId: v.id("workspaceChatMessages"),
-    providerId: v.optional(v.string()),
-    providerInstanceId: v.optional(v.string()),
-    providerSessionId: v.optional(v.string()),
-    providerTurnId: v.optional(v.string()),
-    codexThreadId: v.optional(v.string()),
-    codexTurnId: v.optional(v.string()),
-    /** New IDs of the turns a copied session came with, for the replies they wrote. */
-    copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
-    /** The session is a copy of the chat's own, which it takes the place of. */
-    replacesSession: v.optional(v.boolean()),
-  },
-  handler: async (ctx, args) => {
-    const chat = await ctx.db.get(args.chatId)
-    const message = await ctx.db.get(args.messageId)
-    if (!chat || !message || chat.activeMessageId !== message._id)
-      throw new Error("Chat turn is no longer active")
-    const storedProvider = persistedChatProvider(chat)
-    const providerId =
-      providerSelection(args.providerId) ?? storedProvider ?? "codex"
-    if (storedProvider && providerId !== storedProvider)
-      throw new Error("A chat turn cannot change its provider")
-    const providerSessionId = boundedText(
-      args.providerSessionId ?? args.codexThreadId ?? "",
-      "Provider session ID",
-      200
-    )
-    const providerTurnId = boundedText(
-      args.providerTurnId ?? args.codexTurnId ?? "",
-      "Provider turn ID",
-      200
-    )
-    const now = Date.now()
-    // Any copy has been made by now, and this chat doesn't go back to the thread from before an edit.
-    if (chat.replacedThread) await releaseThread(ctx, chat._id, chat.replacedThread)
-    if (args.copiedTurns?.length) await renameCopiedTurns(ctx, chat._id, args.copiedTurns)
-    await ctx.db.patch(message._id, {
+/** What the server says a turn ran on: the provider, its session and its turn. */
+const turnIdentityFields = {
+  providerId: v.optional(v.string()),
+  providerInstanceId: v.optional(v.string()),
+  providerSessionId: v.optional(v.string()),
+  providerTurnId: v.optional(v.string()),
+  codexThreadId: v.optional(v.string()),
+  codexTurnId: v.optional(v.string()),
+}
+
+/**
+ * Checks the identifiers a turn was run with and shapes them for saving.
+ *
+ * @returns The provider and session, with the fields to save on the reply and on the chat.
+ * @throws When the provider isn't the chat's own, or an identifier is missing or too long.
+ */
+function turnIdentity(
+  chat: Doc<"workspaceChats">,
+  args: ObjectType<typeof turnIdentityFields>
+) {
+  const storedProvider = persistedChatProvider(chat)
+  const providerId =
+    providerSelection(args.providerId) ?? storedProvider ?? "codex"
+  if (storedProvider && providerId !== storedProvider)
+    throw new Error("A chat turn cannot change its provider")
+  const providerSessionId = boundedText(
+    args.providerSessionId ?? args.codexThreadId ?? "",
+    "Provider session ID",
+    200
+  )
+  const providerTurnId = boundedText(
+    args.providerTurnId ?? args.codexTurnId ?? "",
+    "Provider turn ID",
+    200
+  )
+  return {
+    providerId,
+    providerSessionId,
+    onMessage: {
       providerTurnId,
       ...(args.codexTurnId
         ? { codexTurnId: boundedText(args.codexTurnId, "Codex turn ID", 200) }
         : {}),
-      updatedAt: now,
-    })
-    await ctx.db.patch(chat._id, {
+    },
+    onChat: {
       providerId,
       ...(args.providerInstanceId
         ? {
@@ -668,6 +665,34 @@ export const bindTurn = mutation({
             ),
           }
         : {}),
+    },
+  }
+}
+
+/** Persists accepted provider identifiers before streaming or completion can fail. */
+export const bindTurn = mutation({
+  args: {
+    chatId: v.id("workspaceChats"),
+    messageId: v.id("workspaceChatMessages"),
+    ...turnIdentityFields,
+    /** New IDs of the turns a copied session came with, for the replies they wrote. */
+    copiedTurns: v.optional(v.array(v.object({ from: v.string(), to: v.string() }))),
+    /** The session is a copy of the chat's own, which it takes the place of. */
+    replacesSession: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const chat = await ctx.db.get(args.chatId)
+    const message = await ctx.db.get(args.messageId)
+    if (!chat || !message || chat.activeMessageId !== message._id)
+      throw new Error("Chat turn is no longer active")
+    const { providerId, providerSessionId, onMessage, onChat } = turnIdentity(chat, args)
+    const now = Date.now()
+    // Any copy has been made by now, and this chat doesn't go back to the thread from before an edit.
+    if (chat.replacedThread) await releaseThread(ctx, chat._id, chat.replacedThread)
+    if (args.copiedTurns?.length) await renameCopiedTurns(ctx, chat._id, args.copiedTurns)
+    await ctx.db.patch(message._id, { ...onMessage, updatedAt: now })
+    await ctx.db.patch(chat._id, {
+      ...onChat,
       codexContextReady: true,
       // The copied session is now this chat's own.
       forkSource: undefined,
@@ -770,12 +795,7 @@ export const complete = mutation({
   args: {
     chatId: v.id("workspaceChats"),
     messageId: v.id("workspaceChatMessages"),
-    providerId: v.optional(v.string()),
-    providerInstanceId: v.optional(v.string()),
-    providerSessionId: v.optional(v.string()),
-    providerTurnId: v.optional(v.string()),
-    codexThreadId: v.optional(v.string()),
-    codexTurnId: v.optional(v.string()),
+    ...turnIdentityFields,
     /** Which of Blitz's rules the turn ran with; absent for a lesson. */
     rulesVersion: v.optional(v.string()),
     reply: v.string(),
@@ -796,54 +816,18 @@ export const complete = mutation({
     const message = await ctx.db.get(args.messageId)
     if (!chat || !message || chat.activeMessageId !== message._id)
       throw new Error("Chat turn is no longer active")
-    const storedProvider = persistedChatProvider(chat)
-    const providerId =
-      providerSelection(args.providerId) ?? storedProvider ?? "codex"
-    if (storedProvider && providerId !== storedProvider)
-      throw new Error("A chat turn cannot change its provider")
-    const providerSessionId = boundedText(
-      args.providerSessionId ?? args.codexThreadId ?? "",
-      "Provider session ID",
-      200
-    )
-    const providerTurnId = boundedText(
-      args.providerTurnId ?? args.codexTurnId ?? "",
-      "Provider turn ID",
-      200
-    )
+    const { onMessage, onChat } = turnIdentity(chat, args)
     const now = Date.now()
     await ctx.db.patch(message._id, {
       content: reply,
       ...(thought !== undefined ? { thought } : {}),
       ...(durationMs !== undefined ? { durationMs } : {}),
       status: "completed",
-      providerTurnId,
-      ...(args.codexTurnId
-        ? { codexTurnId: boundedText(args.codexTurnId, "Codex turn ID", 200) }
-        : {}),
+      ...onMessage,
       updatedAt: now,
     })
     await ctx.db.patch(chat._id, {
-      providerId,
-      ...(args.providerInstanceId
-        ? {
-            providerInstanceId: boundedText(
-              args.providerInstanceId,
-              "Provider instance",
-              200
-            ),
-          }
-        : {}),
-      providerSessionId,
-      ...(args.codexThreadId
-        ? {
-            codexThreadId: boundedText(
-              args.codexThreadId,
-              "Codex thread ID",
-              200
-            ),
-          }
-        : {}),
+      ...onChat,
       ...(args.rulesVersion ? { agentRulesVersion: args.rulesVersion } : {}),
       codexContextReady: true,
       providerHandoff: undefined,
