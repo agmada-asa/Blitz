@@ -225,6 +225,8 @@ export async function branchChat(
       : await chatAccessFor(ctx, chat)
   const branchId = await ctx.db.insert("workspaceChats", {
     ...(chat.projectId ? { projectId: chat.projectId } : {}),
+    ...(chat.isAutoFiled ? { isAutoFiled: true } : {}),
+    ...(chat.isTakenOut ? { isTakenOut: true } : {}),
     ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
     agentAccess,
     agentAutonomy: chatAutonomy(agentAccess),

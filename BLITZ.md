@@ -29,7 +29,7 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 
 - **Ask Blitz** is at the top of every study page. It opens beside your work and already knows what you're looking at.
 - Before you answer a question, it gives a hint. Afterwards, it explains.
-- Every conversation is kept in **Chat**.
+- Every conversation is kept in **Chat**. To open the one you're in there, or start a new one in the pane, use the pane's **⋯** menu.
 
 ## Search
 
@@ -189,6 +189,7 @@ Exams are on a project's Practice tab.
 - The timer counts down, answers save as you go, and the paper is submitted when time runs out.
 - Results show your score, each topic with the weakest first, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
 - **Ask Blitz** on a question opens a chat about it beside your results, with your answer and how it was marked attached.
+- To go through a whole exam, ask in any typed chat in that project, such as "walk me through Mock exam 3 one question at a time". Blitz can read every question, your answer and its marking once you've submitted it.
 
 ### Chat
 
@@ -219,7 +220,8 @@ Chat is a conversation with your AI agent, using your material as evidence.
 - While a reply is being written you can pause it, or write another message to send next.
 - When a chat gets long, Blitz summarises the earlier part for the agent so it has room to carry on. It does this after a reply, while you read. If you send a message before it's done, the reply says **Compacting the chat** while it waits. Your messages all stay in the chat.
 - In a long chat, you can jump back to any message you sent. On a computer there's a tick for each one down the right side: point at them to see the list, and press one to go there. When there are more ticks than fit, scroll on them to reach the rest; the chat stays where it is. On a phone, or in a narrow window or side pane, choose **Your messages** in the chat's **⋯** menu. It lists them by day, and the box at the top searches them.
-- Chats can be shown by date or by project, with each day or project as one block. Under a day, each chat shows its project's icon and name. Each one can be renamed, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
+- Chats can be shown by date or by project, with each day or project as one block. Under a day, each chat shows its project's icon and name. Each one can be renamed, moved, pinned, archived, exported or deleted. A chat whose reply is still starting can't be deleted for a few seconds; the dialog says so and stays open so you can try again.
+- A new chat goes under the project it's about. Blitz decides from what you attach or mention, or else from your first message, and leaves the chat in no project when it can't tell. To change it, choose **Move to project** in the chat's **⋯** menu. A chat with files saved in its project has to stay there. Deleting a project deletes the chats in it.
 - If your agent hits a usage limit, or your plan no longer has the model a chat or lesson uses, Blitz offers to carry it over to another agent you're signed in to.
 
 ### Listen

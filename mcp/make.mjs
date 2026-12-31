@@ -528,11 +528,9 @@ export async function organiseChat(blitz, input) {
       return `${input.action === "archive" ? "Archived" : "Restored"} "${chat.title}".`
     case "file": {
       if (!input.module) throw new BlitzError("Give the module to put the chat under.")
-      // Blitz leaves a chat where it is once it has a module, because its files are stored there.
-      if (chat.projectId)
-        throw new BlitzError(`"${chat.title}" is already under ${chat.projectTitle ?? "a module"}, and a chat can't move between modules.`)
       const found = await findModule(blitz, input.module)
-      await run("assignProject", { projectId: found.id })
+      // Blitz refuses, and says so, when the chat has files stored in the module it is in.
+      await run("moveToProject", { projectId: found.id })
       return `Put "${chat.title}" under ${found.title}.`
     }
     default:

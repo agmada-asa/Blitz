@@ -54,6 +54,7 @@ test("a plain client sees the agent tools, each with its risk", async (t) => {
     read_lesson: true,
     search_material: true,
     read_cards: true,
+    read_exam: true,
     list_made: true,
     list_chats: true,
     read_chat: true,

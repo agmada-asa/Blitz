@@ -67,7 +67,10 @@ The tab's **Mock exam** panel asks for a mock, and **Add past paper** beside
    question with the learner's answer, the correct or model answer, the mark
    scheme, and feedback. Each concept and question that lost marks has **Ask
    Blitz**, which opens a chat about it beside the results (see
-   [Ask Blitz](practice.md#ask-blitz)).
+   [Ask Blitz](practice.md#ask-blitz)). Any typed chat in the module can also
+   read the whole exam (see
+   [Opening the files](chat-citations.md#opening-the-files)), and so can other
+   agents with the MCP server's `read_exam`.
 
 ## Editing and deleting
 
@@ -152,7 +155,8 @@ instead of the action.
   They do count toward a unit's concept strengths on the Practice screen.
 - `exam.paperSession` never returns answer keys, explanations, model answers,
   or mark schemes for a paper being sat; they are only returned in the review
-  of a submitted attempt and by `exam.editorSession` for the question editor.
+  of a submitted attempt, by `exam.satPapers` (submitted attempts only) and by
+  `exam.editorSession` for the question editor.
 
 ## Prompts and validation
 

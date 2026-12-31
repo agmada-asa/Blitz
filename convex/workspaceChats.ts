@@ -6,9 +6,15 @@
  */
 
 import { internal } from "./_generated/api"
-import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server"
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server"
 import type { Doc, Id } from "./_generated/dataModel"
-import { v, type ObjectType } from "convex/values"
+import { ConvexError, v, type ObjectType } from "convex/values"
 import { AUTO_AI_MODEL } from "../lib/ai-model-settings"
 import { cutText } from "../lib/cut-text"
 import {
@@ -29,6 +35,7 @@ import {
   providerSelection,
   startTurnFields,
   titleForMessage,
+  turnIsStale,
 } from "./chatFields"
 import { chatAccessFor } from "./ai_provider_settings"
 import { branchChat, takeBackForEdit } from "./chatBranches"
@@ -253,21 +260,94 @@ export const setPinned = mutation({
   },
 })
 
+/** Whether a chat's reply is being written, by a turn that hasn't gone quiet for good. */
+async function isReplying(
+  ctx: Pick<MutationCtx, "db">,
+  chat: Doc<"workspaceChats">
+): Promise<boolean> {
+  if (chat.status !== "running" || !chat.activeMessageId) return false
+  const active = await ctx.db.get(chat.activeMessageId)
+  return active?.status === "running" && !turnIsStale(chat, active, Date.now())
+}
+
 /**
- * Files a general chat under the project the learner chose to work in.
+ * Files a general chat under the project the learner chose to work in, or the
+ * one its first message is about.
  *
- * Only unassigned chats are moved. A chat that already belongs to a project
- * keeps it, because its uploaded files are owned by that project's storage.
- * Choosing the same project again is a no-op.
+ * A chat keeps the project it already belongs to, which `moveToProject` changes
+ * when the learner asks. The exception is one Blitz picked, which the learner's
+ * own choice replaces. While a reply that cites it is being written, that waits
+ * for the next message (`chatAgents.configure`).
  */
 export const assignProject = mutation({
-  args: { chatId: v.id("workspaceChats"), projectId: v.id("projects") },
+  args: {
+    chatId: v.id("workspaceChats"),
+    projectId: v.id("projects"),
+    /** Whether Blitz picked the project, not the learner. */
+    isAutoFiled: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
     const chat = await ctx.db.get(args.chatId)
     if (!chat) throw new Error("Chat not found")
     if (!(await ctx.db.get(args.projectId))) throw new Error("Project not found")
-    if (chat.projectId) return
-    await ctx.db.patch(chat._id, { projectId: args.projectId })
+    if (
+      chat.projectId &&
+      (!chat.isAutoFiled || args.isAutoFiled || (await isReplying(ctx, chat)))
+    )
+      return
+    await ctx.db.patch(chat._id, {
+      projectId: args.projectId,
+      isAutoFiled: args.isAutoFiled,
+      isTakenOut: undefined,
+    })
+  },
+})
+
+/**
+ * Moves a chat to the project the learner picked, or out of any without one.
+ * The folder its agent works in stays as it was.
+ *
+ * @throws ConvexError when the chat was sent files that its present project
+ *   stores: they are deleted with that project, and only its chats may cite them.
+ *   Also while a reply is being written, which cites that project's files.
+ */
+export const moveToProject = mutation({
+  args: {
+    chatId: v.id("workspaceChats"),
+    projectId: v.optional(v.id("projects")),
+  },
+  handler: async (ctx, { chatId, projectId }) => {
+    const chat = await ctx.db.get(chatId)
+    if (!chat) throw new ConvexError("This chat no longer exists.")
+    if (chat.purpose === "teach")
+      throw new ConvexError("A lesson stays in its own project.")
+    if (projectId && !(await ctx.db.get(projectId)))
+      throw new ConvexError("This project no longer exists.")
+    if (chat.projectId === projectId) return
+    if (chat.projectId) {
+      if (await isReplying(ctx, chat))
+        throw new ConvexError("Wait for the reply to finish, then move the chat.")
+      const attachments = await ctx.db
+        .query("workspaceChatAttachments")
+        .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
+        .order("asc")
+        .collect()
+      // Each file once, because it can hold a lot of text and be sent many times.
+      for (const documentId of new Set(attachments.flatMap((item) => item.documentId ?? []))) {
+        const document = await ctx.db.get(documentId)
+        if (document?.projectId !== chat.projectId) continue
+        const project = await ctx.db.get(chat.projectId)
+        throw new ConvexError(
+          `This chat has to stay in ${project?.title ?? "its project"}, because files you added to it are saved there.`
+        )
+      }
+    }
+    // Patching undefined leaves the chat in no project.
+    await ctx.db.patch(chat._id, {
+      projectId,
+      isAutoFiled: undefined,
+      isTakenOut: projectId ? undefined : true,
+    })
   },
 })
 
@@ -462,6 +542,7 @@ async function chatView(
   return {
     id: chat._id,
     projectId: chat.projectId,
+    isAutoFiled: chat.isAutoFiled ?? false,
     purpose: chat.purpose ?? null,
     // A side chat the learner deleted leaves nothing to reopen.
     teachSideChatId:

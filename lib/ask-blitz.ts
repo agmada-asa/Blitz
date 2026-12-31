@@ -163,8 +163,12 @@ export function examQuestionContext(question: AskExamQuestion): string {
   // The options are listed in full above, so an answer that repeats one can be cut short.
   const answer = written ? question.text.trim() : quizAnswerText(key, question.selectedOptionIds)
   const right = written ? "" : quizAnswerText(key, question.correctOptionIds)
+  const marks =
+    question.outcome === "pending"
+      ? `not marked yet, out of ${question.marks}`
+      : marksText(question.awardedMarks ?? 0, question.marks)
   return [
-    `Question ${question.number} (${marksText(question.awardedMarks ?? 0, question.marks)}, on ${oneLine(question.concept)})`,
+    `Question ${question.number} (${marks}, on ${oneLine(question.concept)})`,
     question.prompt.trim(),
     question.options.length ? `Options:\n${question.options.map((option) => `- ${option.text}`).join("\n")}` : "",
     `Learner's answer: ${answer || "left blank"}`,
@@ -181,6 +185,40 @@ export function examQuestionContext(question: AskExamQuestion): string {
   ]
     .filter(Boolean)
     .join("\n\n")
+}
+
+/** An exam the learner has sat, as an agent reads about it. */
+export type SatExam = {
+  title: string
+  kind: "past" | "mock"
+  /** Marks for the latest attempt. */
+  awarded: number
+  available: number
+  /** How marking its written answers stands; null when nothing needed marking. */
+  gradingStatus: "running" | "completed" | "failed" | "not_needed" | null
+  /** Marks for each attempt before the latest, oldest first. */
+  earlier: ReadonlyArray<{ awarded: number; available: number; /** False while marks are missing. */ marked: boolean }>
+  /** The latest attempt's topics, weakest first. */
+  topics: ReadonlyArray<{ concept: string; awarded: number; available: number }>
+}
+
+/** Sums up an exam the learner has sat, to go above its questions (`examQuestionContext`). */
+export function satExamContext(exam: SatExam): string {
+  const attempts = exam.earlier.length + 1
+  return [
+    `Exam: ${oneLine(exam.title)} (${exam.kind === "mock" ? "mock exam" : "past paper"})`,
+    `Result: ${marksText(exam.awarded, exam.available)}${attempts > 1 ? ` on attempt ${attempts}, the latest, which the questions below are from` : ""}`,
+    exam.earlier.length
+      ? `Earlier attempts: ${exam.earlier.map(({ awarded, available, marked }) => `${marksText(awarded, available)}${marked ? "" : " (not all marked)"}`).join("; ")}`
+      : "",
+    exam.gradingStatus === "running" ? "Its written answers are still being marked, so the result will change." : "",
+    exam.gradingStatus === "failed" ? "Marking its written answers failed, so the result leaves them out." : "",
+    exam.topics.length
+      ? `Topics, weakest first:\n${exam.topics.map(({ concept, awarded, available }) => `- ${oneLine(concept)}: ${marksText(awarded, available)}`).join("\n")}`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
 }
 
 /** Drafted before an answer, so asking never gives the answer away. */

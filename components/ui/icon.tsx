@@ -8,6 +8,7 @@ import {
   ArrowLeft01Icon,
   ArrowRight01Icon,
   ArrowUp01Icon,
+  ArrowUpRight01Icon,
   ArrowExpand01Icon,
   BookOpen01Icon,
   Cancel01Icon,
@@ -58,6 +59,8 @@ export const AddIcon = makeIcon(Add01Icon)
 export const ArrowDownIcon = makeIcon(ArrowDown01Icon)
 /** Upward direction glyph. */
 export const ArrowUpIcon = makeIcon(ArrowUp01Icon)
+/** Opens what is in a panel on a page of its own. */
+export const ArrowUpRightIcon = makeIcon(ArrowUpRight01Icon)
 /** Drag handle glyph for reorderable rows. */
 export const DragHandleIcon = makeIcon(DragDropVerticalIcon)
 /** Forward direction glyph. */
