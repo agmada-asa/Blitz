@@ -12,12 +12,10 @@ import { v } from "convex/values"
 
 import { api } from "./_generated/api"
 import { mutation } from "./_generated/server"
+import { COMPACTION_LEASE_MS } from "./chatFields"
 import { queueRuntimeThreadDeletion } from "./runtimeThreads"
 import { planFromReplies } from "./units"
 import { isTeachUpdateRunning, receivedTeachTarget } from "../lib/teach-updates"
-
-/** How long a Compact now request holds a session, matching `workspaceChats.startTurn`. */
-const COMPACTION_LEASE_MS = 5 * 60 * 1_000
 
 /**
  * Answers a message with a section the lesson came with, when that is what it
