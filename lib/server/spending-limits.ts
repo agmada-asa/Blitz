@@ -56,11 +56,6 @@ export function claudeBilling(now = Date.now()): Promise<ClaudeBilling> {
   return cachedBilling.value
 }
 
-/** Forgets the cached sign-in check, after a sign-in change or in tests. */
-export function forgetClaudeBilling(): void {
-  cachedBilling = undefined
-}
-
 /** Reads the saved caps, falling back to the defaults when Convex has none or is unreachable. */
 export async function savedSpendingLimits(): Promise<SpendingLimits> {
   const client = serverConvexClient()
