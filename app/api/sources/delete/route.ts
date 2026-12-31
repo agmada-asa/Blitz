@@ -7,6 +7,7 @@
 import { api } from "@/convex/_generated/api"
 import { serverConvexClient } from "@/lib/server/convex"
 import { removeProjectFile } from "@/lib/server/project-files"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 /** Runs on Node because the original lives in the local project workspace. */
 export const runtime = "nodejs"
@@ -18,6 +19,8 @@ export const runtime = "nodejs"
  * removed is reported as `fileRemoved: false` but does not undo the delete.
  */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   let body: { projectId?: unknown; sourceId?: unknown }
   try {
     body = (await request.json()) as typeof body

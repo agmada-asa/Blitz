@@ -5,6 +5,7 @@ import { serverConvexClient } from "@/lib/server/convex"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { LearningApiError, readLearningJson } from "@/lib/server/learning-api"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
@@ -44,6 +45,8 @@ async function parseRequest(
 
 /** Queues one proposal without downloading, importing, or applying any source. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   try {
     const input = await parseRequest(request)
     const result = await convexClient().mutation(api.research.enqueue, {

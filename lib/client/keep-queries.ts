@@ -21,6 +21,9 @@ export const KEPT_QUERIES: ReadonlySet<string> = new Set([
   "projects:listProjects",
   "projects:getProject",
   "units:listForProject",
+  // The Library's Today panel
+  "progress:todayHistory",
+  "progress:todayLive",
   // Lesson
   "units:get",
   "teach:answeredQuizzes",

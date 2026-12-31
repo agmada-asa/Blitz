@@ -33,7 +33,25 @@ function isEquivalentLoopbackOrigin(left: URL, right: URL): boolean {
   )
 }
 
-/** Accepts the request origin when it matches the public host used to reach Blitz. */
+/**
+ * Turns away a request sent by another website, which a browser would
+ * otherwise let through. Call it first in every route that changes something.
+ * @returns The response to send, or null when the request may go on.
+ */
+export function refuseOtherSite(request: Request): Response | null {
+  return isTrustedBlitzOrigin(request)
+    ? null
+    : Response.json(
+        { error: "This request didn't come from Blitz." },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      )
+}
+
+/**
+ * Accepts the request origin when it matches the public host used to reach
+ * Blitz. Browsers always name the origin of a cross-site write, so a request
+ * without one came from the desktop app, the MCP server or the worker.
+ */
 export function isTrustedBlitzOrigin(request: Request): boolean {
   const origin = request.headers.get("origin")
   if (!origin) return true
