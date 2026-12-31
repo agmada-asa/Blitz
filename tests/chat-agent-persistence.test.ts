@@ -111,6 +111,25 @@ const approval = (expiresAt = Date.now() + 60_000) => ({
   expiresAt,
 })
 
+test("a chat joins the project it starts to work in, and stays out once taken out", async () => {
+  const handlers = await loadHandlers()
+  const db = new MemoryDb()
+  const trees = db.seed("projects", { title: "Trees" })
+  const cells = db.seed("projects", { title: "Cells" })
+  const chatId = db.seed("workspaceChats", { title: "My notes", status: "idle" })
+  const send = (workingProjectId: string) =>
+    handlers.configure({ db }, { chatId, access: "ask", additionalInstructions: "", workingProjectId })
+
+  await send(trees)
+  assert.equal((await db.get(chatId))?.projectId, trees)
+  // As Move to project does, which leaves the folder its agent works in.
+  await db.patch(chatId, { projectId: undefined })
+  await send(trees)
+  assert.equal((await db.get(chatId))?.projectId, undefined)
+  await send(cells)
+  assert.equal((await db.get(chatId))?.projectId, cells)
+})
+
 test("configure reports context resets and rejects unknown projects", async () => {
   const handlers = await loadHandlers()
   const db = new MemoryDb()

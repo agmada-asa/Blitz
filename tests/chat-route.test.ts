@@ -448,7 +448,7 @@ test("files a new chat under the project it is about, unless it was started in o
   await start()
   assert.deepEqual(harness.titleRequests[0].projects, projects)
   assert.deepEqual(calls("workspaceChats:assignProject"), [
-    { chatId: CHAT, projectId: "project-1" },
+    { chatId: CHAT, projectId: "project-1", isAutoFiled: true },
   ])
 
   // One attached project settles it, so the model isn't asked.
@@ -456,7 +456,7 @@ test("files a new chat under the project it is about, unless it was started in o
   await start({ projectIds: ["project-2"] })
   assert.deepEqual(harness.titleRequests[0].projects, [])
   assert.deepEqual(calls("workspaceChats:assignProject"), [
-    { chatId: CHAT, projectId: "project-2" },
+    { chatId: CHAT, projectId: "project-2", isAutoFiled: true },
   ])
 
   // Two say that the chat isn't about one of them.
@@ -465,6 +465,11 @@ test("files a new chat under the project it is about, unless it was started in o
   assert.deepEqual(calls("workspaceChats:assignProject"), [])
 
   await start({ projectId: "project-2" })
+  assert.deepEqual(harness.titleRequests[0].projects, [])
+  assert.deepEqual(calls("workspaceChats:assignProject"), [])
+
+  // The project the learner chose to work in files the chat, whatever the message mentions.
+  await start({ projectIds: ["project-1"], workingProjectId: "project-2" })
   assert.deepEqual(harness.titleRequests[0].projects, [])
   assert.deepEqual(calls("workspaceChats:assignProject"), [])
 })

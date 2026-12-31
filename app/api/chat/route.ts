@@ -214,7 +214,7 @@ async function runChatTurn(
       turn.initialTitle,
       input.message,
       context.attachments,
-      ownerProjectId !== undefined
+      ownerProjectId !== undefined || input.workingProjectId !== undefined
     )
 
   const ownership = ownerProjectId ? { ownerProjectId } : {}

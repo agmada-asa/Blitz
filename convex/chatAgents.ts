@@ -310,8 +310,11 @@ export const configure = mutation({
       workingProjectId: args.workingProjectId,
       ...(keepsCommands ? {} : { agentAllowedCommands: undefined }),
       agentRequestToolsVersion: AGENT_REQUEST_TOOLS_VERSION,
-      // A general chat joins the project it works in so history groups it there.
-      ...(args.workingProjectId && !chat.projectId
+      // A general chat joins the project it starts to work in so history groups it there.
+      // One the learner took out of a project may still work in it, and stays out.
+      ...(args.workingProjectId &&
+      args.workingProjectId !== previous.projectId &&
+      !chat.projectId
         ? { projectId: args.workingProjectId }
         : {}),
     })

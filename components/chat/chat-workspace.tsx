@@ -273,6 +273,7 @@ export function ChatWorkspace({
     chatId,
     chatIdRef: view.chatIdRef,
     uploadProjectId: homeProjectId,
+    keepsUploads: Boolean(chat?.isAutoFiled),
     lessonQuote: lesson?.quote,
     lessonDraft: lesson?.draft,
     onDraftEdited,

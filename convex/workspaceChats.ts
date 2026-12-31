@@ -373,13 +373,21 @@ export const setPinned = mutation({
  * it already belongs to; `moveToProject` does that when the learner asks.
  */
 export const assignProject = mutation({
-  args: { chatId: v.id("workspaceChats"), projectId: v.id("projects") },
+  args: {
+    chatId: v.id("workspaceChats"),
+    projectId: v.id("projects"),
+    /** Whether Blitz picked the project, not the learner. */
+    isAutoFiled: v.optional(v.boolean()),
+  },
   handler: async (ctx, args) => {
     const chat = await ctx.db.get(args.chatId)
     if (!chat) throw new Error("Chat not found")
     if (!(await ctx.db.get(args.projectId))) throw new Error("Project not found")
     if (chat.projectId) return
-    await ctx.db.patch(chat._id, { projectId: args.projectId })
+    await ctx.db.patch(chat._id, {
+      projectId: args.projectId,
+      isAutoFiled: args.isAutoFiled,
+    })
   },
 })
 
@@ -389,6 +397,7 @@ export const assignProject = mutation({
  *
  * @throws ConvexError when the chat was sent files that its present project
  *   stores: they are deleted with that project, and only its chats may cite them.
+ *   Also while a reply is being written, which cites that project's files.
  */
 export const moveToProject = mutation({
   args: {
@@ -404,13 +413,21 @@ export const moveToProject = mutation({
       throw new ConvexError("This project no longer exists.")
     if (chat.projectId === projectId) return
     if (chat.projectId) {
+      const active = chat.activeMessageId ? await ctx.db.get(chat.activeMessageId) : null
+      if (
+        chat.status === "running" &&
+        active?.status === "running" &&
+        !turnIsStale(chat, active, Date.now())
+      )
+        throw new ConvexError("Wait for the reply to finish, then move the chat.")
       const attachments = await ctx.db
         .query("workspaceChatAttachments")
         .withIndex("by_chat_createdAt", (index) => index.eq("chatId", chat._id))
         .order("asc")
         .collect()
-      for (const { documentId } of attachments) {
-        const document = documentId ? await ctx.db.get(documentId) : null
+      // Each file once, because it can hold a lot of text and be sent many times.
+      for (const documentId of new Set(attachments.flatMap((item) => item.documentId ?? []))) {
+        const document = await ctx.db.get(documentId)
         if (document?.projectId !== chat.projectId) continue
         const project = await ctx.db.get(chat.projectId)
         throw new ConvexError(
@@ -419,7 +436,7 @@ export const moveToProject = mutation({
       }
     }
     // Patching undefined leaves the chat in no project.
-    await ctx.db.patch(chat._id, { projectId })
+    await ctx.db.patch(chat._id, { projectId, isAutoFiled: undefined })
   },
 })
 
@@ -772,6 +789,7 @@ async function chatView(
   return {
     id: chat._id,
     projectId: chat.projectId,
+    isAutoFiled: chat.isAutoFiled ?? false,
     purpose: chat.purpose ?? null,
     // A side chat the learner deleted leaves nothing to reopen.
     teachSideChatId:
@@ -1092,6 +1110,7 @@ export const branch = mutation({
         : await chatAccessFor(ctx, chat)
     const branchId = await ctx.db.insert("workspaceChats", {
       ...(chat.projectId ? { projectId: chat.projectId } : {}),
+      ...(chat.isAutoFiled ? { isAutoFiled: true } : {}),
       ...(chat.workingProjectId ? { workingProjectId: chat.workingProjectId } : {}),
       agentAccess,
       agentAutonomy: chatAutonomy(agentAccess),

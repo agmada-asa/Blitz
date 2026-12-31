@@ -362,6 +362,21 @@ test("a chat is filed only while it has no project, and moves when the learner a
   assert.equal(await projectOf(), cells)
   await moveToProject({ db }, { chatId })
   assert.equal(await projectOf(), undefined)
+
+  // Blitz's own pick is marked until the learner makes one.
+  await assignProject({ db }, { chatId, projectId: trees, isAutoFiled: true })
+  assert.equal((await db.get(chatId))?.isAutoFiled, true)
+  await moveToProject({ db }, { chatId, projectId: cells })
+  assert.equal((await db.get(chatId))?.isAutoFiled, undefined)
+
+  // The reply being written cites the files of the project it started in.
+  const reply = db.seed("workspaceChatMessages", { chatId, status: "running", updatedAt: Date.now() })
+  await db.patch(chatId, { status: "running", activeMessageId: reply, updatedAt: Date.now() })
+  await assert.rejects(moveToProject({ db }, { chatId }), /Wait for the reply to finish/)
+  await db.patch(reply, { updatedAt: 0 })
+  await db.patch(chatId, { updatedAt: 0 })
+  await moveToProject({ db }, { chatId })
+  assert.equal(await projectOf(), undefined)
   await assert.rejects(
     moveToProject({ db }, { chatId, projectId: "missing" }),
     /This project no longer exists/

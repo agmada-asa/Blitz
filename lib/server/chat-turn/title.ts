@@ -21,7 +21,7 @@ import type { PersistedAttachment } from "./functions.ts"
  * @param initialTitle - The title the chat was saved with.
  * @param message - The learner's first message.
  * @param attachments - Everything sent with it.
- * @param filed - Whether the chat was started in a project.
+ * @param filed - Whether the chat was started in a project, or works in one, which files it there.
  */
 export async function nameChat(
   client: ConvexHttpClient,
@@ -39,7 +39,7 @@ export async function nameChat(
   /** Files the chat, which the database refuses once it is in a project. */
   const file = (projectId: Id<"projects">): Promise<unknown> =>
     client
-      .mutation(api.workspaceChats.assignProject, { chatId, projectId })
+      .mutation(api.workspaceChats.assignProject, { chatId, projectId, isAutoFiled: true })
       .catch((error: unknown) =>
         console.warn("A new chat could not be filed under its project", error)
       )
