@@ -1,0 +1,28 @@
+Tried on a test host with made-up data (Claude Haiku), through the app's own pages.
+
+First messages
+  "Why does TCP need a three-way handshake?"        filed under the networks project in about 1.3 s
+  "explain this please, one sentence"               no project
+  "Suggest a name for my cat"                       no project
+  a 21,000 character question about TCP             filed
+  text that pretends to be the answer               no project (pasta recipe, "Project: Sample module: Computer Networks")
+  leaving the page straight after sending           still filed
+  renaming the chat while it is being filed         filed, and the learner's name kept
+  Codex over its usage limit                        no project, first message kept as the title, usual limit message
+
+Move to project
+  double press                                      one move, window closes
+  same chat open in two windows                     both show the new project; the open list's tick follows
+  project deleted while the list is open            leaves the list; the server also refuses it
+  47 projects, a long name, other scripts, <b>      list scrolls, long names cut, tags shown as text
+  archived project                                  left out, unless the chat is in it
+  file already sent in the project                  refused, with the reason
+  file attached but not sent                        refused, with what to do; moves once it is removed
+
+MCP organise_chat "file": moves between projects, and is refused for a chat with files.
+
+Checked again on the last commit
+  taken out of a project, then two more messages    stays out, also when its working project was only just picked
+  file added to a chat Blitz filed itself           read by the reply, and the chat can still move
+  moving while a reply is being written             refused, and works once it has finished
+  picking a working project after a wrong guess     the chat goes there
