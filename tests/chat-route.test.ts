@@ -667,6 +667,7 @@ test("a typed chat is told once which files it can open, and what it cites from 
   harness.handlers["chatContext:getProjects"] = () => [{ id: "project-1", title: "Computer Architecture" }]
   harness.handlers["courseFiles:list"] = () => ({ title: "Computer Architecture", files: [file], cursor: null })
   harness.handlers["courseFiles:text"] = () => ({ key, text, sections: [], cursor: null })
+  harness.handlers["exam:satPapers"] = () => []
   harness.handlers["chatCitations:addCited"] = ({ cited }) => (cited as { id: string }[]).map(({ id }) => id)
   const threadId = "opens-files-1"
   /** Sends one message about the module and returns its prompt. */

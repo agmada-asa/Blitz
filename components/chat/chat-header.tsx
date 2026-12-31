@@ -5,6 +5,7 @@
 import { LeftToRightListBulletIcon, Menu01Icon, PlusIcon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@hugeicons/react"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 
 import type { SavedChat, SavedChatAttachment } from "@/components/chat/chat-context"
 import { ChatFilingItems, type ChatHistoryItem } from "@/components/chat/chat-history"
@@ -23,9 +24,47 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { ArrowLeftIcon, CancelIcon, DeleteIcon, DownloadIcon, MoreIcon } from "@/components/ui/icon"
+import { ArrowLeftIcon, ArrowUpRightIcon, CancelIcon, DeleteIcon, DownloadIcon, MoreIcon } from "@/components/ui/icon"
 import type { Id } from "@/convex/_generated/dataModel"
 import { cn } from "@/lib/utils"
+
+/** What a side pane's menu starts with, since its title row has no room for more buttons. */
+type PaneActions = {
+  /** Where its chat is on the Chat page. */
+  address: string
+  /** Keeps the message being written for that page. Returns its name, or nothing when there is none. */
+  holdDraft: () => string | undefined
+  newChatDisabled: boolean
+  onNewChat: () => void
+}
+
+/** Opens a side pane's chat on the Chat page with the message being written in it, or starts another in the pane. */
+function PaneItems({ address, holdDraft, newChatDisabled, onNewChat }: PaneActions) {
+  const router = useRouter()
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuItem asChild>
+        <Link
+          href={address}
+          // Not called for a new tab, which can't be given the message.
+          onNavigate={(event) => {
+            const draft = holdDraft()
+            if (!draft) return
+            event.preventDefault()
+            router.push(`${address}&ask=${draft}`)
+          }}
+        >
+          <ArrowUpRightIcon aria-hidden="true" />
+          Open in Chat
+        </Link>
+      </DropdownMenuItem>
+      <DropdownMenuItem disabled={newChatDisabled} onSelect={onNewChat}>
+        <HugeiconsIcon icon={PlusIcon} aria-hidden="true" />
+        New chat
+      </DropdownMenuItem>
+    </DropdownMenuGroup>
+  )
+}
 
 /** The ⋯ menu of a saved chat. */
 function ChatActionsMenu({
@@ -33,6 +72,7 @@ function ChatActionsMenu({
   listed,
   management,
   find,
+  pane,
   onShowMessages,
   onExport,
 }: {
@@ -41,6 +81,8 @@ function ChatActionsMenu({
   listed: ChatHistoryItem | undefined
   management: ChatManagement
   find: Find | undefined
+  /** What it starts with in a side pane. */
+  pane: PaneActions | undefined
   /** Lists the learner's messages to jump to, when the chat is long and has no ticks for it. */
   onShowMessages: (() => void) | undefined
   onExport: () => void
@@ -68,6 +110,7 @@ function ChatActionsMenu({
           find.focus()
         }}
       >
+        {pane ? <PaneItems {...pane} /> : null}
         <DropdownMenuGroup>
           {find ? <FindMenuItem find={find} /> : null}
           {onShowMessages ? (
@@ -115,6 +158,7 @@ function ChatActionsMenu({
  * @param props.find - Finds words in the chat, when it has any. Its bar goes in the row, and takes all of it where that is narrow.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
  * @param props.onClose - Adds a close button, when the owning panel has no header of its own.
+ * @param props.page - Where a side pane's saved chat is on the Chat page, for the chat's menu to open.
  */
 export function ChatHeader({
   chat,
@@ -132,6 +176,7 @@ export function ChatHeader({
   onExport,
   find,
   onClose,
+  page,
   project,
 }: {
   chat: SavedChat | null | undefined
@@ -149,6 +194,7 @@ export function ChatHeader({
   onExport: () => void
   find: Find | undefined
   onClose?: () => void
+  page?: Pick<PaneActions, "address" | "holdDraft">
   project?: ProjectLook
 }) {
   const showIcon = useIconsShown("chats")
@@ -204,15 +250,13 @@ export function ChatHeader({
           <h1 className="min-w-0 flex-1 text-[17px] font-semibold md:text-base">
             <CutText text={chat?.title ?? (embedded ? "Ask Blitz" : "New chat")} />
           </h1>
-          {newChatPage ? null : (
+          {/* In a side pane it is in the chat's menu. */}
+          {newChatPage || embedded ? null : (
             <Button
               type="button"
               variant="ghost"
               size="icon-pill"
-              className={cn(
-                "text-muted-foreground hover:text-foreground",
-                embedded ? !chat && "hidden" : "md:hidden"
-              )}
+              className="text-muted-foreground hover:text-foreground md:hidden"
               aria-label="New chat"
               title="New chat"
               disabled={newChatDisabled}
@@ -233,6 +277,7 @@ export function ChatHeader({
               listed={listed}
               management={management}
               find={find}
+              pane={page && { ...page, newChatDisabled, onNewChat }}
               onShowMessages={onShowMessages}
               onExport={onExport}
             />

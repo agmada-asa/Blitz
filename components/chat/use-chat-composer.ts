@@ -82,7 +82,8 @@ function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttac
  * @param options.inputRef - The text field.
  * @param options.subject - What the chat was opened about.
  * @param options.initialPrompt - Unsent text the owning panel offers, which can change while open.
- * @param options.initialMentions - What the names in that text point at, when it comes from search.
+ * @param options.initialDraft - What the learner had typed before the chat opened here, in place of a prompt.
+ * @param options.initialMentions - What the names in either text point at.
  * @param options.initialChatId - The chat the owning panel's text belongs to.
  * @param options.uploadProjectId - Project that uploads are saved into, when the chat has one.
  * @param options.lessonQuote - Passage quoted from a lesson, which is ready to be asked about.
@@ -93,6 +94,7 @@ export function useChatComposer({
   inputRef,
   subject,
   initialPrompt,
+  initialDraft,
   initialMentions,
   initialChatId,
   chatId,
@@ -106,6 +108,7 @@ export function useChatComposer({
   inputRef: RefObject<HTMLTextAreaElement | null>
   subject: ChatSubject
   initialPrompt: string | undefined
+  initialDraft?: string
   initialMentions?: readonly DraftMention[]
   initialChatId: Id<"workspaceChats"> | undefined
   chatId: Id<"workspaceChats"> | undefined
@@ -117,7 +120,7 @@ export function useChatComposer({
   onError: (message: string) => void
 }) {
   const [text, setText] = useState(
-    () => cutText(initialPrompt ?? "", MAX_MESSAGE_LENGTH)
+    () => cutText(initialDraft ?? initialPrompt ?? "", MAX_MESSAGE_LENGTH)
   )
   // A new prompt about the card, after another wrong answer, takes the place of the last one. It never
   // replaces what the learner typed or lands in a different chat opened here.

@@ -29,7 +29,7 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 
 - **Ask Blitz** is at the top of every study page. It opens beside your work and already knows what you're looking at.
 - Before you answer a question, it gives a hint. Afterwards, it explains.
-- Every conversation is kept in **Chat**.
+- Every conversation is kept in **Chat**. To open the one you're in there, or start a new one in the pane, use the pane's **⋯** menu.
 
 ## Search
 
@@ -189,6 +189,7 @@ Exams are on a project's Practice tab.
 - The timer counts down, answers save as you go, and the paper is submitted when time runs out.
 - Results show your score, each topic with the weakest first, and feedback on every question. Written answers are marked by your AI agent against the mark scheme.
 - **Ask Blitz** on a question opens a chat about it beside your results, with your answer and how it was marked attached.
+- To go through a whole exam, ask in any typed chat in that project, such as "walk me through Mock exam 3 one question at a time". Blitz can read every question, your answer and its marking once you've submitted it.
 
 ### Chat
 

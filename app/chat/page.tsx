@@ -3,7 +3,8 @@
 /**
  * Opens general workspace chat or a new card chat. Legacy card deep links
  * (`projectId` and `itemId`) open the project's workspace chat. Search opens a
- * chat at one of its messages, or a new one with what was asked.
+ * chat at one of its messages, or a new one with what was asked. A side pane
+ * opens its chat with the message being written there.
  */
 
 import { use, useState, type ReactNode } from "react"
@@ -16,7 +17,7 @@ import { useArrival } from "@/hooks/use-arrival"
 import { readAsk } from "@/lib/client/pending-ask"
 
 /**
- * What search adds to the address: a message to go to and the words to light up
+ * What a link adds to the address: a message to go to and the words to light up
  * in it, or the name of something asked, which `pending-ask.ts` holds.
  */
 const ARRIVES_AT = ["message", "words", "ask", "from"] as const
@@ -68,8 +69,8 @@ function ChatRoute({ searchParams }: ChatPageProps) {
   const [asked, setAsked] = useState({ arrivals: 0, ask: readAsk(undefined) })
   // Read once for each link, since the message doesn't outlast it.
   if (asked.arrivals !== arrivals) setAsked({ arrivals, ask: readAsk(place.ask) })
-  // It was for a new chat, so going on to another one leaves it behind.
-  else if (asked.ask && (chatId || projectId || cardId)) setAsked({ arrivals, ask: undefined })
+  // It was for one chat, new or saved, so going on to another leaves it behind.
+  else if (asked.ask && (chatId !== asked.ask.chatId || projectId || cardId)) setAsked({ arrivals, ask: undefined })
   const newCard = useQuery(
     api.conversations.getAttachment,
     cardProjectId && cardId

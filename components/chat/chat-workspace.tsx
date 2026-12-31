@@ -69,7 +69,7 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { useFadingScrollbar } from "@/hooks/use-fading-scrollbar"
 import { useStaysOn } from "@/hooks/use-stays-on"
 import { rememberSent } from "@/lib/client/motion"
-import type { PendingAsk } from "@/lib/client/pending-ask"
+import { holdAsk, type PendingAsk } from "@/lib/client/pending-ask"
 import { cn } from "@/lib/utils"
 
 /** How long the page still follows once a reply's last words are shown, while its line of work folds away, in milliseconds. */
@@ -81,6 +81,10 @@ const NEW_CHAT_SUGGESTIONS = [
   "Explain a topic",
   "Plan my week",
 ] as const
+
+/** The address of a saved chat on the Chat page. */
+const chatAddress = (chatId: Id<"workspaceChats">): string =>
+  `/chat?chatId=${encodeURIComponent(chatId)}`
 
 /**
  * Returns whether the open list of chats takes the conversation's place: on a
@@ -102,6 +106,8 @@ type ChatWorkspaceProps = {
   initialPassage?: ChatPassage
   /** Unsent prompt about the card. A new one, while this is open, replaces it unless the learner typed something else. */
   initialPrompt?: string
+  /** What the learner typed about it before and hasn't sent, which takes the prompt's place. */
+  initialDraft?: string
   initialProject?: ChatAgentProject
   /** The message to open the chat at, when search found it. */
   initialMessage?: FoundMessage
@@ -189,6 +195,7 @@ export function ChatWorkspace({
   initialCard,
   initialPassage,
   initialPrompt,
+  initialDraft,
   initialProject,
   initialMessage,
   asked,
@@ -267,7 +274,8 @@ export function ChatWorkspace({
   const composer = useChatComposer({
     inputRef,
     subject: { card: initialCard, passage: initialPassage, project: initialProject },
-    initialPrompt: asked && !asked.send ? asked.text : initialPrompt,
+    initialPrompt: asked && !asked.send && !asked.typed ? asked.text : initialPrompt,
+    initialDraft: asked?.typed ? asked.text : initialDraft,
     initialMentions: asked?.mentions,
     initialChatId,
     chatId,
@@ -362,7 +370,7 @@ export function ChatWorkspace({
       view.dropQueued()
       stopFollowing()
     } else if (!view.chatIdRef.current) queuedMessages.move(view.queueKey(), next)
-    showChat(next, `/chat?chatId=${encodeURIComponent(next)}`, keepContext)
+    showChat(next, chatAddress(next), keepContext)
     agent.reset()
   }
 
@@ -502,6 +510,12 @@ export function ChatWorkspace({
     setHistoryOpen(true)
   }
 
+  /** Names the message being written, for the Chat page to carry on with when this chat is opened there. */
+  const holdDraft = (): string | undefined =>
+    composer.text.trim()
+      ? holdAsk({ text: composer.text, mentions: composer.mentions, send: false, chatId, typed: !composer.untouched })
+      : undefined
+
   /** Lists the learner's messages in this chat, to jump to one. */
   const showMessages = (): void => setMessagesDialog({ chatId, readingId: reading() })
 
@@ -585,6 +599,7 @@ export function ChatWorkspace({
           onExport={() => setExportDialogOpen(true)}
           find={messages.length ? find : undefined}
           onClose={onClose}
+          page={embedded && chat ? { address: chatAddress(chat.id), holdDraft } : undefined}
           project={projects?.find((project) => project._id === chat?.projectId)}
         />
 
