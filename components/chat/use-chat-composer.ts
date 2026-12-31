@@ -86,6 +86,7 @@ function subjectAttachments({ card, passage, project }: ChatSubject): DraftAttac
  * @param options.initialMentions - What the names in either text point at.
  * @param options.initialChatId - The chat the owning panel's text belongs to.
  * @param options.uploadProjectId - Project that uploads are saved into, when the chat has one.
+ * @param options.keepsUploads - Whether uploads stay the chat's own, whichever project it is in.
  * @param options.lessonQuote - Passage quoted from a lesson, which is ready to be asked about.
  * @param options.lessonDraft - The start of a question asked from search over a lesson.
  * @param options.onDraftEdited - Tells the owning panel what was typed.
@@ -100,6 +101,7 @@ export function useChatComposer({
   chatId,
   chatIdRef,
   uploadProjectId,
+  keepsUploads,
   lessonQuote,
   lessonDraft,
   onDraftEdited,
@@ -114,6 +116,7 @@ export function useChatComposer({
   chatId: Id<"workspaceChats"> | undefined
   chatIdRef: RefObject<Id<"workspaceChats"> | undefined>
   uploadProjectId: Id<"projects"> | undefined
+  keepsUploads: boolean
   lessonQuote: ChatLessonContext["quote"]
   lessonDraft: ChatLessonContext["draft"]
   onDraftEdited: ((text: string) => void) | undefined
@@ -146,8 +149,10 @@ export function useChatComposer({
   const files = useComposerAttachments({
     initial: () => subjectAttachments(subject),
     uploadProject: (attached) =>
-      uploadProjectId ??
-      attached.find((attachment) => attachment.kind === "project")?.projectId,
+      keepsUploads
+        ? undefined
+        : (uploadProjectId ??
+          attached.find((attachment) => attachment.kind === "project")?.projectId),
     onError,
   })
   const annotations = useDraftAnnotations()

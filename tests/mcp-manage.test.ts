@@ -367,16 +367,16 @@ test("a shared file that can't be added is let go of", async (t) => {
   )
 })
 
-test("a chat that has a module stays there", async (t) => {
+test("a chat is filed under a module, or archived", async (t) => {
   const { blitz, mutations } = fakeBlitz(t)
   await assert.rejects(
-    organiseChat(blitz, { action: "file", chat: "Joins", module: "Databases" }),
-    refusal(/already under Databases/)
+    organiseChat(blitz, { action: "file", chat: "Joins" }),
+    refusal(/Give the module/)
   )
   await organiseChat(blitz, { action: "file", chat: "Loose", module: "Databases" })
   await organiseChat(blitz, { action: "archive", chat: "c1" })
   assert.deepEqual(mutations, [
-    ["workspaceChats:assignProject", { chatId: "c2", projectId: "p1" }],
+    ["workspaceChats:moveToProject", { chatId: "c2", projectId: "p1" }],
     ["workspaceChats:setArchived", { chatId: "c1", archived: true }],
   ])
 })

@@ -281,6 +281,7 @@ export function ChatWorkspace({
     chatId,
     chatIdRef: view.chatIdRef,
     uploadProjectId: homeProjectId,
+    keepsUploads: Boolean(chat?.isAutoFiled),
     lessonQuote: lesson?.quote,
     lessonDraft: lesson?.draft,
     onDraftEdited,
@@ -464,12 +465,24 @@ export function ChatWorkspace({
     scrollTo: goTo,
   })
 
+  /**
+   * Whether a chat's unsent message, or one waiting behind a reply, has files its project stores.
+   * Those have no owner token, so they can only be sent from that project's chats.
+   */
+  const hasUnsentProjectFiles = (id: Id<"workspaceChats">): boolean =>
+    (id === chatId && composer.files.uploading) ||
+    [
+      ...(id === chatId ? composer.files.attachments : []),
+      ...(queuedMessages.get(id)?.messages.flatMap(({ attachments }) => attachments ?? []) ?? []),
+    ].some((attachment) => attachment.documentId && !attachment.ownerToken)
+
   const management = useChatManagement({
     chats,
     archivedChats,
     activeChatId: chatId,
     manuallyMarkedUnreadRef: unreadRef,
     onError: setError,
+    hasUnsentProjectFiles,
     onActiveChatDeleted: () => {
       view.show(undefined)
       // Unsent files were saved for this chat's project, so they can't be sent from another chat.
@@ -535,6 +548,7 @@ export function ChatWorkspace({
       onNew={openNewChat}
       onNewInProject={startChat}
       onRename={management.openRename}
+      onMove={management.openMove}
       onToggleUnread={management.toggleUnread}
       onTogglePin={management.togglePinned}
       onToggleArchive={management.toggleArchived}
@@ -773,7 +787,7 @@ export function ChatWorkspace({
         </DialogContent>
       </Dialog>
 
-      <ChatManagementDialogs management={management} />
+      <ChatManagementDialogs management={management} projects={projects} />
 
       <ExportChatDialog
         open={exportDialogOpen}

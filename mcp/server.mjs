@@ -678,7 +678,7 @@ server.registerTool(
   "organise_chat",
   {
     description:
-      "Changes one chat without deleting it: rename, pin, unpin, archive, restore, or file it under a module (only a chat that isn't under one yet).",
+      "Changes one chat without deleting it: rename, pin, unpin, archive, restore, or file it under a module. A chat with files stored in the module it is in can't move.",
     inputSchema: {
       action: z.enum(CHAT_ACTIONS).describe("What to change."),
       chat: z.string().describe("The chat's title or id."),

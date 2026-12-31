@@ -7,11 +7,16 @@ import { quizFromItem } from "./quizFields"
 import { cutText } from "../lib/cut-text"
 import { correctAnswerText } from "../lib/drill"
 import { cardOptionsForDisplay } from "../lib/option-order"
+import { isArchived } from "../lib/projects"
 
 /** Maximum projects that one workspace chat turn may attach. */
 const MAX_PROJECTS = 3
 /** Maximum source characters returned for one card attachment. */
 const MAX_CARD_CONTEXT_CHARACTERS = 48_000
+/** Most projects a new chat is matched against. */
+const MAX_FILING_PROJECTS = 40
+/** Most units named for each of them. */
+const MAX_FILING_UNITS = 30
 
 /**
  * Loads and validates one card with the prepared source snapshot it came from.
@@ -68,6 +73,40 @@ export const getProjects = query({
         if (!project) throw new Error("An attached project was not found")
         return { id: project._id, title: project.title }
       })
+    )
+  },
+})
+
+/**
+ * Lists the projects a new chat could belong to, newest first, with the names
+ * of their units, which say what a title such as "COMP101" covers. Archived
+ * projects are left out, since the learner has put them away.
+ */
+export const filingProjects = query({
+  args: {},
+  handler: async (ctx) => {
+    const projects = await ctx.db
+      .query("projects")
+      .withIndex("by_createdAt")
+      .order("desc")
+      .collect()
+    return Promise.all(
+      projects
+        .filter((project) => !isArchived(project))
+        .slice(0, MAX_FILING_PROJECTS)
+        .map(async (project) => {
+          const units = await ctx.db
+            .query("units")
+            .withIndex("by_project_order", (index) =>
+              index.eq("projectId", project._id)
+            )
+            .take(MAX_FILING_UNITS)
+          return {
+            id: project._id,
+            title: project.title,
+            units: units.map((unit) => unit.title),
+          }
+        })
     )
   },
 })
