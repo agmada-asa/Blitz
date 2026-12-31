@@ -124,8 +124,8 @@ results and cards offer it about themselves. It opens an ordinary chat in the si
 learner is looking at attached and an unsent message in the composer. The page
 stays where it was, and nothing is ever added to the unit's lesson.
 `useAskBlitz` and `AskBlitzLayout` (`components/projects/ask-blitz-pane.tsx`)
-hold the pane for all of them. Once the chat is saved, **Open in Chat** (↗) in
-its header opens it on the Chat page, with any unsent text (`holdAsk`).
+hold the pane for all of them. Once the chat is saved, **Open in Chat** in
+its **⋯** menu opens it on the Chat page, with any unsent text (`holdAsk`).
 
 | Asked from | Attached | Message |
 | --- | --- | --- |

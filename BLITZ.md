@@ -29,7 +29,7 @@ Blitz teaches you your own course material. Add a week's slides, transcripts and
 
 - **Ask Blitz** is at the top of every study page. It opens beside your work and already knows what you're looking at.
 - Before you answer a question, it gives a hint. Afterwards, it explains.
-- Every conversation is kept in **Chat**. The **↗** at the top of the pane opens the one you're in there.
+- Every conversation is kept in **Chat**. To open the one you're in there, or start a new one in the pane, use the pane's **⋯** menu.
 
 ## Search
 
