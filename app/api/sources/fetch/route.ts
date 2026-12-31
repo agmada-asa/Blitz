@@ -4,6 +4,7 @@ import {
   fetchPublicSource,
   SourceIngestionError,
 } from "@/lib/server/source-ingestion"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 /** Uses Node.js because public source fetching pins DNS through Node's HTTP clients. */
 export const runtime = "nodejs"
@@ -41,6 +42,8 @@ function messageForError(error: SourceIngestionError): string {
 
 /** Handles one URL import request without forwarding browser cookies or local data. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   let body: unknown
   try {
     body = await request.json()

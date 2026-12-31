@@ -9,12 +9,15 @@ import {
   readLearningJson,
   recallLearningItem,
 } from "@/lib/server/learning-api"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 /** Uses Node.js for the server-side Convex HTTP client. */
 export const runtime = "nodejs"
 
 /** Reveals an answer or records a self-graded recall, keeping backend errors safe. */
 export async function POST(request: Request) {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   try {
     const input = parseRecallRequest(await readLearningJson(request))
     return Response.json(await recallLearningItem(input))

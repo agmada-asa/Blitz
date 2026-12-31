@@ -11,12 +11,15 @@ import { createReadStream } from "node:fs"
 import { Readable } from "node:stream"
 import { serverConvexClient } from "@/lib/server/convex"
 import { resolveProjectFile } from "@/lib/server/project-files"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 /** Runs on Node because retries read project-local files and call Convex. */
 export const runtime = "nodejs"
 
 /** Re-extracts one source unless it is already extracted or being extracted. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   try {
     const body = (await request.json()) as {
       projectId?: unknown

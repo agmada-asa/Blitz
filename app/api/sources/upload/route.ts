@@ -10,6 +10,7 @@ import { SourceIngestionError } from "@/lib/server/source-ingestion/errors"
 import { persistedChunkRows } from "@/lib/server/source-ingestion/chunk-rows"
 import { prepareStoredSource } from "@/lib/server/source-ingestion/prepare"
 import { boundedStoredText, CHUNK_BATCH } from "@/lib/server/source-ingestion/stored-text"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 import { duplicateUploadStatus, sourceUploadResponse } from "@/lib/source-upload"
 
 /** Uses Node.js streams and the local filesystem for durable upload storage. */
@@ -66,6 +67,8 @@ const REFERENCE_SOURCE_CHARACTERS = 600_000
  * chunking, and citations.
  */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   const projectId = request.headers.get("x-blitz-project-id")?.trim() ?? ""
   const unitId = request.headers.get("x-blitz-unit-id")?.trim() || undefined
   const originalUrl =

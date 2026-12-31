@@ -8,6 +8,7 @@ import {
   resolveWritableArtifactPath,
 } from "@/lib/server/project-agent"
 import { resolveProjectFile } from "@/lib/server/project-files"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 
 export const runtime = "nodejs"
 const MAX_PROMOTED_BYTES = 120_000
@@ -17,6 +18,8 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ projectId: string }> }
 ): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   try {
     const body = (await request.json()) as { relativeKey?: unknown }
     if (typeof body.relativeKey !== "string")

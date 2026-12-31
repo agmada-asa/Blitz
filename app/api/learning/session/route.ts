@@ -16,6 +16,7 @@ import {
   answerLearningItem,
   readLearningJson,
 } from "@/lib/server/learning-api"
+import { refuseOtherSite } from "@/lib/server/request-origin"
 import type {
   SessionAnswer,
   SessionAnswerResult,
@@ -152,6 +153,8 @@ export async function GET(request: Request): Promise<Response> {
 
 /** Scores one answer and returns feedback only after the server accepts it. */
 export async function POST(request: Request): Promise<Response> {
+  const refused = refuseOtherSite(request)
+  if (refused) return refused
   try {
     const input = await parseSubmission(request)
     const serverAnswer: string | boolean | string[] =
