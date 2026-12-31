@@ -98,43 +98,50 @@ export function QueuedMessages({
   }, [lastId])
 
   return (
-    <Fold open={messages.length > 0} appear>
-      {/* Tall enough to show that a fifth message is there. */}
-      <div ref={trayRef} className="mb-2 max-h-46 overflow-y-auto rounded-2xl bg-muted py-1 pr-1">
-        <LiveList ordered aria-label="Queued messages">
-          {messages.map((followUp) => {
-            const textId = `${id}-${followUp.id}`
-            return (
-              <li
-                key={followUp.id}
-                data-queued={followUp.id}
-                className="flex items-center pl-4 text-[15px]"
-              >
-                <span id={textId} className="min-w-0 flex-1 truncate pr-2">
-                  {inWords(followUp)}
-                </span>
-                <RowButton
-                  label="Send now"
-                  describedBy={textId}
-                  className="hover:text-foreground"
-                  disabled={!canSendNow}
-                  onClick={() => onSendNow(followUp.id)}
+    <div className="relative">
+      {/* The chat's messages pass behind the tray. This hides them between it and the box, and in the box's
+          top corners. */}
+      {messages.length > 0 ? (
+        <div aria-hidden="true" className="absolute inset-x-0 top-6 -bottom-7 -z-10 bg-background" />
+      ) : null}
+      <Fold open={messages.length > 0} appear>
+        {/* Tall enough to show that a fifth message is there. */}
+        <div ref={trayRef} className="mb-2 max-h-46 overflow-y-auto rounded-2xl bg-muted py-1 pr-1">
+          <LiveList ordered aria-label="Queued messages">
+            {messages.map((followUp) => {
+              const textId = `${id}-${followUp.id}`
+              return (
+                <li
+                  key={followUp.id}
+                  data-queued={followUp.id}
+                  className="flex items-center pl-4 text-[15px]"
                 >
-                  <HugeiconsIcon icon={SendIcon} strokeWidth={2} aria-hidden="true" />
-                </RowButton>
-                <RowButton
-                  label="Delete"
-                  describedBy={textId}
-                  className="hover:text-destructive"
-                  onClick={() => onDelete(followUp.id)}
-                >
-                  <DeleteIcon aria-hidden="true" />
-                </RowButton>
-              </li>
-            )
-          })}
-        </LiveList>
-      </div>
-    </Fold>
+                  <span id={textId} className="min-w-0 flex-1 truncate pr-2">
+                    {inWords(followUp)}
+                  </span>
+                  <RowButton
+                    label="Send now"
+                    describedBy={textId}
+                    className="hover:text-foreground"
+                    disabled={!canSendNow}
+                    onClick={() => onSendNow(followUp.id)}
+                  >
+                    <HugeiconsIcon icon={SendIcon} strokeWidth={2} aria-hidden="true" />
+                  </RowButton>
+                  <RowButton
+                    label="Delete"
+                    describedBy={textId}
+                    className="hover:text-destructive"
+                    onClick={() => onDelete(followUp.id)}
+                  >
+                    <DeleteIcon aria-hidden="true" />
+                  </RowButton>
+                </li>
+              )
+            })}
+          </LiveList>
+        </div>
+      </Fold>
+    </div>
   )
 }
