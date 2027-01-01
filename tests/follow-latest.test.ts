@@ -1,7 +1,7 @@
 /**
- * Checks when a conversation follows its newest message, so that sending one
- * from further up, or one too tall for the screen, can't leave it out of sight
- * again, and reading further up is never interrupted.
+ * Checks when a conversation scrolls by itself: a message that was sent goes to
+ * the top once, its reply is written below it without moving anything, and only
+ * the button over the composer follows the end.
  *
  * The real hook runs against a stand-in for the scroller and for the four React
  * hooks it uses, since following depends on heights that no test DOM works out.
@@ -19,6 +19,18 @@ const root = fileURLToPath(new URL("..", import.meta.url))
 
 /** Height of the conversation on screen, in pixels. */
 const SCREEN = 600
+
+/** Space the composer takes at the end of the scroller, in pixels. */
+const COMPOSER = 100
+
+/** Space left above a message at the top, in pixels. */
+const ABOVE = 24
+
+/** Long enough after one message that the next has nothing to do with it, in milliseconds. */
+const LATER = 60_000
+
+/** Heights of the messages in a chat with more in it than fits on the screen. */
+const LONG = [60, 1_400, 60, 1_400]
 
 /** Enough of React for one hook: values kept between draws, and effects run when their inputs change. */
 const REACT = `
@@ -85,6 +97,9 @@ const { useFollowLatest: hook, draw, mount } = await loadHook()
 let resized = (): void => {}
 /** Presses a key with nothing in focus, or in what was given. */
 let press = (_: { key: string; shiftKey?: boolean; target?: object }): void => {}
+/** What the clock says, in milliseconds. Drawing a frame moves it on, and so do tests. */
+let clock = 0
+performance.now = () => clock
 /** An element, as far as finding where a key was pressed goes. */
 class FakeElement {
   isContentEditable = false
@@ -101,7 +116,11 @@ class FakeElement {
 const body = new FakeElement(false)
 Object.assign(globalThis, {
   window: {
-    requestAnimationFrame: (run: () => void) => run(),
+    /** Draws the next frame at once, so a glide is over by the time it is checked. */
+    requestAnimationFrame: (run: () => void) => {
+      clock += 16
+      run()
+    },
     matchMedia: () => ({ matches: false }),
     addEventListener: (name: string, listener: (event: object) => void) => {
       if (name === "keydown") press = (event) => listener({ target: body, ...event })
@@ -111,6 +130,7 @@ Object.assign(globalThis, {
   document: { body },
   HTMLElement: FakeElement,
   Node: FakeElement,
+  getComputedStyle: () => ({ paddingBottom: "0px", scrollPaddingTop: "auto" }),
   ResizeObserver: class {
     /** Keeps the newest observer's callback; the hook has one at a time. */
     constructor(callback: () => void) {
@@ -121,39 +141,87 @@ Object.assign(globalThis, {
   },
 })
 
-/** Opens a conversation of a given height, read from the top as chats open, on its own or beside a lesson. */
-function openChat(height: number, beside = false) {
+/** One message on the page. The learner's have an ID. */
+type Block = { id?: string; tall: number }
+
+/**
+ * Opens a conversation, read from the top as chats open, on its own or beside a lesson.
+ *
+ * @param heights - Heights of its messages, the learner's and Blitz's in turn.
+ */
+function openChat(heights: number[], beside = false) {
   mount()
+  let asked = 0
+  /** Makes messages of these heights. */
+  const blocksOf = (all: number[]): Block[] =>
+    all.map((tall, index) => (index % 2 ? { tall } : { id: `question ${(asked += 1)}`, tall }))
+  let blocks = blocksOf(heights)
+  /** Measures the messages, without the room kept under them. */
+  const written = (): number => blocks.reduce((sum, { tall }) => sum + tall, 0)
+  const section = {
+    style: { minHeight: "" },
+    get offsetHeight(): number {
+      return Math.max(written(), parseFloat(section.style.minHeight) || 0, scroller.clientHeight - COMPOSER)
+    },
+    getBoundingClientRect: () => ({ bottom: section.offsetHeight - scroller.scrollTop }),
+    lastElementChild: { getBoundingClientRect: () => ({ bottom: written() - scroller.scrollTop }) },
+  }
+  let position = 0
   const scroller = {
-    scrollTop: 0,
-    scrollHeight: height,
     clientHeight: SCREEN,
+    firstElementChild: section,
     /** Says the browser reports where scrolling ends. */
     onscrollend: null,
-    /** Where a smooth scroll is going; `glide` takes it there. */
+    /** Where a smooth scroll is going; `land` takes it there. */
     heading: undefined as number | undefined,
-    /** Moves as a browser does, no further than the end. */
-    scrollTo({ top, behavior }: { top: number; behavior?: string }) {
-      const target = Math.max(0, Math.min(top, this.scrollHeight - this.clientHeight))
-      this.heading = behavior === "smooth" ? target : undefined
-      if (behavior !== "smooth") this.scrollTop = target
+    get scrollHeight(): number {
+      return section.offsetHeight + COMPOSER
+    },
+    /** As in a browser, never past the end, even once the end has moved up. */
+    get scrollTop(): number {
+      position = Math.max(0, Math.min(position, scroller.scrollHeight - scroller.clientHeight))
+      return position
+    },
+    set scrollTop(top: number) {
+      position = top
+    },
+    scrollTo({ top, behavior }: { top: number; behavior?: string }): void {
+      // Nothing scrolls while out of sight.
+      if (!scroller.clientHeight) return
+      scroller.heading = behavior === "smooth" ? top : undefined
+      if (behavior !== "smooth") scroller.scrollTop = top
+    },
+    getBoundingClientRect: () => ({ top: 0, bottom: scroller.clientHeight }),
+    /** Finds the learner's messages, which is all it is asked for. */
+    querySelectorAll() {
+      let above = 0
+      return blocks.flatMap(({ id, tall }) => {
+        const start = above
+        above += tall
+        if (!id) return []
+        const getBoundingClientRect = () => ({
+          top: start - scroller.scrollTop,
+          bottom: start + tall - scroller.scrollTop,
+        })
+        return [{ dataset: { sentMessage: id }, getBoundingClientRect }]
+      })
     },
     /** What the hook listens for, by event. */
     listeners: new Map<string, (event: object) => void>(),
     addEventListener(name: string, listener: (event: object) => void) {
-      this.listeners.set(name, listener)
+      scroller.listeners.set(name, listener)
     },
     removeEventListener(name: string) {
-      this.listeners.delete(name)
+      scroller.listeners.delete(name)
     },
   }
-  let count = 4
   let latest = "Reply"
   let writing = false
   let follow: ReturnType<typeof useFollowLatest>
   /** Draws the conversation as it now is. */
   const render = (): void => {
-    const { result, commit } = draw(() => hook(count, latest, writing, beside))
+    const question = blocks.findLast(({ id }) => id)?.id
+    const { result, commit } = draw(() => hook(blocks.length, latest, question, writing, beside))
     follow = result
     follow.scrollerRef.current = scroller as unknown as HTMLDivElement
     commit()
@@ -161,15 +229,21 @@ function openChat(height: number, beside = false) {
   render()
   return {
     scroller,
-    follow: () => follow,
+    /** Draws it again first, as React does once what is on screen has changed. */
+    follow: () => {
+      render()
+      return follow
+    },
     fromEnd: () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight,
+    /** Measures how far down the screen the learner's newest message starts. */
+    question: () => scroller.querySelectorAll().at(-1)!.getBoundingClientRect().top,
     /** Scrolls as the reader does. */
     scroll: (top: number): void => {
       scroller.scrollTo({ top })
       follow.onScroll()
     },
     /** Carries a smooth scroll part or all of the way, reporting it as the browser does. */
-    glide: (part = 1): void => {
+    land: (part = 1): void => {
       const from = scroller.scrollTop
       if (scroller.heading === undefined) return
       scroller.scrollTop = from + (scroller.heading - from) * part
@@ -178,11 +252,10 @@ function openChat(height: number, beside = false) {
       scroller.heading = undefined
       follow.onScrollEnd()
     },
-    /** Adds a message and the reply started for it, of this height together. */
-    add: (tall: number): void => {
-      count += 2
+    /** Adds a message of the learner's and the reply started for it. */
+    add: (tall = 60): void => {
+      blocks.push({ id: `question ${(asked += 1)}`, tall }, { tall: 30 })
       writing = true
-      scroller.scrollHeight += tall
       render()
     },
     /** Ends the reply being written. */
@@ -195,125 +268,207 @@ function openChat(height: number, beside = false) {
       writing = true
       render()
     },
-    /** Makes a message taller without changing its text, as thoughts do. */
+    /** Makes the last message taller without changing its text, as thoughts do. */
     grow: (tall: number): void => {
-      scroller.scrollHeight += tall
-      resized()
-    },
-    /** Puts the chat out of sight, or brings it back. */
-    show: (shown: boolean): void => {
-      scroller.clientHeight = shown ? SCREEN : 0
+      blocks.at(-1)!.tall += tall
       resized()
     },
     /** Grows the reply being written by this height. */
     write: (tall: number): void => {
       latest += " more"
-      scroller.scrollHeight += tall
+      blocks.at(-1)!.tall += tall
       render()
     },
+    /** Changes the height of the window, or puts the chat out of sight with 0. */
+    resize: (tall: number): void => {
+      scroller.clientHeight = tall
+      resized()
+    },
     /** Shows another chat, which is empty while it loads. */
-    load: (tall: number): void => {
-      count = 0
+    load: (next: number[]): void => {
+      blocks = []
       latest = ""
-      scroller.scrollHeight = SCREEN
-      scroller.scrollTop = 0
       render()
       follow.onScroll()
-      count = 6
+      blocks = blocksOf(next)
       latest = "Another reply"
-      scroller.scrollHeight = tall
       render()
     },
   }
 }
 
-test("a sent message comes into view from further up, whichever arrives first", () => {
-  const before = openChat(3_000)
-  before.scroll(300)
-  before.follow().followSent()
-  before.add(900)
-  assert.equal(before.fromEnd(), 0)
-
-  const after = openChat(3_000)
-  after.scroll(300)
-  after.add(900)
-  assert.equal(after.scroller.scrollTop, 300)
-  after.follow().followSent()
-  assert.equal(after.fromEnd(), 0)
-})
-
-test("someone at the end follows messages and replies taller than the margin", () => {
-  const chat = openChat(3_000)
-  chat.scroll(9_999)
-  chat.add(900)
-  assert.equal(chat.fromEnd(), 0)
-  chat.write(400)
-  assert.equal(chat.fromEnd(), 0)
-})
-
-test("scrolling up while a reply is written stops following until the end is reached again", () => {
-  const chat = openChat(3_000)
+/** Opens a long chat where a message was just sent and its reply is being written. */
+function askedChat(beside = false) {
+  const chat = openChat(LONG, beside)
   chat.follow().followSent()
-  chat.add(200)
-  chat.scroll(1_800)
-  chat.write(400)
-  chat.write(50)
-  assert.equal(chat.scroller.scrollTop, 1_800)
-  chat.scroll(2_500)
-  chat.write(50)
-  assert.equal(chat.scroller.scrollTop, 2_500)
-  chat.scroll(9_999)
-  chat.write(400)
-  assert.equal(chat.fromEnd(), 0)
-})
+  chat.add()
+  return chat
+}
 
-test("new content is glided to over several frames, which the reader can stop", () => {
+/** Opens one whose reply has outgrown the screen and is followed from its end. */
+function followedChat(beside = false) {
+  const chat = askedChat(beside)
+  chat.write(900)
+  chat.follow().scrollToLatest()
+  return chat
+}
+
+/** Runs something with each frame held back until it is drawn, telling the hook of scrolling after each. */
+function frameByFrame(chat: ReturnType<typeof openChat>, run: (draws: (count: number) => void) => void): void {
   const { requestAnimationFrame } = window
-  const frames: (() => void)[] = []
-  /** Lets the browser draw this many frames, telling the hook about the scrolling as it does. */
-  const draws = (count: number): void => {
-    for (let frame = 0; frame < count; frame += 1) {
-      frames.shift()?.()
-      chat.follow().onScroll()
-    }
-  }
-  window.requestAnimationFrame = (run) => frames.push(run as () => void)
-  const chat = openChat(3_000)
+  const frames: FrameRequestCallback[] = []
+  window.requestAnimationFrame = (next) => frames.push(next)
   try {
-    chat.scroll(9_999)
-    chat.add(300)
-    assert.equal(chat.fromEnd(), 300)
-    draws(4)
-    assert.ok(chat.fromEnd() < 300 && chat.fromEnd() > 0)
-    // More arrives on the way, and the same glide goes on to it.
-    chat.write(100)
-    assert.equal(frames.length, 1)
-    assert.equal(chat.follow().scrolledUp, false)
-    draws(200)
-    assert.equal(chat.fromEnd(), 0)
-
-    chat.write(300)
-    draws(4)
-    chat.scroller.listeners.get("wheel")!({ deltaY: -3 })
-    const { scrollTop } = chat.scroller
-    draws(4)
-    chat.write(100)
-    draws(4)
-    assert.equal(chat.scroller.scrollTop, scrollTop)
-    // Going on towards the end asks to follow again.
-    chat.scroll(9_999)
-    chat.write(100)
-    draws(200)
-    assert.equal(chat.fromEnd(), 0)
+    run((count) => {
+      for (let frame = 0; frame < count; frame += 1) {
+        clock += 16
+        frames.shift()?.(clock)
+        chat.follow().onScroll()
+      }
+    })
   } finally {
     window.requestAnimationFrame = requestAnimationFrame
   }
+}
+
+test("a sent message goes to the top from anywhere, whichever arrives first", () => {
+  const before = openChat(LONG)
+  before.scroll(300)
+  before.follow().followSent()
+  before.add()
+  assert.equal(before.question(), ABOVE)
+
+  clock += LATER
+  const after = openChat(LONG)
+  after.scroll(300)
+  after.add()
+  assert.equal(after.scroller.scrollTop, 300)
+  after.follow().followSent()
+  assert.equal(after.question(), ABOVE)
+})
+
+test("nothing moves while its reply is thought about, written and finished", () => {
+  const chat = askedChat()
+  const { scrollTop } = chat.scroller
+  chat.grow(300)
+  chat.write(100)
+  assert.equal(chat.follow().scrolledUp, false)
+  chat.write(900)
+  chat.grow(100)
+  assert.equal(chat.follow().scrolledUp, true)
+  chat.finish()
+  chat.grow(400)
+  assert.equal(chat.scroller.scrollTop, scrollTop)
+  assert.equal(chat.question(), ABOVE)
+})
+
+test("a short reply keeps the room under its question, which the next one takes over", () => {
+  const chat = askedChat()
+  chat.finish()
+  assert.equal(chat.question(), ABOVE)
+  assert.equal(chat.follow().scrolledUp, false)
+  const { scrollHeight } = chat.scroller
+  clock += LATER
+  chat.follow().followSent()
+  chat.add()
+  assert.equal(chat.question(), ABOVE)
+  assert.equal(chat.scroller.scrollHeight, scrollHeight + 90)
+})
+
+test("a question too long for the screen leaves its reply in view", () => {
+  const chat = openChat(LONG)
+  chat.follow().followSent()
+  chat.add(1_000)
+  assert.equal(chat.question() + 1_000, SCREEN * 0.4)
+})
+
+test("a message that wasn't just sent from here leaves someone reading where they are", () => {
+  const chat = askedChat()
+  chat.write(1_200)
+  const { scrollTop } = chat.scroller
+  clock += LATER
+  chat.finish()
+  chat.add()
+  assert.equal(chat.scroller.scrollTop, scrollTop)
+  assert.equal(chat.follow().scrolledUp, true)
+})
+
+test("a message that wasn't just sent from here goes to the top for someone who has read it all", () => {
+  const chat = askedChat()
+  chat.write(100)
+  clock += LATER
+  chat.finish()
+  chat.add()
+  assert.equal(chat.question(), ABOVE)
+})
+
+test("only the button over the composer follows the end, until the reader scrolls up", () => {
+  const chat = askedChat()
+  chat.write(900)
+  // Getting to the end by themselves is still reading.
+  chat.scroll(99_999)
+  chat.write(300)
+  assert.equal(chat.fromEnd(), 300)
+
+  chat.follow().scrollToLatest()
+  assert.equal(chat.fromEnd(), 0)
+  chat.write(400)
+  chat.grow(200)
+  assert.equal(chat.fromEnd(), 0)
+
+  const reading = chat.scroller.scrollTop - 200
+  chat.scroll(reading)
+  chat.write(400)
+  chat.write(50)
+  assert.equal(chat.scroller.scrollTop, reading)
+  chat.follow().scrollToLatest()
+  chat.write(50)
+  assert.equal(chat.fromEnd(), 0)
+})
+
+test("the next question stops following the end", () => {
+  const chat = followedChat()
+  clock += LATER
+  chat.follow().followSent()
+  chat.add()
+  chat.write(1_500)
+  assert.equal(chat.question(), ABOVE)
+})
+
+test("a question is glided to over several frames, which scrolling either way stops", () => {
+  for (const deltaY of [-3, 3]) {
+    const chat = openChat(LONG)
+    chat.scroll(99_999)
+    frameByFrame(chat, (draws) => {
+      chat.follow().followSent()
+      chat.add()
+      assert.equal(chat.follow().isFollowing(), true)
+      draws(5)
+      const partWay = chat.question()
+      assert.ok(partWay > ABOVE && partWay < SCREEN)
+      chat.scroller.listeners.get("wheel")!({ deltaY })
+      draws(5)
+      assert.equal(chat.question(), partWay)
+      assert.equal(chat.follow().isFollowing(), false)
+    })
+  }
+})
+
+test("typing the next message doesn't stop the glide to this one", () => {
+  const chat = openChat(LONG)
+  frameByFrame(chat, (draws) => {
+    chat.follow().followSent()
+    chat.add()
+    draws(5)
+    press({ key: " ", target: new FakeElement(true) })
+    press({ key: "ArrowUp", target: new FakeElement(true) })
+    draws(300)
+    assert.equal(chat.question(), ABOVE)
+  })
 })
 
 test("a key that scrolls up stops following, but not one pressed while typing", () => {
-  const chat = openChat(3_000)
-  chat.scroll(9_999)
-  chat.add(300)
+  const chat = followedChat()
   press({ key: "ArrowUp", target: new FakeElement(true) })
   press({ key: " " })
   chat.write(100)
@@ -323,31 +478,26 @@ test("a key that scrolls up stops following, but not one pressed while typing", 
     const { scrollTop } = chat.scroller
     chat.write(100)
     assert.equal(chat.scroller.scrollTop, scrollTop, key.key)
-    chat.scroll(9_999)
+    chat.follow().scrollToLatest()
     chat.write(100)
     assert.equal(chat.fromEnd(), 0)
   }
 })
 
 test("a key that scrolls the lesson beside a chat doesn't stop the chat following", () => {
-  const chat = openChat(3_000, true)
-  chat.scroll(9_999)
-  chat.add(300)
+  const chat = followedChat(true)
   press({ key: "PageUp" })
   chat.write(100)
   assert.equal(chat.fromEnd(), 0)
 })
 
 test("a jump to an earlier message isn't pulled back by a reply being written", () => {
-  const chat = openChat(3_000)
-  chat.follow().followSent()
-  chat.add(200)
+  const chat = followedChat()
   assert.equal(chat.follow().jumpTo(500), 500)
-  // The first frames are still by the end, where new content would normally be followed.
-  chat.glide(0.01)
+  chat.land(0.01)
   chat.write(400)
   assert.equal(chat.scroller.heading, 500)
-  chat.glide()
+  chat.land()
   chat.write(400)
   chat.grow(300)
   assert.equal(chat.scroller.scrollTop, 500)
@@ -355,155 +505,113 @@ test("a jump to an earlier message isn't pulled back by a reply being written", 
 })
 
 test("the end of following a reply, reported just after a jump sets off, doesn't end the jump", () => {
-  const chat = openChat(3_000)
-  chat.follow().followSent()
-  chat.add(200)
+  const chat = openChat(LONG)
+  chat.scroll(99_999)
   chat.follow().jumpTo(500)
   chat.follow().onScrollEnd()
   assert.equal(chat.follow().isJumping(), true)
-  chat.write(400)
-  assert.equal(chat.scroller.heading, 500)
-
-  // Nor once the jump has moved a little.
-  chat.scroller.scrollTop -= 5
-  chat.follow().onScrollEnd()
-  chat.write(50)
-  assert.equal(chat.scroller.heading, 500)
-  chat.glide()
-  chat.write(400)
-  assert.equal(chat.scroller.scrollTop, 500)
-})
-
-test("a jump that lands just short of the end stays there until the reader goes on", () => {
-  const chat = openChat(3_000)
-  chat.follow().followSent()
-  chat.add(200)
-  chat.scroll(500)
-  const { scrollHeight } = chat.scroller
-  const top = scrollHeight - SCREEN - 50
-  chat.follow().jumpTo(top)
-  chat.glide()
-  chat.write(20)
-  assert.equal(chat.scroller.scrollTop, top)
-  // The same when it was already there.
-  chat.follow().jumpTo(top)
-  chat.write(20)
-  assert.equal(chat.scroller.scrollTop, top)
-  chat.scroll(top + 10)
-  chat.write(400)
-  assert.equal(chat.fromEnd(), 0)
-})
-
-test("a jump cut off by the chat going out of sight is over", () => {
-  const chat = openChat(3_000)
-  chat.follow().jumpTo(900)
-  chat.glide(0.5)
-  chat.show(false)
-  chat.show(true)
+  chat.land()
   assert.equal(chat.follow().isJumping(), false)
 })
 
-test("a jump that lands at the end, or goes nowhere, leaves the reader following", () => {
-  const landed = openChat(3_000)
-  landed.scroll(300)
-  // No further than the end, which is where it says it went.
-  assert.equal(landed.follow().jumpTo(2_900), 2_400)
-  landed.glide()
-  landed.add(900)
-  assert.equal(landed.fromEnd(), 0)
+test("a jump cut off by the chat going out of sight is over", () => {
+  const chat = openChat(LONG)
+  chat.follow().jumpTo(900)
+  chat.land(0.5)
+  chat.resize(0)
+  chat.resize(SCREEN)
+  assert.equal(chat.follow().isJumping(), false)
+})
 
-  const still = openChat(3_000)
-  still.scroll(9_999)
-  still.follow().jumpTo(2_400)
-  assert.equal(still.follow().isJumping(), false)
-  still.add(900)
-  assert.equal(still.fromEnd(), 0)
+test("a jump goes no further than the end, and one to where the chat is already isn't one", () => {
+  const chat = openChat(LONG)
+  const end = chat.scroller.scrollHeight - SCREEN
+  assert.equal(chat.follow().jumpTo(99_999), end)
+  chat.land()
+  chat.follow().jumpTo(end)
+  assert.equal(chat.follow().isJumping(), false)
 })
 
 test("sending a message during a jump goes to the message", () => {
-  const chat = openChat(3_000)
+  const chat = openChat(LONG)
   chat.follow().jumpTo(900)
-  chat.glide(0.5)
+  chat.land(0.5)
   chat.follow().followSent()
-  chat.add(900)
-  assert.equal(chat.fromEnd(), 0)
+  chat.add()
+  assert.equal(chat.question(), ABOVE)
 })
 
-test("opening something in a message at the end keeps it in place", () => {
-  const chat = openChat(3_000)
-  chat.scroll(9_999)
-  chat.scroller.scrollHeight += 500
-  chat.follow().onMessageClick()
+test("opening something in a message while following keeps it in place", () => {
+  const chat = followedChat()
+  const opener = { getAttribute: () => "true" }
+  chat.follow().onMessageClick({ target: { closest: () => opener } } as never)
   const { scrollTop } = chat.scroller
-  chat.write(100)
+  chat.write(300)
   assert.equal(chat.scroller.scrollTop, scrollTop)
 })
 
-test("another chat opens at its top, but one just sent to opens at its end", () => {
-  const chat = openChat(3_000)
-  chat.scroll(9_999)
+test("another chat opens at its top with no room left over, and a new one shows what was just sent", () => {
+  const chat = askedChat()
   chat.follow().stopFollowing()
-  chat.load(3_000)
+  chat.load([60, 100])
   assert.equal(chat.scroller.scrollTop, 0)
-
-  chat.follow().followSent()
-  chat.load(3_000)
   assert.equal(chat.fromEnd(), 0)
+
+  clock += LATER
+  chat.follow().followSent()
+  chat.load([60, 2_000])
+  assert.equal(chat.scroller.scrollTop, 0)
+  assert.equal(chat.follow().scrolledUp, true)
 })
 
-test("thoughts are followed as they grow, unless the reader has scrolled up", () => {
-  const chat = openChat(3_000)
+test("a message sent just after opening a chat goes to the top, not the one before it", () => {
+  const chat = openChat([60, 30])
+  chat.follow().stopFollowing()
+  chat.load(LONG)
   chat.follow().followSent()
-  chat.add(200)
-  chat.grow(1_600)
-  assert.equal(chat.fromEnd(), 0)
-
-  // Moving down a little afterwards is still reading, so the reply's first text leaves them there.
-  chat.scroll(3_000)
-  chat.scroll(3_200)
-  chat.grow(400)
-  chat.write(100)
-  assert.equal(chat.scroller.scrollTop, 3_200)
+  chat.add()
+  assert.equal(chat.question(), ABOVE)
 })
 
 test("something growing in a finished chat doesn't move the reader, then or later", () => {
-  const chat = openChat(3_000)
-  chat.follow().followSent()
-  chat.add(200)
-  chat.finish()
+  const chat = openChat(LONG)
+  chat.follow().scrollToLatest()
   const { scrollTop } = chat.scroller
   chat.grow(1_200)
   assert.equal(chat.scroller.scrollTop, scrollTop)
 
   // Nor when the chat is hidden and shown again, or its last reply is carried on.
-  chat.scroll(scrollTop + 300)
-  chat.show(false)
-  chat.show(true)
-  assert.equal(chat.scroller.scrollTop, scrollTop + 300)
+  chat.scroll(scrollTop - 300)
+  chat.resize(0)
+  chat.resize(SCREEN)
+  assert.equal(chat.scroller.scrollTop, scrollTop - 300)
   chat.resume()
   chat.write(400)
-  assert.equal(chat.scroller.scrollTop, scrollTop + 300)
+  assert.equal(chat.scroller.scrollTop, scrollTop - 300)
 })
 
 test("a chat back in sight shows a message sent meanwhile, or stays where it was", () => {
-  const sent = openChat(3_000)
+  const sent = openChat(LONG)
   sent.scroll(300)
-  sent.show(false)
-  // Nothing scrolls while out of sight.
-  const { scrollTo } = sent.scroller
-  sent.scroller.scrollTo = () => {}
+  sent.resize(0)
   sent.follow().followSent()
-  sent.add(900)
+  sent.add()
   sent.finish()
-  sent.scroller.scrollTo = scrollTo
-  sent.show(true)
-  assert.equal(sent.fromEnd(), 0)
+  sent.resize(SCREEN)
+  assert.equal(sent.question(), ABOVE)
 
-  const reading = openChat(3_000)
+  const reading = openChat(LONG)
   reading.scroll(300)
-  reading.show(false)
+  reading.resize(0)
   reading.follow().onScroll()
-  reading.show(true)
+  reading.resize(SCREEN)
   reading.write(400)
   assert.equal(reading.scroller.scrollTop, 300)
+})
+
+test("the question is still at the top after the window gets shorter and taller again", () => {
+  const chat = askedChat()
+  chat.resize(SCREEN - 200)
+  chat.resize(SCREEN + 100)
+  assert.equal(chat.question(), ABOVE)
 })

@@ -155,6 +155,8 @@ function ChatActionsMenu({
  * @param props.lessonProjectId - Project whose lesson the chat's card came from, to go back to.
  * @param props.project - The chat's project, whose icon goes before the title unless icons in chats are off.
  * @param props.listShown - Whether the Chat page's list is beside the conversation on a computer.
+ * @param props.besideSource - Whether a source is open on its other side there.
+ * @param props.moving - Whether either of them is on its way in or out, which the row keeps up with.
  * @param props.newChatPage - Whether the Chat page shows a chat that hasn't been started.
  * @param props.find - Finds words in the chat, when it has any. Its bar goes in the row, and takes all of it where that is narrow.
  * @param props.onShowMessages - Adds "Your messages" to the chat's menu.
@@ -167,6 +169,8 @@ export function ChatHeader({
   management,
   embedded,
   listShown,
+  besideSource,
+  moving,
   newChatPage,
   context,
   lessonProjectId,
@@ -185,6 +189,8 @@ export function ChatHeader({
   management: ChatManagement
   embedded: boolean
   listShown: boolean
+  besideSource: boolean
+  moving: boolean
   newChatPage: boolean
   context: SavedChatAttachment[]
   lessonProjectId: Id<"projects"> | undefined
@@ -212,9 +218,11 @@ export function ChatHeader({
           "nav-sidebar:pointer-events-none nav-sidebar:relative nav-sidebar:z-30 nav-sidebar:border-0 nav-sidebar:pl-(--page-gap) nav-sidebar:pr-[max(var(--page-gap),calc(var(--header-end)+12px))] nav-sidebar:pt-3 nav-sidebar:pb-1.5 nav-sidebar:*:pointer-events-auto",
         // Beside a source, it runs over that up to the window's buttons on Windows and Linux.
         !embedded &&
-          !listShown &&
-          "window-controls:nav-sidebar:lg:absolute window-controls:nav-sidebar:lg:inset-x-0 window-controls:nav-sidebar:lg:top-0"
+          besideSource &&
+          "window-controls:nav-sidebar:lg:absolute window-controls:nav-sidebar:lg:top-0 window-controls:nav-sidebar:lg:right-0 window-controls:nav-sidebar:lg:left-(--chat-list)",
+        moving && "pane-moves"
       )}
+      data-pane={besideSource ? "open" : "closed"}
     >
       <div
         data-window-drag=""
@@ -225,10 +233,12 @@ export function ChatHeader({
             : [
                 "min-h-14 md:h-16 md:pr-3.5 md:pl-8 nav-menu:pr-[calc(0.875rem+var(--header-end))]",
                 "nav-sidebar:h-13.5 nav-sidebar:min-h-0 nav-sidebar:rounded-full nav-sidebar:pr-2 nav-sidebar:pl-5.5 nav-sidebar:floating",
-                // The logo's menu is above the list of chats, which a source takes the place of.
+                // The logo's menu is above the list of chats, until a source leaves that no room.
                 !listShown && "nav-menu:pl-19",
+                moving && "pane-moves",
               ]
         )}
+        data-pane={besideSource ? "open" : "closed"}
       >
         <div className={cn("flex min-w-0 flex-1 items-center gap-1", besideFind)}>
           <Button

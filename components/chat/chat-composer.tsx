@@ -136,15 +136,15 @@ function ComposerNote({
   )
 }
 
-/** Moves to the newest message, or shows that a reply is being written. */
+/** Moves to the newest message, following it while it is written, or shows that a reply is being written in view. */
 function LatestMessageButton({
-  streaming,
+  writingInView,
   onClick,
 }: {
-  streaming: boolean
+  writingInView: boolean
   onClick: () => void
 }) {
-  const label = streaming ? "Generating response" : "Scroll to latest message"
+  const label = writingInView ? "Generating response" : "Scroll to latest message"
   return (
     <Button
       type="button"
@@ -152,11 +152,11 @@ function LatestMessageButton({
       size="icon"
       aria-label={label}
       title={label}
-      disabled={streaming}
+      disabled={writingInView}
       onClick={onClick}
       className="absolute -top-12 left-1/2 z-10 size-10 -translate-x-1/2 animate-in rounded-full duration-200 zoom-in-80 fade-in-0 motion-reduce:animate-none"
     >
-      {streaming ? (
+      {writingInView ? (
         <span className="flex items-center gap-0.5" aria-hidden="true">
           <span className="size-1 animate-bounce rounded-full bg-current motion-reduce:animate-none" />
           <span className="size-1 animate-bounce rounded-full bg-current [animation-delay:120ms] motion-reduce:animate-none" />
@@ -495,7 +495,7 @@ export function ChatComposer({
     <div className="pointer-events-none sticky bottom-0 isolate z-40 shrink-0">
       <div className="relative mx-auto w-full max-w-180 px-3 *:pointer-events-auto">
         {hasMessages && (scrolledUp || streaming) ? (
-          <LatestMessageButton streaming={streaming} onClick={onScrollToLatest} />
+          <LatestMessageButton writingInView={streaming && !scrolledUp} onClick={onScrollToLatest} />
         ) : null}
         <AttachedContext
           view={view}
