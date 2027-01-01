@@ -40,6 +40,8 @@ Before a reply starts, `chatCitations.prepare` builds a manifest from attachment
 
 The model gets the manifest as untrusted JSON and cites `citation:ID` links. Only IDs in that reply's manifest become links, so the model can't invent a file, path or address. This proves where a citation points, not that the passage supports the claim. That's for the reader to check, which is why it's shown.
 
+A link shows the name the model gave it, such as `The Network Layer, Page 18`, with the full filename when you hover over it. Only a link that says just `Page 18` has its filename added, when the reply's passages come from several files (`citationLinkKind`).
+
 A passage's ID (`lib/citable-text.ts`) is made from its file, the file's text and its place in it. The same passage has the same ID in every message, so its text is sent [only once](workspace-chat.md#long-chats). When a file's text changes, so do its IDs, and an old one can't open the wrong words.
 
 The manifest is saved before the reply streams, so reloads, retries and branches keep it. When the material can't answer a question about what it says, the prompt tells the model to say so.

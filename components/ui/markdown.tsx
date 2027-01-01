@@ -17,7 +17,7 @@ import { findLinkedAnnotation, type LinkedAnnotation } from "@/lib/annotation-li
 import { sameValue } from "@/lib/same-value"
 import { cn } from "@/lib/utils"
 import {
-  citationLinkProse,
+  citationLinkKind,
   resolveCitation,
   type CitationLink,
 } from "@/lib/citations"
@@ -51,9 +51,9 @@ export type ChatAnnotation = LinkedAnnotation
 type CitationOptions = {
   citations?: readonly CitationLink[]
   /**
-   * Whether the reply's passages come from more than one file, so a chip names
-   * its file. Pass it when `citations` holds only the linked ones; left out,
-   * it is worked out from `citations`.
+   * Whether the reply's passages come from more than one file, so a link that
+   * only says "Page 8" is given its file's name. Pass it when `citations` holds
+   * only the linked ones; left out, it is worked out from `citations`.
    */
   citationsSpanFiles?: boolean
   onCitation?: (citation: CitationLink) => void
@@ -251,33 +251,32 @@ function inline(
         }
         const citation = resolveCitation(token.href, options.citations ?? [])
         if (citation && options.onCitation) {
-          // Prose wrapped in a citation link stays in the sentence, before the chip.
-          const prose = citationLinkProse(markdownText(token.text), citation)
-          const label =
-            (options.citationsSpanFiles ??
-            new Set(options.citations?.map((item) => item.filename)).size > 1)
-              ? `${citation.filename}, ${citation.label}`
-              : citation.label
-          const chip = options.linksAsText ? (
-            <span key={key}>{label}</span>
+          const kind = citationLinkKind(markdownText(token.text), citation)
+          const place = `${citation.filename}, ${citation.label}`
+          const spansFiles =
+            options.citationsSpanFiles ??
+            new Set(options.citations?.map((item) => item.filename)).size > 1
+          // The reply's own words are the link. Only a bare place is filled in, since
+          // "Page 8" doesn't say which file when there are several.
+          const words = kind !== "place" ? children : spansFiles ? place : citation.label
+          return options.linksAsText ? (
+            <span key={key}>{words}</span>
           ) : (
             <Button
               key={key}
               type="button"
               variant="link"
-              className="inline h-auto px-1 py-0 align-baseline text-xs font-medium whitespace-normal text-brand underline decoration-brand/40 underline-offset-4"
-              aria-label={`Open ${citation.filename}, ${citation.label}`}
+              className={cn(
+                "inline h-auto p-0 align-baseline text-xs font-medium whitespace-normal text-brand underline decoration-brand/40 underline-offset-4",
+                // Words of the sentence keep its size and weight.
+                kind === "prose" && "text-[length:inherit] font-[inherit]"
+              )}
+              title={place}
+              aria-label={kind === "place" ? `Open ${place}` : undefined}
               onClick={() => options.onCitation?.(citation)}
             >
-              {label}
+              {words}
             </Button>
-          )
-          return prose ? (
-            <span key={key}>
-              {children} {chip}
-            </span>
-          ) : (
-            chip
           )
         }
         if (token.href.startsWith("citation:"))

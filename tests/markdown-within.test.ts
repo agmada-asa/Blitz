@@ -22,6 +22,8 @@ const bundle = await build({
       import { createElement } from "react"
       import { Markdown, plainMarkdownRenderer } from "@/components/ui/markdown"
       export const within = (text) => renderToStaticMarkup(plainMarkdownRenderer(text, { inline: true }))
+      export const reply = (text, citations) =>
+        renderToStaticMarkup(createElement(Markdown, { text, citations, onCitation: () => {} }))
       export const quiz = (block, citations) =>
         renderToStaticMarkup(
           createElement(Markdown, {
@@ -47,6 +49,7 @@ const bundle = await build({
 const loaded = {
   exports: {} as {
     within: (text: string) => string
+    reply: (text: string, citations: object[]) => string
     quiz: (block: object, citations: object[]) => string
   },
 }
@@ -55,7 +58,7 @@ new Function("require", "module", "exports", bundle.outputFiles[0]!.text)(
   loaded,
   loaded.exports
 )
-const { within, quiz } = loaded.exports
+const { within, reply, quiz } = loaded.exports
 
 /** Elements that a browser moves out of a button or a paragraph, or that would take a press or the keyboard. */
 const NOT_ALLOWED = /<(?:div|p|ul|ol|li|pre|table|tr|td|th|blockquote|h[1-6]|hr|button|input|section)[\s>]|tabindex/i
@@ -111,6 +114,23 @@ test("a link or a citation is only words in an answer, and still opens from the 
   assert.match(textOf(options.join()), /As in.*Page 8/)
   assert.match(textOf(options.join()), /The docs/)
   assert.match(html, /<button[^>]*aria-label="Open notes\.pdf, Page 8"/)
+})
+
+test("a citation is shown once, by the name the reply gave it", () => {
+  const citations = [
+    { id: "c1", filename: "CS101 Video 7 The Network Layer.pdf", label: "Page 18" },
+    { id: "c2", filename: "Routing.pdf", label: "Page 2" },
+  ]
+  const named = reply("It is laid out like this [The Network Layer, Page 18](citation:c1):", citations)
+  assert.equal(textOf(named).trim(), "It is laid out like this The Network Layer, Page 18:")
+  assert.match(named, /title="CS101 Video 7 The Network Layer\.pdf, Page 18"[^>]*><span>The Network Layer, Page 18<\/span><\/button>/)
+
+  const prose = reply("So [a router **picks** a route](citation:c2) for each packet.", citations)
+  assert.equal(textOf(prose).trim(), "So a router picks a route for each packet.")
+
+  // A bare page doesn't say which file, so it is filled in only when there are several.
+  assert.match(textOf(reply("Routes [Page 2](citation:c2).", citations)), /Routes Routing\.pdf, Page 2\./)
+  assert.match(textOf(reply("Routes [Page 2](citation:c2).", [citations[1]])), /Routes Page 2\./)
 })
 
 test("a list keeps its numbers and its order", () => {
