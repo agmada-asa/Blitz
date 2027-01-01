@@ -7,6 +7,18 @@ description: What's new in each version of Blitz.
 
 What's new in each version. The Mac app updates itself, or you can [download the latest version](/download).
 
+## 1.8.0 {#v1-8-0}
+
+1 January 2027 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.8.0)
+
+- **Read replies from the start.** Your message goes to the top of the chat and its reply is written below it, so the page stays still while you read. To go to the end and follow the reply as it's written, press the arrow above the message box. Scrolling up stops that.
+- **Keep your chats beside a source.** On a computer, opening a citation no longer hides your list of chats when the window has room for both. Dragging the source wider can hide the list, and dragging it back brings it back.
+- **Smoother side panes.** On a computer, they now grow out of the right edge and slide back into it, and the line you're reading stays at the same height.
+
+Fixed:
+
+- Each citation now shows once, by the short name the reply gave it, such as **The Network Layer, Page 18**. Before, the full filename could appear after it as well.
+
 ## 1.7.0 {#v1-7-0}
 
 31 December 2026 · [Downloads](https://github.com/agmada-asa/Blitz/releases/tag/v1.7.0)
