@@ -170,6 +170,82 @@ html[data-window-controls] {
   }
 }
 
+/* How a pane beside a page opens and closes: it grows out of the window's right
+   edge, and the page gets narrower along with it. Nothing in the pane moves.
+   It is as wide as it is going to be from the start, and its left edge passes
+   over what is in it. The page's side is a width that changes in the same time
+   (`pane-moves`). `hooks/use-pane-motion.ts` has the times too. */
+:root {
+  --pane-in: 520ms;
+  --pane-out: 360ms;
+  --pane-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* How much of a pane is showing, from its right edge. */
+@property --pane-shown {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+/* Shows part of a pane. It fills the pane, and takes `data-leaving` as it closes. */
+@utility pane-growth {
+  --pane-edge: calc((1 - var(--pane-shown)) * 100%);
+  position: relative;
+  clip-path: inset(0 0 0 var(--pane-edge));
+  transition: --pane-shown var(--pane-in) var(--pane-ease);
+  @starting-style {
+    --pane-shown: 0;
+  }
+  &[data-leaving] {
+    --pane-shown: 0;
+    transition-duration: var(--pane-out);
+  }
+  @media (width >= 48rem) {
+    html[data-navigation="sidebar"] & {
+      clip-path: inset(0 0 0 var(--pane-edge) round 22px);
+      /* The edge the panel will have there, on its way. */
+      &::before {
+        content: "";
+        position: absolute;
+        inset: 0 auto 0 var(--pane-edge);
+        z-index: 31;
+        width: 22px;
+        border: 1px solid var(--floating-line);
+        border-right-width: 0;
+        border-radius: 22px 0 0 22px;
+        pointer-events: none;
+      }
+      &:not([data-moving])::before {
+        display: none;
+      }
+    }
+  }
+}
+
+/* What is in the pane, which comes in once there is some of it to see. */
+@utility pane-contents {
+  transition: opacity 240ms ease-out 60ms;
+  @starting-style {
+    opacity: 0;
+  }
+  [data-leaving] & {
+    opacity: 0;
+    transition: opacity 140ms ease-out;
+  }
+}
+
+/* A width, or a grid's columns, that changes with a pane. Only while one is on
+   its way: dragging its edge and resizing the window have to be followed at once. */
+@utility pane-moves {
+  transition-property: width, grid-template-columns, padding, left, opacity;
+  transition-duration: var(--pane-in);
+  transition-timing-function: var(--pane-ease);
+  &[data-pane="closed"] {
+    transition-duration: var(--pane-out);
+  }
+}
+
 /* With the sidebar, a header's progress is the bottom edge of its shape. The
    segments stand the full height of the header, and a mask leaves only the
    edge, so they follow the curve at both ends. */

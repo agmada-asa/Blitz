@@ -13,13 +13,10 @@ import type { SavedChatMessage } from "@/components/chat/chat-context"
 import type { useFollowLatest } from "@/components/chat/use-follow-latest"
 import { useKeptWhileSame } from "@/hooks/use-kept-while-same"
 import { messageBeingRead, messageMarkers } from "@/lib/client/message-markers"
-import { viewTop } from "@/lib/client/view-top"
+import { SPACE_ABOVE, viewTop } from "@/lib/client/view-top"
 
 /** Narrowest chat, in pixels, with space for ticks beside its 696px column of messages. */
 const ROOM_FOR_TICKS = 816
-
-/** Space left above a message that is jumped to, in pixels. */
-const SPACE_ABOVE = 24
 
 /** Class that lights a message's bubble once; its keyframes are in `app/globals.css`. */
 const LANDED_CLASS = "message-landed"

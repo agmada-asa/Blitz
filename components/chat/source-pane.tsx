@@ -9,12 +9,14 @@
  * Markdown, each at the cited place with the passage highlighted.
  *
  * Beside a chat on desktop, the reader's left edge drags to resize it, and the
- * width is remembered in this browser.
+ * width is remembered in this browser. `use-list-room` decides whether the list
+ * of chats stays beside them.
  */
-import { useEffect, useRef, useState, type Ref } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
+import { CHAT_MIN_WIDTH } from "@/components/chat/use-list-room"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { CancelIcon } from "@/components/ui/icon"
@@ -85,42 +87,65 @@ export type LearningSourceSelection = {
 /** Where the chat source reader's dragged width is saved in this browser. */
 const SOURCE_PANE_WIDTH_KEY = "blitz.chat.sourcePaneWidth"
 
-/** The source reader's narrowest width, matching its `min-w-96` class. */
+/** The source reader's narrowest width, matching the `24rem` in `SOURCE_WIDTH`. */
 const SOURCE_PANE_MIN_WIDTH = 384
 
-/** Room the chat keeps beside the reader, matching its `max-w-[calc(100%-30rem)]` class. */
-const CHAT_MIN_WIDTH = 480
+/**
+ * Sets `--source`, the reader's width: what it was dragged to or what suits the
+ * window, as long as the chat keeps 30rem beside it. `--source-list` is the
+ * width of the list of chats, when that stays too.
+ */
+const SOURCE_WIDTH =
+  "[--source:max(24rem,min(var(--source-width,min(45vw,680px)),calc(100%-30rem-var(--source-list,0px))))]"
 
-/** Displays an independently scrollable source reader and restores focus when dismissed. */
+/**
+ * Displays an independently scrollable source reader beside a chat, and restores
+ * focus when dismissed. It grows out of the window's right edge, over a part of
+ * the page that gets wider with it. On a smaller screen it is a dialog.
+ *
+ * @param props.leaving - Whether it has been closed and is only drawn until it has gone.
+ * @param props.moving - Whether it is on its way in or out.
+ * @param props.onWidth - Called with the width it was dragged to, or null without one, as it opens and with each change.
+ */
 export function SourcePane({
   selection,
+  leaving,
+  moving,
+  onWidth,
   onClose,
 }: {
-  selection: SourceSelection | LearningSourceSelection
+  selection: SourceSelection
+  leaving: boolean
+  moving: boolean
+  onWidth: (dragged: number | null) => void
   onClose: () => void
 }) {
   const desktop = useSidePaneRoom()
   const closeRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const previous =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-    closeRef.current?.focus()
-    return () => {
-      if (previous?.isConnected) previous.focus()
-    }
-  }, [])
   const asideRef = useRef<HTMLElement>(null)
+  /** What had the keyboard before, which gets it back. */
+  const previousRef = useRef<HTMLElement | null>(null)
+  const shown = `${selection.messageId}:${selection.citationId}`
+  // Without scrolling to what gets it, since the chat keeps its place as its width changes.
+  useEffect(() => {
+    const active = document.activeElement
+    const inPane = asideRef.current?.contains(active)
+    if (leaving) {
+      if ((inPane || active === document.body) && previousRef.current?.isConnected)
+        previousRef.current.focus({ preventScroll: true })
+      return
+    }
+    if (!inPane) previousRef.current = active instanceof HTMLElement ? active : null
+    closeRef.current?.focus({ preventScroll: true })
+  }, [shown, leaving])
   const paneWidth = usePaneWidth(SOURCE_PANE_WIDTH_KEY)
-  // A learning citation fills the column its page gives it; only the pane
-  // beside a chat has a width of its own to drag.
-  const resizable = !("kind" in selection)
-  const reader = <SourceReader selection={selection} />
+  // Before it is painted, so the list goes in the same movement when there is no room for it.
+  useLayoutEffect(() => onWidth(paneWidth.width), [onWidth, paneWidth.width])
+  const reader = <SourceReader key={shown} selection={selection} />
   if (!desktop)
     return (
       <Dialog
-        open
+        open={!leaving}
         onOpenChange={(open) => {
           if (!open) onClose()
         }}
@@ -134,29 +159,28 @@ export function SourcePane({
         </DialogContent>
       </Dialog>
     )
+  const style =
+    paneWidth.width === null
+      ? undefined
+      : ({ "--source-width": `${paneWidth.width}px` } as CSSProperties)
   return (
-    <aside
-      ref={asideRef}
-      aria-label="Source reader"
-      className={
-        resizable
-          ? // The max width keeps a saved width from crowding the chat after the window shrinks.
-            "relative h-full w-[min(45vw,680px)] max-w-[calc(100%-30rem)] min-w-96 shrink-0 nav-sidebar:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:pr-3 nav-sidebar:pb-3"
-          : "sticky top-6 h-[calc(100dvh-3rem)] w-full min-w-0"
-      }
-      style={
-        resizable && paneWidth.width !== null
-          ? { width: paneWidth.width }
-          : undefined
-      }
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation()
-          onClose()
-        }
-      }}
-    >
-      {resizable ? (
+    <>
+      <aside
+        ref={asideRef}
+        aria-label="Source reader"
+        inert={leaving}
+        className={cn(
+          SOURCE_WIDTH,
+          "absolute inset-y-0 right-0 w-(--source) nav-sidebar:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:pr-3 nav-sidebar:pb-3"
+        )}
+        style={style}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.stopPropagation()
+            onClose()
+          }
+        }}
+      >
         <ResizeHandle
           label="Resize source reader"
           min={SOURCE_PANE_MIN_WIDTH}
@@ -168,13 +192,33 @@ export function SourcePane({
           onResizeEnd={paneWidth.save}
           onReset={paneWidth.reset}
         />
-      ) : null}
-      {/* With the logo menu the pane reaches the top right corner, where Windows and Linux keep the window's buttons. */}
-      <div className="relative flex h-full flex-col nav-menu:border-l nav-menu:bg-background nav-menu:[--close-end:var(--controls-width)] nav-sidebar:floating-panel">
-        <CloseSourceButton ref={closeRef} onClick={onClose} />
-        {reader}
-      </div>
-    </aside>
+        <div
+          data-leaving={leaving || undefined}
+          data-moving={moving || undefined}
+          className="h-full pane-growth"
+        >
+          {/* With the logo menu the pane reaches the top right corner, where Windows and Linux keep the window's buttons. */}
+          <div className="relative h-full nav-menu:bg-background nav-menu:[--close-end:var(--controls-width)] nav-sidebar:floating-panel">
+            <div className="flex h-full flex-col pane-contents">
+              <CloseSourceButton ref={closeRef} onClick={onClose} />
+              {reader}
+            </div>
+          </div>
+        </div>
+      </aside>
+      {/* Takes the reader's room from the chat. With the logo menu it is also the line between them. */}
+      <div
+        aria-hidden="true"
+        data-pane={leaving ? "closed" : "open"}
+        className={cn(
+          SOURCE_WIDTH,
+          "pointer-events-none relative shrink-0 nav-menu:border-l",
+          leaving ? "w-0" : "w-(--source) starting:w-0",
+          moving && "pane-moves"
+        )}
+        style={style}
+      />
+    </>
   )
 }
 

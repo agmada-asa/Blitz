@@ -21,12 +21,11 @@ import {
   type LearningChatCard,
   type LearningSidePaneTab,
 } from "@/components/projects/learning-side-pane"
-import { PAGE_COLUMN, PANE_LEAVE_MS, PaneLayout, SidePane } from "@/components/ui/pane-layout"
+import { PAGE_COLUMN, PaneLayout, SidePane } from "@/components/ui/pane-layout"
 import type { Id } from "@/convex/_generated/dataModel"
-import { useCentreGlide } from "@/hooks/use-centre-glide"
 import { useLingering } from "@/hooks/use-lingering"
+import { PANE_LEAVE_MS } from "@/hooks/use-pane-motion"
 import { usePaneWidth } from "@/hooks/use-pane-width"
-import { assignRef } from "@/lib/assign-ref"
 import { cn } from "@/lib/utils"
 
 /** Where the pane's dragged width is saved in this browser, shared by every screen that asks. */
@@ -323,11 +322,9 @@ export function AskBlitzLayout({
   pageRef?: Ref<HTMLDivElement>
   children: ReactNode
 }) {
-  // The pane stays drawn while it slides away, but the page takes its room back at once.
+  // The pane stays drawn while it closes.
   const { shown: open, leaving } = useLingering(ask.open, PANE_LEAVE_MS)
   const paneWidth = usePaneWidth(PANE_WIDTH_KEY)
-  const columnRef = useRef<HTMLDivElement>(null)
-  useCentreGlide(columnRef, ask.open !== null)
   const started = open ? ask.chats[open.subject.key] : undefined
   const drafted = open ? promptOf(open.subject) : undefined
   /** What reopens a subject's chat or unsent message, or remembers the one it starts. */
@@ -376,10 +373,7 @@ export function AskBlitzLayout({
         }
       >
         <PageTransition
-          ref={(element) => {
-            columnRef.current = element
-            return assignRef(pageRef, element)
-          }}
+          ref={pageRef}
           className={cn(PAGE_COLUMN, "flex-1", fill ? "min-h-0" : "lg:overflow-y-auto nav-sidebar:lg:under-header")}
         >
           {children}

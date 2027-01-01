@@ -11,12 +11,14 @@
  * agent may work on), `use-live-reply` and `use-chat-replies` (sending, and the
  * replies being written), `use-chat-pages` (interactive pages in replies),
  * `use-chat-voice` (voice and lesson questions), `use-chat-arrival` (what search
- * opened the chat for), `use-message-markers` (jumping between the learner's
- * messages), `chat-header`, `chat-messages` and `chat-composer`.
+ * opened the chat for), `use-follow-latest` (when it scrolls by itself),
+ * `use-message-markers` (jumping between the learner's messages),
+ * `use-list-room` (whether the list fits beside a source), `chat-header`,
+ * `chat-messages` and `chat-composer`.
  */
 
 import { useMutation, useQuery } from "convex/react"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import { ArchivedChatsDialog } from "@/components/chat/archived-chats-dialog"
 import type { ChatAgentProject } from "@/components/chat/chat-agent-controls"
@@ -53,6 +55,7 @@ import { queuedMessages, useChatView } from "@/components/chat/use-chat-view"
 import { useChatVoice, useLessonQuestions } from "@/components/chat/use-chat-voice"
 import { useFollowLatest } from "@/components/chat/use-follow-latest"
 import { useLiveReply } from "@/components/chat/use-live-reply"
+import { useListRoom } from "@/components/chat/use-list-room"
 import { useMarkRead } from "@/components/chat/use-mark-read"
 import { useMessageMarkers } from "@/components/chat/use-message-markers"
 import { useSavedChat } from "@/components/chat/use-saved-chat"
@@ -67,7 +70,11 @@ import { LoadingIcon } from "@/components/ui/icon"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useFadingScrollbar } from "@/hooks/use-fading-scrollbar"
+import { useLingering } from "@/hooks/use-lingering"
+import { PANE_LEAVE_MS, usePaneMotion } from "@/hooks/use-pane-motion"
+import { useSidePaneRoom } from "@/hooks/use-side-pane-room"
 import { useStaysOn } from "@/hooks/use-stays-on"
+import { holdLine } from "@/lib/client/hold-line"
 import { rememberSent } from "@/lib/client/motion"
 import { holdAsk, type PendingAsk } from "@/lib/client/pending-ask"
 import { cn } from "@/lib/utils"
@@ -309,10 +316,35 @@ export function ChatWorkspace({
   } = useFollowLatest(
     messages.length,
     messages.at(-1)?.content,
+    messages.findLast(({ role }) => role === "user")?.id,
     // The last phrases are still coming in for a while after the reply has ended.
     useStaysOn(revealing || messages.at(-1)?.status === "running", REPLY_SETTLES_MS),
     embedded
   )
+  const wide = useSidePaneRoom()
+  // The source stays drawn while it closes.
+  const { shown: source, leaving: sourceLeaving } = useLingering(sourceSelection ?? null, PANE_LEAVE_MS)
+  const { pageRef, listRef, crowded, onSourceWidth } = useListRoom()
+  const columnRef = useRef<HTMLDivElement>(null)
+  const besideSource = wide && source !== null
+  /** Whether the list of chats has made way for a source. */
+  const listFolded = wide && sourceSelection !== undefined && crowded
+  /** Finds the conversation, whose line being read is held, unless it is scrolling itself. */
+  const heldColumn = (): HTMLElement | null => (isFollowing() ? null : columnRef.current)
+  const sourceMoving = usePaneMotion(wide && sourceSelection !== undefined, heldColumn)
+  const listMoving = usePaneMotion(listFolded, heldColumn)
+  const panesMoving = sourceMoving || listMoving
+  const writingId = messages.at(-1)?.status === "running" ? messages.at(-1)?.id : undefined
+  const wroteRef = useRef(writingId)
+  // The line above a reply that says it is being written goes as it ends, which would move the text
+  // under someone reading it.
+  useLayoutEffect(() => {
+    const wrote = wroteRef.current
+    wroteRef.current = writingId
+    const column = columnRef.current
+    if (wrote && !writingId && wrote === messages.at(-1)?.id && column && !isFollowing())
+      holdLine(column, REPLY_SETTLES_MS)
+  }, [writingId, messages, isFollowing])
   const showScrollbar = useFadingScrollbar(scrollerRef)
   const { markers, hasRoom, reading, jump } = useMessageMarkers(messages, {
     scrollerRef,
@@ -562,37 +594,55 @@ export function ChatWorkspace({
 
   return (
     <main
-      ref={embedded ? setPane : undefined}
+      ref={embedded ? setPane : pageRef}
       className={cn(
         "relative flex min-h-0 w-full overflow-hidden",
         embedded
           ? "h-full"
-          : "h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] md:h-svh"
+          : [
+              "h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] md:h-svh",
+              "[--list-width:19.5rem] nav-sidebar:[--list-width:calc(18rem+var(--page-gap))]",
+              listFolded ? "[--chat-list:0px]" : "[--chat-list:var(--list-width)]",
+              // Apart from that, so a source that is closing keeps its width as the list comes back.
+              crowded ? "[--source-list:0px]" : "[--source-list:var(--list-width)]",
+            ]
       )}
     >
       {embedded ? null : (
         <aside
           aria-label="Chats"
+          inert={listFolded}
+          data-pane={listFolded ? "open" : "closed"}
           className={cn(
-            "w-full shrink-0 border-border md:block md:w-78 md:border-r",
-            // It floats beside the sidebar, as far from it as every page's header is.
-            "nav-sidebar:w-[calc(18rem+var(--page-gap))] nav-sidebar:border-r-0 nav-sidebar:py-3 nav-sidebar:pl-(--page-gap)",
+            "w-full shrink-0 md:block md:w-(--chat-list) md:overflow-clip",
             !historyOpen && "hidden",
-            sourceSelection && "md:hidden"
+            panesMoving && "pane-moves"
           )}
         >
-          <div className="h-full nav-sidebar:floating-panel">{history}</div>
+          {/* As wide as ever while the list makes way for a source, so nothing in it moves. */}
+          <div
+            ref={listRef}
+            className={cn(
+              "h-full border-border transition-opacity duration-200 md:w-(--list-width) md:border-r",
+              // It floats beside the sidebar, as far from it as every page's header is.
+              "nav-sidebar:border-r-0 nav-sidebar:py-3 nav-sidebar:pl-(--page-gap)",
+              listFolded && "opacity-0"
+            )}
+          >
+            <div className="h-full nav-sidebar:floating-panel">{history}</div>
+          </div>
         </aside>
       )}
 
       <div
+        ref={columnRef}
         className={cn(
           "relative flex min-w-0 flex-1 flex-col",
           !embedded && historyOpen && "max-md:hidden",
           // With the logo menu, the source beside it has the corner with the window's buttons.
-          sourceSelection && "nav-menu:lg:[--header-end:0px]",
+          besideSource && "nav-menu:[--header-end:0px]",
           // With the sidebar the header runs over the source up to those, so it is placed in the whole page.
-          sourceSelection && "window-controls:nav-sidebar:lg:static",
+          besideSource && "window-controls:nav-sidebar:static",
           composer.files.dragging && "bg-brand/5"
         )}
         {...composer.files.dropArea(replies.running || Boolean(replies.continuable))}
@@ -602,7 +652,9 @@ export function ChatWorkspace({
           listed={listed}
           management={management}
           embedded={embedded}
-          listShown={!sourceSelection}
+          listShown={!listFolded}
+          besideSource={besideSource}
+          moving={panesMoving}
           newChatPage={!embedded && !chatId && !card}
           context={chatContext(saved, homeProjectId)}
           lessonProjectId={embedded ? undefined : card?.projectId}
@@ -621,8 +673,8 @@ export function ChatWorkspace({
           className={cn(
             "contents",
             // The rest of the column, from under that header.
-            sourceSelection &&
-              "window-controls:nav-sidebar:lg:relative window-controls:nav-sidebar:lg:mt-(--floating-header) window-controls:nav-sidebar:lg:flex window-controls:nav-sidebar:lg:min-h-0 window-controls:nav-sidebar:lg:flex-1 window-controls:nav-sidebar:lg:flex-col"
+            besideSource &&
+              "window-controls:nav-sidebar:relative window-controls:nav-sidebar:mt-(--floating-header) window-controls:nav-sidebar:flex window-controls:nav-sidebar:min-h-0 window-controls:nav-sidebar:flex-1 window-controls:nav-sidebar:flex-col"
           )}
         >
           {composer.files.dragging && <DropOverlay />}
@@ -661,6 +713,9 @@ export function ChatWorkspace({
               aria-label="Conversation"
               onClick={onMessageClick}
               className={cn(
+                // The room kept under a message has to be there at once. Under reduced motion every change
+                // is otherwise a very short transition, which starts a frame late.
+                "transition-none",
                 // Tabbing to something in a message scrolls it clear of the composer.
                 "flex shrink-0 grow flex-col px-4 py-5 [&_:is(a,button,textarea)]:scroll-mb-44",
                 !embedded && "md:px-8 md:pt-10 md:pb-8"
@@ -767,10 +822,12 @@ export function ChatWorkspace({
         </div>
       </div>
 
-      {!embedded && sourceSelection ? (
+      {!embedded && source ? (
         <SourcePane
-          key={`${sourceSelection.messageId}:${sourceSelection.citationId}`}
-          selection={sourceSelection}
+          selection={source}
+          leaving={sourceLeaving}
+          moving={sourceMoving}
+          onWidth={onSourceWidth}
           onClose={() => setSourceSelection(undefined)}
         />
       ) : null}

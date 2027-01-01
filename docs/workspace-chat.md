@@ -128,6 +128,18 @@ A chat with at least four of the learner's messages marks each one (`lib/client/
 
 `components/chat/use-message-markers.ts` finds the messages by the `data-sent-message` attribute on their rows and works out which one is being read. The jump itself belongs to `use-follow-latest.ts`, which must not pull the learner back to a reply still being written.
 
+### Where a chat scrolls
+
+`components/chat/use-follow-latest.ts` decides when a chat scrolls by itself, in the Chat page and in side panes:
+
+- A message sent from the composer glides to the top once, with enough room kept under it to stay there however short its reply is. A very long one stops with its end in view instead. Nothing else moves while the reply is thought about, written and finished.
+- A message from the queue does the same only when the end was on screen. Someone still reading the last reply is left alone.
+- The button above the composer goes to the end, and follows the reply from there until the learner scrolls up.
+
+### A source beside the chat
+
+`components/chat/use-list-room.ts` decides whether the list of chats stays beside an open source. It does when the list, 480 pixels of chat and 480 of source fit. The source gives up width first. A source dragged wider than what is left takes the list's place until it is dragged back or closed. How panes move is in [Motion](motion.md#side-panes).
+
 ### Deleting a chat
 
 `workspaceChats.remove` deletes the chat with its messages, attachments and page states in one transaction. Its upload records, which can hold a lot of text, go afterwards in scheduled steps (`workspaceChats.purgeChatUploads`), and the worker's `threads` loop deletes its provider thread. Project deletion uses the same plan.

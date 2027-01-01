@@ -54,6 +54,8 @@ export type SendMessageOptions = {
    * it goes back in the queue if it can't be sent.
    */
   fromQueue?: QueuedFollowUp
+  /** Whether it goes because the reply before it ended, rather than because the learner just pressed something. */
+  byItself?: boolean
   /** Project this chat gets full access to from this message on, to build a lab in. */
   buildIn?: Id<"projects">
   /** Interactive page the message comes from, which goes with it even if the learner hasn't used it. */
@@ -195,8 +197,9 @@ const SAVED_END_MS = 3_000
  * @param options.onOpenChat - Shows a saved chat; `keepQueue` carries a new chat's follow-ups into it,
  *   and `keepContext` leaves what is attached to the message being written.
  * @param options.onSending - Called with the words in the composer just before it is emptied to send them.
- * @param options.onSent - Called once a message of the learner's is saved in the chat on screen, however it
- *   was sent. Continuing a reply without a note adds no message, so it isn't called for that.
+ * @param options.onSent - Called once a message the learner just sent is saved in the chat on screen. It
+ *   isn't for one that waited in the queue and went by itself, as they may still be reading the reply before
+ *   it. Continuing a reply without a note adds no message, so it isn't called for that either.
  * @param options.onError - Shows a failure, or clears the last one with "".
  */
 export function useChatReplies({
@@ -343,10 +346,13 @@ export function useChatReplies({
   /**
    * Sends a follow-up already taken out of the queue as a message of its own,
    * with the target chat's own access and instructions.
+   *
+   * @param byItself - Whether its turn came, rather than the learner sending it now.
    */
   const sendFollowUp = (
     target: Id<"workspaceChats">,
-    followUp: QueuedFollowUp
+    followUp: QueuedFollowUp,
+    byItself = false
   ): Promise<boolean> => {
     // The latest `send`, since the reply may have changed the chat's access, as making a lab does. It
     // knows only the chat on screen, so once the learner has opened another, this render's one goes.
@@ -357,13 +363,14 @@ export function useChatReplies({
       attachments: followUp.attachments,
       annotations: followUp.annotations,
       fromQueue: followUp,
+      byItself,
     })
   }
 
-  /** Takes a chat's next follow-up out of the queue and sends it. */
+  /** Takes a chat's next follow-up out of the queue and sends it, as its turn has come. */
   const sendQueued = (target: Id<"workspaceChats">): void => {
     const next = queuedMessages.take(target)
-    if (next) void sendFollowUp(target, next)
+    if (next) void sendFollowUp(target, next, true)
   }
 
   /** Works out what a send carries from the composer, the lesson, the chat's pages and its options. */
@@ -520,7 +527,7 @@ export function useChatReplies({
       track([...inFlightRef.current])
       if (!following) return
       // Now rather than on pressing send, so a message the server refuses leaves the learner where they were.
-      if (!options.continuationOf || options.steeringPrompt) onSent()
+      if (!options.byItself && (!options.continuationOf || options.steeringPrompt)) onSent()
       if (options.buildIn) return agent.showBuildAccess(options.buildIn)
       if (options.edit) return options.edit.onSaved()
       if (!targetChatId) createdChatIdRef.current = startedChatId

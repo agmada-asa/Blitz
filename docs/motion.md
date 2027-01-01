@@ -20,7 +20,17 @@ Parts of Blitz move from where they were to where they are, so a change is easy 
 | `SheetGrip` | Dragging a phone's sheet closed |
 | `fadeWindow` (`lib/client/fade-window.ts`) | A change of theme or accent |
 
-A reply's words come in at a steady pace however unevenly they arrive (`hooks/use-smooth-text.ts`, `lib/reveal-text.ts`), and the page glides after them (`components/chat/use-follow-latest.ts`).
+A reply's words come in at a steady pace however unevenly they arrive (`hooks/use-smooth-text.ts`, `lib/reveal-text.ts`). The page doesn't follow them unless the learner asks (see [Where a chat scrolls](workspace-chat.md#where-a-chat-scrolls)).
+
+## Side panes
+
+On a computer a pane beside the page, such as Ask Blitz or a source, grows out of the right edge, and the page gets narrower with it. It takes 520 ms to open and 360 ms to close, on a curve of its own (`--pane-in`, `--pane-out` and `--pane-ease` in `app/navigation.css`).
+
+- **The pane's contents keep still.** They are laid out at full width from the start, and `pane-growth` uncovers them by clipping. They fade in with `pane-contents`.
+- **The page's width moves** only while `usePaneMotion` (`hooks/use-pane-motion.ts`) says a pane is opening or closing, through `pane-moves`, so dragging a pane's edge follows the pointer.
+- **The line being read stays put.** `holdLine` (`lib/client/hold-line.ts`) keeps what was pressed, or what is being read, at the same height while the text around it wraps anew. It lets go as soon as the reader scrolls.
+
+`SidePane` in `components/ui/pane-layout.tsx` does all of this. Chat has its own source pane (`components/chat/source-pane.tsx`), made of the same pieces. On a phone a pane is a sheet from the bottom, and under reduced motion it is there at once.
 
 ## A section that was already written
 

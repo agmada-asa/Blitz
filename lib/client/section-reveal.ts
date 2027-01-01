@@ -139,6 +139,20 @@ export const SECTION_ARRIVAL_MS = SECTION_LANDING_MS + PIECE_MS
 const SPRING = { stiffness: 95, damping: 19.5 }
 
 /**
+ * Moves something on towards where it is going, on that spring.
+ * @param from Where it is, and how fast it is moving in a second.
+ * @param seconds How long it moves for, which should be a frame.
+ */
+export function springTowards(
+  aim: number,
+  { position, speed }: { position: number; speed: number },
+  seconds: number
+): { position: number; speed: number } {
+  const next = speed + (SPRING.stiffness * (aim - position) - SPRING.damping * speed) * seconds
+  return { position: position + next * seconds, speed: next }
+}
+
+/**
  * How long a page that jumped, under reduced motion, keeps its place, in
  * milliseconds: what is above the section can still change height as it arrives.
  */
@@ -184,8 +198,7 @@ export function glideToTop(element: HTMLElement, growing: () => boolean = () => 
     last = now
     const { top, end } = measure()
     const aim = Math.max(0, Math.min(top, end))
-    speed += (SPRING.stiffness * (aim - position) - SPRING.damping * speed) * passed
-    position += speed * passed
+    ;({ position, speed } = springTowards(aim, { position, speed }, passed))
     if (still || (Math.abs(aim - position) < 0.5 && Math.abs(speed) < 4)) {
       position = aim
       speed = 0
