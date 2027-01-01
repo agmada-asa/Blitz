@@ -12,7 +12,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent } from "react"
 
 import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
-import { putHeldLineBack } from "@/lib/client/hold-line"
+import { letLineGo, putHeldLineBack } from "@/lib/client/hold-line"
 import { prefersStill } from "@/lib/client/motion"
 import { springTowards } from "@/lib/client/section-reveal"
 import { SPACE_ABOVE, viewTop } from "@/lib/client/view-top"
@@ -149,6 +149,7 @@ export function useFollowLatest(
     // One already on its way there needs no telling.
     if (glideRef.current && glideRef.current.question === question) return
     glideRef.current = undefined
+    letLineGo(scroller)
     /** Finds where it is going now. Nowhere, when its message has gone. */
     const aim = (): number => {
       const end = scroller.scrollHeight - scroller.clientHeight
@@ -386,6 +387,7 @@ export function useFollowLatest(
         const end = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
         const target = Math.round(Math.min(Math.max(top, 0), end))
         stop()
+        letLineGo(scroller)
         // Nothing moves when it is already there, so nothing would report landing either.
         if (Math.abs(scroller.scrollTop - target) < 1) {
           jumpFromRef.current = undefined

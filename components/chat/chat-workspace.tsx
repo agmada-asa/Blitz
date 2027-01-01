@@ -713,6 +713,9 @@ export function ChatWorkspace({
               aria-label="Conversation"
               onClick={onMessageClick}
               className={cn(
+                // The room kept under a message has to be there at once. Under reduced motion every change
+                // is otherwise a very short transition, which starts a frame late.
+                "transition-none",
                 // Tabbing to something in a message scrolls it clear of the composer.
                 "flex shrink-0 grow flex-col px-4 py-5 [&_:is(a,button,textarea)]:scroll-mb-44",
                 !embedded && "md:px-8 md:pt-10 md:pb-8"

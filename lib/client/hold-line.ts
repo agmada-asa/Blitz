@@ -3,14 +3,19 @@
  * page around it gets narrower or wider, which wraps everything above it anew.
  */
 
+import { isTypingTarget } from "@/hooks/use-quiz-shortcuts"
+
 /** Where down the page reading is taken to be when nothing was pressed in it, as parts of its height. */
 const READING_AT = [0.4, 0.3, 0.5, 0.2, 0.6, 0.1, 0.7]
 
 /** The tallest thing that can stand for a line, as a part of the page's height. Holding more would hold nothing. */
 const LINE_MOST = 0.6
 
-/** Anything the reader does that could scroll it. */
-const TAKES_OVER = ["wheel", "touchmove", "pointerdown", "keydown"] as const
+/** Anything the reader does in the area that could scroll it. Keys are apart, as they can be pressed with nothing in focus. */
+const TAKES_OVER = ["wheel", "touchmove", "pointerdown"] as const
+
+/** Keys that scroll, when they aren't typed into something. */
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "])
 
 /** The hold on each scroller, so that there is only ever one: what puts its line back, and what ends it. */
 const holding = new WeakMap<HTMLElement, { putBack: () => void; stop: () => void }>()
@@ -65,13 +70,19 @@ export function putHeldLineBack(scroller: HTMLElement): void {
   holding.get(scroller)?.putBack()
 }
 
+/** Ends the hold on a scroller's line, if there is one. Call it before scrolling there from a script. */
+export function letLineGo(scroller: HTMLElement): void {
+  holding.get(scroller)?.stop()
+}
+
 /**
  * Holds the line that was pressed in an area, or the one being read there. Call
  * it just before the area changes width, or from a layout effect as it starts to.
  *
  * @param area The page, or the part of it that changes width.
  * @param ms How long that takes, in milliseconds.
- * @returns Stops holding it. It also stops as soon as the reader does anything in the area.
+ * @returns Stops holding it. It also stops as soon as the reader scrolls, or is found to be scrolling
+ *   already, as after a flick on a phone.
  */
 export function holdLine(area: HTMLElement, ms: number): () => void {
   const found = lineIn(area)
@@ -84,23 +95,38 @@ export function holdLine(area: HTMLElement, ms: number): () => void {
   const { overflowAnchor } = scroller.style
   scroller.style.overflowAnchor = "none"
   let frame = 0
+  let stopped = false
+  /** Where the scroller was left, which only something else scrolling it changes. */
+  let left = scroller.scrollTop
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (SCROLL_KEYS.has(event.key) && !isTypingTarget(event.target)) stop()
+  }
   const stop = (): void => {
+    stopped = true
     window.cancelAnimationFrame(frame)
     scroller.style.overflowAnchor = overflowAnchor
     for (const event of TAKES_OVER) area.removeEventListener(event, stop)
+    window.removeEventListener("keydown", onKeyDown)
     if (holding.get(scroller)?.stop === stop) holding.delete(scroller)
   }
   const putBack = (): void => {
-    const moved = line.isConnected ? line.getBoundingClientRect().top - at : 0
+    const { scrollTop } = scroller
+    // The browser moves it up too, when it was at the end and what it scrolls got shorter.
+    const shortened = scrollTop < left && scroller.scrollHeight - scroller.clientHeight - scrollTop < 2
+    if (!line.isConnected || (Math.abs(scrollTop - left) >= 1 && !shortened)) return stop()
+    const moved = line.getBoundingClientRect().top - at
     if (Math.abs(moved) >= 0.5) scroller.scrollTop += moved
+    left = scroller.scrollTop
   }
   holding.set(scroller, { putBack, stop })
   const keep = (now: number): void => {
     putBack()
-    if (now >= until || !line.isConnected) return stop()
+    if (stopped) return
+    if (now >= until) return stop()
     frame = window.requestAnimationFrame(keep)
   }
   for (const event of TAKES_OVER) area.addEventListener(event, stop, { passive: true })
+  window.addEventListener("keydown", onKeyDown)
   frame = window.requestAnimationFrame(keep)
   return stop
 }
