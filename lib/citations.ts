@@ -468,7 +468,8 @@ export function resolveCitation<Citation extends Pick<ChatCitation, "id">>(
 
 /**
  * What the text of a citation link is:
- * - `place`: only where to look (`Page 8`), or only the file's name.
+ * - `place`: only where to look (`Page 8`), only the file's name, or a source
+ *   with a place other than the one the citation opens. Show its own label.
  * - `named`: a source and a place in it (`Lecture 2, Page 8`).
  * - `prose`: words of the sentence (`routing keeps the URL in sync`).
  */
@@ -485,8 +486,8 @@ const SHORT_TITLE_CHARACTERS = 80
  * pair of wrapping brackets. A place is the citation's label, a page or slide
  * number or range (in English, German, French, or Spanish wording), a bare
  * number, or a timestamp. A source is the filename or its stem, in either order
- * with its place, or any short title followed by punctuation and a page, slide
- * or time, because models shorten long filenames.
+ * with its place, or a short title like the filename, followed by punctuation
+ * and its place, because models shorten long filenames.
  */
 export function citationLinkKind(
   text: string,
@@ -506,25 +507,55 @@ export function citationLinkKind(
     .filter(Boolean)
     .map(escapeRegExp)
     .join("|")})`
-  const words = String.raw`(?:pages?|pp?\.?|slides?|section|sec\.?|seite|folie|diapositive|página|diapositiva)`
-  const numbered = [
-    String.raw`${words}\s*\d+(?:\s*[-–—]\s*\d+)?`,
-    String.raw`(?:(?:at|from|um|à|en)\s+)?(?:\d{1,2}:)?\d{1,2}:\d{2}`,
-  ].join("|")
-  // After a source name, a locator must say what it is, so `x - 2` stays prose.
-  const locator = [...(label ? [escapeRegExp(label)] : []), numbered].join("|")
-  /** Whether the whole text has this form, with or without `see` before it. */
-  const is = (form: string) => new RegExp(String.raw`^(?:(?:see|cf\.?)\s+)?(?:${form})$`, "u").test(normalized)
-  if (is(String.raw`${source}|${locator}|\d+`)) return "place"
-  return is(
-    String.raw`${source}(?:\s*[,:–—-]\s*|\s+)(?:${locator})` +
-      // The same two parts the other way round: `Page 4, slides.pdf` or `p. 4 of slides.pdf`.
-      String.raw`|(?:${locator})(?:\s*[,:–—-]\s*|\s+(?:(?:of|in|from)\s+)?)${source}` +
-      // A heading could be any words, so after a title of the model's own only a number will do.
-      String.raw`|.{1,${SHORT_TITLE_CHARACTERS}}?\s*[,:–—-]\s*(?:${numbered})`
+  const words = String.raw`pages?|pp?\.|slides?|section|sec\.?|seite|folie|diapositive|página|diapositiva`
+  /** A locator's forms, given the words that may come before a number. */
+  const locatorAfter = (names: string) =>
+    [
+      // A locator must say what it is, so `x - 2` stays prose.
+      ...(label ? [escapeRegExp(label)] : []),
+      String.raw`(?:${names})\s*\d+(?:\s*[-–—]\s*\d+)?`,
+      String.raw`(?:(?:at|from|um|à|en)\s+)?(?:\d{1,2}:)?\d{1,2}:\d{2}`,
+    ].join("|")
+  const locator = locatorAfter(`${words}|pp?`)
+  /** Matches the whole text against a form, with or without `see` before it. */
+  const match = (form: string) =>
+    new RegExp(String.raw`^(?:(?:see|cf\.?)\s+)?(?:${form})$`, "u").exec(normalized)?.groups
+  if (match(String.raw`(?<at>${source}|${locator}|\d+)`)) return "place"
+  const own = match(
+    // `P2` is as likely to be a process as a page, so after a title of the model's own it isn't a place.
+    String.raw`(?<title>.{1,${SHORT_TITLE_CHARACTERS}}?)\s*[,:–—-]\s*(?<at>${locatorAfter(words)})`
   )
-    ? "named"
-    : "prose"
+  const named =
+    match(String.raw`${source}(?:\s*[,:–—-]\s*|\s+)(?<at>${locator})`) ??
+    // The same two parts the other way round: `Page 4, slides.pdf` or `p. 4 of slides.pdf`.
+    match(String.raw`(?<at>${locator})(?:\s*[,:–—-]\s*|\s+(?:(?:of|in|from)\s+)?)${source}`) ??
+    (own && resemblesFilename(own.title, filename) ? own : undefined)
+  if (!named) return "prose"
+  return locatorFits(named.at, label) ? "named" : "place"
+}
+
+/** Words that say nothing about which file a title means. */
+const TITLE_FILLER = new Set(["the", "and", "for", "from", "with"])
+
+/**
+ * Whether a title could be a shorter name for a file: at least half its words
+ * are in the filename. Anything less is kept as words of the sentence, which
+ * would otherwise be lost where labels are dropped.
+ */
+function resemblesFilename(title: string, filename: string): boolean {
+  // Joined up, so `System Verilog` is found in `SystemVerilog.pdf`.
+  const joined = filename.replace(/[^\p{L}\p{N}]+/gu, "")
+  const words = (title.match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => word.length > 2 && !TITLE_FILLER.has(word))
+  return words.length > 0 && words.filter((word) => joined.includes(word)).length * 2 >= words.length
+}
+
+/** Whether a written locator is the place the citation opens: its label, or a page or range that holds it. */
+function locatorFits(at: string, label: string): boolean {
+  if (at === label) return true
+  if (label.includes(":")) return at.endsWith(` ${label}`)
+  const page = /^\p{L}+ (\d+)$/u.exec(label)
+  const numbers = at.includes(":") ? [] : (at.match(/\d+/g) ?? []).map(Number)
+  return page !== null && numbers.length > 0 && numbers[0] <= Number(page[1]) && Number(page[1]) <= numbers.at(-1)!
 }
 
 /**

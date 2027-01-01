@@ -129,9 +129,12 @@ test("a citation is shown once, by the name the reply gave it", () => {
 
   const prose = reply("So [a router **picks** a route](citation:c2) for each packet.", citations)
   assert.equal(textOf(prose).trim(), "So a router picks a route for each packet.")
-  // A button is laid out as a block, and is left out of quotes and read aloud's highlight.
-  assert.doesNotMatch(prose, /<button/)
-  assert.match(prose, /role="button" tabindex="0" title="Routing\.pdf, Page 2"/i)
+  // The words are outside the button, which is left out of quotes and read aloud's highlight.
+  assert.match(prose, /<button type="button" class="sr-only" aria-label="Open Routing\.pdf, Page 2"><\/button>/)
+
+  // The wrong page is never shown for the one it opens.
+  const wrong = reply("See [The Network Layer, Page 81](citation:c1).", citations)
+  assert.equal(textOf(wrong).trim(), "See CS101 Video 7 The Network Layer.pdf, Page 18.")
 
   // A bare page doesn't say which file, so it is filled in only when there are several.
   assert.match(textOf(reply("Routes [Page 2](citation:c2).", citations)), /Routes Routing\.pdf, Page 2\./)

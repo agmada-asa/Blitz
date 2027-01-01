@@ -157,30 +157,28 @@ function AnnotationLink({
 }
 
 /**
- * Draws words of a sentence that open the source they rest on. A browser lays
- * out a `button` as one block, which would break a long phrase out of its line,
- * so this is a span with a button's role and keys. Its words are quoted and
- * read aloud with the rest of the sentence.
- * @param props.title The source and the place in it, shown on hover.
+ * Draws words of a sentence that open the source they rest on. They stay plain
+ * text that can be pressed, so they wrap with their line and can be selected,
+ * quoted and read aloud: a browser lays a `button` out as one block, and no
+ * selection can start inside anything the keyboard can reach. The keyboard and
+ * screen readers get a hidden button after them instead.
+ * @param props.place The source and the place in it, shown on hover.
  * @param props.onOpen Opens the source.
  */
-function CitedWords({ title, onOpen, children }: { title: string; onOpen: () => void; children: ReactNode }) {
+function CitedWords({ place, onOpen, children }: { place: string; onOpen: () => void; children: ReactNode }) {
   return (
-    <span
-      role="button"
-      tabIndex={0}
-      title={title}
-      className="rounded-sm text-brand underline decoration-brand/40 underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-      onClick={onOpen}
-      onKeyDown={(event) => {
-        if (event.key !== "Enter" && event.key !== " ") return
-        // Space would scroll the page, and pages have shortcuts of their own on both keys.
-        event.preventDefault()
-        event.stopPropagation()
-        onOpen()
-      }}
-    >
-      {children}
+    <span className="relative rounded-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+      <span
+        title={place}
+        className="cursor-pointer text-brand underline decoration-brand/40 underline-offset-4"
+        onClick={() => {
+          // Letting go after selecting some of the words is a click too.
+          if (window.getSelection()?.isCollapsed !== false) onOpen()
+        }}
+      >
+        {children}
+      </span>
+      <button type="button" className="sr-only" aria-label={`Open ${place}`} onClick={onOpen} />
     </span>
   )
 }
@@ -292,7 +290,7 @@ function inline(
           const open = () => options.onCitation?.(citation)
           if (kind === "prose")
             return (
-              <CitedWords key={key} title={place} onOpen={open}>
+              <CitedWords key={key} place={place} onOpen={open}>
                 {words}
               </CitedWords>
             )
