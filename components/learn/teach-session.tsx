@@ -55,7 +55,6 @@ import { flushSync } from "react-dom"
 import { PageLeaving, PageTransition } from "@/components/motion/page-transition"
 import { PanelShown } from "@/components/motion/panel-shown"
 import { dropFromAddress } from "@/hooks/use-arrival"
-import { useCentreGlide } from "@/hooks/use-centre-glide"
 import { useCloseWhenHidden } from "@/hooks/use-close-when-hidden"
 import { useMinuteClock } from "@/hooks/use-minute-clock"
 
@@ -336,9 +335,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
     outline,
     unitTitle: unit.title,
   })
-  const mainRef = useRef<HTMLElement>(null)
   const panelOpen = Boolean(panel.chatOpen || panel.source)
-  useCentreGlide(mainRef, panelOpen)
   // The pre-check waits for `Start lesson` or `Skip`.
   const awaitingPlan =
     lastMessage?.role === "assistant" &&
@@ -887,7 +884,7 @@ function LoadedTeachSession({ unit }: { unit: LoadedUnit }) {
       }
     >
       <PageTransition className={cn(PAGE_COLUMN, "relative flex min-h-0 flex-1 overflow-x-clip")}>
-        <main ref={mainRef} aria-label="Lesson" className="relative min-w-0 flex-1">
+        <main aria-label="Lesson" className="relative min-w-0 flex-1">
           {/* `absolute` also contains KaTeX's absolutely positioned accessible copies. */}
           <div
             ref={scrollRef}

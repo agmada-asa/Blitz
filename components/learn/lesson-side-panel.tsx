@@ -16,10 +16,11 @@ import {
   LearningSidePane,
   type LearningSidePaneTab,
 } from "@/components/projects/learning-side-pane"
-import { PANE_LEAVE_MS, SidePane } from "@/components/ui/pane-layout"
+import { SidePane } from "@/components/ui/pane-layout"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useLingering } from "@/hooks/use-lingering"
+import { PANE_LEAVE_MS } from "@/hooks/use-pane-motion"
 import { usePaneWidth } from "@/hooks/use-pane-width"
 import type { LessonPassage } from "@/lib/client/lesson-passage-dom"
 import { createClientMessageId } from "@/lib/client/teach-turn"
@@ -231,7 +232,7 @@ export function LessonSidePanel({
     () => (panel.chatOpen || panel.source ? { source: panel.source, chatOpen: panel.chatOpen } : null),
     [panel.chatOpen, panel.source]
   )
-  // Still drawn while it slides away, though the lesson takes its room back at once.
+  // Still drawn while it closes.
   const { shown, leaving } = useLingering(showing, PANE_LEAVE_MS)
   if (!shown) return null
   const { source, chatOpen } = shown

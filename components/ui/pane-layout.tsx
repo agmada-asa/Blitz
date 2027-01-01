@@ -6,6 +6,10 @@
  * its own column, so a long reply never moves it; on smaller screens the pane
  * rises over the page instead.
  *
+ * The pane grows out of the window's right edge, and the header and the page
+ * get narrower along with it (`app/navigation.css` has how). What is being read
+ * stays at the same height.
+ *
  * With the sidebar navigation the pane is a floating panel the full height of
  * the window, and the header sits beside it, as far from the pane as it is from
  * the sidebar at any width the pane is dragged to. With the logo menu the header
@@ -16,24 +20,13 @@
  * them whether or not a pane is open, and a floating pane starts under it.
  */
 
-import {
-  createContext,
-  useContext,
-  useLayoutEffect,
-  useRef,
-  type CSSProperties,
-  type ReactNode,
-  type RefObject,
-} from "react"
+import { createContext, useContext, useRef, type CSSProperties, type ReactNode, type RefObject } from "react"
 
 import { ResizeHandle } from "@/components/ui/resize-handle"
 import { SidePanelLeaving } from "@/components/ui/side-panel"
+import { usePaneMotion } from "@/hooks/use-pane-motion"
 import type { PaneWidth } from "@/hooks/use-pane-width"
-import { EASE_OUT, play } from "@/lib/client/motion"
 import { cn } from "@/lib/utils"
-
-/** How long the pane stays drawn as it slides away, in milliseconds. */
-export const PANE_LEAVE_MS = 240
 
 /** The pane's narrowest width in pixels, matching `--pane` below. */
 const PANE_MIN_WIDTH = 384
@@ -41,40 +34,19 @@ const PANE_MIN_WIDTH = 384
 /** Room the page keeps beside the pane, matching `--pane`'s `100%-30rem`. */
 const PAGE_MIN_WIDTH = 480
 
-/** How the pane slides, which the header's edge keeps step with. Matches the classes in `SidePane`. */
-const SLIDE = {
-  in: { duration: 350, easing: EASE_OUT },
-  out: { duration: 220, easing: "cubic-bezier(0.4, 0, 1, 1)" },
-}
-
 /** What a pane needs from the layout it is in. */
-type PaneLayoutValue = { layoutRef: RefObject<HTMLDivElement | null>; width: PaneWidth }
+type PaneLayoutValue = {
+  layoutRef: RefObject<HTMLDivElement | null>
+  width: PaneWidth
+  /** Whether the pane is on its way in or out. */
+  moving: boolean
+}
 
 const PaneLayoutContext = createContext<PaneLayoutValue | null>(null)
 
 /**
- * Moves the header's far edge along with the pane as it opens and closes. The
- * header has its new width at once, so this starts from the old one. One that
- * runs over the pane keeps its width, and stays still.
- * @param open Whether the pane is open. Only a change in it moves the header.
- */
-function useHeaderSlide(ref: RefObject<HTMLElement | null>, open: boolean): void {
-  const last = useRef<{ open: boolean; width: number } | undefined>(undefined)
-  // Runs after every render, so the width before a change is always a recent one.
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const width = element.clientWidth
-    const before = last.current
-    last.current = { open, width }
-    if (!before || before.open === open || !before.width || !width || before.width === width) return
-    play(element, [{ marginRight: `${width - before.width}px` }, { marginRight: "0px" }], open ? SLIDE.in : SLIDE.out)
-  })
-}
-
-/**
  * Renders the layout. Give it the page's height with `className`.
- * @param open Whether the pane is open. False while it is only drawn to slide away.
+ * @param open Whether the pane is open. False while it is only drawn to close.
  * @param width The pane's dragged width.
  * @param header The page's `PageHeader`.
  * @param notice A line between the header and the page.
@@ -101,12 +73,13 @@ export function PaneLayout({
   children: ReactNode
 }) {
   const layoutRef = useRef<HTMLDivElement>(null)
-  const headerRef = useRef<HTMLDivElement>(null)
-  useHeaderSlide(headerRef, open)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const moving = usePaneMotion(open, () => pageRef.current?.firstElementChild)
   return (
     <div
       ref={layoutRef}
       data-page=""
+      data-pane={open ? "open" : "closed"}
       hidden={hidden}
       className={cn(
         // Clipped and not hidden: a hidden overflow can still be scrolled by a script,
@@ -115,25 +88,25 @@ export function PaneLayout({
         // It follows a dragged width, but never leaves the page less than 30rem,
         // even after the window shrinks.
         "[--pane:min(max(384px,var(--side-pane-width,min(36vw,480px))),calc(100%-30rem))]",
-        open ? "lg:grid-cols-[minmax(0,1fr)_var(--pane)]" : "lg:grid-cols-[minmax(0,1fr)]",
+        open ? "lg:grid-cols-[minmax(0,1fr)_var(--pane)]" : "lg:grid-cols-[minmax(0,1fr)_0px]",
+        moving && "pane-moves",
         className
       )}
       style={width.width === null ? undefined : ({ "--side-pane-width": `${width.width}px` } as CSSProperties)}
     >
       {/* `contents` on a small screen, where the header sticks to the top of the whole page. */}
       {header ? (
-        <div
-          ref={headerRef}
-          className="contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1 window-controls:lg:-col-end-1"
-        >
+        <div className="contents min-w-0 lg:col-start-1 lg:row-start-1 lg:block nav-menu:lg:-col-end-1 window-controls:lg:-col-end-1">
           {header}
         </div>
       ) : null}
       {notice ? (
         <div className="contents min-w-0 lg:col-start-1 lg:row-start-2 lg:block nav-menu:lg:-col-end-1">{notice}</div>
       ) : null}
-      {children}
-      <PaneLayoutContext.Provider value={{ layoutRef, width }}>{pane}</PaneLayoutContext.Provider>
+      <div ref={pageRef} className="contents">
+        {children}
+      </div>
+      <PaneLayoutContext.Provider value={{ layoutRef, width, moving }}>{pane}</PaneLayoutContext.Provider>
     </div>
   )
 }
@@ -142,25 +115,20 @@ export function PaneLayout({
 export const PAGE_COLUMN = "min-w-0 lg:col-start-1 lg:row-start-3 lg:min-h-0"
 
 /**
- * Renders the pane of a `PaneLayout`, which slides in from the right and can be
- * resized from its edge.
- * @param leaving Whether it has been closed and is only drawn to slide away.
+ * Renders the pane of a `PaneLayout`, which can be resized from its edge. It is
+ * over the layout's second column, at its full width from the start.
+ * @param leaving Whether it has been closed and is only drawn until it has gone.
  * @param children A panel made with `SidePanel`.
  */
 export function SidePane({ leaving, children }: { leaving: boolean; children: ReactNode }) {
   const layout = useContext(PaneLayoutContext)
   if (!layout) throw new Error("SidePane must be used inside PaneLayout")
-  const { layoutRef, width } = layout
+  const { layoutRef, width, moving } = layout
   return (
     <SidePanelLeaving value={leaving}>
       <div
         inert={leaving}
-        className={cn(
-          "contents lg:row-start-3 lg:block lg:min-h-0 lg:min-w-0 nav-sidebar:lg:row-span-full nav-sidebar:lg:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:lg:pr-3 nav-sidebar:lg:pb-3",
-          leaving
-            ? "lg:absolute lg:inset-y-0 lg:right-0 lg:w-(--pane) lg:animate-out lg:duration-220 lg:ease-in lg:fill-mode-forwards lg:slide-out-to-right"
-            : "lg:relative lg:col-start-2 lg:animate-in lg:duration-350 lg:ease-out lg:slide-in-from-right"
-        )}
+        className="contents lg:absolute lg:inset-y-0 lg:right-0 lg:row-start-3 lg:block lg:w-(--pane) nav-sidebar:lg:row-span-full nav-sidebar:lg:pt-[max(0.75rem,var(--pane-top))] nav-sidebar:lg:pr-3 nav-sidebar:lg:pb-3"
       >
         {/* Only the pane beside the page resizes; on smaller screens it is a dialog. */}
         <ResizeHandle
@@ -172,8 +140,19 @@ export function SidePane({ leaving, children }: { leaving: boolean; children: Re
           onReset={width.reset}
           className="hidden lg:block"
         />
-        {children}
+        <div
+          data-leaving={leaving || undefined}
+          data-moving={moving || undefined}
+          className="contents lg:pane-growth lg:block lg:h-full"
+        >
+          {children}
+        </div>
       </div>
+      {/* With the logo menu, the line between the page and the pane. It is as far in as the page's edge. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none relative hidden border-l nav-menu:lg:col-start-2 nav-menu:lg:row-start-3 nav-menu:lg:block"
+      />
     </SidePanelLeaving>
   )
 }

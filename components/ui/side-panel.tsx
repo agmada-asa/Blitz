@@ -147,7 +147,7 @@ export function SidePanel({ modal: sheet, label, onEscape, children }: SidePanel
                   ? "duration-220 ease-in animate-out fill-mode-forwards slide-out-to-bottom"
                   : "duration-380 ease-out animate-in slide-in-from-bottom",
               ]
-            : "h-full nav-menu:border-l nav-menu:bg-background nav-sidebar:floating-panel"
+            : "h-full nav-menu:bg-background nav-sidebar:floating-panel"
         )}
         onKeyDown={(event) => {
           // A menu or dialog inside the panel closes itself first.
@@ -156,7 +156,8 @@ export function SidePanel({ modal: sheet, label, onEscape, children }: SidePanel
         }}
       >
         {sheet ? <SheetGrip onClose={onEscape} /> : null}
-        {children}
+        {/* Comes in as the panel grows beside the page. A sheet moves as a whole. */}
+        <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col", !sheet && "pane-contents")}>{children}</div>
       </div>
     </FocusScope.Root>
     </>
