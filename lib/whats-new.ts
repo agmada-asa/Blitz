@@ -50,6 +50,32 @@ export type ReleaseTour = {
 /** Every version's tour, newest first. */
 export const RELEASE_TOURS: readonly ReleaseTour[] = [
   {
+    version: "1.8.0",
+    steps: [
+      {
+        title: "Read replies from the start",
+        body: "Your message goes to the top and its reply is written below, so the page stays still while you read.",
+        image: { name: "reply-start", alt: "A question at the top of a chat, with its reply being written below it" },
+        try: {
+          label: "Open Chat",
+          action: { type: "chat" },
+          hint: "Ask something. To follow the reply as it’s written, press the arrow above the message box.",
+        },
+      },
+      {
+        title: "Keep your chats beside a source",
+        body: "Open a citation and your list of chats stays where it is, as long as the window has room for both.",
+        image: { name: "chat-and-source", alt: "The list of chats, a chat and the source it cites, side by side" },
+        wideOnly: true,
+        try: {
+          label: "Try it in Chat",
+          action: { type: "chat" },
+          hint: "Open a chat about your material, then press a citation in a reply.",
+        },
+      },
+    ],
+  },
+  {
     version: "1.7.0",
     steps: [
       {
