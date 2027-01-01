@@ -123,10 +123,15 @@ test("a citation is shown once, by the name the reply gave it", () => {
   ]
   const named = reply("It is laid out like this [The Network Layer, Page 18](citation:c1):", citations)
   assert.equal(textOf(named).trim(), "It is laid out like this The Network Layer, Page 18:")
-  assert.match(named, /title="CS101 Video 7 The Network Layer\.pdf, Page 18"[^>]*><span>The Network Layer, Page 18<\/span><\/button>/)
+  // A label on a button is what leaves the name out of a quoted passage.
+  assert.match(named, /<button/)
+  assert.match(named, /title="CS101 Video 7 The Network Layer\.pdf, Page 18" aria-label="Open The Network Layer, Page 18"><span>The Network Layer, Page 18<\/span><\/button>/)
 
   const prose = reply("So [a router **picks** a route](citation:c2) for each packet.", citations)
   assert.equal(textOf(prose).trim(), "So a router picks a route for each packet.")
+  // A button is laid out as a block, and is left out of quotes and read aloud's highlight.
+  assert.doesNotMatch(prose, /<button/)
+  assert.match(prose, /role="button" tabindex="0" title="Routing\.pdf, Page 2"/i)
 
   // A bare page doesn't say which file, so it is filled in only when there are several.
   assert.match(textOf(reply("Routes [Page 2](citation:c2).", citations)), /Routes Routing\.pdf, Page 2\./)

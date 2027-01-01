@@ -156,6 +156,35 @@ function AnnotationLink({
   )
 }
 
+/**
+ * Draws words of a sentence that open the source they rest on. A browser lays
+ * out a `button` as one block, which would break a long phrase out of its line,
+ * so this is a span with a button's role and keys. Its words are quoted and
+ * read aloud with the rest of the sentence.
+ * @param props.title The source and the place in it, shown on hover.
+ * @param props.onOpen Opens the source.
+ */
+function CitedWords({ title, onOpen, children }: { title: string; onOpen: () => void; children: ReactNode }) {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      title={title}
+      className="rounded-sm text-brand underline decoration-brand/40 underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      onClick={onOpen}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return
+        // Space would scroll the page, and pages have shortcuts of their own on both keys.
+        event.preventDefault()
+        event.stopPropagation()
+        onOpen()
+      }}
+    >
+      {children}
+    </span>
+  )
+}
+
 /** Puts each word in an element of its own, so the ones added next are the ones that fade in. */
 function fadingWords(text: string): ReactNode {
   return text.split(/(\s+)/).map((part, index) =>
@@ -259,21 +288,25 @@ function inline(
           // The reply's own words are the link. Only a bare place is filled in, since
           // "Page 8" doesn't say which file when there are several.
           const words = kind !== "place" ? children : spansFiles ? place : citation.label
-          return options.linksAsText ? (
-            <span key={key}>{words}</span>
-          ) : (
+          if (options.linksAsText) return <span key={key}>{words}</span>
+          const open = () => options.onCitation?.(citation)
+          if (kind === "prose")
+            return (
+              <CitedWords key={key} title={place} onOpen={open}>
+                {words}
+              </CitedWords>
+            )
+          // The label is also what keeps a source's name out of a quoted passage (`lesson-passage-dom.ts`).
+          const name = kind === "named" ? markdownText(token.text).replaceAll("*", "") : place
+          return (
             <Button
               key={key}
               type="button"
               variant="link"
-              className={cn(
-                "inline h-auto p-0 align-baseline text-xs font-medium whitespace-normal text-brand underline decoration-brand/40 underline-offset-4",
-                // Words of the sentence keep its size and weight.
-                kind === "prose" && "text-[length:inherit] font-[inherit]"
-              )}
+              className="inline h-auto p-0 align-baseline text-xs font-medium whitespace-normal text-brand underline decoration-brand/40 underline-offset-4"
               title={place}
-              aria-label={kind === "place" ? `Open ${place}` : undefined}
-              onClick={() => options.onCitation?.(citation)}
+              aria-label={`Open ${name}`}
+              onClick={open}
             >
               {words}
             </Button>
