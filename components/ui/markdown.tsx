@@ -17,7 +17,7 @@ import { findLinkedAnnotation, type LinkedAnnotation } from "@/lib/annotation-li
 import { sameValue } from "@/lib/same-value"
 import { cn } from "@/lib/utils"
 import {
-  citationLinkProse,
+  citationLinkKind,
   resolveCitation,
   type CitationLink,
 } from "@/lib/citations"
@@ -51,9 +51,9 @@ export type ChatAnnotation = LinkedAnnotation
 type CitationOptions = {
   citations?: readonly CitationLink[]
   /**
-   * Whether the reply's passages come from more than one file, so a chip names
-   * its file. Pass it when `citations` holds only the linked ones; left out,
-   * it is worked out from `citations`.
+   * Whether the reply's passages come from more than one file, so a link that
+   * only says "Page 8" is given its file's name. Pass it when `citations` holds
+   * only the linked ones; left out, it is worked out from `citations`.
    */
   citationsSpanFiles?: boolean
   onCitation?: (citation: CitationLink) => void
@@ -156,6 +156,33 @@ function AnnotationLink({
   )
 }
 
+/**
+ * Draws words of a sentence that open the source they rest on. They stay plain
+ * text that can be pressed, so they wrap with their line and can be selected,
+ * quoted and read aloud: a browser lays a `button` out as one block, and no
+ * selection can start inside anything the keyboard can reach. The keyboard and
+ * screen readers get a hidden button after them instead.
+ * @param props.place The source and the place in it, shown on hover.
+ * @param props.onOpen Opens the source.
+ */
+function CitedWords({ place, onOpen, children }: { place: string; onOpen: () => void; children: ReactNode }) {
+  return (
+    <span className="relative rounded-sm has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
+      <span
+        title={place}
+        className="cursor-pointer text-brand underline decoration-brand/40 underline-offset-4"
+        onClick={() => {
+          // Letting go after selecting some of the words is a click too.
+          if (window.getSelection()?.isCollapsed !== false) onOpen()
+        }}
+      >
+        {children}
+      </span>
+      <button type="button" className="sr-only" aria-label={`Open ${place}`} onClick={onOpen} />
+    </span>
+  )
+}
+
 /** Puts each word in an element of its own, so the ones added next are the ones that fade in. */
 function fadingWords(text: string): ReactNode {
   return text.split(/(\s+)/).map((part, index) =>
@@ -251,33 +278,36 @@ function inline(
         }
         const citation = resolveCitation(token.href, options.citations ?? [])
         if (citation && options.onCitation) {
-          // Prose wrapped in a citation link stays in the sentence, before the chip.
-          const prose = citationLinkProse(markdownText(token.text), citation)
-          const label =
-            (options.citationsSpanFiles ??
-            new Set(options.citations?.map((item) => item.filename)).size > 1)
-              ? `${citation.filename}, ${citation.label}`
-              : citation.label
-          const chip = options.linksAsText ? (
-            <span key={key}>{label}</span>
-          ) : (
+          const kind = citationLinkKind(markdownText(token.text), citation)
+          const place = `${citation.filename}, ${citation.label}`
+          const spansFiles =
+            options.citationsSpanFiles ??
+            new Set(options.citations?.map((item) => item.filename)).size > 1
+          // The reply's own words are the link. Only a bare place is filled in, since
+          // "Page 8" doesn't say which file when there are several.
+          const words = kind !== "place" ? children : spansFiles ? place : citation.label
+          if (options.linksAsText) return <span key={key}>{words}</span>
+          const open = () => options.onCitation?.(citation)
+          if (kind === "prose")
+            return (
+              <CitedWords key={key} place={place} onOpen={open}>
+                {words}
+              </CitedWords>
+            )
+          // The label is also what keeps a source's name out of a quoted passage (`lesson-passage-dom.ts`).
+          const name = kind === "named" ? markdownText(token.text).replaceAll("*", "") : place
+          return (
             <Button
               key={key}
               type="button"
               variant="link"
-              className="inline h-auto px-1 py-0 align-baseline text-xs font-medium whitespace-normal text-brand underline decoration-brand/40 underline-offset-4"
-              aria-label={`Open ${citation.filename}, ${citation.label}`}
-              onClick={() => options.onCitation?.(citation)}
+              className="inline h-auto p-0 align-baseline text-xs font-medium whitespace-normal text-brand underline decoration-brand/40 underline-offset-4"
+              title={place}
+              aria-label={`Open ${name}`}
+              onClick={open}
             >
-              {label}
+              {words}
             </Button>
-          )
-          return prose ? (
-            <span key={key}>
-              {children} {chip}
-            </span>
-          ) : (
-            chip
           )
         }
         if (token.href.startsWith("citation:"))

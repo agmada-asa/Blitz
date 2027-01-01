@@ -8,8 +8,10 @@ import test from "node:test"
 import {
   chunkLocation,
   chunkPassages,
+  citationLinkKind,
   citationLinkProse,
   citationOriginalUrl,
+  COURSE_MATERIAL_RULES,
   pdfHighlightItems,
   sourcePassages,
   passageScore,
@@ -339,6 +341,57 @@ test("citation links keep prose but not location labels", () => {
   const time = { filename: "lecture.vtt", label: "12:34" }
   assert.equal(citationLinkProse("12:34", time), undefined)
   assert.equal(citationLinkProse("lecture.vtt, at 12:34", time), undefined)
+})
+
+test("a source named by a short title of the model's own is a label, not prose", () => {
+  const lecture = { filename: "CS101 Learning Video 7 The Network Layer.pdf", label: "Page 18" }
+  for (const name of [
+    "The Network Layer, Page 18",
+    "Network Layer: p. 18",
+    "Video 7 – slide 18",
+    "(The Network Layer, pp. 18–19)",
+    "**The Network Layer**, Page 18",
+    "CS101 Learning Video 7 The Network Layer.pdf, Page 18",
+  ]) {
+    assert.equal(citationLinkKind(name, lecture), "named", name)
+    assert.equal(citationLinkProse(name, lecture), undefined, name)
+  }
+  assert.equal(citationLinkKind("Network recording, at 12:34", { filename: "network.vtt", label: "12:34" }), "named")
+  assert.equal(citationLinkKind("System Verilog, Page 3", { filename: "SystemVerilog.pdf", label: "Page 3" }), "named")
+  const notes = { filename: "cs101-routing-notes.md", label: "Routing tables" }
+  assert.equal(citationLinkKind("Routing notes, Routing tables", notes), "named")
+  // A place other than the one it opens isn't shown, whatever it is called.
+  for (const place of ["Page 18", "18", "CS101 Learning Video 7 The Network Layer.pdf", "The Network Layer, Page 81", "CS101 Learning Video 7 The Network Layer.pdf, p. 81"])
+    assert.equal(citationLinkKind(place, lecture), "place", place)
+})
+
+test("words of a sentence that end like a place are kept", () => {
+  const lecture = { filename: "CS101 Learning Video 7 The Network Layer.pdf", label: "Page 2" }
+  for (const prose of [
+    "the network layer picks a route",
+    "the answer is on page 2",
+    "layers 1, 2 and 3",
+    "`f`, Page 2",
+    "a cycle between P1, P2",
+    "the network edge P1-P2",
+    "the scale is fixed - 1:50",
+    "the job starts late, at 12:30",
+    "Routing keeps the URL in sync, Page 2",
+  ])
+    assert.equal(citationLinkProse(prose, lecture), prose)
+  assert.equal(citationLinkKind("unlike queues, stacks", { filename: "dsa.md", label: "Stacks" }), "prose")
+  const routing = { filename: "routing.md", label: "Page 8" }
+  assert.equal(citationLinkKind("Routing keeps the URL in sync, Page 8", routing), "prose")
+})
+
+test("the prompts say a citation's name is shown as written", () => {
+  const [passage] = sourcePassages("[Page 8]\nTokens")
+  const prompt = citationPrompt([{ ...passage, id: "c1", filename: "a.pdf" }])
+  for (const rules of [prompt, COURSE_MATERIAL_RULES]) {
+    assert.match(rules, /shown as you write it/)
+    assert.match(rules, /\[Routing lecture, Page 8\]\(citation:ID\)/)
+    assert.doesNotMatch(rules, /Include the filename/)
+  }
 })
 
 test("citation links never strip prose that happens to share a filename or label", () => {
