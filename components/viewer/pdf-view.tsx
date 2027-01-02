@@ -21,7 +21,7 @@ import { DrawQueue } from "@/lib/client/draw-queue"
 import type { PageStage } from "@/lib/client/page-stage"
 import { openPdfSource, PDF_DROPPED_MESSAGE } from "@/lib/client/pdf-source"
 import { PDF_WORDS_COLOUR, pdfTextBox, pdfWordBoxes, type PdfBox } from "@/lib/client/pdf-words"
-import { pdfWorkerFree, queueTaskDestroy } from "@/lib/client/pdf-worker"
+import { openPdf, pdfWorkerFree, queueTaskDestroy } from "@/lib/client/pdf-worker"
 import { linkedWordsMatcher } from "@/lib/search"
 
 /** Most canvas pixels given to a whole page, and to the part of one in the window. */
@@ -83,7 +83,7 @@ export function PdfView({ url }: { url: string }) {
       })
       await pdfWorkerFree()
       if (!live) return
-      task = pdfjs.getDocument(source)
+      task = openPdf(pdfjs, source)
       const document = await task.promise
       const page = await document.getPage(firstPage(document.numPages))
       if (!live) return
@@ -149,6 +149,21 @@ function markFor(box: PdfBox, page: { width: number; height: number }, colour: s
   }
 }
 
+/** An area of a page, from 0 to 1 each way. */
+type PageArea = { left: number; top: number; right: number; bottom: number }
+
+/** An area drawn sharper than the rest, with how wide the whole page would be at that size. */
+type PagePart = PageArea & { width: number }
+
+/** Whether a drawing of a part will do for what is in the window, at the size it is now. */
+function partFits(part: PagePart | undefined, width: number, seen: PageArea): boolean {
+  return (
+    part !== undefined &&
+    Math.abs(part.width - width) < width * 0.02 &&
+    part.left <= seen.left && part.top <= seen.top && part.right >= seen.right && part.bottom >= seen.bottom
+  )
+}
+
 /** Whether a page stopped drawing because it was told to. */
 function wasCancelled(error: unknown): boolean {
   return error instanceof Error && /Cancell?ed|Abort/i.test(`${error.name} ${error.message}`)
@@ -190,7 +205,10 @@ function PdfPage({
     let whole: HTMLCanvasElement | undefined
     let drawn = 0
     /** The part of it drawn sharper, how wide the whole page would be, and where it is. */
-    let part: { canvas: HTMLCanvasElement; width: number; left: number; top: number; right: number; bottom: number } | undefined
+    let part: (PagePart & { canvas: HTMLCanvasElement }) | undefined
+    /** What is being drawn now, so coming to rest again doesn't start the same drawing over. */
+    let drawing: { width: number } | undefined
+    let sharpening: PagePart | undefined
     let cancelWhole: () => void = () => undefined
     let cancelPart: () => void = () => undefined
     let layerStarted = false
@@ -198,7 +216,7 @@ function PdfPage({
     /** Draws the page, or a part of it, on a canvas of its own. */
     async function draw(
       width: number,
-      area: { left: number; top: number; right: number; bottom: number },
+      area: PageArea,
       onTask: (cancel: () => void) => void
     ): Promise<HTMLCanvasElement | null> {
       if (!live || !proxy) return null
@@ -246,20 +264,32 @@ function PdfPage({
       const most = Math.sqrt(PAGE_PIXELS / (down / across))
       const wanted = Math.min(sharp, most)
       const width = stage.moving ? Math.min(wanted, QUICK_WIDTH) : wanted
-      if (stage.moving ? !drawn : drawn < width * 0.98 || drawn > width * 2.2) {
+      /** Whether a drawing this wide will do. While the pages move, any will. */
+      const enough = (size: number) => size > 0 && (stage.moving || (size >= width * 0.98 && size <= width * 2.2))
+      if (enough(drawn)) {
         cancelWhole()
+        drawing = undefined
+      } else if (!drawing || !enough(drawing.width)) {
+        cancelWhole()
+        const mine = { width }
+        drawing = mine
         cancelWhole = queue(async (onTask) => {
-          const canvas = await draw(width, { left: 0, top: 0, right: 1, bottom: 1 }, onTask)
-          if (!canvas) return
-          canvas.className = "absolute inset-0 size-full"
-          // The old drawing stays until there is one to take its place.
-          if (whole) {
-            whole.replaceWith(canvas)
-            whole.width = 0
-          } else paper.prepend(canvas)
-          whole = canvas
-          drawn = width
-          pdf.drawn()
+          try {
+            const canvas = await draw(width, { left: 0, top: 0, right: 1, bottom: 1 }, onTask)
+            if (!canvas) return
+            canvas.className = "absolute inset-0 size-full"
+            // The old drawing stays until there is one to take its place.
+            if (whole) {
+              whole.replaceWith(canvas)
+              whole.width = 0
+            } else paper.prepend(canvas)
+            whole = canvas
+            drawn = width
+            setFailed(false)
+            pdf.drawn()
+          } finally {
+            if (drawing === mine) drawing = undefined
+          }
         })
       }
       if (stage.moving) return
@@ -275,6 +305,7 @@ function PdfPage({
       const seen = stage.partInView(page)
       if (sharp <= wanted * 1.05 || !seen || !proxy) {
         cancelPart()
+        sharpening = undefined
         if (part) {
           part.canvas.remove()
           part.canvas.width = 0
@@ -282,11 +313,12 @@ function PdfPage({
         }
         return
       }
-      const fits =
-        part &&
-        Math.abs(part.width - sharp) < sharp * 0.02 &&
-        part.left <= seen.left && part.top <= seen.top && part.right >= seen.right && part.bottom >= seen.bottom
-      if (fits) return
+      if (partFits(part, sharp, seen)) {
+        cancelPart()
+        sharpening = undefined
+        return
+      }
+      if (partFits(sharpening, sharp, seen)) return
       // A little more than is in the window, so a short scroll is sharp already.
       const more = { x: (seen.right - seen.left) * 0.12, y: (seen.bottom - seen.top) * 0.12 }
       const area = {
@@ -299,22 +331,30 @@ function PdfPage({
       const pixels = (area.right - area.left) * (area.bottom - area.top) * sharp * sharp * (natural.height / natural.width)
       const width = sharp * Math.min(1, Math.sqrt(PART_PIXELS / pixels))
       cancelPart()
+      const mine = { width: sharp, ...area }
+      sharpening = mine
       cancelPart = queue(async (onTask) => {
-        const canvas = await draw(width, area, onTask)
-        if (!canvas || !paper) return
-        canvas.className = "absolute"
-        Object.assign(canvas.style, {
-          left: `${area.left * 100}%`,
-          top: `${area.top * 100}%`,
-          width: `${(area.right - area.left) * 100}%`,
-          height: `${(area.bottom - area.top) * 100}%`,
-        })
-        whole?.after(canvas)
-        if (part) {
-          part.canvas.remove()
-          part.canvas.width = 0
+        try {
+          const canvas = await draw(width, area, onTask)
+          if (!canvas || !paper) return
+          canvas.className = "absolute"
+          Object.assign(canvas.style, {
+            left: `${area.left * 100}%`,
+            top: `${area.top * 100}%`,
+            width: `${(area.right - area.left) * 100}%`,
+            height: `${(area.bottom - area.top) * 100}%`,
+          })
+          // It can be ready before the whole page, which then goes in under it.
+          if (whole) whole.after(canvas)
+          else paper.prepend(canvas)
+          if (part) {
+            part.canvas.remove()
+            part.canvas.width = 0
+          }
+          part = { canvas, ...mine }
+        } finally {
+          if (sharpening === mine) sharpening = undefined
         }
-        part = { canvas, width: sharp, ...area }
       })
     }
 
