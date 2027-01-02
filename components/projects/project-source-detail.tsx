@@ -1,22 +1,23 @@
 "use client"
 
 /**
- * A source's own page: its summary, then the original or its extracted text.
- * PDFs, slides and Word documents are drawn as the original; Markdown and text
- * are formatted from the extracted text. A file that could not be prepared can
- * be tried again or deleted from here. `?page=` and `&words=` open it at a place
- * found in search.
+ * A source's own page: the file, filling the window (`components/viewer/`), or
+ * the text Blitz read in it where that looks different. What it is about, its
+ * type and its size are in its menu, along with zooming. A file that could not
+ * be prepared can be tried again or deleted from here. `?page=` and `&words=`
+ * open it at a place found in search.
  */
 
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useQuery } from "convex/react"
-import { EmptyNote, EmptyPage, PageContainer } from "@/components/page-container"
+import { EmptyPage, PageContainer } from "@/components/page-container"
 import { AskBlitzButton, HeaderTabs, PageHeader } from "@/components/page-header"
 import { AskBlitzLayout, useAskBlitz } from "@/components/projects/ask-blitz-pane"
 import { projectHref } from "@/components/projects/project-page"
 import { formatSize } from "@/components/projects/source-list"
+import { SourceStage } from "@/components/projects/source-stage"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -37,21 +38,24 @@ import {
   DeleteIcon,
   DownloadIcon,
   FileIcon,
+  InfoIcon,
   MoreIcon,
   ShowInFolderIcon,
 } from "@/components/ui/icon"
-import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
-import { PdfReader } from "@/components/ui/pdf-reader"
-import { Markdown } from "@/components/ui/markdown"
 import { Skeleton } from "@/components/ui/skeleton"
+import { FileViewer, ViewerFrame } from "@/components/viewer/file-viewer"
+import { useViewerControls } from "@/components/viewer/viewer-context"
+import { GoToPage, ViewerMenuRows } from "@/components/viewer/viewer-menu"
+import { ViewerNote } from "@/components/viewer/viewer-notes"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { useArrival } from "@/hooks/use-arrival"
 import type {} from "@/lib/client/desktop"
-import { arriveAt } from "@/lib/client/find-text"
-import { linkedWordsMatcher } from "@/lib/search"
 import { sourceDisplayName, sourceTypeLabel } from "@/lib/source-display"
-import { originalViewer } from "@/lib/source-viewers"
+import { fileView, type FileView } from "@/lib/source-viewers"
+
+/** Files whose text looks different from the original, and so has a tab of its own. */
+const HAS_TEXT_TAB: readonly FileView[] = ["pdf", "slides", "document"]
 
 /** The parts of the address that say where in the file a search result is. */
 const ARRIVES_AT = ["page", "words"] as const
@@ -86,6 +90,9 @@ export function ProjectSourceDetail({
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState("")
+  const [aboutOpen, setAboutOpen] = useState(false)
+  const [goToOpen, setGoToOpen] = useState(false)
+  const controls = useViewerControls()
   const [desktopAvailable, setDesktopAvailable] = useState(false)
   const [workspaceDirectory, setWorkspaceDirectory] = useState("")
   const arrival = useArrival(ARRIVES_AT)
@@ -93,16 +100,6 @@ export function ProjectSourceDetail({
   const linkedPage = Number(arrival.place.page)
   /** The page or slide a search result is on. */
   const startPage = Number.isInteger(linkedPage) && linkedPage > 0 ? linkedPage : undefined
-  const viewRef = useRef<HTMLDivElement>(null)
-  const loaded = Boolean(source && project)
-  useEffect(() => {
-    const view = viewRef.current
-    if (!arrival.count || !loaded || !view) return
-    // An original scrolls in a frame of its own, which has to be on screen first.
-    if (startPage) view.scrollIntoView({ block: "start" })
-    const matcher = linkedWordsMatcher(words)
-    if (matcher) arriveAt(view, matcher)
-  }, [arrival.count, loaded, startPage, words])
 
   useEffect(() => {
     if (!window.blitzDesktop) return
@@ -198,57 +195,65 @@ export function ProjectSourceDetail({
   const needsAttention = state?.readiness === "failed"
   const downloadUrl = `/api/sources/file?projectId=${encodeURIComponent(projectId)}&sourceId=${encodeURIComponent(sourceId)}`
   const inlineUrl = `${downloadUrl}&inline=1`
-  const isPdf = source.kind === "pdf" || source.mimeType === "application/pdf"
-  const isMarkdown =
-    source.kind === "markdown" || source.mimeType === "text/markdown"
-  const isPlainText =
-    source.kind === "text" ||
-    source.kind === "paste" ||
-    source.mimeType?.startsWith("text/plain")
   const relativeKey = source.relativeKey
   const revealLabel =
     typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent)
       ? "Show in Finder"
       : "Show in folder"
   const name = sourceDisplayName(source.filename)
-  // Slides and Word documents are drawn by the same readers the chat source pane uses.
-  const viewer = originalViewer({
-    mimeType: source.mimeType,
+  const text = source.extractedText ?? ""
+  const fileUrl = relativeKey ? inlineUrl : undefined
+  const view = fileView({
+    // A source Blitz wrote down as Markdown or a PDF is one, whatever its name.
+    mimeType:
+      source.mimeType ??
+      (source.kind === "markdown" ? "text/markdown" : source.kind === "pdf" ? "application/pdf" : undefined),
     filename: source.filename,
-    fileUrl: source.relativeKey ? inlineUrl : undefined,
-    textLength: source.extractedText?.length ?? 0,
+    fileUrl,
+    textLength: text.length,
+    webAddress: Boolean(source.originalUrl),
   })
   const details = [
-    sourceTypeLabel(source),
-    formatSize(source.sizeBytes),
-    source.createdAt
-      ? `added ${new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
-      : undefined,
-  ]
-    .filter(Boolean)
-    .join(", ")
-  const showText = searchParams.get("view") === "text"
+    ["Type", sourceTypeLabel(source)],
+    ["Size", formatSize(source.sizeBytes)],
+    [
+      "Added",
+      source.createdAt
+        ? new Date(source.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })
+        : undefined,
+    ],
+  ].filter(([, value]) => value)
+  const hasTextTab = HAS_TEXT_TAB.includes(view)
+  const showText = hasTextTab && searchParams.get("view") === "text"
+  /** Whether what is shown is the text Blitz read, and there isn't any. */
+  const noText = !text && (showText || view === "text" || view === "markdown")
   const page = `${projectHref(projectId, "sources")}/${encodeURIComponent(sourceId)}`
   const askKey = `source:${sourceId}`
+  /** Opens the file in the program this computer uses for it, in the desktop app. */
+  const openInApp =
+    desktopAvailable && relativeKey ? () => void window.blitzDesktop?.openFile(projectId, relativeKey) : undefined
 
   return (
     <AskBlitzLayout
       ask={ask}
+      fill
       header={
         <PageHeader
           back={{ href: projectHref(projectId, "sources"), label: "Sources" }}
           title={name}
           titleAsHeading
           center={
-            <HeaderTabs
-              label="Views of this file"
-              shallow
-              current={showText ? "text" : "original"}
-              tabs={[
-                { value: "original", label: viewer === "slides" ? "Slides" : "Original", href: page },
-                { value: "text", label: "Text", href: `${page}?view=text` },
-              ]}
-            />
+            hasTextTab ? (
+              <HeaderTabs
+                label="Views of this file"
+                shallow
+                current={showText ? "text" : "original"}
+                tabs={[
+                  { value: "original", label: view === "slides" ? "Slides" : "Original", href: page },
+                  { value: "text", label: "Text", href: `${page}?view=text` },
+                ]}
+              />
+            ) : undefined
           }
           actions={
             <>
@@ -288,12 +293,11 @@ export function ProjectSourceDetail({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <ViewerMenuRows controls={controls} onGoTo={() => setGoToOpen(true)} />
                   <DropdownMenuGroup>
-                    {desktopAvailable && relativeKey ? (
+                    {openInApp && relativeKey ? (
                       <>
-                        <DropdownMenuItem
-                          onSelect={() => void window.blitzDesktop?.openFile(projectId, relativeKey)}
-                        >
+                        <DropdownMenuItem onSelect={openInApp}>
                           <FileIcon aria-hidden="true" />
                           Open in app
                         </DropdownMenuItem>
@@ -316,6 +320,10 @@ export function ProjectSourceDetail({
                         Download
                       </a>
                     </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setAboutOpen(true)}>
+                      <InfoIcon aria-hidden="true" />
+                      About this file
+                    </DropdownMenuItem>
                   </DropdownMenuGroup>
                   <DropdownMenuGroup>
                     <DropdownMenuItem
@@ -337,30 +345,92 @@ export function ProjectSourceDetail({
         />
       }
     >
-    <PageContainer className="md:pt-9">
-      {source.summary ? (
-        <p className="mx-auto mb-6 max-w-[720px] text-lg leading-relaxed text-pretty">{source.summary}</p>
-      ) : null}
-      {details ? (
-        <p className="mx-auto mb-5 max-w-[720px] text-[15px] text-muted-foreground">{details}</p>
-      ) : null}
-
-      {needsAttention ? (
-        <div className="mx-auto mb-6 flex max-w-[720px] flex-wrap items-center justify-between gap-3">
-          <p role="alert" className="min-w-0 flex-1 basis-56 text-base text-destructive">
-            {retryError || state?.error || "This file could not be read."}
-          </p>
-          <Button
-            type="button"
-            variant="secondary"
-            size="pill-sm"
-            disabled={retrying || deleting}
-            onClick={() => void retrySource()}
-          >
-            {retrying ? "Starting…" : "Try again"}
-          </Button>
-        </div>
-      ) : null}
+      <SourceStage
+        notice={
+          needsAttention ? (
+            <div className="mx-auto flex max-w-[860px] flex-wrap items-center justify-between gap-3">
+              <p role="alert" className="min-w-0 flex-1 basis-56 text-base text-destructive">
+                {retryError || state?.error || "This file could not be read."}
+              </p>
+              <Button
+                type="button"
+                variant="secondary"
+                size="pill-sm"
+                disabled={retrying || deleting}
+                onClick={() => void retrySource()}
+              >
+                {retrying ? "Starting…" : "Try again"}
+              </Button>
+            </div>
+          ) : undefined
+        }
+      >
+        {(covered, onTap) =>
+          noText ? (
+            <ViewerFrame controls={controls} {...covered}>
+              <ViewerNote
+                title={state?.readiness === "pending" ? "Blitz is still reading this file" : "This file has no text"}
+              />
+            </ViewerFrame>
+          ) : (
+            <FileViewer
+              // Another link to a place in it opens it there afresh.
+              key={`${showText}:${arrival.count}`}
+              file={{ view: showText ? "text" : view, filename: source.filename, url: fileUrl, text }}
+              controls={controls}
+              place={{ page: startPage, words, visit: arrival.count }}
+              onTap={onTap}
+              {...covered}
+              actions={
+                view === "link" && source.originalUrl ? (
+                  <Button asChild size="pill">
+                    <a href={source.originalUrl} target="_blank" rel="noreferrer">
+                      Open link
+                    </a>
+                  </Button>
+                ) : (
+                  <>
+                    {openInApp ? (
+                      <Button type="button" size="pill" onClick={openInApp}>
+                        Open in app
+                      </Button>
+                    ) : null}
+                    {relativeKey ? (
+                      <Button asChild size="pill" variant={openInApp ? "secondary" : "default"}>
+                        <a href={downloadUrl} download={source.filename}>
+                          Download
+                        </a>
+                      </Button>
+                    ) : null}
+                  </>
+                )
+              }
+            />
+          )
+        }
+      </SourceStage>
+      <GoToPage controls={controls} open={goToOpen} onOpenChange={setGoToOpen} />
+      <Dialog open={aboutOpen} onOpenChange={setAboutOpen}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle className="break-words">{name}</DialogTitle>
+          </DialogHeader>
+          {source.summary ? <p className="text-base leading-relaxed text-pretty">{source.summary}</p> : null}
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[15px]">
+            {details.map(([label, value]) => (
+              <div key={label} className="contents">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {source.unsupported ? (
+            <p className="text-[15px] text-muted-foreground">
+              Blitz can&apos;t read this file type yet, so lessons don&apos;t use it. The original is saved.
+            </p>
+          ) : null}
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={deleteOpen}
         onOpenChange={(open) => {
@@ -403,68 +473,6 @@ export function ProjectSourceDetail({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {source.unsupported ? (
-        <p className="mx-auto mb-5 max-w-[720px] text-[15px] text-muted-foreground">
-          Blitz can&apos;t read this file type yet, so lessons don&apos;t use it. The original is saved.
-        </p>
-      ) : null}
-
-      {showText ? (
-        <article className="mx-auto max-w-[720px]">
-          {source.extractedText ? (
-            <pre className="font-sans text-[17px] leading-relaxed break-words whitespace-pre-wrap">
-              {source.extractedText}
-            </pre>
-          ) : (
-            <EmptyNote>
-              {state?.readiness === "pending" ? "Blitz is still reading this file." : "This file has no text."}
-            </EmptyNote>
-          )}
-        </article>
-      ) : (
-        <div ref={viewRef} key={arrival.count} className="min-w-0 scroll-mt-20">
-          {isPdf && source.relativeKey ? (
-            <PdfReader url={inlineUrl} initialPage={startPage ?? 1} quote="" words={words} />
-          ) : viewer === "slides" || viewer === "document" ? (
-            // The readers scroll inside a fixed frame, like the PDF reader's pages.
-            <div className="flex h-[75svh] min-h-[420px] flex-col overflow-hidden rounded-xl border border-border bg-card">
-              {viewer === "slides" ? (
-                <SlidesReader url={inlineUrl} slide={startPage} quote="" words={words} />
-              ) : (
-                <DocumentReader url={inlineUrl} quote="" words={words} />
-              )}
-            </div>
-          ) : isMarkdown && source.extractedText ? (
-            <article className="mx-auto max-w-[720px]">
-              <Markdown text={source.extractedText} />
-            </article>
-          ) : isPlainText && source.extractedText ? (
-            <article className="mx-auto max-w-[720px]">
-              <pre className="font-sans text-[17px] leading-relaxed break-words whitespace-pre-wrap">
-                {source.extractedText}
-              </pre>
-            </article>
-          ) : source.relativeKey ? (
-            <iframe
-              title={`Original ${source.filename}`}
-              src={inlineUrl}
-              className="h-[70svh] min-h-[420px] w-full rounded-xl border border-border bg-card"
-            />
-          ) : source.originalUrl ? (
-            <a
-              className="text-brand underline underline-offset-4"
-              href={source.originalUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open original link
-            </a>
-          ) : (
-            <EmptyNote className="text-center">The original can&apos;t be shown here.</EmptyNote>
-          )}
-        </div>
-      )}
-    </PageContainer>
     </AskBlitzLayout>
   )
 }

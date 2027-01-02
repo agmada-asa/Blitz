@@ -41,6 +41,9 @@ test("another project's tab isn't a tab of this one", () => {
 test("Chat and a project's Cards fill the space above a phone's navigation bar", () => {
   assert.ok(fillsPhone("/chat"))
   assert.ok(fillsPhone("/projects/a/cards"))
+  assert.ok(fillsPhone("/projects/a/sources/b"))
+  assert.ok(!fillsPhone("/projects/a/sources"))
+  assert.ok(!fillsPhone("/projects/a/sources/find"))
   assert.ok(!fillsPhone("/projects/a"))
   assert.ok(!fillsPhone("/projects/a/practice"))
   // The bar stays on it, unlike a page for studying one thing.

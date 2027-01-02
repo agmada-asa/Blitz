@@ -164,7 +164,7 @@ export function LearningSidePane({
         >
           {tabbed ? null : <CloseSourceButton onClick={onCloseTab} />}
           <SourceReader
-            underTabs={tabbed}
+            closeElsewhere={tabbed}
             key={
               "kind" in sourceSelection
                 ? `${sourceSelection.sourceId}:${sourceSelection.locator ?? "source"}`

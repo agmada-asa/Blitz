@@ -9,6 +9,7 @@
 @import "shadcn/tailwind.css";
 @import "./theme.css";
 @import "./navigation.css";
+@import "./viewer.css";
 
 /* How everything moves: quick off the mark with a long, soft stop. Scripts use
    the same curve (`lib/client/motion.ts`). The spring runs a little past its end
@@ -57,7 +58,7 @@
 
 /* The cited passage inside a drawn original (slides, formatted Markdown). Word
    documents are drawn in a shadow root and repeat this rule there
-   (`components/ui/document-reader.tsx`). */
+   (`components/viewer/word-view.tsx`). */
 ::highlight(source-quote) {
   background-color: color-mix(in oklab, var(--brand) 30%, transparent);
 }
@@ -334,12 +335,12 @@ html[data-fade]::view-transition-old(root) {
 .markdown-copy-button, .markdown-table-copy { opacity: 0; transition: opacity 120ms ease; }
 .markdown-code-block:hover .markdown-copy-button, .markdown-code-block:focus-within .markdown-copy-button, .markdown-table:hover .markdown-table-copy, .markdown-table:focus-within .markdown-table-copy { opacity: 1; }
 .markdown-code-block .markdown-copy-button:focus-visible, .markdown-table-copy:focus-visible { opacity: 1; }
-.markdown-code-block .hljs-keyword, .markdown-code-block .hljs-literal, .markdown-code-block .hljs-type, .markdown-code-block .hljs-built_in, .markdown-code-block .hljs-selector-tag { color: var(--code-keyword); }
-.markdown-code-block .hljs-string, .markdown-code-block .hljs-regexp, .markdown-code-block .hljs-template-tag { color: var(--code-string); }
-.markdown-code-block .hljs-number, .markdown-code-block .hljs-symbol, .markdown-code-block .hljs-bullet { color: var(--code-number); }
-.markdown-code-block .hljs-comment, .markdown-code-block .hljs-quote, .markdown-code-block .hljs-meta { color: var(--code-comment); }
-.markdown-code-block .hljs-title, .markdown-code-block .hljs-section, .markdown-code-block .hljs-attr, .markdown-code-block .hljs-attribute, .markdown-code-block .hljs-variable, .markdown-code-block .hljs-property { color: var(--code-title); }
-.markdown-code-block .hljs-name, .markdown-code-block .hljs-selector-class, .markdown-code-block .hljs-selector-id { color: var(--code-number); }
+:is(.markdown-code-block, .viewer-code) :is(.hljs-keyword, .hljs-literal, .hljs-type, .hljs-built_in, .hljs-selector-tag) { color: var(--code-keyword); }
+:is(.markdown-code-block, .viewer-code) :is(.hljs-string, .hljs-regexp, .hljs-template-tag) { color: var(--code-string); }
+:is(.markdown-code-block, .viewer-code) :is(.hljs-number, .hljs-symbol, .hljs-bullet) { color: var(--code-number); }
+:is(.markdown-code-block, .viewer-code) :is(.hljs-comment, .hljs-quote, .hljs-meta) { color: var(--code-comment); }
+:is(.markdown-code-block, .viewer-code) :is(.hljs-title, .hljs-section, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-property) { color: var(--code-title); }
+:is(.markdown-code-block, .viewer-code) :is(.hljs-name, .hljs-selector-class, .hljs-selector-id) { color: var(--code-number); }
 .chat-markdown pre code { padding: 0; background: transparent; }
 /* Code inside an answer or a heading, which has no `pre` or header. */
 .markdown-code-block > code { padding: 10px 14px; font-size: 15px; background: transparent; }

@@ -22,11 +22,14 @@ import {
   Files01Icon,
   Folder01Icon,
   FolderOpenIcon,
+  GridViewIcon,
   HeadphonesIcon as HeadphonesGlyph,
+  InformationCircleIcon,
   Layers01Icon,
   LeftToRightListBulletIcon,
   Link02Icon,
   Loading03Icon,
+  MinusSignIcon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
   PlayIcon as PlayGlyph,
@@ -129,5 +132,11 @@ export const UnarchiveIcon = makeIcon(Unarchive03Icon)
 export const DeleteIcon = makeIcon(Delete02Icon)
 /** Do again from the start, or bring up to date. */
 export const RestartIcon = makeIcon(Refresh01Icon)
+/** Every page of a document at once. */
+export const AllPagesIcon = makeIcon(GridViewIcon)
+/** Less of something, such as a smaller size. */
+export const MinusIcon = makeIcon(MinusSignIcon)
+/** What something is, such as a file's type and size. */
+export const InfoIcon = makeIcon(InformationCircleIcon)
 /** Show a file where it is kept. */
 export const ShowInFolderIcon = makeIcon(FolderOpenIcon)
