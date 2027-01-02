@@ -1,0 +1,182 @@
+/**
+ * Shows a spreadsheet's numbers the way the sheet does: dates, percentages,
+ * decimal places, grouping and currency signs. Excel stores all of these as a
+ * plain number with a format beside it, so 46266 is a date in September.
+ * Covers the formats people use; an unusual one falls back to the number.
+ */
+
+/** Formats Excel refers to by number without writing them in the file. */
+const BUILT_IN: Record<number, string> = {
+  1: "0",
+  2: "0.00",
+  3: "#,##0",
+  4: "#,##0.00",
+  9: "0%",
+  10: "0.00%",
+  11: "0.00E+00",
+  14: "d/m/yyyy",
+  15: "d-mmm-yy",
+  16: "d-mmm",
+  17: "mmm-yy",
+  18: "h:mm AM/PM",
+  19: "h:mm:ss AM/PM",
+  20: "h:mm",
+  21: "h:mm:ss",
+  22: "d/m/yyyy h:mm",
+  37: "#,##0",
+  38: "#,##0",
+  39: "#,##0.00",
+  40: "#,##0.00",
+  45: "mm:ss",
+  46: "[h]:mm:ss",
+  47: "mm:ss.0",
+}
+
+/** Milliseconds in a day. */
+const DAY = 86_400_000
+
+/** Names for months and days, in the order dates count them. */
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+]
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+/** Returns the format for an id, from the file's own or Excel's. */
+export function formatCode(id: number, own: ReadonlyMap<number, string>): string {
+  return own.get(id) ?? BUILT_IN[id] ?? "General"
+}
+
+/** Removes the parts of a format that aren't placeholders: quoted text, escaped characters, colours and conditions. */
+function placeholders(code: string): string {
+  return code
+    .replace(/"[^"]*"/g, "")
+    .replace(/\\./g, "")
+    .replace(/[_*]./g, "")
+    .replace(/\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, "")
+}
+
+/** Whether a format shows a date or a time. */
+export function isDateFormat(code: string): boolean {
+  const bare = placeholders(code.split(";")[0])
+  return !/general/i.test(bare) && /[ymdhs]/i.test(bare)
+}
+
+/** Writes a number without the noise of binary fractions, as Excel's General does. */
+export function plainNumber(value: number): string {
+  if (!Number.isFinite(value)) return String(value)
+  const rounded = Number(value.toPrecision(11))
+  return Math.abs(rounded) >= 1e15 || (rounded !== 0 && Math.abs(rounded) < 1e-6)
+    ? rounded.toExponential()
+    : String(rounded)
+}
+
+/** Pads a number to two digits. */
+function two(value: number): string {
+  return String(value).padStart(2, "0")
+}
+
+/** Writes a date or time. */
+function showDate(value: number, code: string, since1904: boolean): string {
+  // Excel counts a 29 February 1900 that never was, so days before March 1900 are one out.
+  const days = since1904 ? value + 1462 : value < 60 ? value + 1 : value
+  // A time that is stored a hair short of the minute is that minute.
+  const date = new Date(Math.round((days - 25_569) * DAY / 100) * 100)
+  if (Number.isNaN(date.getTime())) return plainNumber(value)
+  const hours = date.getUTCHours()
+  const half = /am\/pm|a\/p/i.test(code)
+  const parts = code.split(";")[0].match(
+    /"[^"]*"|\\.|\[[^\]]*\]|am\/pm|a\/p|y+|m+|d+|h+|s+(?:\.0+)?|[^ymdhs"\\[]/gi
+  )
+  let previous = ""
+  return (parts ?? [])
+    .map((part, index, all) => {
+      const kind = part[0].toLowerCase()
+      if (part[0] === '"') return part.slice(1, -1)
+      if (part[0] === "\\") return part[1]
+      if (part[0] === "[") {
+        const passed = { h: 24, m: 1_440, s: 86_400 }[part[1]?.toLowerCase() ?? ""]
+        if (!passed) return ""
+        previous = part[1].toLowerCase()
+        return String(Math.floor(value * passed + 1e-6))
+      }
+      if (/^a(?:m\/pm|\/p)$/i.test(part)) return hours < 12 ? "AM" : "PM"
+      if (kind === "m") {
+        // `m` is minutes beside hours or seconds, and a month anywhere else.
+        const next = all.slice(index + 1).find((other) => /^[ymdhs]/i.test(other))
+        const minutes = previous === "h" || next?.[0].toLowerCase() === "s"
+        previous = "m"
+        if (minutes) return part.length > 1 ? two(date.getUTCMinutes()) : String(date.getUTCMinutes())
+        const month = date.getUTCMonth()
+        if (part.length === 1) return String(month + 1)
+        if (part.length === 2) return two(month + 1)
+        return part.length === 3 ? MONTHS[month].slice(0, 3) : MONTHS[month]
+      }
+      if (!/[ydhs]/.test(kind)) return part
+      previous = kind
+      if (kind === "y")
+        return part.length > 2 ? String(date.getUTCFullYear()) : two(date.getUTCFullYear() % 100)
+      if (kind === "d") {
+        if (part.length === 1) return String(date.getUTCDate())
+        if (part.length === 2) return two(date.getUTCDate())
+        const day = DAYS[date.getUTCDay()]
+        return part.length === 3 ? day.slice(0, 3) : day
+      }
+      if (kind === "h") {
+        const shown = half ? hours % 12 || 12 : hours
+        return part.length > 1 ? two(shown) : String(shown)
+      }
+      const seconds = two(date.getUTCSeconds())
+      const places = part.split(".")[1]?.length ?? 0
+      const shown = part.startsWith("ss") || part.startsWith("SS") ? seconds : String(date.getUTCSeconds())
+      return places ? `${shown}.${String(date.getUTCMilliseconds()).padStart(3, "0").slice(0, places)}` : shown
+    })
+    .join("")
+    .trim()
+}
+
+/** Finds what a format writes before or after the number, such as a currency sign or a unit. */
+function literals(code: string): { before: string; after: string } {
+  /** Reads the text a piece of format writes. */
+  function read(piece: string): string {
+    return piece
+      .replace(/\[\$([^\]-]*)[^\]]*\]/g, '"$1"')
+      .replace(/\[[^\]]*\]/g, "")
+      .replace(/[_*]./g, "")
+      .replace(/"([^"]*)"|\\(.)|([^"\\])/g, (_, quoted, escaped, plain) =>
+        quoted ?? escaped ?? (/[-+£$€¥ ()]/.test(plain) ? plain : "")
+      )
+  }
+  const first = code.search(/[#0?]/)
+  const last = Math.max(code.lastIndexOf("#"), code.lastIndexOf("0"), code.lastIndexOf("?"))
+  return first < 0 ? { before: "", after: "" } : { before: read(code.slice(0, first)), after: read(code.slice(last + 1)) }
+}
+
+/**
+ * Writes a cell's number as its format says.
+ * @param since1904 Whether the workbook counts days from 1904, as old Mac ones do.
+ */
+export function formatNumber(value: number, code: string, since1904 = false): string {
+  if (isDateFormat(code)) return showDate(value, code, since1904)
+  const sections = code.split(";")
+  const negative = value < 0 && sections.length > 1 && sections[1].trim()
+  const section = negative ? sections[1] : sections[0]
+  const bare = placeholders(section)
+  if (/general|@/i.test(bare) || !/[#0?]/.test(bare)) return plainNumber(value)
+  const amount = negative ? Math.abs(value) : value
+  const percent = bare.includes("%")
+  const shown = percent ? amount * 100 : amount
+  const fraction = /\.([#0?]+)/.exec(bare)?.[1] ?? ""
+  const least = (fraction.match(/0/g) ?? []).length
+  const power = /E[+-]/i.test(bare)
+  const text = power
+    ? shown.toExponential(least).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E")
+    : shown.toLocaleString("en-GB", {
+        minimumFractionDigits: Math.min(20, least),
+        maximumFractionDigits: Math.min(20, fraction.length),
+        useGrouping: /[#0?],[#0?]/.test(bare),
+      })
+  const { before, after } = literals(section)
+  const sign = text.startsWith("-") ? "-" : ""
+  return `${sign}${before}${text.slice(sign.length)}${percent ? "%" : ""}${power ? "" : after}`.trim()
+}

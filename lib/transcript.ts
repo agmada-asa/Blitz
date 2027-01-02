@@ -86,6 +86,21 @@ function removeRollingOverlap(previous: string, current: string): string {
 }
 
 /**
+ * Reads what is said in a subtitle file, line by line, with when each starts in seconds.
+ *
+ * @param raw Full WebVTT or SRT file text.
+ * @returns The lines in order, without words repeated from the line before.
+ */
+export function transcriptLines(raw: string): { start: number; text: string }[] {
+  let previous = ""
+  return parseCues(raw).flatMap(({ start, text: said }) => {
+    const text = removeRollingOverlap(previous, said)
+    previous = said
+    return text ? [{ start, text }] : []
+  })
+}
+
+/**
  * Converts a subtitle file into timestamped paragraphs.
  *
  * Cues are joined into paragraphs of roughly 30 seconds that end at a sentence
@@ -98,22 +113,18 @@ export function subtitleToTranscript(raw: string): string {
   const paragraphs: string[] = []
   let current: string[] = []
   let currentStart = 0
-  let previous = ""
   /** Emits the paragraph being built, if any. */
   const flush = () => {
     if (current.length)
       paragraphs.push(`[${formatTranscriptTime(currentStart)}] ${current.join(" ")}`)
     current = []
   }
-  for (const cue of parseCues(raw)) {
-    const text = removeRollingOverlap(previous, cue.text)
-    previous = cue.text
-    if (!text) continue
+  for (const cue of transcriptLines(raw)) {
     // A cue far past the paragraph start opens a new paragraph rather than joining it.
     if (current.length && cue.start - currentStart >= MAX_PARAGRAPH_SECONDS) flush()
     if (!current.length) currentStart = cue.start
-    current.push(text)
-    if (cue.start - currentStart >= PARAGRAPH_SECONDS && /[.!?]["')\]]?$/.test(text))
+    current.push(cue.text)
+    if (cue.start - currentStart >= PARAGRAPH_SECONDS && /[.!?]["')\]]?$/.test(cue.text))
       flush()
   }
   flush()
