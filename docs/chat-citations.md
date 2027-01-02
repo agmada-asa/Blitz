@@ -60,16 +60,16 @@ Lessons and calls don't do this. A lesson's session opens with the unit's whole 
 
 ## The reader
 
-`chatCitations.read` returns the source's text and the exact range to highlight. If the source has since been deleted or changed, the saved passage is still shown. Only PDFs and text open inline, and other originals download.
+`chatCitations.read` returns the source's text and the exact range to highlight. If the source has since been deleted or changed, the saved passage is still shown.
 
-`originalViewer` (`lib/source-viewers.ts`) picks the view:
+The original opens in the same viewer as the file's own page, so it zooms and lays out its pages the same way ([showing the original](source-extraction.md#showing-the-original)). The **Passage** tab has the extracted text, and zooms too. `fileView` (`lib/source-viewers.ts`) picks the view. The ones that find the passage in their own way are:
 
 - **PDF** renders the cited page and highlights matching text (`pdfHighlightItems`), sentence by sentence when the whole passage doesn't match. Fonts and layout can still stop a match, so the **Passage** tab always has the exact text. Pages are physical ones, which can differ from the printed numbers.
 - **Slides** draws a PowerPoint deck in the browser (`lib/client/pptx-slides.ts`). See [showing the original](source-extraction.md#showing-the-original) for what it leaves out.
 - **Document** draws a Word file with `docx-preview`, in a shadow root because it writes values from the file into CSS unescaped.
 - **Formatted** draws Markdown, and Word files whose original wasn't kept.
 
-Slides, documents and Markdown find the passage with `quoteMatchSpans`, which ignores spacing, case and Markdown syntax. The highlight uses the CSS Custom Highlight API, so the original is never edited.
+Tables mark the rows whose cells are in the passage. Every other view but PDFs and pictures finds the passage with `quoteMatchSpans`, which ignores spacing, case and Markdown syntax. The highlight uses the CSS Custom Highlight API, so the original is never edited.
 
 `Open original` (`citationOriginalUrl`) goes to the right place where it can: a PDF at its page, a YouTube video at the moment, and a web page at the passage, through a `#:~:text=` link that depends on the browser and on the page still having those words.
 
@@ -82,14 +82,17 @@ Slides, documents and Markdown find the passage with `quoteMatchSpans`, which ig
 | PowerPoint | `Slide N` | Slides, at that slide |
 | Word | Heading, else `Section N` | Document |
 | Markdown | Heading, else `Section N` | Formatted |
-| Plain text, pasted notes, code | Heading, else `Section N` | Passage |
-| Subtitles and timestamped text | `m:ss` or `h:mm:ss` | Passage. A YouTube source opens at that moment |
-| Web page | Heading, else `Section N` | Passage. `Open original` scrolls the live page |
+| Plain text, pasted notes | Heading, else `Section N` | Passage |
+| Code | `Section N` | Code, at those lines |
+| CSV | `Section N` | Table, at those rows |
+| Subtitles | `m:ss` or `h:mm:ss` | Captions. A YouTube source opens its passage, and `Open original` at that moment |
+| Web page kept as a file | Heading, else `Section N` | Web page |
+| Web page from a link | Heading, else `Section N` | Passage. `Open original` scrolls the live page |
 | PDF link | `Page N` | Passage. `Open original` opens the live PDF at the page |
 | Imported with Find sources | As its format above | As a link |
 | Chat attachment | As its format above | As its format above |
 
-A saved HTML page is shown as text only, because drawing untrusted HTML in the app would need a sanitiser.
+A saved HTML page is drawn without its own scripts, styles, forms or anything it would fetch (`WebView` in `components/viewer/text-views.tsx`).
 
 ## Tests
 

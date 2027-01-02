@@ -1,5 +1,7 @@
 /** Extracts browser-selected and fetched source files into text before upload. */
 
+import { openPdf, pdfWorkerFree, queueTaskDestroy } from "@/lib/client/pdf-worker"
+
 /** Source formats supported by upload and paste ingestion. */
 export type SourceKind = "pdf" | "markdown" | "text" | "paste"
 
@@ -228,11 +230,12 @@ export async function extractSourceResponse(
 export async function extractPdfText(file: File): Promise<string> {
   const pdfjs = await import("pdfjs-dist/legacy/webpack.mjs")
   const data = new Uint8Array(await file.arrayBuffer())
-  const loadingTask = pdfjs.getDocument({ data })
-  const pdfDocument = await loadingTask.promise
+  await pdfWorkerFree()
+  const loadingTask = openPdf(pdfjs, { data })
   const pages: string[] = []
 
   try {
+    const pdfDocument = await loadingTask.promise
     for (
       let pageNumber = 1;
       pageNumber <= pdfDocument.numPages;
@@ -248,7 +251,7 @@ export async function extractPdfText(file: File): Promise<string> {
       if (text) pages.push(`[Page ${pageNumber}]\n${text}`)
     }
   } finally {
-    await loadingTask.destroy()
+    await queueTaskDestroy(loadingTask)
   }
 
   return pages.join("\n\n")

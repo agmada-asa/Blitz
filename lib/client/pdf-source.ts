@@ -35,7 +35,7 @@ export const PDF_DROPPED_MESSAGE =
 
 /** Shown when the server will not send the file. */
 const PDF_FAILED_MESSAGE =
-  "PDF could not be loaded. Read the Passage tab or try again."
+  "This PDF could not be loaded. Try again."
 
 /**
  * Starts downloading a PDF and returns what `getDocument` should read it from.

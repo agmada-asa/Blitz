@@ -12,13 +12,13 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist/types/
 
 import { PreviewLoading, PreviewNote } from "@/components/search/search-previews"
 import { Markdown } from "@/components/ui/markdown"
-import { pdfWorkerFree, queueTaskDestroy } from "@/components/ui/pdf-reader"
-import { Slide } from "@/components/ui/slides-reader"
+import { Slide } from "@/components/ui/slide"
 import { api } from "@/convex/_generated/api"
 import type { Id } from "@/convex/_generated/dataModel"
 import { scrollerOf, showPlace } from "@/lib/client/find-text"
 import { openPdfSource } from "@/lib/client/pdf-source"
 import { markPdfWords } from "@/lib/client/pdf-words"
+import { openPdf, pdfWorkerFree, queueTaskDestroy } from "@/lib/client/pdf-worker"
 import { parsePptx, type SlideDeck } from "@/lib/client/pptx-slides"
 import { termTest, wordsMatcher } from "@/lib/search"
 import { originalViewer } from "@/lib/source-viewers"
@@ -143,7 +143,7 @@ function PdfPreview({ url, pages, terms }: { url: string; pages: readonly number
       })
       await pdfWorkerFree()
       if (!live) return
-      task = pdfjs.getDocument(source)
+      task = openPdf(pdfjs, source)
       const document = await task.promise
       if (live) setPdf(document)
     }

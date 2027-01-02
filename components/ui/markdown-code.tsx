@@ -89,6 +89,11 @@ function useHighlighted(code: string, language: string): { label: string; nodes:
   }, [code, language])
 }
 
+/** Draws markup from `highlightCode`, or one line of it. Only its spans become elements, and the rest stays text. */
+export function CodeMarkup({ markup }: { markup: string }) {
+  return renderHighlightNodes(parseHighlightMarkup(markup))
+}
+
 /** Source code coloured by its syntax, for inside a `code` element with a look of its own. */
 export function HighlightedCode({ code, language }: { code: string; language: string }) {
   return useHighlighted(code, language).nodes

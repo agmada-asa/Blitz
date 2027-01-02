@@ -69,12 +69,93 @@ export function originalViewer(
   return undefined
 }
 
-/** Tab label for each view of the original, in the reader's wording. */
-export const ORIGINAL_VIEWER_LABELS: Record<OriginalViewer, string> = {
+/**
+ * How a file is shown when it is opened. Besides what {@link originalViewer}
+ * draws there are pictures, spreadsheets (`workbook`), comma separated values
+ * (`table`), Jupyter notebooks, subtitles, code, saved web pages and plain
+ * text. `link` is a source with only an address, and `none` is a file nothing
+ * here can draw.
+ */
+export type FileView =
+  | OriginalViewer
+  | "picture"
+  | "workbook"
+  | "table"
+  | "notebook"
+  | "captions"
+  | "code"
+  | "web"
+  | "text"
+  | "link"
+  | "none"
+
+/** Pictures every supported browser draws, with the media type to draw each as. */
+export const PICTURE_TYPES: Readonly<Record<string, string>> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+}
+
+/** Files that are code, by extension, with the grammar that colours each. Plain ones are only lined up. */
+export const CODE_LANGUAGES: Readonly<Record<string, string>> = {
+  py: "python", js: "javascript", jsx: "javascript", mjs: "javascript", cjs: "javascript", ts: "typescript",
+  tsx: "typescript", java: "java", c: "c", h: "c", cpp: "cpp", cc: "cpp", hpp: "cpp", cs: "csharp", go: "go",
+  rs: "rust", kt: "kotlin", rb: "ruby", php: "php", scala: "scala", hs: "haskell", ml: "ocaml", sql: "sql",
+  sh: "bash", bash: "bash", zsh: "bash", css: "css", scss: "css", json: "json", yaml: "yaml", yml: "yaml",
+  xml: "xml", toml: "plaintext", r: "plaintext", m: "plaintext", swift: "plaintext", tex: "plaintext", v: "plaintext",
+  s: "plaintext", asm: "plaintext", ini: "plaintext",
+}
+
+/** Returns a filename's extension in lower case, without the dot, or nothing. */
+export function extensionOf(filename: string): string {
+  return /\.([a-z0-9]+)$/i.exec(filename)?.[1]?.toLowerCase() ?? ""
+}
+
+/**
+ * Picks how a file is shown. Anything Blitz took text from can at least be read
+ * as that, so `none` is only for files it could neither draw nor read.
+ *
+ * @param input.webAddress Whether the source has an address of its own.
+ */
+export function fileView(input: OriginalViewerInput & { webAddress?: boolean }): FileView {
+  const mimeType = input.mimeType?.split(";", 1)[0].trim().toLowerCase() ?? ""
+  const extension = extensionOf(input.filename)
+  const original = originalViewer(input)
+  if (original) return original
+  if (input.fileUrl) {
+    if (Object.hasOwn(PICTURE_TYPES, extension) || Object.values(PICTURE_TYPES).includes(mimeType)) return "picture"
+    if (extension === "xlsx" || extension === "xlsm") return "workbook"
+    if (extension === "ipynb") return "notebook"
+  }
+  const readable = Boolean(input.fileUrl) || input.textLength > 0
+  if (!readable) return input.webAddress ? "link" : "none"
+  if (extension === "csv" || extension === "tsv") return "table"
+  // Subtitles are kept with a time on every line in the file, and as paragraphs in the text.
+  if (input.fileUrl && (extension === "vtt" || extension === "srt")) return "captions"
+  if (Object.hasOwn(CODE_LANGUAGES, extension)) return "code"
+  if (input.fileUrl && (extension === "html" || extension === "htm" || mimeType === "text/html")) return "web"
+  if (input.textLength > 0 || extension === "txt" || mimeType === "text/plain") return "text"
+  return input.webAddress ? "link" : "none"
+}
+
+/** Tab label for each view of the original, in the reader's wording. Without one, the passage is all there is. */
+export const FILE_VIEW_LABELS: Partial<Record<FileView, string>> = {
   pdf: "Original PDF",
   slides: "Slides",
   document: "Document",
   markdown: "Formatted",
+  picture: "Picture",
+  workbook: "Spreadsheet",
+  table: "Table",
+  notebook: "Notebook",
+  captions: "Captions",
+  code: "Code",
+  web: "Web page",
 }
 
 /**

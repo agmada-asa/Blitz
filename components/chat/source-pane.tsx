@@ -4,9 +4,10 @@
  * Presents cited source passages beside chat or in a full-screen mobile dialog.
  *
  * Every citation shows its extracted passage. When Blitz can draw the
- * original (`originalViewer` in `lib/source-viewers.ts`), the reader opens on
- * it instead: PDF pages, PowerPoint slides, a Word document, or formatted
- * Markdown, each at the cited place with the passage highlighted.
+ * original (`fileView` in `lib/source-viewers.ts`), the reader opens on it
+ * instead, at the cited place with the passage highlighted. Both are in the
+ * viewer a file's own page has (`components/viewer/`), so they zoom and lay out
+ * their pages the same way here.
  *
  * Beside a chat on desktop, the reader's left edge drags to resize it, and the
  * width is remembered in this browser. `use-list-room` decides whether the list
@@ -19,54 +20,26 @@ import type { Id } from "@/convex/_generated/dataModel"
 import { CHAT_MIN_WIDTH } from "@/components/chat/use-list-room"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { CancelIcon } from "@/components/ui/icon"
-import { Markdown } from "@/components/ui/markdown"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { DocumentReader, SlidesReader } from "@/components/ui/original-readers"
-import { PdfReader } from "@/components/ui/pdf-reader"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { ArrowUpRightIcon, CancelIcon, FileIcon, MoreIcon } from "@/components/ui/icon"
 import { ResizeHandle } from "@/components/ui/resize-handle"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { FileViewer, ViewerFrame } from "@/components/viewer/file-viewer"
+import { TextStage } from "@/components/viewer/text-stage"
+import { useViewerControls } from "@/components/viewer/viewer-context"
+import { GoToPage, ViewerMenuRows } from "@/components/viewer/viewer-menu"
 import { usePaneWidth } from "@/hooks/use-pane-width"
 import { useSidePaneRoom } from "@/hooks/use-side-pane-room"
 import { citationOriginalUrl } from "@/lib/citations"
-import {
-  clearQuoteHighlight,
-  highlightQuote,
-  scrollRangeIntoView,
-} from "@/lib/client/source-highlight"
 import { markdownHref } from "@/lib/markdown"
-import {
-  citedSlide,
-  ORIGINAL_VIEWER_LABELS,
-  originalViewer,
-} from "@/lib/source-viewers"
+import { citedSlide, FILE_VIEW_LABELS, fileView } from "@/lib/source-viewers"
 import { cn } from "@/lib/utils"
-
-/**
- * Shows Markdown source text formatted, scrolled to the cited passage with it
- * highlighted.
- *
- * @param text The source's extracted Markdown (or the cited section of a book).
- * @param quote The cited passage within it.
- */
-function FormattedReader({ text, quote }: { text: string; quote: string }) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const scroller = scrollRef.current
-    const body = bodyRef.current
-    if (!scroller || !body) return
-    const range = highlightQuote(body, quote)
-    if (range) scrollRangeIntoView(range, scroller)
-    return clearQuoteHighlight
-  }, [text, quote])
-  return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-      <div ref={bodyRef} className="text-sm leading-7 break-words">
-        <Markdown text={text} />
-      </div>
-    </div>
-  )
-}
 
 /** Identifies one citation through its owning saved message. */
 export type SourceSelection = {
@@ -151,7 +124,7 @@ export function SourcePane({
         }}
       >
         <DialogContent
-          className="h-[100dvh] max-h-none max-w-none rounded-none p-0 sm:max-w-none"
+          className="h-[100dvh] max-h-none max-w-none rounded-none p-0 max-sm:pb-0 sm:max-w-none"
           aria-describedby={undefined}
         >
           <DialogTitle className="sr-only">Source reader</DialogTitle>
@@ -256,14 +229,15 @@ const CLOSE_ROOM = "pr-[calc(3.5rem+var(--close-end,0px))]"
 
 /**
  * Loads the source by citation identity and scrolls directly to the highlighted saved passage.
- * @param underTabs Whether a row of tabs above it has the close button, so its header leaves no room for one.
+ * @param closeElsewhere Whether its header leaves no room for a close button: a
+ *   row of tabs above has it, or there is none because this is the whole page.
  */
 export function SourceReader({
   selection,
-  underTabs = false,
+  closeElsewhere = false,
 }: {
   selection: SourceSelection | LearningSourceSelection
-  underTabs?: boolean
+  closeElsewhere?: boolean
 }) {
   const chatResult = useQuery(
     api.chatCitations.read,
@@ -280,18 +254,25 @@ export function SourceReader({
       : "skip"
   )
   const result = "kind" in selection ? learningResult : chatResult
-  const viewer = result
-    ? originalViewer({
+  const view = result
+    ? fileView({
         mimeType: result.mimeType,
         filename: result.citation.filename,
         fileUrl: result.fileUrl,
         textLength: result.text.length,
       })
-    : undefined
+    : "none"
+  /** What the original's tab is called; without one the passage is all there is to show. */
+  const originalLabel = FILE_VIEW_LABELS[view]
   const markerRef = useRef<HTMLElement>(null)
   const [tab, setTab] = useState("")
   // The original opens first when it can be drawn; the passage is one tap away.
-  const activeTab = tab || (viewer ? "original" : "passage")
+  const activeTab = tab || (originalLabel ? "original" : "passage")
+  const originalControls = useViewerControls()
+  const passageControls = useViewerControls()
+  const controls = activeTab === "original" ? originalControls : passageControls
+  const [goToOpen, setGoToOpen] = useState(false)
+  const [quoteFound, setQuoteFound] = useState(true)
   useEffect(() => {
     if (activeTab === "passage")
       markerRef.current?.scrollIntoView({
@@ -301,13 +282,13 @@ export function SourceReader({
   }, [result, activeTab])
   if (result === undefined)
     return (
-      <p role="status" className={cn("p-5", !underTabs && CLOSE_ROOM)}>
+      <p role="status" className={cn("p-5", !closeElsewhere && CLOSE_ROOM)}>
         Loading source…
       </p>
     )
   if (!result)
     return (
-      <p role="alert" className={cn("p-5", !underTabs && CLOSE_ROOM)}>
+      <p role="alert" className={cn("p-5", !closeElsewhere && CLOSE_ROOM)}>
         This citation is no longer available. Return to the chat and ask for a
         new reference.
       </p>
@@ -324,94 +305,112 @@ export function SourceReader({
     : `/sources/view?chatId=${encodeURIComponent(selection.chatId)}&messageId=${encodeURIComponent(selection.messageId)}&citationId=${encodeURIComponent(selection.citationId)}`
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className={cn("border-b", underTabs ? "pr-5" : CLOSE_ROOM)}>
+      <header className={cn("border-b", closeElsewhere ? "pr-5" : CLOSE_ROOM)}>
         {/* Moves the window, so it stops short of the close button and of the
             pane's edge, which come before it (`app/navigation.css`). */}
-        <div data-window-drag="" className="ml-2 space-y-2 py-4 pl-3">
-          <h2 className="font-medium break-words">{citation.filename}</h2>
-          <p className="text-sm text-muted-foreground">{citation.label}</p>
-          <div className="flex flex-wrap gap-3">
-            <Button asChild variant="link" className="h-auto p-0 text-xs">
-              {/* Keeps the referrer so the new tab counts as reached from Blitz
-                  and stays in this browser (`lib/client/desktop-links.ts`). */}
-              <a href={newTabUrl} target="_blank" rel="noopener">
-                Open in new tab
-              </a>
-            </Button>
-            {original ? (
-              <Button asChild variant="link" className="h-auto p-0 text-xs">
-                <a href={original} target="_blank" rel="noopener noreferrer">
-                  Open original
-                </a>
-              </Button>
-            ) : null}
+        <div data-window-drag="" className="ml-2 flex min-h-14 items-center gap-1 py-2 pl-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate font-medium" title={citation.filename}>
+              {citation.filename}
+            </h2>
+            <p className="truncate text-sm text-muted-foreground">{citation.label}</p>
           </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-pill"
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+                aria-label="Source actions"
+              >
+                <MoreIcon aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <ViewerMenuRows controls={controls} onGoTo={() => setGoToOpen(true)} />
+              <DropdownMenuGroup>
+                <DropdownMenuItem asChild>
+                  {/* Keeps the referrer so the new tab counts as reached from Blitz
+                      and stays in this browser (`lib/client/desktop-links.ts`). */}
+                  <a href={newTabUrl} target="_blank" rel="noopener">
+                    <ArrowUpRightIcon aria-hidden="true" />
+                    Open in new tab
+                  </a>
+                </DropdownMenuItem>
+                {original ? (
+                  <DropdownMenuItem asChild>
+                    <a href={original} target="_blank" rel="noopener noreferrer">
+                      <FileIcon aria-hidden="true" />
+                      Open original
+                    </a>
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </header>
+      <GoToPage controls={controls} open={goToOpen} onOpenChange={setGoToOpen} />
       <Tabs
         value={activeTab}
         onValueChange={setTab}
         className="min-h-0 flex-1 gap-0"
       >
-        <TabsList className="mx-5 mt-3 shrink-0" aria-label="Source view">
-          <TabsTrigger value="passage">Passage</TabsTrigger>
-          {viewer ? (
-            <TabsTrigger value="original">
-              {ORIGINAL_VIEWER_LABELS[viewer]}
-            </TabsTrigger>
+        <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+          <TabsList aria-label="Source view">
+            <TabsTrigger value="passage">Passage</TabsTrigger>
+            {originalLabel ? <TabsTrigger value="original">{originalLabel}</TabsTrigger> : null}
+          </TabsList>
+          {activeTab === "original" && !quoteFound ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              The exact words are in Passage.
+            </p>
           ) : null}
-        </TabsList>
+        </div>
         <TabsContent
           value="passage"
           forceMount
-          className="min-h-0 flex-1 overflow-y-auto px-5 py-5 data-[state=inactive]:hidden"
+          className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
         >
-          {result.snapshotOnly ? (
-            <p className="mb-4 text-xs text-muted-foreground">
-              Showing the passage saved with this reply.
-            </p>
-          ) : null}
-          <div className="text-sm leading-7 break-words whitespace-pre-wrap">
-            {text.slice(0, startOffset)}
-            <mark
-              ref={markerRef}
-              className="rounded-sm bg-brand/20 text-foreground outline-2 outline-brand/40"
-              tabIndex={-1}
-            >
-              {text.slice(startOffset, endOffset)}
-            </mark>
-            {text.slice(endOffset)}
-          </div>
+          <ViewerFrame controls={passageControls} narrow>
+            <TextStage label="Passage" className="viewer-prose">
+              {result.snapshotOnly ? (
+                <p className="mb-4 text-sm text-muted-foreground">
+                  Showing the passage saved with this reply.
+                </p>
+              ) : null}
+              <div className="break-words whitespace-pre-wrap">
+                {text.slice(0, startOffset)}
+                <mark
+                  ref={markerRef}
+                  className="rounded-sm bg-brand/20 text-foreground outline-2 outline-brand/40"
+                  tabIndex={-1}
+                >
+                  {text.slice(startOffset, endOffset)}
+                </mark>
+                {text.slice(endOffset)}
+              </div>
+            </TextStage>
+          </ViewerFrame>
         </TabsContent>
-        {viewer === "pdf" && fileUrl ? (
+        {originalLabel ? (
+          // Stays drawn behind the passage, so going back to it finds the same place.
           <TabsContent
             value="original"
             forceMount
-            className="min-h-0 flex-1 overflow-y-auto px-4 py-4 data-[state=inactive]:hidden"
+            className="mt-0 flex min-h-0 flex-1 flex-col data-[state=inactive]:hidden"
           >
-            <PdfReader
-              url={fileUrl}
-              initialPage={citation.page ?? 1}
-              quote={citation.text}
+            <FileViewer
+              file={{ view, filename: citation.filename, url: fileUrl, text }}
+              controls={originalControls}
+              place={{
+                page: view === "slides" ? citedSlide(citation) : citation.page,
+                quote: citation.text,
+              }}
+              narrow
+              onQuote={setQuoteFound}
             />
-          </TabsContent>
-        ) : viewer ? (
-          // Other originals load each time their tab opens, so they scroll to the passage again.
-          <TabsContent
-            value="original"
-            className="flex min-h-0 flex-1 flex-col"
-          >
-            {viewer === "slides" && fileUrl ? (
-              <SlidesReader
-                url={fileUrl}
-                slide={citedSlide(citation)}
-                quote={citation.text}
-              />
-            ) : viewer === "document" && fileUrl ? (
-              <DocumentReader url={fileUrl} quote={citation.text} />
-            ) : (
-              <FormattedReader text={text} quote={citation.text} />
-            )}
           </TabsContent>
         ) : null}
       </Tabs>

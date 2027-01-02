@@ -19,11 +19,14 @@ export function isStudyRoute(pathname: string): boolean {
 /** Matches a project's Cards tab. */
 const PROJECT_CARDS_ROUTE = /^\/projects\/[^/]+\/cards\/?$/
 
+/** Matches one of a project's files, which passes behind the navigation bar. `find` is the page for finding more. */
+const PROJECT_FILE_ROUTE = /^\/projects\/[^/]+\/sources\/(?!find\/?$)[^/]+\/?$/
+
 /**
- * Whether a page fits itself exactly between the top of a phone's screen and
- * the app's navigation bar, which stays: Chat, and a project's Cards.
+ * Whether a page fits itself to a phone's screen around the app's navigation
+ * bar, which stays: Chat, a project's Cards, and a file.
  * @param pathname The address without its query, as `usePathname` returns it.
  */
 export function fillsPhone(pathname: string): boolean {
-  return pathname === "/chat" || PROJECT_CARDS_ROUTE.test(pathname)
+  return pathname === "/chat" || PROJECT_CARDS_ROUTE.test(pathname) || PROJECT_FILE_ROUTE.test(pathname)
 }

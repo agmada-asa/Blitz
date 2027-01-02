@@ -23,6 +23,7 @@ export default function SourcePage({
   return (
     <main className="mx-auto flex h-[calc(100svh-68px-var(--window-strip)-env(safe-area-inset-bottom))] max-w-5xl flex-col md:h-svh">
       <SourceReader
+        closeElsewhere
         selection={{
           chatId: chatId as Id<"workspaceChats">,
           messageId: messageId as Id<"workspaceChatMessages">,
