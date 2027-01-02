@@ -42,6 +42,13 @@ Text over the limit fails with `input-too-large` rather than being cut short. Em
 
 ## Showing the original
 
-`lib/source-viewers.ts` picks how a source opens in the reader: PDFs in a PDF viewer, Word files in a document view (`docx-preview`, in a shadow root), and PowerPoint decks as slides. `lib/client/pptx-slides.ts` reads a deck in the browser into a simple slide model that `components/ui/slides-reader.tsx` draws. It keeps positioned text with its styling, pictures, tables, solid fills and backgrounds, resolves layout and master inheritance, and applies theme colours. It leaves out charts, SmartArt, effects, gradients and EMF/WMF pictures. It uses the same slide numbering as extraction, so a cited slide and the drawn slide always match.
+One viewer (`components/viewer/file-viewer.tsx`) shows a file on its own page and in the reader beside a chat or a lesson. `fileView` in `lib/source-viewers.ts` picks the view from the file's type, and each view is loaded only when one is opened. There are two ways to move:
 
-Everything else opens as `Formatted` Markdown, up to 400,000 characters. See [chat citations](chat-citations.md) for how a citation finds its passage.
+- **Pages** (`page-stage.tsx`): PDFs, slides and pictures. `lib/client/page-stage.ts` zooms them about the fingers and lays out every page when pinched out past the whole page. `lib/viewer/page-layout.ts` works out where each page goes. Only pages near the window are drawn, so a 3,000-page book opens as quickly as a handout.
+- **Words and tables** (`text-stage.tsx`): everything else. A pinch changes the size of the words, which wrap again (`lib/client/text-zoom.ts`). Tables draw only the rows in view.
+
+`lib/client/gestures.ts` reads the pinches and taps. Excel files and notebooks are read in the browser too (`lib/viewer/workbook.ts`, `notebook.ts`). Nothing from a file is put in the page as it came: web pages are sanitised, a notebook's own HTML is left out, and Word files are drawn in a shadow root (`docx-preview`).
+
+`lib/client/pptx-slides.ts` reads a PowerPoint deck in the browser into a simple slide model that `components/ui/slide.tsx` draws. It keeps positioned text with its styling, pictures, tables, solid fills and backgrounds, resolves layout and master inheritance, and applies theme colours. It leaves out charts, SmartArt, effects, gradients and EMF/WMF pictures. It uses the same slide numbering as extraction, so a cited slide and the drawn slide always match.
+
+A file Blitz can't draw opens as the text read from it, or offers **Open in app** and **Download** when there is none. See [chat citations](chat-citations.md) for how a citation finds its passage.

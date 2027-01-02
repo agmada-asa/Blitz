@@ -88,6 +88,16 @@ Blitz reads text PDFs, PowerPoint (`.pptx`), Word (`.docx`), Markdown, plain tex
 
 A unit's menu also has **Rename**, **Move earlier**, **Move later** and **Remove unit**, which asks where its material should go. Files can be opened, renamed or deleted from the Sources tab. A file that couldn't be read has **Try again** in the list and on its own page. A web page that couldn't be added, or a search that failed, has **Try again** too.
 
+Choose a file to open it, filling the window. It works the same beside a chat or a lesson, when you open what a reply cites:
+
+- **Pinch** to zoom, with two fingers on a phone or on the trackpad. With a mouse, hold **⌘** and scroll. Double tap zooms in and back out. The **+**, **−** and **0** keys work too, and so do the buttons in the file's **⋯** menu.
+- **Keep pinching out** to lay out every page, or press the round button in the bottom corner. Choose a page to go to it. **Go to page** in the **⋯** menu takes a number.
+- On a phone, **tap once** to hide the bars, and again to bring them back.
+- Words, Word files and code get bigger and wrap to fit. Tables keep their headings in view.
+- **Text** shows what Blitz read in a PDF, slides or a Word file, which is what lessons use. The file's type, size and date are in **⋯** › **About this file**.
+
+Blitz shows PDFs, PowerPoint, Word, Excel (`.xlsx`), CSV, pictures, Jupyter notebooks, code, Markdown, plain text, saved web pages and subtitles. For anything else there are **Open in app** and **Download**. Files can be looked at but not edited.
+
 A file can belong to more than one unit, such as a formula sheet that several weeks use. In the file's menu choose **Change units**, then tick every unit that should teach it, or choose **Reference books** or **Not in a unit**. Adding the same file to another unit with **Add material** shares it too, without a second copy. A unit you've already been taught picks up the file once you choose **Update lesson**.
 
 Each project has an icon on its own colour, beside its name in the Library, on its page and in your chats. Blitz picks both when you create the project: a colour few of your other projects use, and an icon that fits words in the name, so "Organic Chemistry" gets a flask. A name it doesn't recognise, such as a course code, shows its first letters until the first lesson is planned, when Blitz picks an icon from what the lesson covers. To choose your own, use **Icon and colour** in the project's **⋯** menu; Blitz won't change an icon you chose.
