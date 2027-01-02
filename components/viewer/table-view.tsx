@@ -137,7 +137,7 @@ function TableRows({ table, name }: { table: TableData; name?: string }) {
   const { controls, place, onQuote } = useViewerRoom()
   const boxRef = useRef<HTMLDivElement>(null)
   const { widths, tops } = useMemo(() => sizeTable(table), [table])
-  const { rows, heading, hiddenColumns } = table
+  const { rows, heading, hiddenColumns, cut } = table
   const first = heading ? 1 : 0
   const [near, setNear] = useState({ from: first, to: Math.min(rows.length, first + 60) })
   const marked = useMemo(() => new Set(place.quote ? rowsInPassage(table, place.quote) : []), [table, place.quote])
@@ -210,9 +210,11 @@ function TableRows({ table, name }: { table: TableData; name?: string }) {
           )
         })}
       </div>
-      {hiddenColumns ? (
+      {hiddenColumns || cut ? (
         <p className="viewer-more sticky left-0 px-4 py-3 text-[15px] text-pretty text-muted-foreground">
-          {hiddenColumns.toLocaleString()} more columns aren’t shown. Open the file in its own app to see them.
+          {cut ? `Only the first ${rows.length.toLocaleString()} rows are shown. ` : ""}
+          {hiddenColumns ? `${hiddenColumns.toLocaleString()} more columns aren’t shown. ` : ""}
+          Open the file in its own app to see the rest.
         </p>
       ) : null}
     </TextStage>

@@ -153,7 +153,7 @@ function splitCode(code: string): { before: string; number: string; after: strin
   }
   // Blanked out at the same length, so a digit in a unit isn't taken for a place.
   const places = code.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]/g, (written) => "\u0000".repeat(written.length))
-  const first = places.search(/[#0?]/)
+  const first = places.search(/\.?[#0?]/)
   if (first < 0) return { before: "", number: "", after: "" }
   const last = Math.max(places.lastIndexOf("#"), places.lastIndexOf("0"), places.lastIndexOf("?"))
   // Commas after the last place belong to the number: each one divides it by a thousand.
@@ -162,7 +162,38 @@ function splitCode(code: string): { before: string; number: string; after: strin
 }
 
 /** The formats for a number this follows: places with commas and a point, and powers of ten. */
-const FOLLOWED = /^[#0?][#0?,]*(?:\.[#0?,]*)?(?:E[+-]0+)?$/i
+const FOLLOWED = /^(?:[#0?][#0?,]*)?(?:\.[#0?,]*)?(?:E[+-]0+)?$/i
+
+/** A condition on a part of a format, such as `[>=1000]`. */
+const CONDITION = /\[\s*(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)\s*\]/
+
+/** Whether a number meets a condition. */
+function meets(value: number, sign: string, limit: number): boolean {
+  if (sign === "<") return value < limit
+  if (sign === "<=") return value <= limit
+  if (sign === ">") return value > limit
+  if (sign === ">=") return value >= limit
+  return sign === "=" ? value === limit : value !== limit
+}
+
+/**
+ * Picks the part of a format for a number: by its conditions when it has any,
+ * and otherwise a part of its own for a negative one.
+ * @returns The part and whether it stands for the minus sign too, or nothing when there is no telling.
+ */
+function partFor(value: number, parts: string[]): { part: string; signed: boolean } | undefined {
+  if (!parts.some((part) => CONDITION.test(part))) {
+    const signed = value < 0 && parts.length > 1 && Boolean(parts[1].trim())
+    return { part: signed ? parts[1] : parts[0], signed }
+  }
+  // Excel's rules for the minus sign depend on the condition.
+  if (value < 0) return undefined
+  const part = parts.slice(0, 3).find((each) => {
+    const found = CONDITION.exec(each)
+    return !found || meets(value, found[1], Number(found[2]))
+  })
+  return part === undefined ? undefined : { part, signed: false }
+}
 
 /**
  * Writes a cell's number as its format says.
@@ -170,9 +201,9 @@ const FOLLOWED = /^[#0?][#0?,]*(?:\.[#0?,]*)?(?:E[+-]0+)?$/i
  */
 export function formatNumber(value: number, code: string, since1904 = false): string {
   if (isDateFormat(code)) return showDate(value, code, since1904)
-  const sections = code.split(";")
-  const negative = value < 0 && sections.length > 1 && sections[1].trim()
-  const section = negative ? sections[1] : sections[0]
+  const chosen = partFor(value, code.split(";"))
+  if (!chosen) return plainNumber(value)
+  const { part: section, signed: negative } = chosen
   const bare = placeholders(section)
   if (/general|@/i.test(bare) || !/[#0?]/.test(bare)) return plainNumber(value)
   const { before, number, after } = splitCode(section)

@@ -103,6 +103,20 @@ test("numbers in formats that scale, pad or can't be followed are never wrong", 
   assert.equal(formatNumber(12, '0" Q10"'), "12 Q10")
   assert.equal(formatNumber(0.5, "# ?/?"), "0.5")
   assert.equal(formatNumber(123_456_789, "000-00-0000"), "123456789")
+  // A format can start at the decimal point.
+  assert.equal(formatNumber(0.25, ".00"), "0.25")
+  assert.equal(formatNumber(3.14, "$.00"), "$3.14")
+  assert.equal(formatNumber(0.256, ".0%"), "25.6%")
+})
+
+test("a format with conditions is used for the numbers that meet them", () => {
+  const code = '[>=1000000]0.0,,"M";[>=1000]0.0,"K";0'
+  assert.equal(formatNumber(2_500_000, code), "2.5M")
+  assert.equal(formatNumber(1_500, code), "1.5K")
+  assert.equal(formatNumber(500, code), "500")
+  assert.equal(formatNumber(-1_500, code), "-1500")
+  assert.equal(formatNumber(0.5, "[Red][<1]0.00;0"), "0.50")
+  assert.equal(formatNumber(12, '[>100]0"!"'), "12")
 })
 
 test("text padded with spaces is checked for a number at once", () => {
@@ -132,6 +146,19 @@ test("cells far to the right are counted without room being made for them", () =
   assert.equal(rows[0].length, 1)
   assert.equal(columns, 200)
   assert.equal(hiddenColumns, 16_184)
+})
+
+test("a wide sheet with few full cells keeps its rows, and one that is too long says so", () => {
+  const wide = sheetOf(
+    Array.from({ length: 12_000 }, (_, row) => `<row r="${row + 1}"><c r="A${row + 1}"><v>1</v></c><c r="EU${row + 1}"><v>2</v></c></row>`).join("")
+  )
+  assert.equal(wide.rows.length, 12_000)
+  assert.equal(wide.cut, false)
+  const long = sheetOf('<row r="1"><c r="A1"><v>1</v></c></row><row r="200001"><c r="A200001"><v>2</v></c></row>')
+  assert.equal(long.rows.length, 1)
+  assert.equal(long.cut, true)
+  // Rows with only a style to them aren't missed.
+  assert.equal(sheetOf('<row r="1"><c r="A1"><v>1</v></c></row><row r="200001"><c r="A200001" s="1"/></row>').cut, false)
 })
 
 test("a damaged sheet is given up on at once", () => {

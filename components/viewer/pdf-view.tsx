@@ -409,7 +409,8 @@ function PdfPage({
         const { width, height } = read.getViewport({ scale: 1 })
         stage.setAspect(page, height / width)
         update()
-        await findMarks()
+        // The page is still worth showing when its words can't be read.
+        await findMarks().catch(() => undefined)
       })
       .catch((error: unknown) => {
         if (live && !wasCancelled(error)) setFailed(true)

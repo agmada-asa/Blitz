@@ -19,6 +19,8 @@ export type TableData = {
   heading: boolean
   /** Columns past the most that are drawn. */
   hiddenColumns: number
+  /** Whether there are more rows than could be kept. */
+  cut: boolean
 }
 
 /** Most columns drawn. Spreadsheets can have sixteen thousand. */
@@ -111,9 +113,10 @@ function isHeading(row: readonly TableCell[] | undefined, columns: number): bool
 
 /**
  * Makes a table of rows, leaving out empty columns at the end and any past the most drawn.
- * @param across How many columns there were, when the rows were cut short already.
+ * @param options.across How many columns there were, when the rows were made narrower already.
+ * @param options.cut Whether rows were left out at the end.
  */
-export function tableOf(rows: TableCell[][], across = 0): TableData {
+export function tableOf(rows: TableCell[][], { across = 0, cut = false } = {}): TableData {
   let widest = across
   for (const row of rows)
     for (let column = row.length - 1; column >= widest; column -= 1)
@@ -127,6 +130,7 @@ export function tableOf(rows: TableCell[][], across = 0): TableData {
     columns,
     heading: rows.length > 1 && columns > 0 && isHeading(rows[0]?.slice(0, columns), columns),
     hiddenColumns: widest - columns,
+    cut,
   }
 }
 

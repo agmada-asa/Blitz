@@ -24,6 +24,9 @@ const MAX_UNZIPPED_BYTES = 200_000_000
 const MAX_CELLS = 1_000_000
 const MAX_ROWS = 200_000
 
+/** Most places kept from one sheet, counting the empty ones before full cells. */
+const MAX_PLACES = 8_000_000
+
 /** A failure whose message is written for the learner. */
 export class WorkbookError extends Error {}
 
@@ -150,12 +153,14 @@ const BLANK: TableCell = Object.freeze({ text: "" })
 /** Reads a sheet's rows, leaving blank ones in so they stay where they are. */
 function readSheet(xml: string, shared: Shared): TableData {
   const rows: TableCell[][] = []
-  /** Cells kept so far, with the empty ones, which take room too. */
+  /** Full cells kept so far, and places kept with the empty ones, which take a little room too. */
   let cells = 0
+  let places = 0
   let across = 0
   for (const { tag, inside } of elements(xml, "row")) {
     const at = Number(attribute(tag, "r") ?? rows.length + 1) - 1
-    if (!(at >= 0 && at < MAX_ROWS)) break
+    if (!(at >= 0)) break
+    const room = at < MAX_ROWS && cells < MAX_CELLS && places < MAX_PLACES
     const row: TableCell[] = []
     let next = 0
     let full = false
@@ -166,21 +171,23 @@ function readSheet(xml: string, shared: Shared): TableData {
       if (column < 0 || column > 16_383) continue
       const shown = readCell(cell.tag, cell.inside, shared)
       if (!shown.text) continue
+      // Only a row with something in it is missed.
+      if (!room) return tableOf(rows, { across, cut: true })
       full = true
       across = Math.max(across, column + 1)
       // Columns past the most drawn are only counted.
       if (column >= MAX_COLUMNS) continue
       while (row.length < column) row.push(BLANK)
       row[column] = shown
+      cells += 1
     }
     if (full) {
       while (rows.length < at) rows.push([])
       rows[at] = row
-      cells += row.length
+      places += row.length
     }
-    if (cells > MAX_CELLS) break
   }
-  return tableOf(rows, across)
+  return tableOf(rows, { across })
 }
 
 /**
