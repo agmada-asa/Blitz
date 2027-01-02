@@ -346,6 +346,7 @@ export function ProjectSourceDetail({
       }
     >
       <SourceStage
+        controls={controls}
         notice={
           needsAttention ? (
             <div className="mx-auto flex max-w-[860px] flex-wrap items-center justify-between gap-3">

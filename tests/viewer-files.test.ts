@@ -96,6 +96,54 @@ test("numbers show as Excel would show them", () => {
   assert.equal(plainNumber(0.1 + 0.2), "0.3")
 })
 
+test("numbers in formats that scale, pad or can't be followed are never wrong", () => {
+  assert.equal(formatNumber(1_234_567, '0.0,,"M"'), "1.2M")
+  assert.equal(formatNumber(1_234_567, "#,##0,"), "1,235")
+  assert.equal(formatNumber(1_234, "00000"), "01234")
+  assert.equal(formatNumber(12, '0" Q10"'), "12 Q10")
+  assert.equal(formatNumber(0.5, "# ?/?"), "0.5")
+  assert.equal(formatNumber(123_456_789, "000-00-0000"), "123456789")
+})
+
+test("text padded with spaces is checked for a number at once", () => {
+  assert.equal(looksNumeric("   1,204.5  "), true)
+  assert.equal(looksNumeric("( £12 )"), true)
+  const began = performance.now()
+  assert.equal(looksNumeric(`${" ".repeat(5_000)}Week 1${" ".repeat(5_000)}x`), false)
+  assert.equal(looksNumeric(`1${" ".repeat(5_000)}x`), false)
+  assert.ok(performance.now() - began < 200)
+})
+
+/** Makes a workbook of one sheet from the markup of its rows. */
+function sheetOf(rows: string) {
+  const book = zipSync({
+    "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="One" r:id="r1"/></sheets></workbook>'),
+    "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>'),
+    "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`),
+  })
+  return openWorkbook(book).read(0)
+}
+
+test("cells far to the right are counted without room being made for them", () => {
+  const { rows, columns, hiddenColumns } = sheetOf(
+    '<row r="1"><c r="A1"><v>1</v></c><c r="XFD1"><v>2</v></c></row><row r="2"><c r="XFD2"><v>3</v></c></row>'
+  )
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0].length, 1)
+  assert.equal(columns, 200)
+  assert.equal(hiddenColumns, 16_184)
+})
+
+test("a damaged sheet is given up on at once", () => {
+  const began = performance.now()
+  assert.equal(sheetOf("<row>".repeat(40_000)).rows.length, 0)
+  assert.equal(sheetOf(`<row r="1"><c r="A1">${"<v>".repeat(40_000)}</c></row>`).rows.length, 0)
+  assert.equal(sheetOf(`<row r="1"${" ".repeat(40_000)}`).rows.length, 0)
+  assert.ok(performance.now() - began < 1_000)
+  // A bracket in quotes doesn't end a tag.
+  assert.equal(sheetOf('<row r="1" note="a > b"><c r="A1"><v>7</v></c></row>').rows[0][0].text, "7")
+})
+
 /** Makes a small workbook with a hidden sheet. */
 function workbook(): Uint8Array {
   const sheet = (rows: string) => strToU8(`<worksheet><sheetData>${rows}</sheetData></worksheet>`)

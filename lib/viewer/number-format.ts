@@ -42,9 +42,13 @@ const MONTHS = [
 ]
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
+/** The longest format Excel allows. */
+const LONGEST_CODE = 255
+
 /** Returns the format for an id, from the file's own or Excel's. */
 export function formatCode(id: number, own: ReadonlyMap<number, string>): string {
-  return own.get(id) ?? BUILT_IN[id] ?? "General"
+  const code = own.get(id) ?? BUILT_IN[id] ?? "General"
+  return code.length > LONGEST_CODE ? "General" : code
 }
 
 /** Removes the parts of a format that aren't placeholders: quoted text, escaped characters, colours and conditions. */
@@ -135,8 +139,8 @@ function showDate(value: number, code: string, since1904: boolean): string {
     .trim()
 }
 
-/** Finds what a format writes before or after the number, such as a currency sign or a unit. */
-function literals(code: string): { before: string; after: string } {
+/** Splits a format into the number's own part and what it writes around it, such as a currency sign or a unit. */
+function splitCode(code: string): { before: string; number: string; after: string } {
   /** Reads the text a piece of format writes. */
   function read(piece: string): string {
     return piece
@@ -147,10 +151,18 @@ function literals(code: string): { before: string; after: string } {
         quoted ?? escaped ?? (/[-+£$€¥ ()]/.test(plain) ? plain : "")
       )
   }
-  const first = code.search(/[#0?]/)
-  const last = Math.max(code.lastIndexOf("#"), code.lastIndexOf("0"), code.lastIndexOf("?"))
-  return first < 0 ? { before: "", after: "" } : { before: read(code.slice(0, first)), after: read(code.slice(last + 1)) }
+  // Blanked out at the same length, so a digit in a unit isn't taken for a place.
+  const places = code.replace(/"[^"]*"|\\.|[_*].|\[[^\]]*\]/g, (written) => "\u0000".repeat(written.length))
+  const first = places.search(/[#0?]/)
+  if (first < 0) return { before: "", number: "", after: "" }
+  const last = Math.max(places.lastIndexOf("#"), places.lastIndexOf("0"), places.lastIndexOf("?"))
+  // Commas after the last place belong to the number: each one divides it by a thousand.
+  const end = last + 1 + (/^,*/.exec(places.slice(last + 1))?.[0].length ?? 0)
+  return { before: read(code.slice(0, first)), number: places.slice(first, end), after: read(code.slice(end)) }
 }
+
+/** The formats for a number this follows: places with commas and a point, and powers of ten. */
+const FOLLOWED = /^[#0?][#0?,]*(?:\.[#0?,]*)?(?:E[+-]0+)?$/i
 
 /**
  * Writes a cell's number as its format says.
@@ -163,20 +175,25 @@ export function formatNumber(value: number, code: string, since1904 = false): st
   const section = negative ? sections[1] : sections[0]
   const bare = placeholders(section)
   if (/general|@/i.test(bare) || !/[#0?]/.test(bare)) return plainNumber(value)
+  const { before, number, after } = splitCode(section)
+  // Fractions, phone numbers and the like. A number with nothing beside it is never wrong.
+  if (!FOLLOWED.test(number)) return plainNumber(value)
   const amount = negative ? Math.abs(value) : value
   const percent = bare.includes("%")
-  const shown = percent ? amount * 100 : amount
-  const fraction = /\.([#0?]+)/.exec(bare)?.[1] ?? ""
+  const thousands = [...number.matchAll(/[#0?](,+)(?![#0?,])/g)].reduce((total, [, commas]) => total + commas.length, 0)
+  const shown = (percent ? amount * 100 : amount) / 1_000 ** thousands
+  const [whole, fraction = ""] = number.replace(/,/g, "").split(/E/i)[0].split(".")
   const least = (fraction.match(/0/g) ?? []).length
-  const power = /E[+-]/i.test(bare)
+  const power = /E[+-]/i.test(number)
   const text = power
     ? shown.toExponential(least).replace(/e([+-])(\d)$/, "E$10$2").replace("e", "E")
     : shown.toLocaleString("en-GB", {
+        // An ID of `00000` keeps the noughts in front.
+        minimumIntegerDigits: Math.min(21, Math.max(1, (whole.match(/0/g) ?? []).length)),
         minimumFractionDigits: Math.min(20, least),
         maximumFractionDigits: Math.min(20, fraction.length),
-        useGrouping: /[#0?],[#0?]/.test(bare),
+        useGrouping: /[#0?],[#0?]/.test(number),
       })
-  const { before, after } = literals(section)
   const sign = text.startsWith("-") ? "-" : ""
   return `${sign}${before}${text.slice(sign.length)}${percent ? "%" : ""}${power ? "" : after}`.trim()
 }

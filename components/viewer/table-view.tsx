@@ -152,7 +152,8 @@ function TableRows({ table, name }: { table: TableData; name?: string }) {
   const look = useCallback(() => {
     const box = boxRef.current
     if (!box?.clientHeight) return
-    const { scale } = controls.read()
+    // Far down a long table, half a percent out is a whole window of rows.
+    const { scale } = controls
     const from = rowAt(tops, box.scrollTop / scale) - ROWS_PAST
     const to = rowAt(tops, (box.scrollTop + box.clientHeight) / scale) + ROWS_PAST
     const next = {
@@ -173,8 +174,11 @@ function TableRows({ table, name }: { table: TableData; name?: string }) {
   }, [table, tops, marked, matcher, place.quote, onQuote, look])
 
   if (!table.columns) return <ViewerNote title={name ? `${name} is empty` : "This table is empty"} />
+  const numbers = String(rows.length).length + 3
   const style = {
-    "--columns": `${String(rows.length).length + 3}ch ${widths.map((width) => `${width}ch`).join(" ")}`,
+    "--columns": `${numbers}ch ${widths.map((width) => `${width}ch`).join(" ")}`,
+    // The rows don't give it a width themselves, each being put in its own place.
+    width: `${widths.reduce((total, width) => total + width, numbers)}ch`,
     height: tops[rows.length],
   } as CSSProperties
   const shown = rows.slice(near.from, near.to)
@@ -207,7 +211,7 @@ function TableRows({ table, name }: { table: TableData; name?: string }) {
         })}
       </div>
       {hiddenColumns ? (
-        <p className="sticky left-0 w-max px-4 py-3 text-[15px] text-muted-foreground">
+        <p className="viewer-more sticky left-0 px-4 py-3 text-[15px] text-pretty text-muted-foreground">
           {hiddenColumns.toLocaleString()} more columns aren’t shown. Open the file in its own app to see them.
         </p>
       ) : null}

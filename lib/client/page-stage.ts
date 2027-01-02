@@ -132,6 +132,11 @@ export class PageStage {
     return this.layout.spread > 0.98
   }
 
+  /** Whether the learner has moved anything since the document opened. */
+  get moved(): boolean {
+    return this.touched
+  }
+
   /** The page being read, from 0. */
   get page(): number {
     const { scrollTop } = this.box

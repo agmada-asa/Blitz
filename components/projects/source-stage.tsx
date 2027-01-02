@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
 import { useNavigationStyle } from "@/components/navigation-style"
-import { usePhone } from "@/components/viewer/viewer-context"
+import { usePhone, useViewerState, type ViewerControls } from "@/components/viewer/viewer-context"
 import { passWheel } from "@/lib/client/gestures"
 
 /** How much of the file is covered, in pixels. */
@@ -22,13 +22,16 @@ function heightOf(element: Element | null | undefined): number {
 
 /**
  * Renders the room.
+ * @param controls The file's controls, which say whether it is showing.
  * @param notice A line over the top of the file, such as that it couldn't be read.
  * @param children Draws the file, given how much of its edges is covered and what a tap on it does.
  */
 export function SourceStage({
+  controls,
   notice,
   children,
 }: {
+  controls: ViewerControls
   notice?: ReactNode
   children: (covered: Covered, onTap: () => void) => ReactNode
 }) {
@@ -39,6 +42,9 @@ export function SourceStage({
   const behind = useNavigationStyle() === "sidebar" || phone
   const [heights, setHeights] = useState({ header: 0, bar: 0, notice: 0 })
   const [bare, setBare] = useState(false)
+  // A file that fails after the bars were hidden has nothing to tap to bring them back.
+  const { ready } = useViewerState(controls)
+  if (bare && !ready) setBare(false)
   const hidden = bare && phone
   const hasNotice = Boolean(notice)
 

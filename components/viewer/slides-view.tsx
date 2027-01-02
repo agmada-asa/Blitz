@@ -9,7 +9,7 @@ import { PageStageView } from "@/components/viewer/page-stage"
 import { useFile, ViewerError } from "@/components/viewer/use-file"
 import { useViewerRoom } from "@/components/viewer/viewer-context"
 import { ViewerFailed, ViewerLoading } from "@/components/viewer/viewer-notes"
-import { arriveAt } from "@/lib/client/find-text"
+import { arriveAt, findRanges } from "@/lib/client/find-text"
 import type { PageStage } from "@/lib/client/page-stage"
 import { parsePptx, SlideDeckError, type SlideDeck, type SlideParagraph } from "@/lib/client/pptx-slides"
 import { clearQuoteHighlight, highlightQuote } from "@/lib/client/source-highlight"
@@ -107,14 +107,20 @@ function DeckSlide({
   useEffect(() => {
     const slide = ref.current
     if (!slide || !opened) return
-    const range = quote?.trim() ? highlightQuote(slide, quote) : null
-    if (quote?.trim()) onQuote(Boolean(range))
-    if (range) {
+    /** Brings words on the slide into view. */
+    const show = (range: Range) => {
       const box = slide.getBoundingClientRect()
       stage.show(index, (range.getBoundingClientRect().top - box.top) / (box.height || 1))
     }
+    const range = quote?.trim() ? highlightQuote(slide, quote) : null
+    if (quote?.trim()) onQuote(Boolean(range))
+    if (range) show(range)
     const matcher = linkedWordsMatcher(words)
-    if (matcher) arriveAt(slide, matcher, { scroller: stage.box })
+    // The slide is drawn again each time it comes near, which is no reason to go back to it.
+    if (matcher && !stage.moved) {
+      const [first] = findRanges(slide, matcher, 1)
+      arriveAt(slide, matcher, { scroller: stage.box, scrollTo: () => show(first) })
+    }
     return clearQuoteHighlight
   }, [opened, quote, words, index, stage, onQuote])
   return (

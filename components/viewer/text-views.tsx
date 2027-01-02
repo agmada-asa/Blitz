@@ -8,7 +8,7 @@ import { useCallback, useMemo } from "react"
 import { CodeMarkup } from "@/components/ui/markdown-code"
 import { PlainView, Words } from "@/components/viewer/prose-views"
 import { readText, useFile } from "@/components/viewer/use-file"
-import { ViewerFailed, ViewerLoading } from "@/components/viewer/viewer-notes"
+import { ViewerFailed, ViewerLoading, ViewerNote } from "@/components/viewer/viewer-notes"
 import { highlightCode } from "@/lib/code-highlight"
 import { markdownHref } from "@/lib/markdown"
 import { CODE_LANGUAGES, extensionOf } from "@/lib/source-viewers"
@@ -23,11 +23,12 @@ const WEB_TAGS = [
 ]
 
 /** Takes the article out of a saved web page, leaving its scripts, styles and menus. */
-function readWeb(bytes: Uint8Array): { html: string } {
+function readWeb(bytes: Uint8Array): { html: string; empty: boolean } {
   const page = new DOMParser().parseFromString(readText(bytes), "text/html")
   // The same part of the page lessons are made from (`lib/client/extract-source.ts`).
   const root = page.querySelector("main, article, [role='main']") ?? page.body
-  for (const part of root.querySelectorAll("script, style, noscript, template, nav, aside, form, svg")) part.remove()
+  // A form stays, without its controls: some sites put the whole page in one.
+  for (const part of root.querySelectorAll("script, style, noscript, template, nav, aside, svg, button, select, textarea")) part.remove()
   const clean = DOMPurify.sanitize(root.innerHTML, {
     ALLOWED_TAGS: WEB_TAGS,
     ALLOWED_ATTR: ["href", "colspan", "rowspan"],
@@ -45,7 +46,7 @@ function readWeb(bytes: Uint8Array): { html: string } {
     link.setAttribute("target", "_blank")
     link.setAttribute("rel", "noopener noreferrer")
   }
-  return { html: clean.innerHTML }
+  return { html: clean.innerHTML, empty: !clean.textContent?.trim() }
 }
 
 /** Shows a saved web page as an article. */
@@ -53,6 +54,8 @@ export function WebView({ url }: { url: string }) {
   const { value: page, error, retry } = useFile(url, readWeb)
   if (error) return <ViewerFailed message={error} onRetry={retry} />
   if (!page) return <ViewerLoading />
+  if (page.empty)
+    return <ViewerNote title="This page has no words in it" detail="Pictures and videos aren’t shown. You can still open it in another app." />
   return (
     <Words label="Web page" className="viewer-prose">
       <div className="chat-markdown viewer-web" dangerouslySetInnerHTML={{ __html: page.html }} />

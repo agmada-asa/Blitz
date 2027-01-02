@@ -37,11 +37,15 @@ export const LINE_HEIGHT = 22
 export const ROW_PADDING = 16
 
 /** What looks like a number in text: signs, grouping, decimals, a currency or a percentage. */
-const NUMBER = /^\s*[-+(]?\s*[£$€¥]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)?\s*%?\s*\)?\s*$/i
+const NUMBER = /^[-+(]? ?[£$€¥]? ?(?:\d{1,3}(?:,\d{3})+|\d+)?(?:\.\d+)?(?:e[-+]?\d+)? ?%? ?\)?$/i
+
+/** The longest text that could be one, in characters. */
+const LONGEST_NUMBER = 40
 
 /** Whether text is a number, for lining it up. */
 export function looksNumeric(text: string): boolean {
-  return /\d/.test(text) && NUMBER.test(text)
+  const own = text.trim()
+  return own.length <= LONGEST_NUMBER && /\d/.test(own) && NUMBER.test(own)
 }
 
 /**
@@ -105,9 +109,12 @@ function isHeading(row: readonly TableCell[] | undefined, columns: number): bool
   return Boolean(row && row.length === columns && row.every((cell) => cell.text.trim() && !cell.number))
 }
 
-/** Makes a table of rows, leaving out empty columns at the end and any past the most drawn. */
-export function tableOf(rows: TableCell[][]): TableData {
-  let widest = 0
+/**
+ * Makes a table of rows, leaving out empty columns at the end and any past the most drawn.
+ * @param across How many columns there were, when the rows were cut short already.
+ */
+export function tableOf(rows: TableCell[][], across = 0): TableData {
+  let widest = across
   for (const row of rows)
     for (let column = row.length - 1; column >= widest; column -= 1)
       if (row[column]?.text) {

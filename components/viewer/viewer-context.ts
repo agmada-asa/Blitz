@@ -28,6 +28,7 @@ const STEP = 1.25
 export class ViewerControls {
   private handle: ViewerHandle | null = null
   private state = { scale: 1, pages: 0, ready: false }
+  private exact = 1
   private readonly listeners = new Set<() => void>()
   private reached: { visit: number; page: number } | null = null
 
@@ -40,9 +41,15 @@ export class ViewerControls {
   /** What the controls show now. */
   readonly read = () => this.state
 
+  /** The size the view is at exactly. What `read` gives only changes with the percentage. */
+  get scale(): number {
+    return this.exact
+  }
+
   /** Takes over the controls for a view. Returns how to give them up. */
   attach(handle: ViewerHandle): () => void {
     this.handle = handle
+    this.exact = 1
     this.change({ scale: 1, pages: handle.pages ?? 0, ready: true })
     return () => {
       if (this.handle !== handle) return
@@ -53,12 +60,13 @@ export class ViewerControls {
 
   /** Notes the size the view is at. */
   scaled(scale: number): void {
+    this.exact = scale
     if (Math.round(scale * 100) !== Math.round(this.state.scale * 100)) this.change({ ...this.state, scale })
   }
 
   /** Zooms in or out by a step, or back to the size it opened at. */
   zoom(way: 1 | -1 | 0): void {
-    this.handle?.zoomTo(way === 0 ? 1 : this.state.scale * (way === 1 ? STEP : 1 / STEP))
+    this.handle?.zoomTo(way === 0 ? 1 : this.exact * (way === 1 ? STEP : 1 / STEP))
   }
 
   /** Goes to a page, from 1. */

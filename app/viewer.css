@@ -216,11 +216,13 @@ html:not(.dark) .viewer-paper {
 .viewer-table {
   top: var(--viewer-top);
   padding-bottom: calc(var(--viewer-bottom) + 76px);
+  container-type: inline-size;
 }
 .viewer-table > div { width: max-content; min-width: 100%; }
+/* Stays across the window however wide the table is, and however far it is zoomed. */
+.viewer-more { width: max-content; max-width: calc(100cqw / var(--text-scale, 1)); }
 .viewer-rows {
   position: relative;
-  width: max-content;
   min-width: 100%;
   font-size: 15px;
   line-height: 22px;
@@ -256,8 +258,9 @@ html:not(.dark) .viewer-paper {
   top: 0 !important;
   z-index: 2;
   background: var(--background);
-  font-weight: 600;
 }
+/* On the cells, as a column's width goes by the row's own font. */
+.viewer-row[data-heading] > span { font-weight: 600; }
 .viewer-row[data-marked] { background: color-mix(in oklab, var(--brand) 22%, var(--background)); }
 .viewer-row[data-marked] > .viewer-row-number { background: inherit; color: var(--foreground); }
 .viewer-row > .viewer-found { background: color-mix(in oklab, var(--brand) 26%, transparent); }

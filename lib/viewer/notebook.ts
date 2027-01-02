@@ -41,7 +41,7 @@ function record(value: unknown): Record<string, unknown> {
 
 /** Takes terminal codes out of a result, and its end off when it is very long. */
 function tidy(text: string): string {
-  const plain = text.replace(TERMINAL_CODES, "").replace(/\s+$/, "")
+  const plain = text.replace(TERMINAL_CODES, "").trimEnd()
   return plain.length > MAX_OUTPUT ? `${plain.slice(0, MAX_OUTPUT)}\n…` : plain
 }
 
@@ -93,7 +93,7 @@ export function parseNotebook(source: string): Notebook {
     const text = joined(cell.source ?? cell.input)
     if (cell.cell_type === "code") {
       const outputs = (Array.isArray(cell.outputs) ? cell.outputs : []).flatMap((output) => readOutput(output) ?? [])
-      return text.trim() || outputs.length ? [{ kind: "code", code: text.replace(/\s+$/, ""), outputs }] : []
+      return text.trim() || outputs.length ? [{ kind: "code", code: text.trimEnd(), outputs }] : []
     }
     if (!text.trim()) return []
     // Older notebooks have a kind of cell for each size of heading.

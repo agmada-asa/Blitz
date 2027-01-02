@@ -14,7 +14,7 @@
 import { strFromU8, unzipSync } from "fflate"
 
 import { formatCode, formatNumber, plainNumber } from "./number-format.ts"
-import { tableOf, type TableCell, type TableData } from "./table.ts"
+import { MAX_COLUMNS, tableOf, type TableCell, type TableData } from "./table.ts"
 
 /** Largest workbook read in the browser, and the most it may unpack to. */
 export const MAX_WORKBOOK_BYTES = 30_000_000
@@ -52,20 +52,61 @@ function attribute(tag: string, name: string): string | undefined {
   return found ? unescaped(found[1] ?? found[2]) : undefined
 }
 
-/** Goes through the elements of a name: what is in each one's tag, and what is inside it. */
-function* elements(xml: string, name: string): Generator<{ tag: string; inside: string }> {
-  const pattern = new RegExp(
-    `<(?:\\w+:)?${name}(?=[\\s/>])((?:[^>"']|"[^"]*"|'[^']*')*?)(?:/>|>([\\s\\S]*?)</(?:\\w+:)?${name}>)`,
-    "g"
-  )
-  for (let found = pattern.exec(xml); found; found = pattern.exec(xml))
-    yield { tag: found[1], inside: found[2] ?? "" }
+/** Finds the `>` that ends a tag, passing over any in quotes. Returns -1 when it never ends. */
+function tagEnd(xml: string, from: number): number {
+  for (let at = from; at < xml.length; at += 1) {
+    const character = xml[at]
+    if (character === ">") return at
+    if (character !== '"' && character !== "'") continue
+    at = xml.indexOf(character, at + 1)
+    if (at < 0) return -1
+  }
+  return -1
+}
+
+/** One element: what is in its tag, what is inside it, and where it starts and ends. */
+type XmlElement = { tag: string; inside: string; from: number; to: number }
+
+/**
+ * Goes through the elements of a name. It only ever moves forwards, and stops
+ * at one that is never closed, so a damaged file can't hold up the page.
+ */
+function* elements(xml: string, name: string): Generator<XmlElement> {
+  const opening = new RegExp(`<(?:\\w+:)?${name}(?=[\\s/>])`, "g")
+  const closing = new RegExp(`</(?:\\w+:)?${name}\\s*>`, "g")
+  for (let found = opening.exec(xml); found; found = opening.exec(xml)) {
+    const from = found.index
+    const start = opening.lastIndex
+    const end = tagEnd(xml, start)
+    if (end < 0) return
+    if (xml[end - 1] === "/") {
+      opening.lastIndex = end + 1
+      yield { tag: xml.slice(start, end - 1), inside: "", from, to: end + 1 }
+      continue
+    }
+    closing.lastIndex = end + 1
+    const close = closing.exec(xml)
+    if (!close) return
+    opening.lastIndex = closing.lastIndex
+    yield { tag: xml.slice(start, end), inside: xml.slice(end + 1, close.index), from, to: closing.lastIndex }
+  }
+}
+
+/** Finds the first element of a name. */
+function firstOf(xml: string, name: string): XmlElement | undefined {
+  return elements(xml, name).next().value ?? undefined
 }
 
 /** Reads the words in a string, which can be in several pieces. Notes on how to pronounce it are left out. */
 function stringIn(xml: string): string {
+  let words = ""
+  let from = 0
+  for (const note of elements(xml, "rPh")) {
+    words += xml.slice(from, note.from)
+    from = note.to
+  }
   let text = ""
-  for (const { inside } of elements(xml.replace(/<(?:\w+:)?rPh[\s>][\s\S]*?<\/(?:\w+:)?rPh>/g, ""), "t")) text += inside
+  for (const { inside } of elements(words + xml.slice(from), "t")) text += inside
   return unescaped(text)
 }
 
@@ -87,10 +128,10 @@ type Shared = { strings: string[]; formats: string[]; since1904: boolean }
 function readCell(tag: string, inside: string, { strings, formats, since1904 }: Shared): TableCell {
   const type = attribute(tag, "t") ?? "n"
   if (type === "inlineStr") return { text: stringIn(inside) }
-  const raw = /<(?:\w+:)?v(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?v>/.exec(inside)?.[1]
+  const raw = firstOf(inside, "v")?.inside
   // Some programs leave the answer there but empty. Words can really be empty.
   if (raw === undefined || (raw === "" && type === "n")) {
-    const formula = /<(?:\w+:)?f(?:\s[^>]*)?>([\s\S]*?)<\/(?:\w+:)?f>/.exec(inside)?.[1]
+    const formula = firstOf(inside, "f")?.inside
     return { text: formula ? `=${unescaped(formula)}` : "" }
   }
   const value = unescaped(raw)
@@ -103,31 +144,43 @@ function readCell(tag: string, inside: string, { strings, formats, since1904 }: 
   return { text: format ? formatNumber(number, format, since1904) : plainNumber(number), number: true }
 }
 
+/** Stands in for every empty cell before a full one. */
+const BLANK: TableCell = Object.freeze({ text: "" })
+
 /** Reads a sheet's rows, leaving blank ones in so they stay where they are. */
 function readSheet(xml: string, shared: Shared): TableData {
   const rows: TableCell[][] = []
+  /** Cells kept so far, with the empty ones, which take room too. */
   let cells = 0
+  let across = 0
   for (const { tag, inside } of elements(xml, "row")) {
     const at = Number(attribute(tag, "r") ?? rows.length + 1) - 1
     if (!(at >= 0 && at < MAX_ROWS)) break
     const row: TableCell[] = []
+    let next = 0
+    let full = false
     for (const cell of elements(inside, "c")) {
       const address = attribute(cell.tag, "r")
-      const column = address ? columnOf(address) : row.length
+      const column = address ? columnOf(address) : next
+      next = column + 1
       if (column < 0 || column > 16_383) continue
       const shown = readCell(cell.tag, cell.inside, shared)
       if (!shown.text) continue
-      while (row.length < column) row.push({ text: "" })
+      full = true
+      across = Math.max(across, column + 1)
+      // Columns past the most drawn are only counted.
+      if (column >= MAX_COLUMNS) continue
+      while (row.length < column) row.push(BLANK)
       row[column] = shown
-      cells += 1
     }
-    if (row.length) {
+    if (full) {
       while (rows.length < at) rows.push([])
       rows[at] = row
+      cells += row.length
     }
     if (cells > MAX_CELLS) break
   }
-  return tableOf(rows)
+  return tableOf(rows, across)
 }
 
 /**
@@ -180,11 +233,11 @@ export function openWorkbook(bytes: Uint8Array): Workbook {
     const own = new Map<number, string>()
     for (const { tag } of elements(styles, "numFmt"))
       own.set(Number(attribute(tag, "numFmtId")), attribute(tag, "formatCode") ?? "")
-    const used = /<(?:\w+:)?cellXfs[\s>]([\s\S]*?)<\/(?:\w+:)?cellXfs>/.exec(styles)?.[1] ?? ""
+    const used = firstOf(styles, "cellXfs")?.inside ?? ""
     return {
       strings: [...elements(part("xl/sharedStrings.xml"), "si")].map(({ inside }) => stringIn(inside)),
       formats: [...elements(used, "xf")].map(({ tag }) => formatCode(Number(attribute(tag, "numFmtId") ?? 0), own)),
-      since1904: /<(?:\w+:)?workbookPr\b[^>]*\bdate1904\s*=\s*["'](?:1|true)["']/.test(book),
+      since1904: /^(?:1|true)$/.test(attribute(firstOf(book, "workbookPr")?.tag ?? "", "date1904") ?? ""),
     }
   }
 

@@ -156,6 +156,8 @@ export function ViewerFrame({
       }
       return
     }
+    // While there is nothing to zoom, the keys do what they always did.
+    if (!controls.read().ready) return
     // With ⌘ or Ctrl the browser would zoom the whole app.
     event.preventDefault()
     controls.zoom(way)
